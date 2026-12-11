@@ -38,9 +38,9 @@
 | BLK-05 | Glisser-déposer / remettre dans l'ordre | 1 | ✅ |
 | BLK-06 | Texte à trous / réponse numérique | 1 | ✅ |
 | BLK-07 | Schéma (Mermaid) | 1 | ✅ |
-| BLK-08 | Scène 3D manipulable (three.js) | 2 | ⬜ |
-| BLK-09 | Simulations paramétrables (circuits, physique) | 2 | ⬜ |
-| BLK-10 | Mini-jeu généré par l'IA en bac à sable (iframe isolée) | 2 | ⬜ |
+| BLK-08 | Scène 3D manipulable (three.js) | 2 | ✅ |
+| BLK-09 | Simulations paramétrables (équations différentielles intégrées en RK4 : pendule, ressort, circuit RC…) | 2 | ✅ |
+| BLK-10 | Mini-jeu généré par l'IA en bac à sable (iframe isolée) | 2 | ✅ |
 
 ## DOC : documents et chat
 | ID | Fonctionnalité | Jalon | État |

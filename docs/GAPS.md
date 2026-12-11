@@ -7,3 +7,5 @@
 - **Qualité pédagogique des contenus générés** : non évaluée (dépend du point précédent).
 - **Glisser-déposer à la souris** (BLK-05) : seul le réordonnancement par flèches a été testé automatiquement.
 - **Génération longue** : la requête HTTP attend la fin de la génération (pas de file d'attente ni de progression en direct).
+- **Contenus 3D, simulations et mini-jeux générés par l'IA** (BLK-08 à 10) : seuls les exemples écrits à la main sont testés ; la capacité de l'IA à produire des scènes et jeux pertinents reste à vérifier.
+- **Rendu 3D sur mobile / GPU faible** : testé seulement avec le rendu logiciel de Chromium (SwiftShader).
