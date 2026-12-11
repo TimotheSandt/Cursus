@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String, Table, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -11,6 +11,14 @@ from app.db import Base
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+course_documents = Table(
+    "course_documents",
+    Base.metadata,
+    Column("course_id", ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True),
+    Column("document_id", ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True),
+)
 
 
 class Course(Base):
@@ -24,6 +32,7 @@ class Course(Base):
     provider: Mapped[str] = mapped_column(String(30))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
+    documents: Mapped[list["Document"]] = relationship(secondary=course_documents)
     modules: Mapped[list["Module"]] = relationship(
         back_populates="course",
         order_by="Module.position",
@@ -60,6 +69,10 @@ class Lesson(Base):
     blocks: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # Extraits de documents utilisés pour écrire la leçon :
+    # [{document_id, filename, page, excerpt}].
+    sources: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+
     # Progression (un seul utilisateur pour l'instant).
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     score_correct: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -75,3 +88,36 @@ class AppSetting(Base):
 
     key: Mapped[str] = mapped_column(String(100), primary_key=True)
     value: Mapped[str] = mapped_column(Text)
+
+
+class Document(Base):
+    """Document importé (PDF, DOCX, texte). On garde le texte découpé, pas le fichier."""
+
+    __tablename__ = "documents"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    filename: Mapped[str] = mapped_column(String(300))
+    kind: Mapped[str] = mapped_column(String(10))
+    size: Mapped[int] = mapped_column(Integer)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    chunks: Mapped[list["Chunk"]] = relationship(
+        back_populates="document",
+        order_by="Chunk.position",
+        cascade="all, delete-orphan",
+    )
+
+
+class Chunk(Base):
+    """Passage d'un document, unité de recherche et de citation."""
+
+    __tablename__ = "chunks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(Integer)
+    page: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    text: Mapped[str] = mapped_column(Text)
+
+    document: Mapped[Document] = relationship(back_populates="chunks")

@@ -34,6 +34,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               Mes cours
             </Link>
             <Link
+              href="/documents"
+              className="text-sm text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+            >
+              Documents
+            </Link>
+            <Link
               href="/settings"
               className="ml-auto text-sm text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
             >

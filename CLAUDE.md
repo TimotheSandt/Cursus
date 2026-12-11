@@ -38,6 +38,7 @@ cp .env.example .env                    # renseigner CLAUDE_CODE_OAUTH_TOKEN et/
 uv sync                                 # dépendances
 uv run alembic upgrade head             # tables
 uv run python -m scripts.seed_demo      # (option) cours de démo sans IA
+uv run uvicorn tests.e2e_app:app        # (option) API avec une IA scriptée, pour tester l'interface
 uv run uvicorn app.main:app --reload    # API sur :8000
 uv run pytest                           # tests
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests

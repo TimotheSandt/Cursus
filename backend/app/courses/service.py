@@ -9,7 +9,8 @@ from app.ai.base import Provider, generate
 from app.courses import prompts
 from app.courses.blocks import LessonContent
 from app.courses.plan import CoursePlan
-from app.models import AppSetting, Course, Lesson, Module
+from app.documents import service as documents
+from app.models import AppSetting, Course, Document, Lesson, Module
 
 PROVIDER_KEY = "ai_provider"
 
@@ -28,11 +29,20 @@ def set_provider_name(session: Session, name: str) -> None:
     session.commit()
 
 
-async def create_course(session: Session, provider: Provider, topic: str, level: str) -> Course:
+async def create_course(
+    session: Session,
+    provider: Provider,
+    topic: str,
+    level: str,
+    document_ids: list[int] | None = None,
+) -> Course:
+    docs = _documents(session, document_ids or [])
+    extracts = documents.format_passages(documents.overview(session, [d.id for d in docs]))
     plan = await generate(
-        provider, prompts.PLAN_SYSTEM, prompts.plan_prompt(topic, level), CoursePlan
+        provider, prompts.PLAN_SYSTEM, prompts.plan_prompt(topic, level, extracts), CoursePlan
     )
     course = Course(
+        documents=docs,
         topic=topic,
         level=level,
         title=plan.title,
@@ -54,6 +64,14 @@ async def create_course(session: Session, provider: Provider, topic: str, level:
     session.add(course)
     session.commit()
     return get_course(session, course.id) or course
+
+
+def _documents(session: Session, ids: list[int]) -> list[Document]:
+    found = list(session.scalars(select(Document).where(Document.id.in_(ids)))) if ids else []
+    missing = set(ids) - {d.id for d in found}
+    if missing:
+        raise LookupError(f"Documents introuvables : {sorted(missing)}")
+    return found
 
 
 def list_courses(session: Session) -> list[Course]:
@@ -83,6 +101,11 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
     course = module.course
     lessons = ordered_lessons(course)
     previous = [lesson_.title for lesson_ in lessons[: lessons.index(lesson)]]
+    passages = documents.search(
+        session,
+        [d.id for d in course.documents],
+        f"{lesson.title} {lesson.summary} {module.title} {' '.join(module.objectives)}",
+    )
     content = await generate(
         provider,
         prompts.LESSON_SYSTEM,
@@ -94,10 +117,12 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
             lesson.title,
             lesson.summary,
             previous,
+            documents.format_passages(passages),
         ),
         LessonContent,
     )
     lesson.blocks = [b.model_dump(mode="json") for b in content.blocks]
+    lesson.sources = [p.source() for p in passages] or None
     lesson.generated_at = datetime.now(UTC)
     # Le contenu change : l'ancien score ne correspond plus aux nouveaux exercices.
     lesson.completed_at = None

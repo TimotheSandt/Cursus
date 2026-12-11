@@ -16,7 +16,9 @@ Navigateur ──► frontend/ (Next.js 16, React 19, Tailwind)
 | `config.py` | Réglages lus depuis l'environnement |
 | `db.py` | Connexion PostgreSQL |
 | `ai/` (jalon 1) | Interface `Provider` + implémentations Claude, Gemini |
-| `courses/` (jalon 1) | Modèles, génération, progression |
+| `courses/` | Génération des cours et leçons, progression, réglages |
+| `documents/` | Import (PDF, DOCX, TXT, MD), découpage en passages, recherche BM25 |
+| `chat/` | Tuteur : réponse appuyée sur la leçon et les passages des documents |
 
 Règle de couches : routes → services → (db, ai). Les fournisseurs IA ne connaissent pas les routes ; les routes n'appellent pas un fournisseur directement.
 
@@ -34,3 +36,8 @@ Blocs du jalon 2 :
 | `app/` | Pages (App Router) |
 | `components/` | Composants, dont `blocks/` (un par type de bloc) |
 | `lib/` | Client API, types partagés |
+
+## Documents et tuteur (jalon 3)
+- À l'import, le texte est extrait (pypdf, python-docx) puis découpé en passages d'environ 1 200 caractères ; le fichier lui-même n'est pas conservé.
+- Recherche : BM25 en Python sur les passages des documents d'un cours. Choix assumé pour un seul utilisateur : aucun modèle à télécharger, aucune clé, marche avec Claude comme avec Gemini. Des embeddings (pgvector) pourront s'y ajouter (DOC-05).
+- Les passages retenus sont numérotés [S1], [S2]… dans la consigne ; l'IA cite ceux qu'elle utilise et le backend ne renvoie que des numéros existants.

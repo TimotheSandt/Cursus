@@ -8,4 +8,9 @@
 - **Génération longue** : la requête HTTP attend la fin de la génération (pas de file d'attente ni de progression en direct). Pendant ce temps la session SQL (une connexion du pool) reste prise, et les accès SQL synchrones des routes `async` bloquent la boucle d'événements. Tolérable pour un seul utilisateur ; à terme, libérer la session avant l'appel IA ou passer la partie SQL par `run_in_threadpool`.
 - **Contenus 3D, simulations et mini-jeux générés par l'IA** (BLK-08 à 10) : seuls les exemples écrits à la main sont testés ; la capacité de l'IA à produire des scènes et jeux pertinents reste à vérifier.
 - **Rendu 3D sur mobile / GPU faible** : testé seulement avec le rendu logiciel de Chromium (SwiftShader).
+- **Tuteur et cours tirés de documents avec une vraie IA** (DOC-03, DOC-04) : testés avec un fournisseur scripté seulement.
+- **Recherche par le sens** : la recherche est lexicale (BM25) ; une question formulée avec d'autres mots que le document peut manquer le bon passage. Embeddings prévus (DOC-05) ; le modèle local n'a pas pu être téléchargé dans l'environnement de dev.
+- **PDF scannés** : refusés avec un message clair, pas de reconnaissance de texte (DOC-06).
+- **Historique du tuteur** : non enregistré, perdu en quittant la leçon.
+- **Doublons** : importer deux fois le même fichier crée deux documents.
 - **Mini-jeux (BLK-10), limites du bac à sable** : la CSP bloque réseau, sous-cadres et formulaires, mais ne peut pas empêcher le cadre de naviguer lui-même vers une autre page (`window.location`), ce qui permettrait à un contenu malveillant d'afficher un site tiers dans le cadre. Un jeu peut aussi déclarer `correct: true` sans être joué. Acceptable pour un usage personnel avec du contenu généré pour soi ; à revoir (route dédiée avec CSP en en-tête) si l'app s'ouvre à d'autres.
