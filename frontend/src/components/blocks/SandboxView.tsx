@@ -8,9 +8,11 @@ import { Markdown } from "./Markdown";
  * Politique de sécurité injectée dans le document : aucun accès réseau, aucune ressource
  * externe. Combinée à sandbox="allow-scripts" (sans allow-same-origin), le code généré
  * ne peut lire ni l'application, ni ses cookies, ni l'API.
+ * Limite connue : une CSP ne peut pas empêcher le cadre de naviguer lui-même vers une autre
+ * page (window.location) ; voir docs/GAPS.md.
  */
 const CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'";
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'";
 
 /**
  * La CSP est toujours placée en tête d'un <head> que nous écrivons nous-mêmes, avant le
@@ -33,6 +35,11 @@ export function SandboxView({
   const frame = useRef<HTMLIFrameElement>(null);
   const [result, setResult] = useState<boolean | null>(null);
   const answered = useRef(false);
+  // Le dernier onAnswered, sans réinstaller l'écouteur à chaque rendu du parent.
+  const onAnsweredRef = useRef(onAnswered);
+  useEffect(() => {
+    onAnsweredRef.current = onAnswered;
+  }, [onAnswered]);
 
   useEffect(() => {
     if (!block.is_exercise) return;
@@ -43,11 +50,11 @@ export function SandboxView({
       if (answered.current) return;
       answered.current = true;
       setResult(data.correct);
-      onAnswered(data.correct);
+      onAnsweredRef.current(data.correct);
     };
     window.addEventListener("message", listener);
     return () => window.removeEventListener("message", listener);
-  }, [block.is_exercise, onAnswered]);
+  }, [block.is_exercise]);
 
   return (
     <figure className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">

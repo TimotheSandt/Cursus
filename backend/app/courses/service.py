@@ -124,6 +124,10 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
     lesson.blocks = [b.model_dump(mode="json") for b in content.blocks]
     lesson.sources = [p.source() for p in passages] or None
     lesson.generated_at = datetime.now(UTC)
+    # Le contenu change : l'ancien score ne correspond plus aux nouveaux exercices.
+    lesson.completed_at = None
+    lesson.score_correct = None
+    lesson.score_total = None
     session.commit()
     return lesson
 

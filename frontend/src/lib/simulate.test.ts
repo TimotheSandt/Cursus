@@ -65,3 +65,12 @@ describe("simulate", () => {
     );
   });
 });
+
+describe("simulate, valeur initiale illisible", () => {
+  it("renvoie une série vide et une erreur, sans planter", () => {
+    const result = simulate([{ name: "y", label: "y", initial: "(", derivative: "1" }], {}, 2);
+    expect(result.error).toMatch(/initiale/);
+    expect(result.t).toEqual([]);
+    expect(result.series.y).toEqual([]);
+  });
+});

@@ -2,7 +2,7 @@
 
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { DoubleSide, FrontSide, type Group, Vector3 } from "three";
 import type { SceneObject } from "@/lib/blocks";
 import { evalNumber } from "@/lib/expr";
@@ -47,17 +47,29 @@ function Geometry({ shape }: { shape: SceneObject["shape"] }) {
  */
 function Item({
   object,
+  values,
   valuesRef,
   timeRef,
   register,
 }: {
   object: SceneObject;
+  values: Record<string, number>;
   valuesRef: React.RefObject<Record<string, number>>;
   timeRef: React.RefObject<number>;
   register: (group: Group | null) => void;
 }) {
   const outer = useRef<Group>(null);
   const inner = useRef<Group>(null);
+  // Transformations initiales (t = 0) : pas d'objet à l'origine avant la première image.
+  const initial = useMemo(() => {
+    const scope = { ...values, t: 0 };
+    return {
+      position: vec(object.position, scope, 0),
+      rotation: vec(object.rotation, scope, 0),
+      scale: vec(object.scale, scope, 1),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seulement au montage : useFrame prend le relais
+  }, [object]);
 
   useFrame(() => {
     const scope = { ...valuesRef.current, t: timeRef.current };
@@ -81,8 +93,10 @@ function Item({
         outer.current = g;
         register(g);
       }}
+      position={initial.position}
+      rotation={initial.rotation}
     >
-      <group ref={inner}>
+      <group ref={inner} scale={initial.scale}>
         {object.shape === "arrow" ? (
           // Flèche de longueur 1 le long de +y : tige + pointe.
           <>
@@ -147,7 +161,8 @@ function Clock({ running, timeRef }: { running: boolean; timeRef: React.RefObjec
 export default function Scene3DCanvas({ objects, values, animate, playing, camera }: Props) {
   const timeRef = useRef(0);
   const valuesRef = useRef(values);
-  useEffect(() => {
+  // Avant la prochaine image (pas d'image de retard après un mouvement de curseur).
+  useLayoutEffect(() => {
     valuesRef.current = values;
   }, [values]);
 
@@ -165,6 +180,7 @@ export default function Scene3DCanvas({ objects, values, animate, playing, camer
           <Item
             key={i}
             object={o}
+            values={values}
             valuesRef={valuesRef}
             timeRef={timeRef}
             register={(g) => {

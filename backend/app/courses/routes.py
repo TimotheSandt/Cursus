@@ -1,5 +1,7 @@
 """Routes HTTP des cours, leçons et réglages."""
 
+import asyncio
+from collections import defaultdict
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -9,6 +11,7 @@ from app.ai.base import AIError, Provider
 from app.ai.registry import build_provider, list_providers
 from app.config import Settings, get_settings
 from app.courses import service
+from app.courses.blocks import exercise_count
 from app.courses.schemas import (
     CourseCreate,
     CourseOut,
@@ -156,13 +159,28 @@ def get_lesson(lesson_id: int, session: SessionDep) -> LessonOut:
     return _lesson_out(_get_lesson_or_404(session, lesson_id))
 
 
+_generation_locks: defaultdict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
 @router.post("/lessons/{lesson_id}/generate", response_model=LessonOut)
-async def generate_lesson(lesson_id: int, session: SessionDep, provider: ProviderDep) -> LessonOut:
+async def generate_lesson(
+    lesson_id: int, session: SessionDep, provider: ProviderDep, force: bool = False
+) -> LessonOut:
+    """Génère le contenu d'une leçon.
+
+    Une leçon déjà générée est renvoyée telle quelle, sauf avec `force=true`. Un verrou par
+    leçon évite deux générations simultanées (double clic, deux onglets) : la seconde requête
+    attend la première et renvoie son résultat.
+    """
     lesson = _get_lesson_or_404(session, lesson_id)
-    try:
-        await service.generate_lesson(session, provider, lesson)
-    except AIError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    async with _generation_locks[lesson_id]:
+        session.refresh(lesson)
+        if lesson.blocks is not None and not force:
+            return _lesson_out(lesson)
+        try:
+            await service.generate_lesson(session, provider, lesson)
+        except AIError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
     return _lesson_out(lesson)
 
 
@@ -173,6 +191,10 @@ def record_progress(lesson_id: int, body: ProgressIn, session: SessionDep) -> Le
     lesson = _get_lesson_or_404(session, lesson_id)
     if lesson.blocks is None:
         raise HTTPException(status_code=409, detail="La leçon n'a pas encore été générée")
+    if body.total > exercise_count(lesson.blocks):
+        raise HTTPException(
+            status_code=422, detail="total dépasse le nombre d'exercices de la leçon"
+        )
     service.record_progress(session, lesson, body.correct, body.total)
     return _lesson_out(lesson)
 

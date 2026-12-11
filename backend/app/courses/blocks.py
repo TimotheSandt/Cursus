@@ -5,7 +5,7 @@ par type. Les blocs sont des données : rien n'est exécuté côté serveur.
 """
 
 import re
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -290,6 +290,15 @@ INTERACTIVE_TYPES = {
     "sandbox",
 }
 EXERCISE_TYPES = {"quiz", "ordering", "numeric", "fill_blank"}
+
+
+def exercise_count(blocks: list[dict[str, Any]]) -> int:
+    """Nombre d'exercices notés dans des blocs stockés (JSON)."""
+    return sum(
+        1
+        for b in blocks
+        if b.get("type") in EXERCISE_TYPES or (b.get("type") == "sandbox" and b.get("is_exercise"))
+    )
 
 
 class LessonContent(BaseModel):

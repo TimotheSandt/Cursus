@@ -101,3 +101,34 @@ def test_settings_lists_providers_and_saves_choice(client: TestClient) -> None:
     assert client.put("/api/settings", json={"provider": "gemini"}).json()["provider"] == "gemini"
     assert client.get("/api/settings").json()["provider"] == "gemini"
     assert client.put("/api/settings", json={"provider": "autre"}).status_code == 422
+
+
+def test_generate_returns_existing_lesson_unless_forced(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _create(client, fake_provider)
+    lesson_id = course["modules"][0]["lessons"][0]["id"]
+    fake_provider.responses.append(LESSON)
+    client.post(f"/api/lessons/{lesson_id}/generate")
+    client.post(f"/api/lessons/{lesson_id}/progress", json={"correct": 1, "total": 1})
+    calls = len(fake_provider.prompts)
+
+    again = client.post(f"/api/lessons/{lesson_id}/generate").json()
+    assert len(fake_provider.prompts) == calls  # pas de nouvel appel à l'IA
+    assert again["completed"] is True
+
+    fake_provider.responses.append(LESSON)
+    forced = client.post(f"/api/lessons/{lesson_id}/generate?force=true").json()
+    assert len(fake_provider.prompts) == calls + 1
+    assert forced["completed"] is False and forced["score_correct"] is None
+
+
+def test_progress_total_cannot_exceed_exercise_count(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _create(client, fake_provider)
+    lesson_id = course["modules"][0]["lessons"][0]["id"]
+    fake_provider.responses.append(LESSON)
+    client.post(f"/api/lessons/{lesson_id}/generate")
+    response = client.post(f"/api/lessons/{lesson_id}/progress", json={"correct": 5, "total": 5})
+    assert response.status_code == 422

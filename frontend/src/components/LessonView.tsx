@@ -37,7 +37,7 @@ export function LessonView() {
     setRegenError(null);
     setGenerating(true);
     try {
-      setData(await api.generateLesson(lesson.id));
+      setData(await api.generateLesson(lesson.id, true));
       setAttempt((a) => a + 1);
     } catch (e) {
       setRegenError(e instanceof Error ? e.message : String(e));

@@ -32,8 +32,13 @@ export function simulate(
   }
   names.forEach((n, i) => series[n].push(state[i]));
 
+  // Un seul objet de portée, mis à jour à chaque évaluation (évite des milliers d'allocations).
+  const scope: Record<string, number> = { ...params };
   const derivative = (s: number[], time: number) => {
-    const scope = { ...params, t: time, ...Object.fromEntries(names.map((n, i) => [n, s[i]])) };
+    scope.t = time;
+    names.forEach((n, i) => {
+      scope[n] = s[i];
+    });
     return variables.map((v) => evalNumber(v.derivative, scope));
   };
   const add = (s: number[], k: number[], h: number) => s.map((x, i) => x + h * k[i]);
