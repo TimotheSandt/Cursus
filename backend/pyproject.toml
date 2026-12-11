@@ -5,7 +5,10 @@ description = "API de Cursus"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.20.1",
+    "claude-agent-sdk>=0.2.191",
     "fastapi>=0.167.0",
+    "google-genai>=3.9.0",
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
     "sqlalchemy>=2",
@@ -21,6 +24,7 @@ dev = [
 ]
 
 [tool.ruff]
+extend-exclude = ["migrations/versions"]
 line-length = 100
 
 [tool.ruff.lint]

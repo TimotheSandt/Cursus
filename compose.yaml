@@ -16,6 +16,9 @@ services:
 
   backend:
     build: ./backend
+    env_file:
+      - path: ./backend/.env
+        required: false
     environment:
       DATABASE_URL: postgresql+psycopg://cursus:cursus@db:5432/cursus
     ports:
