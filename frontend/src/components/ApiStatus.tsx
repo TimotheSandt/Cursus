@@ -9,7 +9,11 @@ export function ApiStatus() {
   const [state, setState] = useState<State>({ kind: "loading" });
 
   useEffect(() => {
-    fetchHealth().then((health) => setState({ kind: "done", health }));
+    const controller = new AbortController();
+    fetchHealth({ signal: controller.signal }).then((health) => {
+      if (!controller.signal.aborted) setState({ kind: "done", health });
+    });
+    return () => controller.abort();
   }, []);
 
   if (state.kind === "loading") return <p className="text-zinc-500">Vérification de l&apos;API…</p>;

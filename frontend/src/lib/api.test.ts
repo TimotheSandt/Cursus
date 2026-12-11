@@ -3,20 +3,31 @@ import { fetchHealth } from "./api";
 
 describe("fetchHealth", () => {
   it("renvoie l'état de l'API", async () => {
-    const fake = (async () =>
+    const fetchImpl = (async () =>
       new Response(JSON.stringify({ status: "ok", database: true }))) as typeof fetch;
-    expect(await fetchHealth("http://api", fake)).toEqual({ status: "ok", database: true });
+    expect(await fetchHealth({ baseUrl: "http://api", fetchImpl })).toEqual({
+      status: "ok",
+      database: true,
+    });
   });
 
   it("renvoie null si l'API est injoignable", async () => {
-    const fake = (async () => {
+    const fetchImpl = (async () => {
       throw new Error("down");
     }) as typeof fetch;
-    expect(await fetchHealth("http://api", fake)).toBeNull();
+    expect(await fetchHealth({ baseUrl: "http://api", fetchImpl })).toBeNull();
   });
 
   it("renvoie null sur une erreur HTTP", async () => {
-    const fake = (async () => new Response("", { status: 500 })) as typeof fetch;
-    expect(await fetchHealth("http://api", fake)).toBeNull();
+    const fetchImpl = (async () => new Response("", { status: 500 })) as typeof fetch;
+    expect(await fetchHealth({ baseUrl: "http://api", fetchImpl })).toBeNull();
+  });
+
+  it("abandonne après le délai si l'API ne répond pas", async () => {
+    const fetchImpl = ((_url: string, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      })) as typeof fetch;
+    expect(await fetchHealth({ baseUrl: "http://api", fetchImpl, timeoutMs: 20 })).toBeNull();
   });
 });
