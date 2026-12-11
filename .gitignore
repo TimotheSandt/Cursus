@@ -8,3 +8,7 @@ __pycache__/
 .pytest_cache/
 node_modules/
 .next/
+# Fichiers générés par deploy/install.sh (secrets, configuration propre au serveur)
+deploy/nginx/cursus.conf
+deploy/nginx/cloudflare-ips.inc
+deploy/nginx/htpasswd

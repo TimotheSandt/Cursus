@@ -18,4 +18,4 @@ Timothe, en usage personnel, sur son ordinateur. Pas de comptes multiples au dé
 - Choix du fournisseur dans les réglages.
 
 ## Hors périmètre pour l'instant
-Comptes multi-utilisateurs, déploiement OVH, GPU à la demande, application mobile, marketplace, vidéo/audio générés.
+Comptes multi-utilisateurs, GPU à la demande, application mobile, marketplace, vidéo/audio générés.

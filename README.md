@@ -10,4 +10,6 @@ cd frontend && npm ci && npm run dev                              # http://local
 ```
 Ou tout en conteneurs : `docker compose up --build`.
 
+Mise en ligne sur un serveur (nginx + Cloudflare) : `./deploy/install.sh`, voir [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md).
+
 Documentation : [docs/](docs/) · Règles de contribution : [CLAUDE.md](CLAUDE.md)

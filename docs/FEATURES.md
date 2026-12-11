@@ -51,3 +51,11 @@
 | DOC-04 | Chatbot contextuel avec sources citées | 3 | ✅ |
 | DOC-05 | Recherche par le sens (embeddings / pgvector) | plus tard | ⬜ |
 | DOC-06 | PDF scannés (reconnaissance de texte) | plus tard | ⬜ |
+
+## DEP : déploiement
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| DEP-01 | nginx en reverse proxy HTTPS (certificat d'origine Cloudflare), seul service exposé | 4 | ✅ |
+| DEP-02 | Script d'installation interactif : domaine remplacé dans les fichiers, chemins des certificats vérifiés, secrets générés | 4 | ✅ |
+| DEP-03 | Accès protégé par identifiant / mot de passe | 4 | ✅ |
+| DEP-04 | Vraie IP des visiteurs derrière Cloudflare | 4 | ✅ |

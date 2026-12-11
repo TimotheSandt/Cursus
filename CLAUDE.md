@@ -47,6 +47,10 @@ cd frontend
 npm ci
 npm run dev                             # web sur :3000
 npm test && npm run lint && npm run typecheck && npm run format:check && npm run build
+
+# Déploiement (serveur) : voir docs/DEPLOIEMENT.md
+shellcheck deploy/install.sh
+./deploy/install.sh --non-interactive --no-start   # avec les variables CURSUS_DOMAIN, SSL_*…
 ```
 
 ## Pièges
@@ -54,4 +58,6 @@ npm test && npm run lint && npm run typecheck && npm run format:check && npm run
 - Lint React : pas de `setState` synchrone dans un `useEffect` ; utiliser `lib/useResource.ts`.
 - Pas de `Math.random()` dans un rendu (prérendu Next) : `shuffleDeterministic`.
 - Secrets IA (`CLAUDE_CODE_OAUTH_TOKEN`, `GEMINI_API_KEY`) dans `backend/.env`, jamais commités. Le token d'abonnement Claude n'est autorisé que pour l'usage personnel de Timothe : si l'app sert à d'autres, passer à une clé API.
+- `deploy/install.sh` réécrit `backend/.env` (clés IA, fournisseur) : ne pas le lancer dans un clone de développement.
+- Ne pas modifier `deploy/nginx/cursus.conf` (généré) : modifier `cursus.conf.template`. Pas de `listen [::]` : nginx ne démarre pas sur un noyau sans IPv6.
 - Next.js 16 : API différentes de l'habitude, voir `frontend/AGENTS.md`.
