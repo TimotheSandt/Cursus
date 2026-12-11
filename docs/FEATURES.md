@@ -45,7 +45,9 @@
 ## DOC : documents et chat
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
-| DOC-01 | Import PDF / DOCX | 3 | ⬜ |
-| DOC-02 | Indexation pgvector | 3 | ⬜ |
-| DOC-03 | Cours générés depuis ses documents | 3 | ⬜ |
-| DOC-04 | Chatbot contextuel avec sources citées | 3 | ⬜ |
+| DOC-01 | Import PDF / DOCX / TXT / MD | 3 | ✅ |
+| DOC-02 | Découpage en passages + recherche plein texte (BM25) | 3 | ✅ |
+| DOC-03 | Cours générés depuis ses documents | 3 | ✅ |
+| DOC-04 | Chatbot contextuel avec sources citées | 3 | ✅ |
+| DOC-05 | Recherche par le sens (embeddings / pgvector) | plus tard | ⬜ |
+| DOC-06 | PDF scannés (reconnaissance de texte) | plus tard | ⬜ |
