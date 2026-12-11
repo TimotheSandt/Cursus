@@ -3,7 +3,8 @@ LM Studio…) et Ollama (API native, sortie structurée par schéma JSON).
 
 Une adresse saisie par un utilisateur pourrait viser le réseau interne du serveur (base de
 données, services de l'hébergeur) : avec `public_only`, l'adresse doit être en https et ne
-résoudre que vers des IP publiques, et les redirections ne sont pas suivies.
+résoudre que vers des IP publiques ; la connexion se fait à l'IP vérifiée, les redirections ne
+sont pas suivies et le corps des réponses d'erreur n'est pas renvoyé à l'utilisateur.
 """
 
 import asyncio
@@ -36,17 +37,29 @@ def check_url_format(url: str, *, public_only: bool) -> str:
     return url
 
 
-async def ensure_public(url: str) -> None:
-    """Refuse une adresse qui résout vers une IP privée, locale ou réservée."""
+def _is_public(raw: str) -> bool:
+    try:
+        address = ipaddress.ip_address(raw.split("%")[0])  # « %eth0 » : zone d'une IPv6 locale
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    return address.is_global
+
+
+async def resolve_public(url: str) -> str:
+    """IP publique à laquelle se connecter pour cette adresse ; AIError si le nom résout vers
+    une IP privée, locale ou réservée. La connexion se fait ensuite à CETTE IP, pour qu'un nom
+    ne puisse pas changer d'IP entre la vérification et l'appel (« DNS rebinding »)."""
     host = urlsplit(url).hostname or ""
     try:
         infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError as exc:
         raise AIError(f"Adresse introuvable : {host}") from exc
-    for info in infos:
-        address = ipaddress.ip_address(info[4][0])
-        if not address.is_global:
-            raise AIError(f"Adresse refusée : {host} pointe vers un réseau privé ou local.")
+    addresses = [str(info[4][0]) for info in infos]
+    if not addresses or not all(_is_public(a) for a in addresses):
+        raise AIError(f"Adresse refusée : {host} pointe vers un réseau privé ou local.")
+    return addresses[0].split("%")[0]
 
 
 def _detail(response: httpx2.Response) -> str:
@@ -75,6 +88,7 @@ class _HttpProvider:
     name = "http"
     # Remplaçable dans les tests (httpx2.MockTransport).
     transport: httpx2.AsyncBaseTransport | None = None
+    timeout: httpx2.Timeout = _TIMEOUT
 
     def __init__(
         self, label: str, base_url: str, model: str, token: str | None, *, public_only: bool
@@ -89,21 +103,35 @@ class _HttpProvider:
         self._headers = {"Authorization": f"Bearer {token}"} if token else {}
 
     async def _post(self, path: str, payload: dict[str, Any]) -> httpx2.Response:
+        url = httpx2.URL(self._base + path)
+        headers = dict(self._headers)
+        extensions: dict[str, Any] = {}
         if self._public_only:
-            await ensure_public(self._base)
+            ip = await resolve_public(self._base)
+            # Connexion à l'IP vérifiée ; Host et SNI (certificat) gardent le nom d'origine.
+            headers["Host"] = url.netloc.decode("ascii")
+            extensions["sni_hostname"] = url.host
+            url = url.copy_with(host=ip)
         try:
             async with httpx2.AsyncClient(
-                timeout=_TIMEOUT, follow_redirects=False, transport=self.transport
+                timeout=self.timeout, follow_redirects=False, transport=self.transport
             ) as client:
-                return await client.post(self._base + path, json=payload, headers=self._headers)
+                request = client.build_request(
+                    "POST", url, json=payload, headers=headers, extensions=extensions
+                )
+                return await client.send(request)
         except httpx2.HTTPError as exc:
-            raise AIError(f"{self._label} : échec de l'appel ({exc})") from exc
+            reason = type(exc).__name__ if self._public_only else str(exc) or type(exc).__name__
+            raise AIError(f"{self._label} : échec de l'appel ({reason})") from exc
 
     def _fail(self, response: httpx2.Response) -> AIError:
         if response.status_code in (401, 403):
             return AIError(f"{self._label} : clé refusée ({response.status_code})")
         if response.is_redirect:
             return AIError(f"{self._label} : l'adresse redirige ailleurs, indique l'adresse finale")
+        if self._public_only:
+            # Adresse saisie par un utilisateur : rien du corps de la réponse ne lui revient.
+            return AIError(f"{self._label} : erreur {response.status_code}")
         return AIError(f"{self._label} : erreur {response.status_code} ({_detail(response)})")
 
 

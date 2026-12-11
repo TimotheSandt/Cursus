@@ -8,6 +8,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.ai import routes as ai_routes
 from app.ai.base import AIError
 from app.ai.routes import get_provider
 from app.auth import security
@@ -108,9 +109,13 @@ def fake_provider() -> FakeProvider:
 def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """scrypt allégé pendant les tests (le vrai coût est volontairement lent)."""
     monkeypatch.setattr(security, "_N", 2**10)
+    # Pas d'attente entre deux tests de connexion (sauf test dédié).
+    monkeypatch.setattr(ai_routes, "TEST_INTERVAL", 0.0)
     login_attempts._failures.clear()
+    ai_routes._last_test.clear()
     yield
     login_attempts._failures.clear()
+    ai_routes._last_test.clear()
 
 
 @pytest.fixture

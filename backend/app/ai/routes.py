@@ -1,6 +1,8 @@
 """Réglages d'IA de chaque compte : connexions aux fournisseurs (secrets chiffrés), choix du
 fournisseur utilisé, test de connexion ; et fournisseur des requêtes d'IA."""
 
+import asyncio
+import time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -59,8 +61,9 @@ def _connections(session: Session, settings: Settings, user: User) -> dict[str, 
 
 def _active(stored: UserSettings, connections: dict[str, Connection], is_admin: bool) -> str | None:
     """Fournisseur choisi, ou à défaut la première connexion complète."""
-    if stored.provider in connections:
-        return stored.provider
+    chosen = connections.get(stored.provider or "")
+    if chosen is not None and chosen.is_complete(is_admin):
+        return chosen.kind
     for name, conn in connections.items():
         if conn.is_complete(is_admin):
             return name
@@ -221,6 +224,12 @@ def delete_connection(
     return _out(session, settings, user)
 
 
+# Tests de connexion : un toutes les quelques secondes par compte, et réponse attendue vite
+# (le test sert à vérifier clé et adresse, pas à attendre un modèle lent).
+TEST_INTERVAL = 5.0
+TEST_TIMEOUT = 60.0
+_last_test: dict[int, float] = {}
+
 _TEST_SCHEMA = {
     "type": "object",
     "properties": {"reponse": {"type": "string"}},
@@ -238,13 +247,24 @@ async def test_connection(
     conn = _connections(session, settings, user).get(name)
     if conn is None:
         raise HTTPException(status_code=404, detail="Connexion introuvable")
+    now = time.monotonic()
+    if now - _last_test.get(user.id, -TEST_INTERVAL) < TEST_INTERVAL:
+        raise HTTPException(
+            status_code=429, detail="Patiente quelques secondes avant un autre test."
+        )
+    _last_test[user.id] = now
     try:
         provider = build_provider(conn, user.is_admin)
-        data = await provider.complete_json(
-            "Tu réponds en JSON.", 'Réponds {"reponse": "ok"}.', _TEST_SCHEMA
+        data = await asyncio.wait_for(
+            provider.complete_json(
+                "Tu réponds en JSON.", 'Réponds {"reponse": "ok"}.', _TEST_SCHEMA
+            ),
+            TEST_TIMEOUT,
         )
     except AIError as exc:
         return TestOut(ok=False, message=str(exc))
+    except TimeoutError:
+        return TestOut(ok=False, message=f"Pas de réponse en {TEST_TIMEOUT:.0f} s.")
     if not isinstance(data, dict) or "reponse" not in data:
         return TestOut(ok=False, message="Réponse reçue, mais pas au format JSON demandé.")
     return TestOut(ok=True, message=f"Connexion réussie avec {conn.model}.")

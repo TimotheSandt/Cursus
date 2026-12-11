@@ -46,8 +46,12 @@ def upgrade() -> None:
                 f"FROM user_settings WHERE {column} IS NOT NULL"
             ).bindparams(kind=kind, model=model)
         )
-    # « claude » désignait l'abonnement du serveur (.env), qui n'existe plus.
-    op.execute("UPDATE user_settings SET provider = NULL WHERE provider = 'claude'")
+    # Choix sans connexion correspondante (« claude » = abonnement du serveur, ou clé Gemini
+    # du serveur) : remis à zéro, la première connexion complète sera utilisée.
+    op.execute(
+        "UPDATE user_settings SET provider = NULL WHERE NOT EXISTS (SELECT 1 FROM ai_connections c "
+        "WHERE c.user_id = user_settings.user_id AND c.kind = user_settings.provider)"
+    )
     op.drop_column('user_settings', 'gemini_api_key')
     op.drop_column('user_settings', 'anthropic_api_key')
     # ### end Alembic commands ###

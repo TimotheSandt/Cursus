@@ -1,5 +1,6 @@
 import asyncio
 import json
+import socket
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -8,9 +9,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.ai import routes as ai_routes
 from app.ai.base import AIError
 from app.ai.claude import ClaudeProvider
-from app.ai.http import OllamaProvider, OpenAICompatibleProvider, _HttpProvider
+from app.ai.http import OllamaProvider, OpenAICompatibleProvider, _HttpProvider, resolve_public
 from app.ai.registry import Connection, build_provider
 from app.auth import crypto
 from app.config import Settings
@@ -191,6 +193,92 @@ def test_connection_test_reports_success_and_failure(
     failed = client.post(f"{url}/test").json()
     assert failed["ok"] is False and "clé refusée" in failed["message"]
     assert client.post("/api/settings/connections/mistral/test").status_code == 404
+
+
+def _fake_dns(monkeypatch: pytest.MonkeyPatch, table: dict[str, list[str]]) -> None:
+    def getaddrinfo(host: str, *args: Any, **kwargs: Any) -> list[Any]:
+        return [
+            (socket.AF_INET6 if ":" in ip else socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 0))
+            for ip in table[host]
+        ]
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+
+@pytest.mark.parametrize(
+    "addresses",
+    [
+        ["10.0.0.5"],
+        ["::1"],
+        ["::ffff:127.0.0.1"],
+        ["fe80::1%eth0"],
+        ["93.184.216.34", "192.168.1.2"],
+    ],
+)
+def test_private_resolutions_are_refused(
+    monkeypatch: pytest.MonkeyPatch, addresses: list[str]
+) -> None:
+    _fake_dns(monkeypatch, {"piege.example": addresses})
+    with pytest.raises(AIError, match="privé"):
+        asyncio.run(resolve_public("https://piege.example/v1"))
+
+
+def test_user_requests_go_to_the_checked_ip(
+    monkeypatch: pytest.MonkeyPatch, http_calls: list[httpx2.Request]
+) -> None:
+    """La connexion se fait à l'IP vérifiée (pas de seconde résolution), avec le nom d'origine
+    pour Host et pour le certificat (SNI)."""
+    _fake_dns(monkeypatch, {"llm.example": ["93.184.216.34"]})
+    provider = OpenAICompatibleProvider(
+        "Test", "https://llm.example:8443/v1", "m", None, public_only=True
+    )
+    asyncio.run(provider.complete_json("sys", "q", SCHEMA))
+    request = http_calls[0]
+    assert request.url.host == "93.184.216.34" and request.url.port == 8443
+    assert request.headers["host"] == "llm.example:8443"
+    assert request.extensions["sni_hostname"] == "llm.example"
+
+
+def test_user_errors_hide_response_bodies(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_dns(monkeypatch, {"llm.example": ["93.184.216.34"]})
+    responses = iter(
+        [
+            httpx2.Response(500, text="secret interne"),
+            httpx2.Response(302, headers={"location": "http://127.0.0.1/"}),
+        ]
+    )
+    _HttpProvider.transport = httpx2.MockTransport(lambda request: next(responses))
+    try:
+        provider = OllamaProvider("https://llm.example", "m", None, public_only=True)
+        with pytest.raises(AIError) as error:
+            asyncio.run(provider.complete_json("sys", "q", SCHEMA))
+        assert str(error.value) == "Ollama : erreur 500"
+        with pytest.raises(AIError, match="redirige"):
+            asyncio.run(provider.complete_json("sys", "q", SCHEMA))
+    finally:
+        _HttpProvider.transport = None
+
+
+def test_incomplete_choice_falls_back_to_a_complete_connection(
+    client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    client.put("/api/settings/connections/anthropic", json={"model": "m", "secret": "k1"})
+    client.put("/api/settings/connections/gemini", json={"model": "g", "secret": "k2"})
+    client.put("/api/settings", json={"provider": "gemini"})
+    with session_factory() as s:  # secret devenu illisible (SECRET_KEY changée, par exemple)
+        s.query(AIConnection).filter_by(kind="gemini").one().secret = "illisible"
+        s.commit()
+    assert client.get("/api/settings").json()["provider"] == "anthropic"
+
+
+def test_connection_tests_are_rate_limited(
+    client: TestClient, http_calls: list[httpx2.Request], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ai_routes, "TEST_INTERVAL", 60.0)
+    url = "/api/settings/connections/openai"
+    client.put(url, json={"model": "gpt-6.2-sol", "secret": "sk-bonne"})
+    assert client.post(f"{url}/test").json()["ok"] is True
+    assert client.post(f"{url}/test").status_code == 429
 
 
 def test_openai_compatible_falls_back_to_json_mode(http_calls: list[httpx2.Request]) -> None:
