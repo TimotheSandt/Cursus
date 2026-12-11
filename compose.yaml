@@ -6,7 +6,9 @@ services:
       POSTGRES_PASSWORD: cursus
       POSTGRES_DB: cursus
     ports:
-      - "5432:5432"
+      # Port de l'hôte configurable (DB_PORT) : 5433 par défaut pour ne pas entrer en
+      # conflit avec un PostgreSQL déjà installé. Accessible depuis la machine seulement.
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
@@ -21,8 +23,9 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql+psycopg://cursus:cursus@db:5432/cursus
+      CORS_ORIGINS: '["http://localhost:${FRONTEND_PORT:-3000}"]'
     ports:
-      - "8000:8000"
+      - "${BACKEND_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy
@@ -32,9 +35,9 @@ services:
       context: ./frontend
       args:
         # Inlinée dans le bundle au build (variable NEXT_PUBLIC_*).
-        NEXT_PUBLIC_API_URL: http://localhost:8000
+        NEXT_PUBLIC_API_URL: http://localhost:${BACKEND_PORT:-8000}
     ports:
-      - "3000:3000"
+      - "${FRONTEND_PORT:-3000}:3000"
     depends_on:
       - backend
 

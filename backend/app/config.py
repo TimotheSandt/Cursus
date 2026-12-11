@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    database_url: str = "postgresql+psycopg://cursus:cursus@localhost:5432/cursus"
+    database_url: str = "postgresql+psycopg://cursus:cursus@localhost:5433/cursus"
     cors_origins: list[str] = ["http://localhost:3000"]
 
     # Comptes. SECRET_KEY chiffre les clés d'IA des utilisateurs (clé Fernet : 32 octets en

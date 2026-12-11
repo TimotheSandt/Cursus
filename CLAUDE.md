@@ -31,7 +31,7 @@ Build sans avertissement, tests ajoutés et verts, lint + typage OK, docs et `ST
 
 ## Commandes (vérifiées le 2026-12-11)
 ```bash
-docker compose up -d db                 # PostgreSQL 16 + pgvector sur :5432
+docker compose up -d db                 # PostgreSQL 16 + pgvector sur :5433 (DB_PORT)
 
 cd backend
 cp .env.example .env                    # renseigner CLAUDE_CODE_OAUTH_TOKEN et/ou GEMINI_API_KEY
