@@ -95,7 +95,8 @@ export const api = {
   getCourse: (id: number) => request<Course>(`/api/courses/${id}`),
   deleteCourse: (id: number) => request<void>(`/api/courses/${id}`, { method: "DELETE" }),
   getLesson: (id: number) => request<Lesson>(`/api/lessons/${id}`),
-  generateLesson: (id: number) => request<Lesson>(`/api/lessons/${id}/generate`, { method: "POST" }),
+  generateLesson: (id: number, force = false) =>
+    request<Lesson>(`/api/lessons/${id}/generate${force ? "?force=true" : ""}`, { method: "POST" }),
   recordProgress: (id: number, correct: number, total: number) =>
     request<Lesson>(`/api/lessons/${id}/progress`, {
       method: "POST",
