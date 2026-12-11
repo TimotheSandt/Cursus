@@ -56,7 +56,7 @@ CLOUDFLARE_ONLY=oui CURSUS_USER=timothe CURSUS_PASSWORD='…' CLAUDE_CODE_OAUTH_
 ./deploy/install.sh --non-interactive
 ```
 
-`--no-start` écrit seulement la configuration.
+`--no-start` écrit seulement la configuration. `HTTP_PORT` et `HTTPS_PORT` changent les ports du serveur (80 et 443 par défaut).
 
 ## Mettre à jour
 

@@ -8,6 +8,7 @@
 #       (réponses lues dans les variables d'environnement : CURSUS_DOMAIN, SSL_CERT_PATH,
 #        SSL_KEY_PATH, CLOUDFLARE_ONLY (oui/non), CURSUS_USER, CURSUS_PASSWORD,
 #        DEFAULT_AI_PROVIDER, CLAUDE_CODE_OAUTH_TOKEN, GEMINI_API_KEY)
+#       HTTP_PORT / HTTPS_PORT (80 / 443 par défaut) : ports du serveur, sans question.
 #
 # Relancer le script est sans risque : les réponses précédentes sont proposées par défaut et
 # le mot de passe de la base est conservé.
@@ -157,6 +158,12 @@ echo
 say "Écriture de la configuration"
 umask 077
 
+HTTP_PORT="${HTTP_PORT:-$(get_kv "$DEPLOY_ENV" HTTP_PORT)}"
+HTTPS_PORT="${HTTPS_PORT:-$(get_kv "$DEPLOY_ENV" HTTPS_PORT)}"
+HTTP_PORT="${HTTP_PORT:-80}"
+HTTPS_PORT="${HTTPS_PORT:-443}"
+[[ "$HTTP_PORT$HTTPS_PORT" =~ ^[0-9]+$ ]] || fail "HTTP_PORT et HTTPS_PORT doivent être des nombres."
+
 POSTGRES_PASSWORD="$(get_kv "$DEPLOY_ENV" POSTGRES_PASSWORD)"
 # Généré une seule fois : la base est initialisée avec ce mot de passe.
 POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(openssl rand -hex 24)}"
@@ -168,6 +175,8 @@ SSL_CERT_PATH='$SSL_CERT_PATH'
 SSL_KEY_PATH='$SSL_KEY_PATH'
 POSTGRES_PASSWORD=$POSTGRES_PASSWORD
 CLOUDFLARE_ONLY=$CLOUDFLARE_ONLY
+HTTP_PORT=$HTTP_PORT
+HTTPS_PORT=$HTTPS_PORT
 ENV
 echo "  deploy/.env"
 
@@ -246,7 +255,7 @@ local_request() {
   local auth=()
   if [ -n "$CURSUS_PASSWORD" ]; then auth=(-u "$CURSUS_USER:$CURSUS_PASSWORD"); fi
   curl -sk --noproxy '*' --max-time 10 -o /dev/null -w '%{http_code}' "${auth[@]}" \
-    --resolve "$CURSUS_DOMAIN:443:127.0.0.1" "https://$CURSUS_DOMAIN/api/health" || true
+    --resolve "$CURSUS_DOMAIN:$HTTPS_PORT:127.0.0.1" "https://$CURSUS_DOMAIN:$HTTPS_PORT/api/health" || true
 }
 for _ in $(seq 1 60); do
   # L'API (et sa base) répond-elle ? Vérifié depuis son conteneur, sans passer par nginx.
@@ -259,7 +268,7 @@ for _ in $(seq 1 60); do
       # (35, 58…) ou délai dépassé (28) signalent un nginx en panne, pas un blocage.
       STATUS=0
       curl -sk --http1.1 --noproxy '*' --max-time 10 -o /dev/null \
-        --resolve "$CURSUS_DOMAIN:443:127.0.0.1" "https://$CURSUS_DOMAIN/api/health" || STATUS=$?
+        --resolve "$CURSUS_DOMAIN:$HTTPS_PORT:127.0.0.1" "https://$CURSUS_DOMAIN:$HTTPS_PORT/api/health" || STATUS=$?
       if [ "$STATUS" = 52 ]; then
         echo "Accès direct au serveur bloqué : seul Cloudflare peut joindre le site."
         done_msg

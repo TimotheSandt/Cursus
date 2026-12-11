@@ -45,8 +45,9 @@ services:
     image: nginx:1.29-alpine
     restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443"
+      # Ports du serveur (80 et 443 par défaut ; HTTP_PORT / HTTPS_PORT pour les changer).
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
     volumes:
       - ./deploy/nginx/cursus.conf:/etc/nginx/conf.d/default.conf:ro
       - ./deploy/nginx/cloudflare-ips.inc:/etc/nginx/conf.d/cloudflare-ips.inc:ro

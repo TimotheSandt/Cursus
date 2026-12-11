@@ -77,14 +77,17 @@ jobs:
           CURSUS_USER: ci
           CURSUS_PASSWORD: ci-password
           CLOUDFLARE_ONLY: non
+          # Ports non standards : 80/443 peuvent déjà être pris sur l'exécuteur GitHub.
+          HTTP_PORT: "8080"
+          HTTPS_PORT: "8443"
         run: ./deploy/install.sh --non-interactive
       - name: Vérifications HTTP
         run: |
-          R=(--resolve cursus.test:443:127.0.0.1 --resolve cursus.test:80:127.0.0.1)
-          test "$(curl -s -o /dev/null -w '%{http_code}' "${R[@]}" http://cursus.test/)" = 301
-          test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" https://cursus.test/)" = 401
-          curl -skf "${R[@]}" -u ci:ci-password https://cursus.test/api/health | grep -q '"database":true'
-          curl -skf "${R[@]}" -u ci:ci-password https://cursus.test/ | grep -q Cursus
+          R=(--resolve cursus.test:8443:127.0.0.1 --resolve cursus.test:8080:127.0.0.1)
+          test "$(curl -s -o /dev/null -w '%{http_code}' "${R[@]}" http://cursus.test:8080/)" = 301
+          test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" https://cursus.test:8443/)" = 401
+          curl -skf "${R[@]}" -u ci:ci-password https://cursus.test:8443/api/health | grep -q '"database":true'
+          curl -skf "${R[@]}" -u ci:ci-password https://cursus.test:8443/ | grep -q Cursus
           # Rien d'autre que nginx n'est exposé.
           if curl -s --max-time 3 http://127.0.0.1:8000/api/health; then exit 1; fi
           if curl -s --max-time 3 http://127.0.0.1:3000/; then exit 1; fi
@@ -98,8 +101,8 @@ jobs:
           # Depuis une IP hors Cloudflare : nginx ferme la connexion après TLS (curl : code 52,
           # « réponse vide ») ; un nginx arrêté donnerait 7, un TLS cassé 35.
           STATUS=0
-          curl -sk --http1.1 -o /dev/null --resolve cursus.test:443:127.0.0.1 \
-            -u ci:ci-password https://cursus.test/api/health || STATUS=$?
+          curl -sk --http1.1 -o /dev/null --resolve cursus.test:8443:127.0.0.1 \
+            -u ci:ci-password https://cursus.test:8443/api/health || STATUS=$?
           test "$STATUS" = 52
       - name: Journaux en cas d'échec
         if: failure()
