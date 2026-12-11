@@ -10,8 +10,17 @@ describe("buildSandboxDocument", () => {
     expect(doc).toContain("<body><p>salut</p></body>");
   });
 
-  it("injecte la CSP au début d'un <head> existant", () => {
-    const doc = buildSandboxDocument('<html><head lang="fr"><title>x</title></head><body></body></html>');
-    expect(doc.indexOf("Content-Security-Policy")).toBeLessThan(doc.indexOf("<title>"));
+  it.each([
+    ["un document complet", '<html><head lang="fr"><title>x</title></head><body></body></html>'],
+    ["une balise <header>", "<header>Titre</header><script>fetch('/x')</script>"],
+    ["un <head> dans un commentaire", "<!-- <head> --><script>fetch('/x')</script>"],
+    ["un script avant le <head>", "<script>fetch('/x')</script><html><head></head></html>"],
+  ])("place la CSP avant tout contenu généré (%s)", (_, html) => {
+    const doc = buildSandboxDocument(html);
+    const csp = doc.indexOf("Content-Security-Policy");
+    expect(doc.startsWith('<!doctype html><html><head><meta http-equiv="Content-Security-Policy"')).toBe(
+      true,
+    );
+    expect(csp).toBeLessThan(doc.indexOf(html));
   });
 });

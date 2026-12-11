@@ -200,7 +200,7 @@ class SimulationBlock(BaseModel):
     title: str
     variables: list[SimVariable]
     params: list[PlotParam]
-    duration: float = Field(description="Durée simulée en secondes.")
+    duration: float = Field(description="Durée simulée en secondes (120 au plus).")
     plot: list[str] = Field(description="Noms des variables tracées en fonction du temps.")
     trajectory: list[str] | None = Field(
         default=None,
@@ -212,8 +212,8 @@ class SimulationBlock(BaseModel):
     def _check(self) -> "SimulationBlock":
         if not self.variables:
             raise ValueError("simulation sans variable")
-        if not 0 < self.duration <= 600:
-            raise ValueError("duration doit être dans ]0, 600]")
+        if not 0 < self.duration <= 120:
+            raise ValueError("duration doit être dans ]0, 120]")
         names = {v.name for v in self.variables}
         for v in self.variables:
             if not IDENT.match(v.name) or v.name == "t":

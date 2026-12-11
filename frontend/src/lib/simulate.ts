@@ -1,6 +1,8 @@
 import type { SimVariable } from "./blocks";
 import { evalNumber } from "./expr";
 
+export const MAX_STEPS = 12000;
+
 export type SimResult = {
   t: number[];
   series: Record<string, number[]>;
@@ -16,7 +18,8 @@ export function simulate(
   variables: SimVariable[],
   params: Record<string, number>,
   duration: number,
-  steps = 1000,
+  // Pas de 5 ms au plus (borné pour garder un recalcul rapide quand on bouge un curseur).
+  steps = Math.min(MAX_STEPS, Math.max(1000, Math.ceil(duration / 0.005))),
 ): SimResult {
   const names = variables.map((v) => v.name);
   const dt = duration / steps;

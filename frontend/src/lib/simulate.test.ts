@@ -38,6 +38,21 @@ describe("simulate", () => {
     expect(series.v.at(-1)).toBeCloseTo(0, 4);
   });
 
+  it("garde un pas fin sur une longue durée", () => {
+    // Oscillateur rapide (période 1 s) sur 60 s : avec 1000 pas fixes, dt = 60 ms diverge.
+    const { t, series } = simulate(
+      [
+        { name: "x", label: "x", initial: "1", derivative: "v" },
+        { name: "v", label: "v", initial: "0", derivative: "-k*x" },
+      ],
+      { k: 4 * Math.PI ** 2 },
+      60,
+    );
+    expect(t.length).toBe(12001);
+    const energy = (i: number) => series.v[i] ** 2 + 4 * Math.PI ** 2 * series.x[i] ** 2;
+    expect(energy(t.length - 1) / energy(0)).toBeCloseTo(1, 3);
+  });
+
   it("s'arrête proprement sur une valeur non définie", () => {
     const result = simulate([{ name: "y", label: "y", initial: "1", derivative: "y^2" }], {}, 5, 500);
     expect(result.error).toMatch(/non définie/);

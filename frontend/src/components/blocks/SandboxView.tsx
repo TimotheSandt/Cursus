@@ -12,9 +12,14 @@ import { Markdown } from "./Markdown";
 const CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'";
 
+/**
+ * La CSP est toujours placée en tête d'un <head> que nous écrivons nous-mêmes, avant le
+ * contenu généré. Le parseur HTML ignore les <html>/<head> en double d'un document complet,
+ * et une CSP déclarée plus loin ne peut qu'ajouter des restrictions : la nôtre s'applique
+ * quoi que contienne `html`.
+ */
 export function buildSandboxDocument(html: string): string {
   const head = `<meta http-equiv="Content-Security-Policy" content="${CSP}"><meta charset="utf-8"><style>body{font-family:system-ui,sans-serif;margin:0;padding:12px}</style>`;
-  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => `${m}${head}`);
   return `<!doctype html><html><head>${head}</head><body>${html}</body></html>`;
 }
 
