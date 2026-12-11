@@ -98,12 +98,15 @@ jobs:
           CLOUDFLARE_ONLY: oui
         run: |
           ./deploy/install.sh --non-interactive
-          # Depuis une IP hors Cloudflare : nginx ferme la connexion après TLS (curl : code 52,
-          # « réponse vide ») ; un nginx arrêté donnerait 7, un TLS cassé 35.
+          # Depuis une IP hors Cloudflare : nginx ferme la connexion après TLS (curl : 52
+          # « réponse vide » ou 56 « connexion réinitialisée » via le proxy de Docker) ; un
+          # nginx arrêté donnerait 7, un TLS cassé 35.
           STATUS=0
-          curl -sk --http1.1 -o /dev/null --resolve cursus.test:8443:127.0.0.1 \
-            -u ci:ci-password https://cursus.test:8443/api/health || STATUS=$?
-          test "$STATUS" = 52
+          TRACE="$(curl -skv --http1.1 -o /dev/null --resolve cursus.test:8443:127.0.0.1 \
+            -u ci:ci-password https://cursus.test:8443/api/health 2>&1)" || STATUS=$?
+          echo "curl : code $STATUS"
+          [[ "$STATUS" =~ ^(52|56)$ ]]
+          grep -q "SSL connection using" <<<"$TRACE"
       - name: Journaux en cas d'échec
         if: failure()
         run: docker compose --env-file deploy/.env -f compose.prod.yaml logs --tail 100

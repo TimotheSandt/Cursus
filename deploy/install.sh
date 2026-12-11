@@ -263,13 +263,15 @@ for _ in $(seq 1 60); do
     "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=5)" \
     >/dev/null 2>&1; then
     if [ "$CLOUDFLARE_ONLY" = oui ]; then
-      # Une requête directe (hors Cloudflare) doit être coupée par nginx après la poignée de
-      # main TLS : curl sort alors en 52 (réponse vide). Connexion refusée (7), TLS cassé
-      # (35, 58…) ou délai dépassé (28) signalent un nginx en panne, pas un blocage.
+      # Une requête directe (hors Cloudflare) doit être coupée par nginx APRÈS la poignée de
+      # main TLS (preuve que nginx et le certificat fonctionnent) : curl sort en 52 (réponse
+      # vide) ou 56 (connexion réinitialisée, selon le proxy de Docker). Connexion refusée
+      # (7), TLS cassé (35, 58…) ou délai dépassé (28) signalent un nginx en panne.
       STATUS=0
-      curl -sk --http1.1 --noproxy '*' --max-time 10 -o /dev/null \
-        --resolve "$CURSUS_DOMAIN:$HTTPS_PORT:127.0.0.1" "https://$CURSUS_DOMAIN:$HTTPS_PORT/api/health" || STATUS=$?
-      if [ "$STATUS" = 52 ]; then
+      TRACE="$(curl -skv --http1.1 --noproxy '*' --max-time 10 -o /dev/null \
+        --resolve "$CURSUS_DOMAIN:$HTTPS_PORT:127.0.0.1" \
+        "https://$CURSUS_DOMAIN:$HTTPS_PORT/api/health" 2>&1)" || STATUS=$?
+      if [[ "$STATUS" =~ ^(52|56)$ ]] && grep -q "SSL connection using" <<<"$TRACE"; then
         echo "Accès direct au serveur bloqué : seul Cloudflare peut joindre le site."
         done_msg
       fi
