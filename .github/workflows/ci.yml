@@ -112,6 +112,16 @@ jobs:
           if curl -s --max-time 3 http://127.0.0.1:8000/api/health; then exit 1; fi
           if curl -s --max-time 3 http://127.0.0.1:3000/; then exit 1; fi
           if (exec 3<>/dev/tcp/127.0.0.1/5432) 2>/dev/null; then exit 1; fi
+          # Limite de tentatives : un X-Forwarded-For inventé à chaque essai ne la contourne pas.
+          for i in $(seq 1 10); do
+            curl -sk -o /dev/null "${R[@]}" "${J[@]}" -H "X-Forwarded-For: 203.0.113.$i" \
+              -d '{"email":"admin@cursus.test","password":"mauvais-mot-de-passe"}' \
+              https://cursus.test:8443/api/auth/login
+          done
+          test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" "${J[@]}" \
+            -H "X-Forwarded-For: 198.51.100.7" \
+            -d '{"email":"admin@cursus.test","password":"mauvais-mot-de-passe"}' \
+            https://cursus.test:8443/api/auth/login)" = 429
       - name: Accès réservé à Cloudflare (réinstallation, réponses gardées)
         env:
           CURSUS_PASSWORD: ci-password

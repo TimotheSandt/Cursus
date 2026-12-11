@@ -25,7 +25,7 @@ services:
       DATABASE_URL: postgresql+psycopg://cursus:cursus@db:5432/cursus
       CORS_ORIGINS: '["http://localhost:${FRONTEND_PORT:-3000}"]'
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy
@@ -37,7 +37,7 @@ services:
         # Inlinée dans le bundle au build (variable NEXT_PUBLIC_*).
         NEXT_PUBLIC_API_URL: http://localhost:${BACKEND_PORT:-8000}
     ports:
-      - "${FRONTEND_PORT:-3000}:3000"
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
     depends_on:
       - backend
 
