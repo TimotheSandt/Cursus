@@ -8,6 +8,19 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: cursus
+          POSTGRES_PASSWORD: cursus
+          POSTGRES_DB: cursus
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U cursus" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://cursus:cursus@localhost:5432/cursus
+      TEST_DATABASE_URL: postgresql+psycopg://cursus:cursus@localhost:5432/cursus
     defaults:
       run:
         working-directory: backend
@@ -18,6 +31,9 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy app tests
+      - run: uv run alembic upgrade head
+      - run: uv run alembic check
+      - run: uv run alembic downgrade base
       - run: uv run pytest
 
   frontend:
