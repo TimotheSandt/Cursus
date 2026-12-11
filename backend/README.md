@@ -17,9 +17,11 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 | `app/courses/plan.py` | Schéma du plan de cours |
 | `app/courses/prompts.py` | Consignes pédagogiques données à l'IA |
 | `app/courses/service.py` | Génération, progression, réglages |
-| `app/courses/routes.py` | Routes `/api/courses`, `/api/lessons`, `/api/settings` |
+| `app/courses/routes.py` | Routes `/api/courses`, `/api/lessons` |
 | `migrations/` | Alembic. Après un changement de `app/models.py` : `uv run alembic revision --autogenerate -m "…"` |
 
 ## Fournisseurs IA
-- **Claude** : `CLAUDE_CODE_OAUTH_TOKEN` (obtenu avec `claude setup-token`). Le SDK embarque la CLI Claude Code. Usage personnel uniquement.
-- **Gemini** : `GEMINI_API_KEY`.
+Configurés par chaque compte dans Réglages (`app/ai/routes.py`, routes `/api/settings`) (table `ai_connections`), rien dans `.env`. Catalogue dans `app/ai/registry.py` :
+- **Claude** : abonnement (token `claude setup-token`, administrateur seulement) ou clé API, via le Claude Agent SDK (`app/ai/claude.py`).
+- **Gemini** : SDK google-genai (`app/ai/gemini.py`).
+- **OpenAI, Mistral, OpenRouter, service compatible OpenAI, Ollama** : HTTP (`app/ai/http.py`).

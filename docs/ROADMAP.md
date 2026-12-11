@@ -7,7 +7,8 @@
 | 2. Simulations et 3D | `milestone/simulations-3d` | Scènes 3D, simulations, mini-jeux en bac à sable | BLK-08 à 10 |
 | 3. Documents et chat | `milestone/documents-chat` | Import, RAG, chatbot avec sources | DOC-* |
 | 4. Déploiement | `milestone/deploiement` | nginx + Cloudflare, script d'installation interactif | DEP-* |
-| 5. Comptes | `milestone/comptes` | Inscription ouverte, données par compte, clés d'IA de chacun chiffrées | ACC-* |
+| 5. Comptes | `milestone/comptes` | Inscription ouverte, données par compte, clés d'IA de chacun chiffrées, intégration au nginx du serveur | ACC-*, DEP-05 |
+| 6. Fournisseurs d'IA | `milestone/fournisseurs-ia` | Chaque compte configure ses IA dans l'app : abonnement Claude (admin), clé Claude, Gemini, OpenAI, Mistral, OpenRouter, Ollama via tunnel, service compatible OpenAI | AIP-* |
 
 Ensuite, à planifier : gamification (XP, séries, badges), modes Explorer et S'informer, réinitialisation du mot de passe par e-mail.
 

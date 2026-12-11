@@ -18,5 +18,8 @@
 - **Verrou de génération** : en mémoire, valable pour un seul processus (un worker uvicorn, comme dans `compose.prod.yaml`). Avec plusieurs workers, passer à un verrou en base.
 - **Sauvegardes** : la base est dans le volume Docker `db-data`, sans sauvegarde automatique.
 - **Claude avec la clé API d'un utilisateur** (ACC-03) : passe par le Claude Agent SDK avec `ANTHROPIC_API_KEY` ; jamais appelé pour de vrai (pas de clé dans l'environnement de dev).
+- **Vrais appels OpenAI, Mistral, OpenRouter, Ollama** (AIP-03, AIP-04) : testés avec des réponses simulées et un faux service local, jamais avec les vrais services. Le support du « json_schema » varie selon le modèle (repli automatique en mode JSON, mais un modèle peut alors moins bien suivre le schéma). Le bouton « Tester » sert à le vérifier.
+- **Adresses des utilisateurs (AIP-05)** : l'IP est vérifiée avant l'appel, mais un nom de domaine pourrait changer d'IP entre la vérification et la connexion (« DNS rebinding »). Risque faible (il faut un compte), à fermer en se connectant à l'IP vérifiée si l'app s'ouvre largement.
+- **Abonnement Claude** (AIP-02) : depuis juin 2026, l'usage par le SDK consomme le crédit « Agent SDK » mensuel de l'abonnement, pas les limites habituelles ; au-delà, l'appel échoue sauf « extra usage » activé.
 - **Mot de passe oublié** : pas de réinitialisation par e-mail (pas de service d'envoi). En attendant, l'administrateur peut supprimer un compte en base.
 - **Limite d'essais de connexion** : en mémoire, un seul processus ; remise à zéro au redémarrage de l'API.

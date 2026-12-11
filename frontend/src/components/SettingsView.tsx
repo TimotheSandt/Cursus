@@ -174,9 +174,11 @@ function ConnectionForm({
       <summary className="flex cursor-pointer flex-wrap items-baseline justify-between gap-2">
         <span className="font-medium">{kind.label}</span>
         <span className="text-sm text-zinc-500">
-          {connection
-            ? `✅ configuré${connection.secret_hint ? ` (…${connection.secret_hint})` : ""}`
-            : "non configuré"}
+          {!connection
+            ? "non configuré"
+            : connection.complete
+              ? `✅ configuré${connection.secret_hint ? ` (…${connection.secret_hint})` : ""}`
+              : "⚠️ à compléter"}
         </span>
       </summary>
       <form onSubmit={submit} className="mt-3 grid gap-2" aria-label={kind.label}>
