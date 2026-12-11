@@ -45,6 +45,44 @@ export type FillBlankBlock = {
 };
 export type DiagramBlock = { type: "diagram"; mermaid: string; caption?: string | null };
 
+export type SceneObject = {
+  shape: "box" | "sphere" | "cylinder" | "cone" | "torus" | "plane" | "arrow";
+  position: string[];
+  rotation: string[];
+  scale: string[];
+  color: string;
+  label?: string | null;
+  opacity: number;
+};
+export type Scene3DBlock = {
+  type: "scene3d";
+  title: string;
+  objects: SceneObject[];
+  params: PlotParam[];
+  animate: boolean;
+  camera: number[];
+  caption: string;
+};
+export type SimVariable = { name: string; label: string; initial: string; derivative: string };
+export type SimulationBlock = {
+  type: "simulation";
+  title: string;
+  variables: SimVariable[];
+  params: PlotParam[];
+  duration: number;
+  plot: string[];
+  trajectory?: string[] | null;
+  caption: string;
+};
+export type SandboxBlock = {
+  type: "sandbox";
+  title: string;
+  html: string;
+  height: number;
+  is_exercise: boolean;
+  instructions: string;
+};
+
 export type Block =
   | TextBlock
   | MathBlock
@@ -53,10 +91,17 @@ export type Block =
   | OrderingBlock
   | NumericBlock
   | FillBlankBlock
-  | DiagramBlock;
+  | DiagramBlock
+  | Scene3DBlock
+  | SimulationBlock
+  | SandboxBlock;
 
 export const EXERCISE_TYPES = new Set<Block["type"]>(["quiz", "ordering", "numeric", "fill_blank"]);
 
 export function isExercise(block: Block): boolean {
-  return EXERCISE_TYPES.has(block.type);
+  return EXERCISE_TYPES.has(block.type) || (block.type === "sandbox" && block.is_exercise);
+}
+
+export function defaultParams(params: PlotParam[]): Record<string, number> {
+  return Object.fromEntries(params.map((p) => [p.name, p.default]));
 }
