@@ -7,11 +7,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
+from app.ai.routes import get_provider
+from app.auth.routes import UserDep
 from app.chat.service import ChatMessage, answer
-from app.courses.routes import get_provider
-from app.courses.service import get_course
+from app.courses.service import get_course, get_lesson
 from app.db import get_session
-from app.models import Lesson
 
 router = APIRouter(prefix="/api")
 
@@ -38,16 +38,17 @@ class ChatOut(BaseModel):
 @router.post("/chat", response_model=ChatOut)
 async def chat(
     body: ChatIn,
+    user: UserDep,
     session: Annotated[Session, Depends(get_session)],
     provider: Annotated[Provider, Depends(get_provider)],
 ) -> ChatOut:
     if body.messages[-1].role != "user":
         raise HTTPException(status_code=422, detail="Le dernier message doit venir de l'élève")
-    lesson = session.get(Lesson, body.lesson_id) if body.lesson_id else None
+    lesson = get_lesson(session, user.id, body.lesson_id) if body.lesson_id else None
     if body.lesson_id and lesson is None:
         raise HTTPException(status_code=404, detail="Leçon introuvable")
     course_id = lesson.module.course_id if lesson else body.course_id
-    course = get_course(session, course_id) if course_id else None
+    course = get_course(session, user.id, course_id) if course_id else None
     if course_id and course is None:
         raise HTTPException(status_code=404, detail="Cours introuvable")
     try:

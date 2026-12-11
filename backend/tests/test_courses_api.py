@@ -92,17 +92,6 @@ def test_unknown_ids_return_404(client: TestClient) -> None:
     assert client.get("/api/lessons/999").status_code == 404
 
 
-def test_settings_lists_providers_and_saves_choice(client: TestClient) -> None:
-    settings = client.get("/api/settings").json()
-    assert settings["provider"] == "claude"
-    configured = {p["name"]: p["configured"] for p in settings["providers"]}
-    assert configured == {"claude": False, "gemini": True}
-
-    assert client.put("/api/settings", json={"provider": "gemini"}).json()["provider"] == "gemini"
-    assert client.get("/api/settings").json()["provider"] == "gemini"
-    assert client.put("/api/settings", json={"provider": "autre"}).status_code == 422
-
-
 def test_generate_returns_existing_lesson_unless_forced(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:

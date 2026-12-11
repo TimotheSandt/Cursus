@@ -10,10 +10,11 @@ from app.documents.search import bm25
 from app.models import Chunk, Document
 
 
-def import_document(session: Session, filename: str, data: bytes) -> Document:
+def import_document(session: Session, user_id: int, filename: str, data: bytes) -> Document:
     kind = file_kind(filename)
     pages = extract_pages(filename, data)
     document = Document(
+        user_id=user_id,
         filename=filename,
         kind=kind,
         size=len(data),
@@ -27,9 +28,12 @@ def import_document(session: Session, filename: str, data: bytes) -> Document:
     return document
 
 
-def list_documents(session: Session) -> list[Document]:
+def list_documents(session: Session, user_id: int) -> list[Document]:
     stmt = (
-        select(Document).options(selectinload(Document.chunks)).order_by(Document.created_at.desc())
+        select(Document)
+        .where(Document.user_id == user_id)
+        .options(selectinload(Document.chunks))
+        .order_by(Document.created_at.desc())
     )
     return list(session.scalars(stmt))
 

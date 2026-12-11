@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.auth.routes import UserDep
 from app.db import get_session
 from app.documents import service
 from app.documents.extract import ExtractionError
@@ -43,26 +44,26 @@ def _out(doc: Document) -> DocumentOut:
 
 
 @router.get("", response_model=list[DocumentOut])
-def list_documents(session: SessionDep) -> list[DocumentOut]:
-    return [_out(d) for d in service.list_documents(session)]
+def list_documents(user: UserDep, session: SessionDep) -> list[DocumentOut]:
+    return [_out(d) for d in service.list_documents(session, user.id)]
 
 
 @router.post("", response_model=DocumentOut, status_code=201)
-async def upload_document(file: UploadFile, session: SessionDep) -> DocumentOut:
+async def upload_document(file: UploadFile, user: UserDep, session: SessionDep) -> DocumentOut:
     data = await file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(status_code=413, detail="Fichier trop volumineux (20 Mo au plus)")
     try:
-        document = service.import_document(session, file.filename or "document", data)
+        document = service.import_document(session, user.id, file.filename or "document", data)
     except ExtractionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _out(document)
 
 
 @router.delete("/{document_id}", status_code=204)
-def delete_document(document_id: int, session: SessionDep) -> Response:
+def delete_document(document_id: int, user: UserDep, session: SessionDep) -> Response:
     document = session.get(Document, document_id)
-    if document is None:
+    if document is None or document.user_id != user.id:
         raise HTTPException(status_code=404, detail="Document introuvable")
     session.delete(document)
     session.commit()

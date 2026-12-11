@@ -1,13 +1,19 @@
 """Ajoute un cours de démonstration écrit à la main (sans IA) pour essayer le lecteur de leçons.
 
-Usage : uv run python -m scripts.seed_demo
+Usage : uv run python -m scripts.seed_demo e-mail@du.compte
+Le cours est ajouté au compte indiqué (qui doit déjà exister).
 La première leçon contient un exemple de chaque type de bloc. Les autres leçons seront
 générées par l'IA à l'ouverture, comme pour n'importe quel cours.
 """
 
+import sys
+
+from sqlalchemy import select
+
+from app.auth.service import normalize_email
 from app.courses.blocks import LessonContent
 from app.db import get_sessionmaker
-from app.models import Course, Lesson, Module
+from app.models import Course, Lesson, Module, User
 
 DEMO_BLOCKS = LessonContent.model_validate(
     {
@@ -216,8 +222,14 @@ DEMO_SIM_BLOCKS = LessonContent.model_validate(
 
 
 def main() -> None:
+    if len(sys.argv) != 2:
+        sys.exit("Usage : python -m scripts.seed_demo e-mail@du.compte")
     with get_sessionmaker()() as session:
+        user = session.scalar(select(User).where(User.email == normalize_email(sys.argv[1])))
+        if user is None:
+            sys.exit(f"Aucun compte {sys.argv[1]} : crée-le d'abord dans l'application.")
         course = Course(
+            user_id=user.id,
             topic="La loi d'Ohm",
             level="debutant",
             title="Démo : la loi d'Ohm",

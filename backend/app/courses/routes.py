@@ -9,8 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
-from app.ai.registry import build_provider, list_providers
-from app.config import Settings, get_settings
+from app.ai.routes import get_provider
+from app.auth.routes import UserDep
 from app.courses import service
 from app.courses.blocks import exercise_count
 from app.courses.schemas import (
@@ -22,27 +22,13 @@ from app.courses.schemas import (
     LessonSummary,
     ModuleOut,
     ProgressIn,
-    ProviderOut,
-    SettingsIn,
-    SettingsOut,
 )
 from app.db import get_session
-from app.models import Course, Lesson
+from app.models import Course, Lesson, User
 
 router = APIRouter(prefix="/api")
 
 SessionDep = Annotated[Session, Depends(get_session)]
-SettingsDep = Annotated[Settings, Depends(get_settings)]
-
-
-def get_provider(session: SessionDep, settings: SettingsDep) -> Provider:
-    name = service.current_provider_name(session, settings.default_ai_provider)
-    try:
-        return build_provider(name, settings)
-    except AIError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-
 ProviderDep = Annotated[Provider, Depends(get_provider)]
 
 
@@ -109,32 +95,32 @@ def _lesson_out(lesson: Lesson) -> LessonOut:
     )
 
 
-def _get_course_or_404(session: Session, course_id: int) -> Course:
-    course = service.get_course(session, course_id)
+def _get_course_or_404(session: Session, user: User, course_id: int) -> Course:
+    course = service.get_course(session, user.id, course_id)
     if course is None:
         raise HTTPException(status_code=404, detail="Cours introuvable")
     return course
 
 
-def _get_lesson_or_404(session: Session, lesson_id: int) -> Lesson:
-    lesson = session.get(Lesson, lesson_id)
+def _get_lesson_or_404(session: Session, user: User, lesson_id: int) -> Lesson:
+    lesson = service.get_lesson(session, user.id, lesson_id)
     if lesson is None:
         raise HTTPException(status_code=404, detail="Leçon introuvable")
     return lesson
 
 
 @router.get("/courses", response_model=list[CourseSummary])
-def list_courses(session: SessionDep) -> list[CourseSummary]:
-    return [_summary(c) for c in service.list_courses(session)]
+def list_courses(user: UserDep, session: SessionDep) -> list[CourseSummary]:
+    return [_summary(c) for c in service.list_courses(session, user.id)]
 
 
 @router.post("/courses", response_model=CourseOut, status_code=201)
 async def create_course(
-    body: CourseCreate, session: SessionDep, provider: ProviderDep
+    body: CourseCreate, user: UserDep, session: SessionDep, provider: ProviderDep
 ) -> CourseOut:
     try:
         course = await service.create_course(
-            session, provider, body.topic.strip(), body.level, body.document_ids
+            session, provider, user.id, body.topic.strip(), body.level, body.document_ids
         )
     except LookupError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -144,20 +130,20 @@ async def create_course(
 
 
 @router.get("/courses/{course_id}", response_model=CourseOut)
-def get_course(course_id: int, session: SessionDep) -> CourseOut:
-    return _course_out(_get_course_or_404(session, course_id))
+def get_course(course_id: int, user: UserDep, session: SessionDep) -> CourseOut:
+    return _course_out(_get_course_or_404(session, user, course_id))
 
 
 @router.delete("/courses/{course_id}", status_code=204)
-def delete_course(course_id: int, session: SessionDep) -> Response:
-    session.delete(_get_course_or_404(session, course_id))
+def delete_course(course_id: int, user: UserDep, session: SessionDep) -> Response:
+    session.delete(_get_course_or_404(session, user, course_id))
     session.commit()
     return Response(status_code=204)
 
 
 @router.get("/lessons/{lesson_id}", response_model=LessonOut)
-def get_lesson(lesson_id: int, session: SessionDep) -> LessonOut:
-    return _lesson_out(_get_lesson_or_404(session, lesson_id))
+def get_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> LessonOut:
+    return _lesson_out(_get_lesson_or_404(session, user, lesson_id))
 
 
 class _LessonLocks:
@@ -192,7 +178,11 @@ _generation_locks = _LessonLocks()
 
 @router.post("/lessons/{lesson_id}/generate", response_model=LessonOut)
 async def generate_lesson(
-    lesson_id: int, session: SessionDep, provider: ProviderDep, force: bool = False
+    lesson_id: int,
+    user: UserDep,
+    session: SessionDep,
+    provider: ProviderDep,
+    force: bool = False,
 ) -> LessonOut:
     """Génère le contenu d'une leçon.
 
@@ -200,7 +190,7 @@ async def generate_lesson(
     leçon évite deux générations simultanées (double clic, deux onglets) : la seconde requête
     attend la première et renvoie son résultat.
     """
-    lesson = _get_lesson_or_404(session, lesson_id)
+    lesson = _get_lesson_or_404(session, user, lesson_id)
     async with _generation_locks.hold(lesson_id):
         session.refresh(lesson)
         if lesson.blocks is not None and not force:
@@ -213,10 +203,12 @@ async def generate_lesson(
 
 
 @router.post("/lessons/{lesson_id}/progress", response_model=LessonOut)
-def record_progress(lesson_id: int, body: ProgressIn, session: SessionDep) -> LessonOut:
+def record_progress(
+    lesson_id: int, body: ProgressIn, user: UserDep, session: SessionDep
+) -> LessonOut:
     if body.correct > body.total:
         raise HTTPException(status_code=422, detail="correct ne peut pas dépasser total")
-    lesson = _get_lesson_or_404(session, lesson_id)
+    lesson = _get_lesson_or_404(session, user, lesson_id)
     if lesson.blocks is None:
         raise HTTPException(status_code=409, detail="La leçon n'a pas encore été générée")
     if body.total != exercise_count(lesson.blocks):
@@ -225,20 +217,3 @@ def record_progress(lesson_id: int, body: ProgressIn, session: SessionDep) -> Le
         )
     service.record_progress(session, lesson, body.correct, body.total)
     return _lesson_out(lesson)
-
-
-@router.get("/settings", response_model=SettingsOut)
-def read_settings(session: SessionDep, settings: SettingsDep) -> SettingsOut:
-    return SettingsOut(
-        provider=service.current_provider_name(session, settings.default_ai_provider),
-        providers=[ProviderOut(**vars(p)) for p in list_providers(settings)],
-    )
-
-
-@router.put("/settings", response_model=SettingsOut)
-def update_settings(body: SettingsIn, session: SessionDep, settings: SettingsDep) -> SettingsOut:
-    known = {p.name for p in list_providers(settings)}
-    if body.provider not in known:
-        raise HTTPException(status_code=422, detail=f"Fournisseur inconnu : {body.provider}")
-    service.set_provider_name(session, body.provider)
-    return read_settings(session, settings)
