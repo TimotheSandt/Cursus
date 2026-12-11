@@ -367,8 +367,8 @@ fi
 # configuration pour ne jamais casser les autres sites.
 # Jamais écraser le fichier ou le lien d'un autre service qui porterait le même nom.
 check_host_site() {
-  if [ -e "$HOST_SITE" ] && ! grep -q "Modèle de configuration nginx pour Cursus" "$HOST_SITE"; then
-    fail "$HOST_SITE existe déjà et n'a pas été créé par Cursus : renomme-le, puis relance."
+  if [ -e "$HOST_SITE" ] && ! grep -qF "$(head -n 1 "$NGINX_DIR/cursus.conf.template")" "$HOST_SITE"; then
+    fail "$HOST_SITE existe déjà sans l'en-tête du modèle Cursus (première ligne de deploy/nginx/cursus.conf.template) : s'il appartient à un autre service, renomme-le ; sinon remets cette ligne, puis relance."
   fi
   if [ -n "$HOST_LINK" ] && { [ -e "$HOST_LINK" ] || [ -L "$HOST_LINK" ]; } &&
     [ "$(readlink -f "$HOST_LINK")" != "$(readlink -f "$HOST_SITE")" ]; then
@@ -382,6 +382,8 @@ install_host_site() {
   check_host_site
   # Sauvegarde du site et de ses fichiers inclus, remis tels quels si nginx -t échoue.
   backup="$(mktemp -d)"
+  # shellcheck disable=SC2064 # chemin figé maintenant : la sauvegarde contient htpasswd
+  trap "rm -rf '$backup'" EXIT
   if [ -f "$HOST_SITE" ]; then site_existed=1 && cp "$HOST_SITE" "$backup/site.conf"; fi
   if [ -d "$HOST_INC" ]; then inc_existed=1 && cp -a "$HOST_INC" "$backup/inc"; fi
 
