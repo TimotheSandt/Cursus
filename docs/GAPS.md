@@ -1,9 +1,8 @@
 # Manques et non vérifié
 
 - **Lancement complet en conteneurs** : les images se construisent en CI (job `docker` vert), mais `docker compose up` avec les trois services n'a pas encore été lancé de bout en bout.
-- **Revuo** : non configuré, mode d'installation à connaître (voir QUESTIONS).
 - **Protection de `main`** : à activer par Timothe (Settings → Branches : interdire le push direct, exiger une PR).
 - **Appels réels à Claude et Gemini** (IA-01, IA-02) : jamais testés, faute de token / clé dans l'environnement de dev. À vérifier par Timothe avec son `.env`. Risques : schéma de sortie structurée refusé par un fournisseur, délai de génération.
 - **Qualité pédagogique des contenus générés** : non évaluée (dépend du point précédent).
 - **Glisser-déposer à la souris** (BLK-05) : seul le réordonnancement par flèches a été testé automatiquement.
-- **Génération longue** : la requête HTTP attend la fin de la génération (pas de file d'attente ni de progression en direct).
+- **Génération longue** : la requête HTTP attend la fin de la génération (pas de file d'attente ni de progression en direct). Pendant ce temps la session SQL (une connexion du pool) reste prise, et les accès SQL synchrones des routes `async` bloquent la boucle d'événements. Tolérable pour un seul utilisateur ; à terme, libérer la session avant l'appel IA ou passer la partie SQL par `run_in_threadpool`.
