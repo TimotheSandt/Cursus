@@ -122,6 +122,19 @@ def test_cross_site_writes_are_refused(client: TestClient) -> None:
     assert response.status_code == 403
 
 
+def test_allowed_origin_ignores_trailing_slash(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.main
+
+    configured = Settings(cors_origins=["https://cursus.test/"])
+    monkeypatch.setattr(app.main, "get_settings", lambda: configured)
+    response = client.post(
+        "/api/courses", json={"topic": ""}, headers={"Origin": "https://cursus.test"}
+    )
+    assert response.status_code == 422  # passe le contrôle d'origine, refusé par la validation
+
+
 @pytest.mark.parametrize("path", ["/api/courses/{id}", "/api/lessons/{lesson}"])
 def test_accounts_do_not_see_each_other(
     path: str,

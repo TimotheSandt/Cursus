@@ -18,6 +18,11 @@ from app.documents.routes import router as documents_router
 app = FastAPI(title="Cursus API", version="0.2.0")
 
 
+def _allowed_origins() -> set[str]:
+    """Origines autorisées, sans « / » final (un navigateur n'en envoie jamais)."""
+    return {o.rstrip("/") for o in get_settings().cors_origins}
+
+
 @app.middleware("http")
 async def check_origin(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -28,7 +33,7 @@ async def check_origin(
     if (
         request.method not in ("GET", "HEAD", "OPTIONS")
         and origin
-        and origin not in get_settings().cors_origins
+        and origin.rstrip("/") not in _allowed_origins()
     ):
         return JSONResponse({"detail": "Origine non autorisée"}, status_code=403)
     return await call_next(request)
@@ -36,7 +41,7 @@ async def check_origin(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=get_settings().cors_origins,
+    allow_origins=sorted(_allowed_origins()),
     allow_credentials=True,  # cookie de session (frontend de dev sur un autre port)
     allow_methods=["*"],
     allow_headers=["*"],
