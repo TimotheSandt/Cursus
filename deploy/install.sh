@@ -7,8 +7,7 @@
 #   ./deploy/install.sh --non-interactive
 #       (réponses lues dans les variables d'environnement : CURSUS_DOMAIN, SSL_CERT_PATH,
 #        SSL_KEY_PATH, CLOUDFLARE_ONLY (oui/non), ADMIN_EMAIL, ALLOW_REGISTRATION (oui/non),
-#        SITE_PASSWORD (oui/non), CURSUS_USER, CURSUS_PASSWORD, DEFAULT_AI_PROVIDER,
-#        CLAUDE_CODE_OAUTH_TOKEN, GEMINI_API_KEY)
+#        SITE_PASSWORD (oui/non), CURSUS_USER, CURSUS_PASSWORD)
 #       HTTP_PORT / HTTPS_PORT (80 / 443 par défaut) : ports du serveur, sans question.
 #
 # Relancer le script est sans risque : les réponses précédentes sont proposées par défaut et
@@ -138,7 +137,8 @@ oui_non() {
 
 # --- Comptes -------------------------------------------------------------------------------
 echo
-echo "Comptes : chacun crée son compte sur le site et saisit ses propres clés d'IA."
+echo "Comptes : chacun crée son compte sur le site et configure ses fournisseurs d'IA dans"
+echo "Réglages (rien à configurer ici)."
 ask ADMIN_EMAIL "E-mail de ton compte administrateur (à créer ensuite sur le site)" \
   "$(get_kv "$BACKEND_ENV" ADMIN_EMAIL)"
 ADMIN_EMAIL="$(printf '%s' "$ADMIN_EMAIL" | tr '[:upper:]' '[:lower:]')"
@@ -168,24 +168,6 @@ else
   CURSUS_PASSWORD=""
 fi
 
-# --- IA du serveur (réservée à l'administrateur) -------------------------------------------
-echo
-echo "Clés d'IA du serveur, utilisables seulement par ton compte administrateur. Les autres"
-echo "comptes saisissent leurs propres clés API dans Réglages. Le token d'abonnement Claude"
-echo "est réservé à ton usage personnel (règles d'Anthropic)."
-ask DEFAULT_AI_PROVIDER "Fournisseur par défaut de l'admin (claude, anthropic ou gemini)" \
-  "$(get_kv "$BACKEND_ENV" DEFAULT_AI_PROVIDER)"
-DEFAULT_AI_PROVIDER="${DEFAULT_AI_PROVIDER:-claude}"
-[[ "$DEFAULT_AI_PROVIDER" =~ ^(claude|anthropic|gemini)$ ]] ||
-  fail "Fournisseur inconnu : $DEFAULT_AI_PROVIDER"
-ask CLAUDE_CODE_OAUTH_TOKEN "Ton token Claude (sortie de « claude setup-token », vide si aucun)" \
-  "$(get_kv "$BACKEND_ENV" CLAUDE_CODE_OAUTH_TOKEN)" secret
-ask GEMINI_API_KEY "Clé API Gemini du serveur (vide si aucune)" \
-  "$(get_kv "$BACKEND_ENV" GEMINI_API_KEY)" secret
-for value in "$CLAUDE_CODE_OAUTH_TOKEN" "$GEMINI_API_KEY"; do
-  [[ "$value" =~ ^[A-Za-z0-9._~+/=-]*$ ]] || fail "Token ou clé avec des caractères inattendus."
-done
-
 # --- Écriture des fichiers -----------------------------------------------------------------
 echo
 say "Écriture de la configuration"
@@ -214,22 +196,23 @@ HTTPS_PORT=$HTTPS_PORT
 ENV
 echo "  deploy/.env"
 
-# backend/.env : on met à jour nos clés et on garde les autres lignes telles quelles.
+# backend/.env : on met à jour nos clés et on garde les autres lignes telles quelles. Les
+# anciennes clés d'IA du serveur sont retirées : chaque compte configure les siennes dans
+# Réglages.
 # Clé de chiffrement des clés d'IA des comptes : générée une fois, jamais changée (sinon les
 # clés déjà enregistrées deviennent illisibles).
 SECRET_KEY="$(get_kv "$BACKEND_ENV" SECRET_KEY)"
 SECRET_KEY="${SECRET_KEY:-$(openssl rand 32 | openssl base64 -A | tr '+/' '-_')}"
 if [ "$ALLOW_REGISTRATION" = oui ]; then REGISTRATION=true; else REGISTRATION=false; fi
 
-MANAGED='^(SECRET_KEY|ADMIN_EMAIL|ALLOW_REGISTRATION|DEFAULT_AI_PROVIDER|CLAUDE_CODE_OAUTH_TOKEN|GEMINI_API_KEY|DATABASE_URL|CORS_ORIGINS|COOKIE_SECURE)='
+MANAGED='^(SECRET_KEY|ADMIN_EMAIL|ALLOW_REGISTRATION|DATABASE_URL|CORS_ORIGINS|COOKIE_SECURE'
+# Anciennes variables d'IA du serveur, retirées du fichier.
+MANAGED+='|DEFAULT_AI_PROVIDER|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_MODEL|GEMINI_API_KEY|GEMINI_MODEL)='
 {
   if [ -f "$BACKEND_ENV" ]; then grep -Ev "$MANAGED" "$BACKEND_ENV" || true; fi
   echo "SECRET_KEY=$SECRET_KEY"
   echo "ADMIN_EMAIL=$ADMIN_EMAIL"
   echo "ALLOW_REGISTRATION=$REGISTRATION"
-  echo "DEFAULT_AI_PROVIDER=$DEFAULT_AI_PROVIDER"
-  echo "CLAUDE_CODE_OAUTH_TOKEN=$CLAUDE_CODE_OAUTH_TOKEN"
-  echo "GEMINI_API_KEY=$GEMINI_API_KEY"
 } >"$BACKEND_ENV.tmp"
 mv "$BACKEND_ENV.tmp" "$BACKEND_ENV"
 echo "  backend/.env"
@@ -301,6 +284,7 @@ done_msg() {
   say "Cursus tourne : https://$CURSUS_DOMAIN"
   echo "Côté Cloudflare : enregistrement DNS A vers ce serveur (nuage orange, proxifié)"
   echo "et SSL/TLS en mode « Full (strict) »."
+  echo "Ensuite : crée ton compte ($ADMIN_EMAIL) sur le site et configure ton IA dans Réglages."
   echo "Mettre à jour plus tard : git pull && ./deploy/install.sh"
   exit 0
 }
