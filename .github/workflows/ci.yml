@@ -164,7 +164,15 @@ jobs:
           curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
           curl -skf "${R[@]}" https://cursus.test:8443/login | grep -q Cursus
           # Les conteneurs ne sont publiés que sur 127.0.0.1.
-          docker ps --format '{{.Ports}}' | grep -E '0\.0\.0\.0|:::' && exit 1
+          docker ps --format '{{.Ports}}' | grep -q '127.0.0.1:8100->8000'
+          docker ps --format '{{.Ports}}' | grep -q '127.0.0.1:3100->3000'
+          if docker ps --format '{{.Ports}}' | grep -E '0\.0\.0\.0|:::'; then exit 1; fi
+          # Un site d'un autre service au même nom n'est jamais écrasé.
+          sudo cp /etc/nginx/sites-available/cursus.conf /tmp/cursus.conf.ok
+          echo 'server { listen 8082; return 200 "autre"; }' | sudo tee /etc/nginx/sites-available/cursus.conf >/dev/null
+          if ./deploy/install.sh --non-interactive; then exit 1; fi
+          grep -q 'listen 8082' /etc/nginx/sites-available/cursus.conf
+          sudo cp /tmp/cursus.conf.ok /etc/nginx/sites-available/cursus.conf
           # La limite de tentatives tient aussi derrière ce nginx.
           for i in $(seq 1 10); do
             curl -sk -o /dev/null "${R[@]}" "${J[@]}" -H "X-Forwarded-For: 203.0.113.$i" \
