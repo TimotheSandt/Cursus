@@ -8,6 +8,9 @@ import { MathBlockView } from "./MathBlockView";
 import { NumericBlockView } from "./NumericBlockView";
 import { OrderingBlockView } from "./OrderingBlockView";
 import { QuizBlockView } from "./QuizBlockView";
+import { SandboxView } from "./SandboxView";
+import { Scene3DView } from "./Scene3DView";
+import { SimulationView } from "./SimulationView";
 import { TextBlockView } from "./TextBlockView";
 
 export function BlockView({ block, onAnswered }: { block: Block; onAnswered: (correct: boolean) => void }) {
@@ -28,6 +31,12 @@ export function BlockView({ block, onAnswered }: { block: Block; onAnswered: (co
       return <NumericBlockView block={block} onAnswered={onAnswered} />;
     case "fill_blank":
       return <FillBlankBlockView block={block} onAnswered={onAnswered} />;
+    case "scene3d":
+      return <Scene3DView block={block} />;
+    case "simulation":
+      return <SimulationView block={block} />;
+    case "sandbox":
+      return <SandboxView block={block} onAnswered={onAnswered} />;
     default:
       return <p className="text-sm text-amber-600">Bloc non pris en charge.</p>;
   }
