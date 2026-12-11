@@ -1,7 +1,8 @@
 # Déploiement sur un serveur : nginx devant le frontend et l'API, rien d'autre d'exposé.
 # Ne pas lancer à la main la première fois : utiliser deploy/install.sh, qui crée deploy/.env,
 # backend/.env et la configuration nginx. Ensuite :
-#   docker compose --env-file deploy/.env -f compose.prod.yaml up -d --build
+#   docker compose --env-file deploy/.env -f compose.prod.yaml --profile nginx up -d --build
+# (ou, avec le nginx du serveur : -f compose.prod.yaml -f compose.host-nginx.yaml, sans profil).
 name: cursus
 
 services:
@@ -51,7 +52,10 @@ services:
     depends_on:
       - backend
 
+  # nginx en conteneur, seulement si le serveur n'en a pas déjà un (profil « nginx », activé
+  # par deploy/install.sh ; sinon voir compose.host-nginx.yaml).
   nginx:
+    profiles: ["nginx"]
     image: nginx:1.29-alpine
     restart: unless-stopped
     ports:
