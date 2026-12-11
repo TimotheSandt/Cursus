@@ -252,6 +252,9 @@ async def test_connection(
         raise HTTPException(
             status_code=429, detail="Patiente quelques secondes avant un autre test."
         )
+    # Une entrée par compte ayant testé récemment : les anciennes sont retirées.
+    for user_id in [u for u, t in _last_test.items() if now - t >= TEST_INTERVAL]:
+        del _last_test[user_id]
     _last_test[user.id] = now
     try:
         provider = build_provider(conn, user.is_admin)

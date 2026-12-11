@@ -238,6 +238,11 @@ def test_user_requests_go_to_the_checked_ip(
     assert request.headers["host"] == "llm.example:8443"
     assert request.extensions["sni_hostname"] == "llm.example"
 
+    http_calls.clear()
+    _fake_dns(monkeypatch, {"llm.example": ["2606:4700::6810:84e5"]})
+    asyncio.run(provider.complete_json("sys", "q", SCHEMA))
+    assert str(http_calls[0].url) == "https://[2606:4700::6810:84e5]:8443/v1/chat/completions"
+
 
 def test_user_errors_hide_response_bodies(monkeypatch: pytest.MonkeyPatch) -> None:
     _fake_dns(monkeypatch, {"llm.example": ["93.184.216.34"]})
