@@ -95,9 +95,12 @@ jobs:
           CLOUDFLARE_ONLY: oui
         run: |
           ./deploy/install.sh --non-interactive
-          # Depuis une IP hors Cloudflare : connexion fermée sans réponse.
-          test "$(curl -sk -o /dev/null -w '%{http_code}' --resolve cursus.test:443:127.0.0.1 \
-            -u ci:ci-password https://cursus.test/api/health || true)" = 000
+          # Depuis une IP hors Cloudflare : nginx ferme la connexion après TLS (curl : code 52,
+          # « réponse vide ») ; un nginx arrêté donnerait 7, un TLS cassé 35.
+          STATUS=0
+          curl -sk --http1.1 -o /dev/null --resolve cursus.test:443:127.0.0.1 \
+            -u ci:ci-password https://cursus.test/api/health || STATUS=$?
+          test "$STATUS" = 52
       - name: Journaux en cas d'échec
         if: failure()
         run: docker compose --env-file deploy/.env -f compose.prod.yaml logs --tail 100

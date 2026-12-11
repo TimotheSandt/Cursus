@@ -14,7 +14,7 @@ geo $realip_remote_addr $from_cloudflare {
     include /etc/nginx/conf.d/cloudflare-geo.inc;
 }
 
-# Limite de débit par visiteur (freine aussi les essais de mot de passe).
+# Limite de débit par visiteur (contre les abus ; ne remplace pas un mot de passe fort).
 limit_req_zone $binary_remote_addr zone=cursus:10m rate=20r/s;
 limit_req_status 429;
 

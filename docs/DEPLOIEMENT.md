@@ -83,9 +83,10 @@ usage personnel. nginx demande donc un identifiant et un mot de passe (authentif
 basique, chiffrée par HTTPS) avant toute page ou appel d'API. Pour ouvrir l'app à d'autres
 personnes, il faudra des comptes dans l'app et une clé API Anthropic à la place du token.
 
-Les tentatives sont freinées par une limite de débit par visiteur (20 requêtes/s, rafale de
-100) et, avec l'accès réservé à Cloudflare, par les protections de Cloudflare. Choisis un mot de
-passe long.
+nginx ne limite pas finement les essais de mot de passe : sa limite de débit (20 requêtes/s par
+visiteur) évite surtout les abus. La vraie protection est un **mot de passe long et aléatoire**
+(par exemple `openssl rand -base64 24`), plus, si tu veux, une règle de limitation de débit
+dans Cloudflare (Sécurité > WAF > Règles de limitation de débit) ou Cloudflare Access.
 
 Alternative possible : Cloudflare Access (Zero Trust) devant le domaine ; dans ce cas la
 protection nginx peut rester en double sécurité.

@@ -253,13 +253,23 @@ for _ in $(seq 1 60); do
   if "${COMPOSE[@]}" exec -T backend .venv/bin/python -c \
     "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=5)" \
     >/dev/null 2>&1; then
-    CODE="$(local_request)"
     if [ "$CLOUDFLARE_ONLY" = oui ]; then
-      # Une requête directe (hors Cloudflare) doit être coupée sans réponse.
-      [ "$CODE" = "000" ] || fail "l'accès direct n'est pas bloqué (code HTTP $CODE)."
-      echo "Accès direct au serveur bloqué : seul Cloudflare peut joindre le site."
-      done_msg
+      # Une requête directe (hors Cloudflare) doit être coupée par nginx après la poignée de
+      # main TLS : curl sort alors en 52 (réponse vide). Connexion refusée (7), TLS cassé
+      # (35, 58…) ou délai dépassé (28) signalent un nginx en panne, pas un blocage.
+      STATUS=0
+      curl -sk --http1.1 --noproxy '*' --max-time 10 -o /dev/null \
+        --resolve "$CURSUS_DOMAIN:443:127.0.0.1" "https://$CURSUS_DOMAIN/api/health" || STATUS=$?
+      if [ "$STATUS" = 52 ]; then
+        echo "Accès direct au serveur bloqué : seul Cloudflare peut joindre le site."
+        done_msg
+      fi
+      [ "$STATUS" = 0 ] && fail "l'accès direct n'est pas bloqué."
+      CODE="curl $STATUS"
+      sleep 2
+      continue
     fi
+    CODE="$(local_request)"
     if [ "$CODE" = "200" ] || { [ -z "$CURSUS_PASSWORD" ] && [ "$CODE" = "401" ]; }; then
       done_msg
     fi
