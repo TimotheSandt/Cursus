@@ -22,6 +22,8 @@ export function HomeView() {
     error: loadError,
     reload: load,
   } = useResource(useCallback(() => api.listCourses(), []));
+  const { data: documents } = useResource(useCallback(() => api.listDocuments(), []));
+  const [selected, setSelected] = useState<number[]>([]);
   const [topic, setTopic] = useState("");
   const [level, setLevel] = useState<Level>("debutant");
   const [creating, setCreating] = useState(false);
@@ -32,7 +34,7 @@ export function HomeView() {
     setCreating(true);
     setCreateError(null);
     try {
-      const course = await api.createCourse(topic.trim(), level);
+      const course = await api.createCourse(topic.trim(), level, selected);
       router.push(`/courses/${course.id}`);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : String(err));
@@ -69,6 +71,27 @@ export function HomeView() {
               </button>
             ))}
           </div>
+          {documents && documents.length > 0 && (
+            <fieldset className="grid gap-1 text-sm">
+              <legend className="mb-1 text-zinc-600 dark:text-zinc-400">
+                Partir de mes documents (facultatif) :
+              </legend>
+              {documents.map((d) => (
+                <label key={d.id} className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    disabled={creating}
+                    checked={selected.includes(d.id)}
+                    onChange={(e) =>
+                      setSelected((s) => (e.target.checked ? [...s, d.id] : s.filter((id) => id !== d.id)))
+                    }
+                    className="accent-indigo-600"
+                  />
+                  📄 {d.filename}
+                </label>
+              ))}
+            </fieldset>
+          )}
           <div className="flex flex-wrap items-center gap-3">
             <select
               aria-label="Niveau"

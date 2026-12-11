@@ -8,6 +8,8 @@ import { useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
 import { LessonPlayer } from "./LessonPlayer";
+import { SourcesList } from "./SourcesList";
+import { TutorPanel } from "./TutorPanel";
 
 export function LessonView() {
   const { id } = useParams<{ id: string }>();
@@ -78,6 +80,16 @@ export function LessonView() {
       {lesson.blocks && (
         <>
           <LessonPlayer key={`${lesson.id}-${attempt}`} lesson={lesson} onCompleted={setData} />
+          {lesson.sources.length > 0 && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-zinc-500">
+                📚 Leçon écrite à partir de tes documents ({lesson.sources.length} extraits)
+              </summary>
+              <div className="mt-2">
+                <SourcesList sources={lesson.sources.map((s, i) => ({ ...s, ref: i + 1 }))} numbered />
+              </div>
+            </details>
+          )}
           <footer className="flex flex-wrap items-center gap-4 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800">
             {lesson.previous_lesson_id && (
               <Link
@@ -96,6 +108,7 @@ export function LessonView() {
               </Link>
             )}
           </footer>
+          <TutorPanel lessonId={lesson.id} />
         </>
       )}
     </>

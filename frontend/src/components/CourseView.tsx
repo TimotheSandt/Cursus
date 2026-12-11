@@ -40,6 +40,11 @@ export function CourseView() {
         </p>
         <h1 className="text-3xl font-bold tracking-tight">{course.title}</h1>
         <p className="text-zinc-600 dark:text-zinc-400">{course.description}</p>
+        {course.documents.length > 0 && (
+          <p className="text-sm text-zinc-500">
+            📚 D&apos;après : {course.documents.map((d) => d.filename).join(", ")}
+          </p>
+        )}
         {course.next_lesson_id && (
           <Link href={`/lessons/${course.next_lesson_id}`} className={`${buttonClass} mt-2 w-fit`}>
             {course.lessons_completed ? "Reprendre" : "Commencer"}

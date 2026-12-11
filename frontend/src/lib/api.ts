@@ -29,8 +29,24 @@ export type LessonSummary = {
   completed: boolean;
 };
 
+export type DocumentRef = { id: number; filename: string };
+export type Source = { document_id: number; filename: string; page: number | null; excerpt: string };
+export type DocumentInfo = {
+  id: number;
+  filename: string;
+  kind: string;
+  size: number;
+  page_count: number | null;
+  chunk_count: number;
+  characters: number;
+  created_at: string;
+};
+export type ChatMessage = { role: "user" | "assistant"; content: string };
+export type ChatReply = { answer: string; sources: (Source & { ref: number })[] };
+
 export type Course = CourseSummary & {
   provider: string;
+  documents: DocumentRef[];
   modules: { id: number; title: string; objectives: string[]; lessons: LessonSummary[] }[];
 };
 
@@ -42,6 +58,7 @@ export type Lesson = {
   title: string;
   summary: string;
   blocks: Block[] | null;
+  sources: Source[];
   completed: boolean;
   score_correct: number | null;
   score_total: number | null;
@@ -63,13 +80,18 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit, fetchImpl: typeof fetch = fetch): Promise<T> {
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  fetchImpl: typeof fetch = fetch,
+  json = true,
+): Promise<T> {
   let response: Response;
   try {
     response = await fetchImpl(`${API_URL}${path}`, {
       cache: "no-store",
       ...init,
-      headers: { "Content-Type": "application/json", ...init?.headers },
+      headers: json ? { "Content-Type": "application/json", ...init?.headers } : init?.headers,
     });
   } catch {
     throw new ApiError(0, "L'API est injoignable. Le backend est-il lancé ?");
@@ -90,8 +112,11 @@ async function request<T>(path: string, init?: RequestInit, fetchImpl: typeof fe
 
 export const api = {
   listCourses: () => request<CourseSummary[]>("/api/courses"),
-  createCourse: (topic: string, level: Level) =>
-    request<Course>("/api/courses", { method: "POST", body: JSON.stringify({ topic, level }) }),
+  createCourse: (topic: string, level: Level, documentIds: number[] = []) =>
+    request<Course>("/api/courses", {
+      method: "POST",
+      body: JSON.stringify({ topic, level, document_ids: documentIds }),
+    }),
   getCourse: (id: number) => request<Course>(`/api/courses/${id}`),
   deleteCourse: (id: number) => request<void>(`/api/courses/${id}`, { method: "DELETE" }),
   getLesson: (id: number) => request<Lesson>(`/api/lessons/${id}`),
@@ -100,6 +125,19 @@ export const api = {
     request<Lesson>(`/api/lessons/${id}/progress`, {
       method: "POST",
       body: JSON.stringify({ correct, total }),
+    }),
+  listDocuments: () => request<DocumentInfo[]>("/api/documents"),
+  uploadDocument: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    // Pas de Content-Type JSON : le navigateur pose lui-même l'en-tête multipart.
+    return request<DocumentInfo>("/api/documents", { method: "POST", body: form, headers: {} }, fetch, false);
+  },
+  deleteDocument: (id: number) => request<void>(`/api/documents/${id}`, { method: "DELETE" }),
+  chat: (messages: ChatMessage[], context: { lessonId?: number; courseId?: number }) =>
+    request<ChatReply>("/api/chat", {
+      method: "POST",
+      body: JSON.stringify({ messages, lesson_id: context.lessonId, course_id: context.courseId }),
     }),
   getSettings: () => request<AppSettings>("/api/settings"),
   updateSettings: (provider: string) =>
