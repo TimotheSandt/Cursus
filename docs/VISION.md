@@ -13,9 +13,9 @@ Cursus est une application web où l'on apprend n'importe quel sujet avec des co
 Timothe, en usage personnel, sur son ordinateur. Pas de comptes multiples au début.
 
 ## IA
-- Claude via l'abonnement de Timothe (token `claude setup-token`, Agent SDK), usage personnel uniquement.
-- Gemini (clé gratuite, limitée) en secours.
-- Choix du fournisseur dans les réglages.
+- Ouvert à tous avec un compte ; chacun utilise ses propres clés API (Anthropic, Gemini).
+- Claude via l'abonnement de Timothe (token `claude setup-token`, Agent SDK) : réservé à son compte administrateur (usage personnel uniquement).
+- Choix du fournisseur dans les réglages de chaque compte.
 
 ## Hors périmètre pour l'instant
-Comptes multi-utilisateurs, GPU à la demande, application mobile, marketplace, vidéo/audio générés.
+GPU à la demande, application mobile, marketplace, vidéo/audio générés.

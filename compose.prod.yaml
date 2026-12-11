@@ -27,6 +27,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://cursus:${POSTGRES_PASSWORD}@db:5432/cursus
       CORS_ORIGINS: '["https://${CURSUS_DOMAIN:?lancer deploy/install.sh}"]'
+      COOKIE_SECURE: "true"
     depends_on:
       db:
         condition: service_healthy
@@ -54,6 +55,7 @@ services:
       - ./deploy/nginx/cloudflare-geo.inc:/etc/nginx/conf.d/cloudflare-geo.inc:ro
       - ./deploy/nginx/cloudflare-only.inc:/etc/nginx/conf.d/cloudflare-only.inc:ro
       - ./deploy/nginx/htpasswd:/etc/nginx/conf.d/htpasswd:ro
+      - ./deploy/nginx/basic-auth.inc:/etc/nginx/conf.d/basic-auth.inc:ro
       - ${SSL_CERT_PATH:?lancer deploy/install.sh}:/etc/nginx/ssl/cert.pem:ro
       - ${SSL_KEY_PATH:?lancer deploy/install.sh}:/etc/nginx/ssl/key.pem:ro
     depends_on:

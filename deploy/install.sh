@@ -6,8 +6,9 @@
 #   ./deploy/install.sh --no-start      # écrit la configuration sans lancer les conteneurs
 #   ./deploy/install.sh --non-interactive
 #       (réponses lues dans les variables d'environnement : CURSUS_DOMAIN, SSL_CERT_PATH,
-#        SSL_KEY_PATH, CLOUDFLARE_ONLY (oui/non), CURSUS_USER, CURSUS_PASSWORD,
-#        DEFAULT_AI_PROVIDER, CLAUDE_CODE_OAUTH_TOKEN, GEMINI_API_KEY)
+#        SSL_KEY_PATH, CLOUDFLARE_ONLY (oui/non), ADMIN_EMAIL, ALLOW_REGISTRATION (oui/non),
+#        SITE_PASSWORD (oui/non), CURSUS_USER, CURSUS_PASSWORD, DEFAULT_AI_PROVIDER,
+#        CLAUDE_CODE_OAUTH_TOKEN, GEMINI_API_KEY)
 #       HTTP_PORT / HTTPS_PORT (80 / 443 par défaut) : ports du serveur, sans question.
 #
 # Relancer le script est sans risque : les réponses précédentes sont proposées par défaut et
@@ -47,7 +48,7 @@ fail() {
 get_kv() {
   local file="$1" key="$2"
   [ -f "$file" ] || return 0
-  grep -E "^${key}=" "$file" | tail -n 1 | cut -d= -f2- | sed -e "s/^'//" -e "s/'$//"
+  { grep -E "^${key}=" "$file" || true; } | tail -n 1 | cut -d= -f2- | sed -e "s/^'//" -e "s/'$//"
 }
 
 # ask VAR "Question" défaut [secret]
@@ -124,34 +125,66 @@ case "$CLOUDFLARE_ONLY" in
   *) fail "Répondre oui ou non (Réserver l'accès à Cloudflare)." ;;
 esac
 
-# --- Accès protégé -------------------------------------------------------------------------
+# oui_non VAR : normalise une réponse oui/non (fail sinon).
+oui_non() {
+  local var="$1" value
+  value="$(printf '%s' "${!var}" | tr '[:upper:]' '[:lower:]')"
+  case "$value" in
+    o | oui | y | yes | true) printf -v "$var" oui ;;
+    n | non | no | false) printf -v "$var" non ;;
+    *) fail "Répondre oui ou non ($var)." ;;
+  esac
+}
+
+# --- Comptes -------------------------------------------------------------------------------
 echo
-echo "Accès au site : identifiant et mot de passe demandés par le navigateur."
-echo "(L'app utilise ton abonnement Claude : elle ne doit pas être ouverte à tout le monde.)"
+echo "Comptes : chacun crée son compte sur le site et saisit ses propres clés d'IA."
+ask ADMIN_EMAIL "E-mail de ton compte administrateur (à créer ensuite sur le site)" \
+  "$(get_kv "$BACKEND_ENV" ADMIN_EMAIL)"
+ADMIN_EMAIL="$(printf '%s' "$ADMIN_EMAIL" | tr '[:upper:]' '[:lower:]')"
+[[ "$ADMIN_EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] ||
+  fail "E-mail administrateur invalide."
+REGISTRATION_DEFAULT="$(get_kv "$BACKEND_ENV" ALLOW_REGISTRATION)"
+case "$REGISTRATION_DEFAULT" in false) REGISTRATION_DEFAULT=non ;; *) REGISTRATION_DEFAULT=oui ;; esac
+ask ALLOW_REGISTRATION "Inscriptions ouvertes à tous (oui/non)" "$REGISTRATION_DEFAULT"
+oui_non ALLOW_REGISTRATION
+
+# --- Mot de passe du site (optionnel) ------------------------------------------------------
+echo
+echo "Mot de passe du site (nginx) : une barrière en plus des comptes, demandée par le"
+echo "navigateur avant toute page. Inutile si le site est ouvert à tous."
 HTPASSWD="$NGINX_DIR/htpasswd"
-ask CURSUS_USER "Identifiant" "$(cut -d: -f1 "$HTPASSWD" 2>/dev/null | head -n 1)"
-[[ "$CURSUS_USER" =~ ^[A-Za-z0-9._-]+$ ]] || fail "Identifiant invalide (lettres, chiffres, . _ -)."
-ask CURSUS_PASSWORD "Mot de passe (laisser vide pour garder l'actuel)" "" secret
-if [ -z "$CURSUS_PASSWORD" ] && ! grep -q "^$CURSUS_USER:" "$HTPASSWD" 2>/dev/null; then
-  fail "Un mot de passe est nécessaire pour un nouvel identifiant."
+SITE_DEFAULT="$(get_kv "$DEPLOY_ENV" SITE_PASSWORD)"
+ask SITE_PASSWORD "Protéger le site par un mot de passe nginx (oui/non)" "${SITE_DEFAULT:-non}"
+oui_non SITE_PASSWORD
+if [ "$SITE_PASSWORD" = oui ]; then
+  ask CURSUS_USER "Identifiant" "$(cut -d: -f1 "$HTPASSWD" 2>/dev/null | head -n 1)"
+  [[ "$CURSUS_USER" =~ ^[A-Za-z0-9._-]+$ ]] || fail "Identifiant invalide (lettres, chiffres, . _ -)."
+  ask CURSUS_PASSWORD "Mot de passe (laisser vide pour garder l'actuel)" "" secret
+  if [ -z "$CURSUS_PASSWORD" ] && ! grep -q "^$CURSUS_USER:" "$HTPASSWD" 2>/dev/null; then
+    fail "Un mot de passe est nécessaire pour un nouvel identifiant."
+  fi
+else
+  CURSUS_PASSWORD=""
 fi
 
-# --- IA ------------------------------------------------------------------------------------
+# --- IA du serveur (réservée à l'administrateur) -------------------------------------------
 echo
-echo "Fournisseurs IA (modifiables plus tard dans backend/.env, puis relancer ce script)."
-ask DEFAULT_AI_PROVIDER "Fournisseur par défaut (claude ou gemini)" \
+echo "Clés d'IA du serveur, utilisables seulement par ton compte administrateur. Les autres"
+echo "comptes saisissent leurs propres clés API dans Réglages. Le token d'abonnement Claude"
+echo "est réservé à ton usage personnel (règles d'Anthropic)."
+ask DEFAULT_AI_PROVIDER "Fournisseur par défaut de l'admin (claude, anthropic ou gemini)" \
   "$(get_kv "$BACKEND_ENV" DEFAULT_AI_PROVIDER)"
 DEFAULT_AI_PROVIDER="${DEFAULT_AI_PROVIDER:-claude}"
-[[ "$DEFAULT_AI_PROVIDER" =~ ^(claude|gemini)$ ]] || fail "Fournisseur inconnu : $DEFAULT_AI_PROVIDER"
-ask CLAUDE_CODE_OAUTH_TOKEN "Token Claude (sortie de « claude setup-token », vide si aucun)" \
+[[ "$DEFAULT_AI_PROVIDER" =~ ^(claude|anthropic|gemini)$ ]] ||
+  fail "Fournisseur inconnu : $DEFAULT_AI_PROVIDER"
+ask CLAUDE_CODE_OAUTH_TOKEN "Ton token Claude (sortie de « claude setup-token », vide si aucun)" \
   "$(get_kv "$BACKEND_ENV" CLAUDE_CODE_OAUTH_TOKEN)" secret
-ask GEMINI_API_KEY "Clé API Gemini (vide si aucune)" "$(get_kv "$BACKEND_ENV" GEMINI_API_KEY)" secret
+ask GEMINI_API_KEY "Clé API Gemini du serveur (vide si aucune)" \
+  "$(get_kv "$BACKEND_ENV" GEMINI_API_KEY)" secret
 for value in "$CLAUDE_CODE_OAUTH_TOKEN" "$GEMINI_API_KEY"; do
   [[ "$value" =~ ^[A-Za-z0-9._~+/=-]*$ ]] || fail "Token ou clé avec des caractères inattendus."
 done
-if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$GEMINI_API_KEY" ]; then
-  echo "Attention : aucun fournisseur IA configuré, seuls les cours existants seront lisibles."
-fi
 
 # --- Écriture des fichiers -----------------------------------------------------------------
 echo
@@ -175,15 +208,25 @@ SSL_CERT_PATH='$SSL_CERT_PATH'
 SSL_KEY_PATH='$SSL_KEY_PATH'
 POSTGRES_PASSWORD=$POSTGRES_PASSWORD
 CLOUDFLARE_ONLY=$CLOUDFLARE_ONLY
+SITE_PASSWORD=$SITE_PASSWORD
 HTTP_PORT=$HTTP_PORT
 HTTPS_PORT=$HTTPS_PORT
 ENV
 echo "  deploy/.env"
 
 # backend/.env : on met à jour nos clés et on garde les autres lignes telles quelles.
-MANAGED='^(DEFAULT_AI_PROVIDER|CLAUDE_CODE_OAUTH_TOKEN|GEMINI_API_KEY|DATABASE_URL|CORS_ORIGINS)='
+# Clé de chiffrement des clés d'IA des comptes : générée une fois, jamais changée (sinon les
+# clés déjà enregistrées deviennent illisibles).
+SECRET_KEY="$(get_kv "$BACKEND_ENV" SECRET_KEY)"
+SECRET_KEY="${SECRET_KEY:-$(openssl rand 32 | openssl base64 -A | tr '+/' '-_')}"
+if [ "$ALLOW_REGISTRATION" = oui ]; then REGISTRATION=true; else REGISTRATION=false; fi
+
+MANAGED='^(SECRET_KEY|ADMIN_EMAIL|ALLOW_REGISTRATION|DEFAULT_AI_PROVIDER|CLAUDE_CODE_OAUTH_TOKEN|GEMINI_API_KEY|DATABASE_URL|CORS_ORIGINS|COOKIE_SECURE)='
 {
   if [ -f "$BACKEND_ENV" ]; then grep -Ev "$MANAGED" "$BACKEND_ENV" || true; fi
+  echo "SECRET_KEY=$SECRET_KEY"
+  echo "ADMIN_EMAIL=$ADMIN_EMAIL"
+  echo "ALLOW_REGISTRATION=$REGISTRATION"
   echo "DEFAULT_AI_PROVIDER=$DEFAULT_AI_PROVIDER"
   echo "CLAUDE_CODE_OAUTH_TOKEN=$CLAUDE_CODE_OAUTH_TOKEN"
   echo "GEMINI_API_KEY=$GEMINI_API_KEY"
@@ -216,16 +259,27 @@ else
 fi
 echo "  deploy/nginx/cloudflare-*.inc (accès réservé à Cloudflare : $CLOUDFLARE_ONLY)"
 
-if [ -n "$CURSUS_PASSWORD" ]; then
-  HASH="$(printf '%s' "$CURSUS_PASSWORD" | openssl passwd -apr1 -stdin)"
-  echo "$CURSUS_USER:$HASH" >"$HTPASSWD"
+if [ "$SITE_PASSWORD" = oui ]; then
+  if [ -n "$CURSUS_PASSWORD" ]; then
+    HASH="$(printf '%s' "$CURSUS_PASSWORD" | openssl passwd -apr1 -stdin)"
+    echo "$CURSUS_USER:$HASH" >"$HTPASSWD"
+  else
+    grep "^$CURSUS_USER:" "$HTPASSWD" >"$HTPASSWD.tmp"
+    mv "$HTPASSWD.tmp" "$HTPASSWD"
+  fi
+  printf 'auth_basic "Cursus";\nauth_basic_user_file /etc/nginx/conf.d/htpasswd;\n' \
+    >"$NGINX_DIR/basic-auth.inc"
+  ACCESS_MSG="identifiant : $CURSUS_USER"
 else
-  grep "^$CURSUS_USER:" "$HTPASSWD" >"$HTPASSWD.tmp"
-  mv "$HTPASSWD.tmp" "$HTPASSWD"
+  : >"$HTPASSWD" # fichier vide, pour le montage de nginx
+  echo "# Pas de mot de passe nginx (SITE_PASSWORD=non) : les comptes protègent l'app." \
+    >"$NGINX_DIR/basic-auth.inc"
+  ACCESS_MSG="pas de mot de passe nginx"
 fi
 # nginx tourne sous un autre utilisateur dans son conteneur : fichier lisible, pas modifiable.
-chmod 644 "$HTPASSWD" "$NGINX_DIR"/cursus.conf "$NGINX_DIR"/cloudflare-*.inc
-echo "  deploy/nginx/htpasswd (identifiant : $CURSUS_USER)"
+chmod 644 "$HTPASSWD" "$NGINX_DIR"/cursus.conf "$NGINX_DIR"/cloudflare-*.inc \
+  "$NGINX_DIR/basic-auth.inc"
+echo "  deploy/nginx/htpasswd, basic-auth.inc ($ACCESS_MSG)"
 
 if [ "$START" -eq 0 ]; then
   echo
@@ -281,7 +335,8 @@ for _ in $(seq 1 60); do
       continue
     fi
     CODE="$(local_request)"
-    if [ "$CODE" = "200" ] || { [ -z "$CURSUS_PASSWORD" ] && [ "$CODE" = "401" ]; }; then
+    if [ "$CODE" = "200" ] || { [ "$SITE_PASSWORD" = oui ] && [ -z "$CURSUS_PASSWORD" ] &&
+      [ "$CODE" = "401" ]; }; then
       done_msg
     fi
   fi

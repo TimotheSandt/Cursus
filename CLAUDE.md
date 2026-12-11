@@ -37,7 +37,7 @@ cd backend
 cp .env.example .env                    # renseigner CLAUDE_CODE_OAUTH_TOKEN et/ou GEMINI_API_KEY
 uv sync                                 # dépendances
 uv run alembic upgrade head             # tables
-uv run python -m scripts.seed_demo      # (option) cours de démo sans IA
+uv run python -m scripts.seed_demo moi@exemple.fr  # (option) cours de démo sans IA, pour un compte existant
 uv run uvicorn tests.e2e_app:app        # (option) API avec une IA scriptée, pour tester l'interface
 uv run uvicorn app.main:app --reload    # API sur :8000
 uv run pytest                           # tests
@@ -57,7 +57,9 @@ shellcheck deploy/install.sh
 - Schéma des blocs : `backend/app/courses/blocks.py` est la source ; garder `frontend/src/lib/blocks.ts` synchronisé.
 - Lint React : pas de `setState` synchrone dans un `useEffect` ; utiliser `lib/useResource.ts`.
 - Pas de `Math.random()` dans un rendu (prérendu Next) : `shuffleDeterministic`.
-- Secrets IA (`CLAUDE_CODE_OAUTH_TOKEN`, `GEMINI_API_KEY`) dans `backend/.env`, jamais commités. Le token d'abonnement Claude n'est autorisé que pour l'usage personnel de Timothe : si l'app sert à d'autres, passer à une clé API.
+- Toute route qui lit ou modifie des données prend `UserDep` et filtre par `user_id` (cours via `courses.service.get_course/get_lesson`, documents par `Document.user_id`). Test d'isolation à ajouter pour chaque nouvelle route.
+- `SECRET_KEY` chiffre les clés d'IA des comptes : ne jamais la changer en production.
+- Secrets IA du serveur (`CLAUDE_CODE_OAUTH_TOKEN`, `GEMINI_API_KEY`) dans `backend/.env`, jamais commités, réservés à l'administrateur. Le token d'abonnement Claude n'est autorisé que pour l'usage personnel de Timothe : si l'app sert à d'autres, passer à une clé API.
 - `deploy/install.sh` réécrit `backend/.env` (clés IA, fournisseur) : ne pas le lancer dans un clone de développement.
 - Ne pas modifier `deploy/nginx/cursus.conf` (généré) : modifier `cursus.conf.template`. Pas de `listen [::]` : nginx ne démarre pas sur un noyau sans IPv6.
 - Next.js 16 : API différentes de l'habitude, voir `frontend/AGENTS.md`.

@@ -59,3 +59,13 @@
 | DEP-02 | Script d'installation interactif : domaine remplacé dans les fichiers, chemins des certificats vérifiés, secrets générés | 4 | ✅ |
 | DEP-03 | Accès protégé par identifiant / mot de passe | 4 | ✅ |
 | DEP-04 | Vraie IP des visiteurs derrière Cloudflare | 4 | ✅ |
+
+## ACC : comptes
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| ACC-01 | Inscription ouverte (réglable), connexion, déconnexion, sessions | 5 | ✅ |
+| ACC-02 | Cours, leçons, progression, documents et tuteur propres à chaque compte | 5 | ✅ |
+| ACC-03 | Clés d'IA de chaque compte (Anthropic, Gemini), chiffrées, masquées | 5 | ✅ |
+| ACC-04 | Abonnement Claude et clés du serveur réservés à l'administrateur | 5 | ✅ |
+| ACC-05 | Pages connexion / inscription, réglages des clés | 5 | ✅ |
+| ACC-06 | Mot de passe oublié (e-mail) | plus tard | ⬜ |
