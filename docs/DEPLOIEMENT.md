@@ -24,6 +24,8 @@ Navigateur ── HTTPS ──> Cloudflare ── HTTPS (certificat d'origine) �
 ## 2. Sur le serveur
 
 Prérequis : Docker avec le plugin `docker compose`, `git`, `openssl`, ports 80 et 443 ouverts.
+Si le serveur a déjà un nginx qui sert d'autres sites, le script s'y intègre (voir plus bas) ;
+sinon il lance son propre nginx dans un conteneur.
 
 ```bash
 git clone https://github.com/TimotheSandt/Cursus.git && cd Cursus
@@ -38,6 +40,8 @@ Le script demande :
 | Chemin du certificat | `/etc/ssl/cloudflare/cursus.pem` | vérifie qu'il est lisible, valide, et qu'il va avec la clé |
 | Chemin de la clé privée | `/etc/ssl/cloudflare/cursus.key` | monté en lecture seule dans nginx |
 | Réserver l'accès à Cloudflare | `oui` (défaut) | nginx coupe toute connexion qui ne vient pas d'une IP Cloudflare : impossible de contourner Cloudflare (pare-feu, limites) en visant l'IP du serveur |
+| nginx à utiliser | `hote` si nginx est déjà installé, sinon `conteneur` | `hote` : Cursus devient un site de plus du nginx du serveur ; `conteneur` : nginx dans Docker (ports 80 et 443 libres) |
+| Ports locaux de l'API et du site (`hote` seulement) | `8000` et `3000` | ports sur `127.0.0.1` où nginx joint les conteneurs ; à choisir libres |
 | E-mail de ton compte administrateur | `toi@exemple.fr` | ce compte (à créer ensuite sur le site) peut utiliser les clés d'IA du serveur |
 | Inscriptions ouvertes à tous | `oui` (défaut) | `non` : plus personne ne peut créer de compte |
 | Mot de passe du site (nginx) | `non` (défaut) | barrière supplémentaire avant toute page ; inutile si le site est ouvert à tous |
@@ -64,7 +68,28 @@ CLAUDE_CODE_OAUTH_TOKEN='…' \
 ./deploy/install.sh --non-interactive
 ```
 
+Ajouter `NGINX_MODE=hote BACKEND_PORT=8000 FRONTEND_PORT=3000` pour le nginx du serveur.
 `--no-start` écrit seulement la configuration. `HTTP_PORT` et `HTTPS_PORT` changent les ports du serveur (80 et 443 par défaut).
+
+## Avec le nginx déjà installé sur le serveur
+
+Réponse `hote` à la question « nginx à utiliser ». Le script :
+
+- publie le frontend et l'API sur `127.0.0.1` seulement (ports choisis), sans conteneur nginx ;
+- écrit le site dans `/etc/nginx/sites-available/cursus.conf` (lien dans `sites-enabled` ;
+  `/etc/nginx/conf.d/cursus.conf` si ce dossier n'existe pas) et ses fichiers inclus dans
+  `/etc/nginx/cursus/` ; le certificat est lu à son emplacement ;
+- lance `nginx -t`, puis recharge nginx. Si `nginx -t` échoue, l'ancienne configuration de
+  Cursus est remise : les autres sites ne sont jamais coupés.
+
+Il a besoin de `sudo` (ou d'être lancé en root) pour écrire dans `/etc/nginx`. Les réglages
+qui s'appliquent à tout nginx portent un nom propre à Cursus (`$cursus_from_cloudflare`,
+zone `cursus`…) et la vraie IP Cloudflare n'est restaurée que dans le site de Cursus : rien ne
+change pour les autres sites. HTTP/2 est déclaré selon la version de nginx (avant ou après
+1.25.1).
+
+Passer de `conteneur` à `hote` : relancer le script et répondre `hote` ; il arrête le conteneur
+nginx pour libérer les ports 80 et 443.
 
 ## Mettre à jour
 

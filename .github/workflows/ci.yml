@@ -57,6 +57,9 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
+    env:
+      # nginx en conteneur pour les premières étapes (le nginx de l'hôte est testé ensuite).
+      NGINX_MODE: conteneur
     steps:
       - uses: actions/checkout@v4
       - name: Compose de développement valide
@@ -137,6 +140,39 @@ jobs:
           echo "curl : code $STATUS"
           [[ "$STATUS" =~ ^(52|56)$ ]]
           grep -Eq "SSL connection using|TLS handshake, Finished" <<<"$TRACE"
+      - name: nginx déjà installé sur le serveur (un autre site existant)
+        env:
+          NGINX_MODE: hote
+          CLOUDFLARE_ONLY: non
+          SITE_PASSWORD: non
+          BACKEND_PORT: "8100"
+          FRONTEND_PORT: "3100"
+        run: |
+          command -v nginx || { sudo apt-get update -q && sudo apt-get install -y -q nginx; }
+          sudo rm -f /etc/nginx/sites-enabled/default
+          printf 'server { listen 8081; location / { return 200 "autre site"; } }\n' |
+            sudo tee /etc/nginx/sites-available/autre >/dev/null
+          sudo ln -sf /etc/nginx/sites-available/autre /etc/nginx/sites-enabled/autre
+          sudo systemctl restart nginx
+          # Remplace le nginx en conteneur de l'étape précédente.
+          ./deploy/install.sh --non-interactive
+          test -z "$(docker ps -q --filter name=cursus-nginx)"
+          test "$(curl -s http://127.0.0.1:8081/)" = "autre site"
+          R=(--resolve cursus.test:8443:127.0.0.1 -H "Origin: https://cursus.test")
+          J=(-H "Content-Type: application/json")
+          curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
+          curl -skf "${R[@]}" https://cursus.test:8443/login | grep -q Cursus
+          # Les conteneurs ne sont publiés que sur 127.0.0.1.
+          docker ps --format '{{.Ports}}' | grep -E '0\.0\.0\.0|:::' && exit 1
+          # La limite de tentatives tient aussi derrière ce nginx.
+          for i in $(seq 1 10); do
+            curl -sk -o /dev/null "${R[@]}" "${J[@]}" -H "X-Forwarded-For: 203.0.113.$i" \
+              -d '{"email":"admin@cursus.test","password":"mauvais-mot-de-passe"}' \
+              https://cursus.test:8443/api/auth/login
+          done
+          test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" "${J[@]}" \
+            -d '{"email":"admin@cursus.test","password":"mauvais-mot-de-passe"}' \
+            https://cursus.test:8443/api/auth/login)" = 429
       - name: Journaux en cas d'échec
         if: failure()
         run: docker compose --env-file deploy/.env -f compose.prod.yaml logs --tail 100

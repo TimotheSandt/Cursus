@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Installe ou met à jour Cursus sur un serveur (VPS) : nginx + certificat d'origine Cloudflare.
+# nginx : celui déjà installé sur le serveur (il sert aussi tes autres sites), ou un conteneur.
 #
 # Usage :
 #   ./deploy/install.sh                 # questions interactives, puis démarrage
@@ -8,7 +9,8 @@
 #       (réponses lues dans les variables d'environnement : CURSUS_DOMAIN, SSL_CERT_PATH,
 #        SSL_KEY_PATH, CLOUDFLARE_ONLY (oui/non), ADMIN_EMAIL, ALLOW_REGISTRATION (oui/non),
 #        SITE_PASSWORD (oui/non), CURSUS_USER, CURSUS_PASSWORD, DEFAULT_AI_PROVIDER,
-#        CLAUDE_CODE_OAUTH_TOKEN, GEMINI_API_KEY)
+#        CLAUDE_CODE_OAUTH_TOKEN, GEMINI_API_KEY, NGINX_MODE (hote/conteneur),
+#        BACKEND_PORT, FRONTEND_PORT)
 #       HTTP_PORT / HTTPS_PORT (80 / 443 par défaut) : ports du serveur, sans question.
 #
 # Relancer le script est sans risque : les réponses précédentes sont proposées par défaut et
@@ -19,7 +21,16 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEPLOY_ENV="$ROOT/deploy/.env"
 BACKEND_ENV="$ROOT/backend/.env"
 NGINX_DIR="$ROOT/deploy/nginx"
-COMPOSE=(docker compose --env-file "$DEPLOY_ENV" -f "$ROOT/compose.prod.yaml")
+COMPOSE_BASE=(docker compose --env-file "$DEPLOY_ENV" -f "$ROOT/compose.prod.yaml")
+# nginx du serveur : vhost et fichiers inclus.
+HOST_INC=/etc/nginx/cursus
+if [ -d /etc/nginx/sites-available ]; then
+  HOST_SITE=/etc/nginx/sites-available/cursus.conf
+  HOST_LINK=/etc/nginx/sites-enabled/cursus.conf
+else
+  HOST_SITE=/etc/nginx/conf.d/cursus.conf
+  HOST_LINK=""
+fi
 
 INTERACTIVE=1
 START=1
@@ -28,7 +39,7 @@ for arg in "$@"; do
     --non-interactive) INTERACTIVE=0 ;;
     --no-start) START=0 ;;
     -h | --help)
-      sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -125,6 +136,39 @@ case "$CLOUDFLARE_ONLY" in
   *) fail "Répondre oui ou non (Réserver l'accès à Cloudflare)." ;;
 esac
 
+# --- nginx ---------------------------------------------------------------------------------
+echo
+HOST_NGINX=0
+if command -v nginx >/dev/null 2>&1 && [ -d /etc/nginx ]; then HOST_NGINX=1; fi
+NGINX_DEFAULT="$(get_kv "$DEPLOY_ENV" NGINX_MODE)"
+if [ -z "$NGINX_DEFAULT" ]; then
+  if [ "$HOST_NGINX" -eq 1 ]; then NGINX_DEFAULT=hote; else NGINX_DEFAULT=conteneur; fi
+fi
+if [ "$HOST_NGINX" -eq 1 ]; then
+  echo "nginx est déjà installé sur ce serveur. « hote » : Cursus devient un site de plus de"
+  echo "ce nginx (tes autres sites ne changent pas). « conteneur » : Cursus lance son propre"
+  echo "nginx, seulement si les ports 80 et 443 sont libres."
+else
+  echo "Pas de nginx sur ce serveur : Cursus lance le sien dans un conteneur (« conteneur »)."
+fi
+ask NGINX_MODE "nginx à utiliser (hote/conteneur)" "$NGINX_DEFAULT"
+case "$(printf '%s' "$NGINX_MODE" | tr '[:upper:]' '[:lower:]')" in
+  hote | hôte | host) NGINX_MODE=hote ;;
+  conteneur | container | docker) NGINX_MODE=conteneur ;;
+  *) fail "Répondre hote ou conteneur (nginx à utiliser)." ;;
+esac
+if [ "$NGINX_MODE" = hote ]; then
+  [ "$HOST_NGINX" -eq 1 ] || fail "nginx n'est pas installé sur ce serveur : choisir conteneur."
+  echo "Ports locaux (127.0.0.1) des conteneurs, à choisir libres sur ce serveur."
+  ask BACKEND_PORT "Port local de l'API" "$(get_kv "$DEPLOY_ENV" BACKEND_PORT)"
+  ask FRONTEND_PORT "Port local du site" "$(get_kv "$DEPLOY_ENV" FRONTEND_PORT)"
+  BACKEND_PORT="${BACKEND_PORT:-8000}"
+  FRONTEND_PORT="${FRONTEND_PORT:-3000}"
+  [[ "$BACKEND_PORT$FRONTEND_PORT" =~ ^[0-9]+$ ]] || fail "Les ports doivent être des nombres."
+  [ "$BACKEND_PORT" != "$FRONTEND_PORT" ] || fail "L'API et le site ont besoin de deux ports."
+  if [ "$(id -u)" -eq 0 ]; then SUDO=(); else SUDO=(sudo); fi
+fi
+
 # oui_non VAR : normalise une réponse oui/non (fail sinon).
 oui_non() {
   local var="$1" value
@@ -211,6 +255,9 @@ CLOUDFLARE_ONLY=$CLOUDFLARE_ONLY
 SITE_PASSWORD=$SITE_PASSWORD
 HTTP_PORT=$HTTP_PORT
 HTTPS_PORT=$HTTPS_PORT
+NGINX_MODE=$NGINX_MODE
+BACKEND_PORT=${BACKEND_PORT:-8000}
+FRONTEND_PORT=${FRONTEND_PORT:-3000}
 ENV
 echo "  deploy/.env"
 
@@ -234,8 +281,46 @@ MANAGED='^(SECRET_KEY|ADMIN_EMAIL|ALLOW_REGISTRATION|DEFAULT_AI_PROVIDER|CLAUDE_
 mv "$BACKEND_ENV.tmp" "$BACKEND_ENV"
 echo "  backend/.env"
 
-sed "s/__DOMAIN__/$CURSUS_DOMAIN/g" "$NGINX_DIR/cursus.conf.template" >"$NGINX_DIR/cursus.conf"
-echo "  deploy/nginx/cursus.conf (domaine : $CURSUS_DOMAIN)"
+# Même modèle pour les deux nginx ; seuls les chemins, adresses et ports changent.
+if [ "$NGINX_MODE" = hote ]; then
+  INC="$HOST_INC"
+  BACKEND_ADDR="127.0.0.1:$BACKEND_PORT"
+  FRONTEND_ADDR="127.0.0.1:$FRONTEND_PORT"
+  CERT="\"$SSL_CERT_PATH\""
+  KEY="\"$SSL_KEY_PATH\""
+  LISTEN_HTTP="$HTTP_PORT"
+  LISTEN_HTTPS="$HTTPS_PORT"
+  NGINX_VERSION="$(nginx -v 2>&1 | sed -n 's|.*nginx/\([0-9.]*\).*|\1|p')"
+else
+  INC=/etc/nginx/conf.d
+  BACKEND_ADDR=backend:8000
+  FRONTEND_ADDR=frontend:3000
+  CERT=/etc/nginx/ssl/cert.pem
+  KEY=/etc/nginx/ssl/key.pem
+  LISTEN_HTTP=80
+  LISTEN_HTTPS=443
+  NGINX_VERSION=1.29.0
+fi
+# « http2 on; » existe depuis nginx 1.25.1 ; avant, HTTP/2 se déclare sur « listen ».
+if [ "$(printf '%s\n' 1.25.1 "${NGINX_VERSION:-0}" | sort -V | head -n 1)" = 1.25.1 ]; then
+  HTTP2_LISTEN=""
+  HTTP2_ON="http2 on;"
+else
+  HTTP2_LISTEN=" http2"
+  HTTP2_ON=""
+fi
+for value in "$SSL_CERT_PATH" "$SSL_KEY_PATH"; do
+  if [[ "$value" =~ [|\"\;\&] ]]; then
+    fail "Chemin de certificat avec un caractère non pris en charge (| \" ; &) : $value"
+  fi
+done
+sed -e "s|__DOMAIN__|$CURSUS_DOMAIN|g" -e "s|__INC__|$INC|g" \
+  -e "s|__BACKEND__|$BACKEND_ADDR|g" -e "s|__FRONTEND__|$FRONTEND_ADDR|g" \
+  -e "s|__SSL_CERT__|$CERT|g" -e "s|__SSL_KEY__|$KEY|g" \
+  -e "s|__LISTEN_HTTP__|$LISTEN_HTTP|g" -e "s|__LISTEN_HTTPS__|$LISTEN_HTTPS|g" \
+  -e "s|__HTTP2_LISTEN__|$HTTP2_LISTEN|g" -e "s|__HTTP2_ON__|$HTTP2_ON|g" \
+  "$NGINX_DIR/cursus.conf.template" >"$NGINX_DIR/cursus.conf"
+echo "  deploy/nginx/cursus.conf (domaine : $CURSUS_DOMAIN, nginx : $NGINX_MODE)"
 
 # Plages Cloudflare à jour si possible, sinon la liste fournie.
 IPS="$(
@@ -253,7 +338,7 @@ printf '%s\n' "$IPS" | sed 's/.*/& 1;/' >"$NGINX_DIR/cloudflare-geo.inc"
 if [ "$CLOUDFLARE_ONLY" = oui ]; then
   # 444 : nginx ferme la connexion sans rien répondre.
   # shellcheck disable=SC2016 # variable nginx, pas shell
-  echo 'if ($from_cloudflare = 0) { return 444; }' >"$NGINX_DIR/cloudflare-only.inc"
+  echo 'if ($cursus_from_cloudflare = 0) { return 444; }' >"$NGINX_DIR/cloudflare-only.inc"
 else
   echo '# Accès direct autorisé (CLOUDFLARE_ONLY=non).' >"$NGINX_DIR/cloudflare-only.inc"
 fi
@@ -267,7 +352,7 @@ if [ "$SITE_PASSWORD" = oui ]; then
     grep "^$CURSUS_USER:" "$HTPASSWD" >"$HTPASSWD.tmp"
     mv "$HTPASSWD.tmp" "$HTPASSWD"
   fi
-  printf 'auth_basic "Cursus";\nauth_basic_user_file /etc/nginx/conf.d/htpasswd;\n' \
+  printf 'auth_basic "Cursus";\nauth_basic_user_file %s/htpasswd;\n' "$INC" \
     >"$NGINX_DIR/basic-auth.inc"
   ACCESS_MSG="identifiant : $CURSUS_USER"
 else
@@ -281,21 +366,64 @@ chmod 644 "$HTPASSWD" "$NGINX_DIR"/cursus.conf "$NGINX_DIR"/cloudflare-*.inc \
   "$NGINX_DIR/basic-auth.inc"
 echo "  deploy/nginx/htpasswd, basic-auth.inc ($ACCESS_MSG)"
 
+if [ "$NGINX_MODE" = hote ]; then
+  COMPOSE=("${COMPOSE_BASE[@]}" -f "$ROOT/compose.host-nginx.yaml")
+else
+  COMPOSE=("${COMPOSE_BASE[@]}" --profile nginx)
+fi
+
 if [ "$START" -eq 0 ]; then
   echo
   say "Configuration prête. Pour lancer :"
   echo "  ${COMPOSE[*]} up -d --build"
+  [ "$NGINX_MODE" = conteneur ] || echo "puis relancer ce script pour installer le site dans nginx."
   exit 0
 fi
+
+# Installe le site dans le nginx du serveur ; en cas de refus de « nginx -t », remet l'ancienne
+# configuration pour ne jamais casser les autres sites.
+install_host_site() {
+  local backup=""
+  say "Installation du site dans le nginx du serveur ($HOST_SITE)"
+  "${SUDO[@]}" install -d -m 755 "$HOST_INC"
+  "${SUDO[@]}" install -m 644 "$NGINX_DIR"/cloudflare-*.inc "$NGINX_DIR/basic-auth.inc" \
+    "$NGINX_DIR/htpasswd" "$HOST_INC/"
+  if [ -f "$HOST_SITE" ]; then
+    backup="$(mktemp)"
+    cp "$HOST_SITE" "$backup"
+  fi
+  "${SUDO[@]}" install -m 644 "$NGINX_DIR/cursus.conf" "$HOST_SITE"
+  if [ -n "$HOST_LINK" ]; then "${SUDO[@]}" ln -sfn "$HOST_SITE" "$HOST_LINK"; fi
+  if ! "${SUDO[@]}" nginx -t; then
+    if [ -n "$backup" ]; then
+      "${SUDO[@]}" install -m 644 "$backup" "$HOST_SITE"
+    else
+      "${SUDO[@]}" rm -f "$HOST_SITE" ${HOST_LINK:+"$HOST_LINK"}
+    fi
+    fail "nginx refuse la configuration (voir ci-dessus) ; ancienne configuration remise."
+  fi
+  "${SUDO[@]}" systemctl reload nginx 2>/dev/null || "${SUDO[@]}" nginx -s reload
+  # Le rechargement est asynchrone : laisser les anciens processus finir.
+  sleep 3
+  echo "  nginx rechargé"
+}
 
 # --- Démarrage -----------------------------------------------------------------------------
 echo
 say "Construction et démarrage des conteneurs (quelques minutes la première fois)"
+if [ "$NGINX_MODE" = hote ]; then
+  # Passage du nginx en conteneur au nginx du serveur : libère les ports 80 et 443.
+  "${COMPOSE_BASE[@]}" --profile nginx rm -sf nginx >/dev/null 2>&1 || true
+fi
 "${COMPOSE[@]}" up -d --build --remove-orphans
-"${COMPOSE[@]}" exec -T nginx nginx -s reload >/dev/null 2>&1 || true
 
 say "Vérification"
-"${COMPOSE[@]}" exec -T nginx nginx -t -q || fail "configuration nginx refusée."
+if [ "$NGINX_MODE" = hote ]; then
+  install_host_site
+else
+  "${COMPOSE[@]}" exec -T nginx nginx -s reload >/dev/null 2>&1 || true
+  "${COMPOSE[@]}" exec -T nginx nginx -t -q || fail "configuration nginx refusée."
+fi
 done_msg() {
   echo
   say "Cursus tourne : https://$CURSUS_DOMAIN"

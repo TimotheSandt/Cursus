@@ -59,6 +59,7 @@
 | DEP-02 | Script d'installation interactif : domaine remplacé dans les fichiers, chemins des certificats vérifiés, secrets générés | 4 | ✅ |
 | DEP-03 | Accès protégé par identifiant / mot de passe | 4 | ✅ |
 | DEP-04 | Vraie IP des visiteurs derrière Cloudflare | 4 | ✅ |
+| DEP-05 | Intégration au nginx déjà installé sur le serveur (autres sites intacts) | 5 | ✅ |
 
 ## ACC : comptes
 | ID | Fonctionnalité | Jalon | État |
