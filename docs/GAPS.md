@@ -1,6 +1,5 @@
 # Manques et non vérifié
 
-- **Images Docker backend et frontend** : `compose.yaml` et les Dockerfile sont écrits mais leur build n'a pas pu être testé dans l'environnement de développement (pas d'accès réseau depuis les builds Docker). Le job CI `docker` doit le prouver.
-- **CI** : jamais exécutée tant que la PR n'est pas ouverte.
+- **Lancement complet en conteneurs** : les images se construisent en CI (job `docker` vert), mais `docker compose up` avec les trois services n'a pas encore été lancé de bout en bout.
 - **Revuo** : non configuré, mode d'installation à connaître (voir QUESTIONS).
 - **Protection de `main`** : à activer par Timothe (Settings → Branches : interdire le push direct, exiger une PR).

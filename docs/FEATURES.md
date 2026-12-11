@@ -8,7 +8,7 @@
 | APP-01 | API FastAPI avec `/api/health` (API + base) | 0 | ✅ |
 | APP-02 | Front Next.js affichant l'état du système | 0 | ✅ |
 | APP-03 | PostgreSQL + pgvector via Docker Compose | 0 | ✅ |
-| APP-04 | CI (lint, typage, tests, build) | 0 | 🟡 |
+| APP-04 | CI (lint, typage, tests, build) | 0 | ✅ |
 | APP-05 | Migrations de base (Alembic) | 1 | ⬜ |
 
 ## IA : fournisseurs
