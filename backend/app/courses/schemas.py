@@ -11,6 +11,19 @@ Level = Literal["debutant", "intermediaire", "avance"]
 class CourseCreate(BaseModel):
     topic: str = Field(min_length=2, max_length=300)
     level: Level = "debutant"
+    document_ids: list[int] = []
+
+
+class DocumentRef(BaseModel):
+    id: int
+    filename: str
+
+
+class Source(BaseModel):
+    document_id: int
+    filename: str
+    page: int | None
+    excerpt: str
 
 
 class LessonSummary(BaseModel):
@@ -42,6 +55,7 @@ class CourseSummary(BaseModel):
 
 class CourseOut(CourseSummary):
     provider: str
+    documents: list[DocumentRef]
     modules: list[ModuleOut]
 
 
@@ -53,6 +67,7 @@ class LessonOut(BaseModel):
     title: str
     summary: str
     blocks: list[dict[str, Any]] | None
+    sources: list[Source]
     completed: bool
     score_correct: int | None
     score_total: int | None

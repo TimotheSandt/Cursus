@@ -13,6 +13,7 @@ from app.courses.schemas import (
     CourseCreate,
     CourseOut,
     CourseSummary,
+    DocumentRef,
     LessonOut,
     LessonSummary,
     ModuleOut,
@@ -61,6 +62,7 @@ def _course_out(course: Course) -> CourseOut:
     return CourseOut(
         **_summary(course).model_dump(),
         provider=course.provider,
+        documents=[DocumentRef(id=d.id, filename=d.filename) for d in course.documents],
         modules=[
             ModuleOut(
                 id=m.id,
@@ -94,6 +96,7 @@ def _lesson_out(lesson: Lesson) -> LessonOut:
         title=lesson.title,
         summary=lesson.summary,
         blocks=lesson.blocks,
+        sources=lesson.sources or [],
         completed=lesson.completed_at is not None,
         score_correct=lesson.score_correct,
         score_total=lesson.score_total,
@@ -126,7 +129,11 @@ async def create_course(
     body: CourseCreate, session: SessionDep, provider: ProviderDep
 ) -> CourseOut:
     try:
-        course = await service.create_course(session, provider, body.topic.strip(), body.level)
+        course = await service.create_course(
+            session, provider, body.topic.strip(), body.level, body.document_ids
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except AIError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return _course_out(course)

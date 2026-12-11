@@ -45,9 +45,23 @@ Règles :
 - Sois exact. Si un fait est incertain, ne l'invente pas."""
 
 
-def plan_prompt(topic: str, level: str) -> str:
+DOCUMENTS_RULES = (
+    "Des extraits des documents de l'élève sont fournis, numérotés [S1], [S2]… Appuie-toi "
+    "d'abord sur eux : reprends leurs notions, leur vocabulaire et leurs notations. Tu peux "
+    "compléter avec tes connaissances quand c'est utile, sans contredire les documents. Dans "
+    "le texte des blocs, cite l'extrait utilisé entre crochets, ex. « (voir [S2]) »."
+)
+
+
+def plan_prompt(topic: str, level: str, extracts: str = "") -> str:
+    documents = (
+        f"\n\n{DOCUMENTS_RULES}\nLe parcours doit couvrir le contenu de ces documents.\n\n"
+        f"Extraits :\n{extracts}"
+        if extracts
+        else ""
+    )
     return (
-        f"Sujet : {topic}\nNiveau de l'élève : {LEVELS[level]}\n\n"
+        f"Sujet : {topic}\nNiveau de l'élève : {LEVELS[level]}{documents}\n\n"
         "Propose un parcours de 3 à 6 modules, chacun avec 2 à 5 leçons, du plus simple au "
         "plus avancé. Pour chaque module, 2 à 4 objectifs concrets (« savoir… », « être capable "
         "de… »). Pour chaque leçon, un titre accrocheur et un résumé d'une phrase."
@@ -62,11 +76,13 @@ def lesson_prompt(
     lesson_title: str,
     lesson_summary: str,
     previous_titles: list[str],
+    extracts: str = "",
 ) -> str:
     previous = "\n".join(f"- {t}" for t in previous_titles) or "(aucune, c'est la première)"
     goals = "\n".join(f"- {o}" for o in objectives)
+    documents = f"{DOCUMENTS_RULES}\n\nExtraits :\n{extracts}\n\n" if extracts else ""
     return (
-        f"Cours : {course_title}\nNiveau : {LEVELS[level]}\n"
+        f"{documents}Cours : {course_title}\nNiveau : {LEVELS[level]}\n"
         f"Module : {module_title}\nObjectifs du module :\n{goals}\n\n"
         f"Leçons déjà vues :\n{previous}\n\n"
         f"Écris la leçon « {lesson_title} » : {lesson_summary}"
