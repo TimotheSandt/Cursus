@@ -138,6 +138,132 @@ class DiagramBlock(BaseModel):
     caption: str | None = None
 
 
+# Listes de longueur fixe vérifiées par les validateurs (les tuples donnent des « prefixItems »
+# que les fournisseurs gèrent mal dans les sorties structurées).
+Vec3 = list[str]
+
+
+class SceneObject(BaseModel):
+    shape: Literal["box", "sphere", "cylinder", "cone", "torus", "plane", "arrow"]
+    # Chaque coordonnée est une expression math.js : nombres, paramètres et t (temps en s).
+    position: Vec3 = Field(description='Ex. ["0", "a*sin(t)", "0"].')
+    rotation: Vec3 = Field(description="Angles en radians, expressions math.js.")
+    scale: Vec3 = Field(description='Taille sur x, y, z, ex. ["1", "1", "1"].')
+    color: str = Field(description="Couleur CSS, ex. #4f46e5.")
+    label: str | None = Field(default=None, description="Étiquette affichée près de l'objet.")
+    opacity: float = 1.0
+
+    @model_validator(mode="after")
+    def _check(self) -> "SceneObject":
+        if not 0 < self.opacity <= 1:
+            raise ValueError("opacity doit être dans ]0, 1]")
+        for field in ("position", "rotation", "scale"):
+            if len(getattr(self, field)) != 3:
+                raise ValueError(f"{field} doit contenir 3 expressions (x, y, z)")
+        return self
+
+
+class Scene3DBlock(BaseModel):
+    type: Literal["scene3d"]
+    title: str
+    objects: list[SceneObject]
+    params: list[PlotParam] = Field(description="Curseurs ; utilisables dans les expressions.")
+    animate: bool = Field(description="True si des expressions utilisent t (temps).")
+    camera: list[float] = Field(description="Position de la caméra [x, y, z].")
+    caption: str = Field(description="Ce qu'il faut observer ou manipuler.")
+
+    @model_validator(mode="after")
+    def _check(self) -> "Scene3DBlock":
+        if not self.objects:
+            raise ValueError("scène 3D sans objet")
+        if len(self.camera) != 3:
+            raise ValueError("camera doit contenir 3 nombres")
+        if len(self.objects) > 60:
+            raise ValueError("scène 3D trop chargée (60 objets max)")
+        _check_unique_names(self.params, reserved={"t"})
+        return self
+
+
+class SimVariable(BaseModel):
+    name: str
+    label: str
+    initial: str = Field(description="Valeur initiale (expression math.js des paramètres).")
+    derivative: str = Field(
+        description="d(name)/dt, expression math.js des variables, paramètres et t."
+    )
+
+
+class SimulationBlock(BaseModel):
+    """Système d'équations différentielles intégré dans le navigateur."""
+
+    type: Literal["simulation"]
+    title: str
+    variables: list[SimVariable]
+    params: list[PlotParam]
+    duration: float = Field(description="Durée simulée en secondes.")
+    plot: list[str] = Field(description="Noms des variables tracées en fonction du temps.")
+    trajectory: list[str] | None = Field(
+        default=None,
+        description='Expressions [x, y] d\'un point animé en 2D, ex. ["L*sin(th)", "-L*cos(th)"].',
+    )
+    caption: str
+
+    @model_validator(mode="after")
+    def _check(self) -> "SimulationBlock":
+        if not self.variables:
+            raise ValueError("simulation sans variable")
+        if not 0 < self.duration <= 600:
+            raise ValueError("duration doit être dans ]0, 600]")
+        names = {v.name for v in self.variables}
+        for v in self.variables:
+            if not IDENT.match(v.name) or v.name == "t":
+                raise ValueError(f"nom de variable invalide : {v.name!r}")
+        if len(names) != len(self.variables):
+            raise ValueError("variables en double")
+        _check_unique_names(self.params, reserved={"t", *names})
+        unknown = [p for p in self.plot if p not in names]
+        if unknown:
+            raise ValueError(f"plot cite des variables inconnues : {unknown}")
+        if self.trajectory is not None and len(self.trajectory) != 2:
+            raise ValueError("trajectory doit contenir 2 expressions (x, y)")
+        if not self.plot and self.trajectory is None:
+            raise ValueError("il faut au moins un tracé (plot) ou une trajectoire")
+        return self
+
+
+class SandboxBlock(BaseModel):
+    """Mini-jeu ou manipulation libre en HTML/JS, exécuté dans une iframe isolée."""
+
+    type: Literal["sandbox"]
+    title: str
+    html: str = Field(
+        description="Document HTML autonome (CSS et JS inline, aucune ressource externe). "
+        "Pour un exercice, appeler parent.postMessage({type: 'cursus:result', correct: true}, '*')."
+    )
+    height: int = Field(description="Hauteur en pixels (200 à 800).")
+    is_exercise: bool = Field(description="True si le jeu renvoie un résultat juste / faux.")
+    instructions: str
+
+    @model_validator(mode="after")
+    def _check(self) -> "SandboxBlock":
+        if not 200 <= self.height <= 800:
+            raise ValueError("height doit être entre 200 et 800")
+        if len(self.html) > 60_000:
+            raise ValueError("html trop long (60 000 caractères max)")
+        if self.is_exercise and "cursus:result" not in self.html:
+            raise ValueError("un exercice sandbox doit envoyer un message cursus:result")
+        return self
+
+
+def _check_unique_names(params: list[PlotParam], reserved: set[str]) -> None:
+    names = [p.name for p in params]
+    if len(set(names)) != len(names):
+        raise ValueError("paramètres en double")
+    clash = reserved.intersection(names)
+    if clash:
+        raise ValueError(f"noms de paramètres réservés : {sorted(clash)}")
+
+
 Block = Annotated[
     TextBlock
     | MathBlock
@@ -146,11 +272,23 @@ Block = Annotated[
     | OrderingBlock
     | NumericBlock
     | FillBlankBlock
-    | DiagramBlock,
+    | DiagramBlock
+    | Scene3DBlock
+    | SimulationBlock
+    | SandboxBlock,
     Field(discriminator="type"),
 ]
 
-INTERACTIVE_TYPES = {"function_plot", "quiz", "ordering", "numeric", "fill_blank"}
+INTERACTIVE_TYPES = {
+    "function_plot",
+    "quiz",
+    "ordering",
+    "numeric",
+    "fill_blank",
+    "scene3d",
+    "simulation",
+    "sandbox",
+}
 EXERCISE_TYPES = {"quiz", "ordering", "numeric", "fill_blank"}
 
 

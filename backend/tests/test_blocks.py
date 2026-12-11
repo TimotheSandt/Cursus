@@ -63,5 +63,102 @@ def test_json_schema_has_no_refs_and_closed_objects() -> None:
     dumped = json.dumps(schema)
     assert "$ref" not in dumped and "oneOf" not in dumped and "discriminator" not in dumped
     variants = schema["properties"]["blocks"]["items"]["anyOf"]
-    assert len(variants) == 8
+    assert len(variants) == 11
     assert all(v["additionalProperties"] is False for v in variants)
+
+
+SCENE = {
+    "type": "scene3d",
+    "title": "Orbite",
+    "objects": [
+        {
+            "shape": "sphere",
+            "position": ["0", "0", "0"],
+            "rotation": ["0", "0", "0"],
+            "scale": ["1", "1", "1"],
+            "color": "#f59e0b",
+            "label": "Soleil",
+            "opacity": 1,
+        },
+        {
+            "shape": "sphere",
+            "position": ["r*cos(t)", "0", "r*sin(t)"],
+            "rotation": ["0", "0", "0"],
+            "scale": ["0.3", "0.3", "0.3"],
+            "color": "#3b82f6",
+            "label": "Terre",
+            "opacity": 1,
+        },
+    ],
+    "params": [{"name": "r", "label": "Rayon", "min": 2, "max": 6, "step": 0.5, "default": 4}],
+    "animate": True,
+    "camera": [0, 6, 10],
+    "caption": "Change le rayon de l'orbite.",
+}
+
+SIMULATION = {
+    "type": "simulation",
+    "title": "Pendule",
+    "variables": [
+        {"name": "th", "label": "Angle", "initial": "th0", "derivative": "w"},
+        {"name": "w", "label": "Vitesse angulaire", "initial": "0", "derivative": "-g/L*sin(th)"},
+    ],
+    "params": [
+        {"name": "g", "label": "g", "min": 1, "max": 20, "step": 0.1, "default": 9.81},
+        {"name": "L", "label": "Longueur", "min": 0.5, "max": 3, "step": 0.1, "default": 1},
+        {"name": "th0", "label": "Angle initial", "min": 0.1, "max": 3, "step": 0.1, "default": 1},
+    ],
+    "duration": 10,
+    "plot": ["th"],
+    "trajectory": ["L*sin(th)", "-L*cos(th)"],
+    "caption": "Allonge le fil : la période augmente.",
+}
+
+SANDBOX = {
+    "type": "sandbox",
+    "title": "Mélange de couleurs",
+    "html": "<button onclick=\"parent.postMessage({type:'cursus:result',correct:true},'*')\">"
+    "OK</button>",
+    "height": 300,
+    "is_exercise": True,
+    "instructions": "Clique sur OK.",
+}
+
+
+@pytest.mark.parametrize("block", [SCENE, SIMULATION, SANDBOX])
+def test_new_interactive_blocks_parse(block: dict[str, Any]) -> None:
+    text = {"type": "text", "markdown": "a"}
+    content = LessonContent.model_validate({"blocks": [text, text, block]})
+    assert content.blocks[2].type == block["type"]
+
+
+def _broken(base: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    block: dict[str, Any] = json.loads(json.dumps(base))
+    for path, value in changes.items():
+        target: Any = block
+        *parents, last = path.split("__")
+        for key in parents:
+            target = target[int(key)] if key.isdigit() else target[key]
+        target[last] = value
+    return block
+
+
+@pytest.mark.parametrize(
+    ("block", "message"),
+    [
+        (_broken(SCENE, objects__0__position=["0", "0"]), "3 expressions"),
+        (_broken(SCENE, camera=[1, 2]), "camera"),
+        (_broken(SCENE, objects=[]), "sans objet"),
+        (_broken(SCENE, params__0__name="t"), "réservés"),
+        (_broken(SIMULATION, plot=["inconnue"]), "inconnues"),
+        (_broken(SIMULATION, params__0__name="th"), "réservés"),
+        (_broken(SIMULATION, duration=0), "duration"),
+        (_broken(SIMULATION, trajectory=["x"]), "trajectory"),
+        (_broken(SIMULATION, plot=[], trajectory=None), "au moins un tracé"),
+        (_broken(SANDBOX, html="<p>pas de résultat</p>"), "cursus:result"),
+        (_broken(SANDBOX, height=50), "height"),
+    ],
+)
+def test_new_blocks_are_validated(block: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValidationError, match=message):
+        LessonContent.model_validate(_lesson_with(block))
