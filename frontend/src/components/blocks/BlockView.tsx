@@ -1,0 +1,34 @@
+"use client";
+
+import type { Block } from "@/lib/blocks";
+import { DiagramView } from "./DiagramView";
+import { FillBlankBlockView } from "./FillBlankBlockView";
+import { FunctionPlotView } from "./FunctionPlotView";
+import { MathBlockView } from "./MathBlockView";
+import { NumericBlockView } from "./NumericBlockView";
+import { OrderingBlockView } from "./OrderingBlockView";
+import { QuizBlockView } from "./QuizBlockView";
+import { TextBlockView } from "./TextBlockView";
+
+export function BlockView({ block, onAnswered }: { block: Block; onAnswered: (correct: boolean) => void }) {
+  switch (block.type) {
+    case "text":
+      return <TextBlockView block={block} />;
+    case "math":
+      return <MathBlockView block={block} />;
+    case "function_plot":
+      return <FunctionPlotView block={block} />;
+    case "diagram":
+      return <DiagramView block={block} />;
+    case "quiz":
+      return <QuizBlockView block={block} onAnswered={onAnswered} />;
+    case "ordering":
+      return <OrderingBlockView block={block} onAnswered={onAnswered} />;
+    case "numeric":
+      return <NumericBlockView block={block} onAnswered={onAnswered} />;
+    case "fill_blank":
+      return <FillBlankBlockView block={block} onAnswered={onAnswered} />;
+    default:
+      return <p className="text-sm text-amber-600">Bloc non pris en charge.</p>;
+  }
+}
