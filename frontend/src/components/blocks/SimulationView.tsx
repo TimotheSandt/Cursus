@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { defaultParams, type SimulationBlock } from "@/lib/blocks";
 import { evalNumber } from "@/lib/expr";
 import { niceTicks } from "@/lib/plot";
@@ -30,9 +30,11 @@ export function SimulationView({ block }: { block: SimulationBlock }) {
   const [playing, setPlaying] = useState(false);
   const raf = useRef<number | null>(null);
 
+  // Le calcul (jusqu'à 12 000 pas) suit les curseurs en différé pour ne pas bloquer le glissement.
+  const simValues = useDeferredValue(values);
   const result = useMemo(
-    () => simulate(block.variables, values, block.duration),
-    [block.variables, block.duration, values],
+    () => simulate(block.variables, simValues, block.duration),
+    [block.variables, block.duration, simValues],
   );
   const last = Math.max(0, result.t.length - 1);
   const shown = Math.min(frame, last);
@@ -69,9 +71,9 @@ export function SimulationView({ block }: { block: SimulationBlock }) {
     const [ex, ey] = block.trajectory;
     const points = result.t.map((t, i) => {
       const scope = {
-        ...values,
+        ...simValues,
         t,
-        ...Object.fromEntries(block.variables.map((v) => [v.name, result.series[v.name][i]])),
+        ...Object.fromEntries(block.variables.map((v) => [v.name, result.series[v.name]?.[i] ?? NaN])),
       };
       return { x: evalNumber(ex, scope), y: evalNumber(ey, scope) };
     });
@@ -83,7 +85,7 @@ export function SimulationView({ block }: { block: SimulationBlock }) {
     const cx = (xMin + xMax) / 2;
     const cy = (tyMin + tyMax) / 2;
     return { points, x0: cx - span / 2, y0: cy - span / 2, span };
-  }, [block.trajectory, block.variables, result, values]);
+  }, [block.trajectory, block.variables, result, simValues]);
 
   const S = 240;
   const tx = (x: number) => (trajectory ? ((x - trajectory.x0) / trajectory.span) * (S - 20) + 10 : 0);
@@ -216,6 +218,7 @@ export function SimulationView({ block }: { block: SimulationBlock }) {
         values={values}
         onChange={(name, value) => {
           setValues((v) => ({ ...v, [name]: value }));
+          setFrame(shown); // garde la position affichée si la nouvelle simulation est plus courte
         }}
       />
       <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">👉 {block.caption}</p>

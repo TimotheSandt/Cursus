@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.ai.base import to_json_schema
-from app.courses.blocks import LessonContent
+from app.courses.blocks import LessonContent, exercise_count
 from tests.conftest import LESSON
 
 
@@ -162,3 +162,13 @@ def _broken(base: dict[str, Any], **changes: Any) -> dict[str, Any]:
 def test_new_blocks_are_validated(block: dict[str, Any], message: str) -> None:
     with pytest.raises(ValidationError, match=message):
         LessonContent.model_validate(_lesson_with(block))
+
+
+def test_exercise_count_includes_sandbox_challenges() -> None:
+    blocks: list[dict[str, Any]] = [
+        {"type": "quiz"},
+        {"type": "text"},
+        {"type": "sandbox", "is_exercise": True},
+        {"type": "sandbox", "is_exercise": False},
+    ]
+    assert exercise_count(blocks) == 2
