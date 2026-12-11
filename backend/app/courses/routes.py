@@ -164,6 +164,8 @@ def record_progress(lesson_id: int, body: ProgressIn, session: SessionDep) -> Le
     if body.correct > body.total:
         raise HTTPException(status_code=422, detail="correct ne peut pas dépasser total")
     lesson = _get_lesson_or_404(session, lesson_id)
+    if lesson.blocks is None:
+        raise HTTPException(status_code=409, detail="La leçon n'a pas encore été générée")
     service.record_progress(session, lesson, body.correct, body.total)
     return _lesson_out(lesson)
 
