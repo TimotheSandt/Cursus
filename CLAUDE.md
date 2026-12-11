@@ -34,7 +34,10 @@ Build sans avertissement, tests ajoutés et verts, lint + typage OK, docs et `ST
 docker compose up -d db                 # PostgreSQL 16 + pgvector sur :5432
 
 cd backend
+cp .env.example .env                    # renseigner CLAUDE_CODE_OAUTH_TOKEN et/ou GEMINI_API_KEY
 uv sync                                 # dépendances
+uv run alembic upgrade head             # tables
+uv run python -m scripts.seed_demo      # (option) cours de démo sans IA
 uv run uvicorn app.main:app --reload    # API sur :8000
 uv run pytest                           # tests
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
@@ -42,9 +45,12 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 cd frontend
 npm ci
 npm run dev                             # web sur :3000
-npm test && npm run lint && npm run typecheck && npm run build
+npm test && npm run lint && npm run typecheck && npm run format:check && npm run build
 ```
 
 ## Pièges
+- Schéma des blocs : `backend/app/courses/blocks.py` est la source ; garder `frontend/src/lib/blocks.ts` synchronisé.
+- Lint React : pas de `setState` synchrone dans un `useEffect` ; utiliser `lib/useResource.ts`.
+- Pas de `Math.random()` dans un rendu (prérendu Next) : `shuffleDeterministic`.
 - Secrets IA (`CLAUDE_CODE_OAUTH_TOKEN`, `GEMINI_API_KEY`) dans `backend/.env`, jamais commités. Le token d'abonnement Claude n'est autorisé que pour l'usage personnel de Timothe : si l'app sert à d'autres, passer à une clé API.
 - Next.js 16 : API différentes de l'habitude, voir `frontend/AGENTS.md`.
