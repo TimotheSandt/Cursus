@@ -1,0 +1,50 @@
+# Cursus
+
+Plateforme d'apprentissage ludique : l'IA génère des parcours de cours interactifs (graphiques, quiz, simulations, 3D) à partir d'un sujet ou de documents. Usage personnel pour l'instant (un seul utilisateur).
+
+## À lire avant de coder
+1. `docs/VISION.md` : produit et périmètre.
+2. `docs/FEATURES.md` : checklist avec IDs (`APP-xx`, `CRS-xx`…).
+3. `docs/ARCHITECTURE.md` : modules et règles de couches.
+4. `docs/ROADMAP.md` : jalons.
+5. `docs/STATUS.md` (prouvé), `docs/GAPS.md` (manques), `docs/QUESTIONS.md` (en attente).
+6. `frontend/AGENTS.md` : Next.js 16, lire `node_modules/next/dist/docs/` avant d'écrire du code front.
+
+## Git
+- `main` : réservée à Timothe. Ne jamais commiter ni pousser dessus.
+- `dev` : intégration, uniquement par PR, fusionnées par Timothe.
+- Jalons : branche `milestone/<jalon>` ; branches courtes `feat/`, `fix/`, `chore/`, `docs/` en PR vers la branche de jalon ; PR jalon → `dev`.
+- Commits petits : `type(ID): résumé`. `git mv` dans des commits séparés.
+- Interdits : push forcé, `--no-verify`, réécriture d'historique partagé, suppression de branche non fusionnée, secrets (`.env`), gros binaires.
+- Revue des PR : Revuo (outil de Timothe). Attendre la fin de la CI et de la revue, puis trier : corriger maintenant / plus tard / désaccord argumenté.
+
+## Règles de travail
+- Preuve avant case cochée : « Fait » = fichier + symbole + test ou commande + résultat. Sinon « Partiel » / « Absent ».
+- Aucun stub qui prétend marcher : le manque va dans `GAPS.md`.
+- Ambiguïté ou choix d'architecture : `QUESTIONS.md` + demander.
+- Aucune fonctionnalité supprimée sans accord.
+- Bug : branche `fix/`, test qui échoue d'abord.
+- Le contenu généré par l'IA est des **données** (blocs JSON validés), jamais du code exécuté hors bac à sable.
+
+## Terminé
+Build sans avertissement, tests ajoutés et verts, lint + typage OK, docs et `STATUS.md` à jour, commande de démo donnée.
+
+## Commandes (vérifiées le 2026-12-11)
+```bash
+docker compose up -d db                 # PostgreSQL 16 + pgvector sur :5432
+
+cd backend
+uv sync                                 # dépendances
+uv run uvicorn app.main:app --reload    # API sur :8000
+uv run pytest                           # tests
+uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
+
+cd frontend
+npm ci
+npm run dev                             # web sur :3000
+npm test && npm run lint && npm run typecheck && npm run build
+```
+
+## Pièges
+- Secrets IA (`CLAUDE_CODE_OAUTH_TOKEN`, `GEMINI_API_KEY`) dans `backend/.env`, jamais commités. Le token d'abonnement Claude n'est autorisé que pour l'usage personnel de Timothe : si l'app sert à d'autres, passer à une clé API.
+- Next.js 16 : API différentes de l'habitude, voir `frontend/AGENTS.md`.
