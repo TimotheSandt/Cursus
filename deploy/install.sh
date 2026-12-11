@@ -382,27 +382,47 @@ fi
 
 # Installe le site dans le nginx du serveur ; en cas de refus de « nginx -t », remet l'ancienne
 # configuration pour ne jamais casser les autres sites.
+# Jamais écraser le fichier ou le lien d'un autre service qui porterait le même nom.
+check_host_site() {
+  if [ -e "$HOST_SITE" ] && ! grep -q "Modèle de configuration nginx pour Cursus" "$HOST_SITE"; then
+    fail "$HOST_SITE existe déjà et n'a pas été créé par Cursus : renomme-le, puis relance."
+  fi
+  if [ -n "$HOST_LINK" ] && { [ -e "$HOST_LINK" ] || [ -L "$HOST_LINK" ]; } &&
+    [ "$(readlink -f "$HOST_LINK")" != "$(readlink -f "$HOST_SITE")" ]; then
+    fail "$HOST_LINK existe déjà et ne pointe pas vers $HOST_SITE : renomme-le, puis relance."
+  fi
+}
+
 install_host_site() {
-  local backup=""
+  local backup site_existed=0 inc_existed=0
   say "Installation du site dans le nginx du serveur ($HOST_SITE)"
+  check_host_site
+  # Sauvegarde du site et de ses fichiers inclus, remis tels quels si nginx -t échoue.
+  backup="$(mktemp -d)"
+  if [ -f "$HOST_SITE" ]; then site_existed=1 && cp "$HOST_SITE" "$backup/site.conf"; fi
+  if [ -d "$HOST_INC" ]; then inc_existed=1 && cp -a "$HOST_INC" "$backup/inc"; fi
+
   "${SUDO[@]}" install -d -m 755 "$HOST_INC"
   "${SUDO[@]}" install -m 644 "$NGINX_DIR"/cloudflare-*.inc "$NGINX_DIR/basic-auth.inc" \
     "$NGINX_DIR/htpasswd" "$HOST_INC/"
-  if [ -f "$HOST_SITE" ]; then
-    backup="$(mktemp)"
-    cp "$HOST_SITE" "$backup"
-  fi
   "${SUDO[@]}" install -m 644 "$NGINX_DIR/cursus.conf" "$HOST_SITE"
   if [ -n "$HOST_LINK" ]; then "${SUDO[@]}" ln -sfn "$HOST_SITE" "$HOST_LINK"; fi
+
   if ! "${SUDO[@]}" nginx -t; then
-    if [ -n "$backup" ]; then
-      "${SUDO[@]}" install -m 644 "$backup" "$HOST_SITE"
+    "${SUDO[@]}" rm -rf "$HOST_INC"
+    if [ "$inc_existed" -eq 1 ]; then "${SUDO[@]}" cp -a "$backup/inc" "$HOST_INC"; fi
+    if [ "$site_existed" -eq 1 ]; then
+      "${SUDO[@]}" install -m 644 "$backup/site.conf" "$HOST_SITE"
     else
       "${SUDO[@]}" rm -f "$HOST_SITE" ${HOST_LINK:+"$HOST_LINK"}
     fi
+    rm -rf "$backup"
     fail "nginx refuse la configuration (voir ci-dessus) ; ancienne configuration remise."
   fi
-  "${SUDO[@]}" systemctl reload nginx 2>/dev/null || "${SUDO[@]}" nginx -s reload
+  rm -rf "$backup"
+  if ! "${SUDO[@]}" systemctl reload nginx 2>/dev/null && ! "${SUDO[@]}" nginx -s reload; then
+    fail "configuration installée et valide, mais rechargement de nginx impossible (sudo systemctl reload nginx)."
+  fi
   # Le rechargement est asynchrone : laisser les anciens processus finir.
   sleep 3
   echo "  nginx rechargé"
@@ -412,6 +432,7 @@ install_host_site() {
 echo
 say "Construction et démarrage des conteneurs (quelques minutes la première fois)"
 if [ "$NGINX_MODE" = hote ]; then
+  check_host_site
   # Passage du nginx en conteneur au nginx du serveur : libère les ports 80 et 443.
   "${COMPOSE_BASE[@]}" --profile nginx rm -sf nginx >/dev/null 2>&1 || true
 fi
