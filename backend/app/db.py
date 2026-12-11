@@ -1,10 +1,14 @@
 """Connexion à la base PostgreSQL."""
 
+import logging
 from functools import lru_cache
 
 from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 @lru_cache
@@ -12,11 +16,12 @@ def get_engine() -> Engine:
     return create_engine(get_settings().database_url, pool_pre_ping=True)
 
 
-def database_is_up() -> bool:
+def database_is_up(engine: Engine | None = None) -> bool:
     """Renvoie True si la base répond à une requête simple."""
     try:
-        with get_engine().connect() as conn:
+        with (engine or get_engine()).connect() as conn:
             conn.execute(text("SELECT 1"))
         return True
-    except Exception:
+    except SQLAlchemyError as exc:
+        logger.warning("Base de données injoignable : %s", exc)
         return False

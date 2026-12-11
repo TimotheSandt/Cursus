@@ -1,9 +1,10 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app import main
 
 
-def test_health_reports_ok_and_database_state(monkeypatch) -> None:
+def test_health_reports_ok_and_database_state(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(main, "database_is_up", lambda: True)
     client = TestClient(main.app)
 
@@ -13,7 +14,7 @@ def test_health_reports_ok_and_database_state(monkeypatch) -> None:
     assert response.json() == {"status": "ok", "database": True}
 
 
-def test_health_reports_database_down(monkeypatch) -> None:
+def test_health_reports_database_down(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(main, "database_is_up", lambda: False)
     client = TestClient(main.app)
 
