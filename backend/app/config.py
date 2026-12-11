@@ -21,16 +21,8 @@ class Settings(BaseSettings):
     # Compte administrateur (propriétaire du serveur) ; vide : le premier compte créé.
     admin_email: str | None = None
 
-    # Fournisseur du serveur proposé par défaut à l'administrateur.
-    default_ai_provider: str = "claude"
-
-    # Clés du serveur, réservées à l'administrateur. Le token d'abonnement Claude
-    # (`claude setup-token`) n'est autorisé que pour l'usage personnel de son titulaire.
-    claude_code_oauth_token: str | None = None
-    claude_model: str = "claude-sonnet-5-5"
-
-    gemini_api_key: str | None = None
-    gemini_model: str = "gemini-3.5-flash"
+    # Fournisseurs d'IA : configurés par chaque compte dans Réglages (table ai_connections),
+    # jamais ici.
 
 
 @lru_cache

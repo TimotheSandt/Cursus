@@ -1,25 +1,26 @@
-"""Réglages d'IA de chaque compte (fournisseur, clés chiffrées) et fournisseur des requêtes."""
+"""Réglages d'IA de chaque compte : connexions aux fournisseurs (secrets chiffrés), choix du
+fournisseur utilisé, test de connexion ; et fournisseur des requêtes d'IA."""
 
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
-from app.ai.registry import UserKeys, build_provider, default_provider, list_providers
+from app.ai.http import check_url_format
+from app.ai.registry import Connection, Kind, build_provider, get_kind, kinds_for
 from app.auth import crypto
 from app.auth.routes import UserDep
 from app.config import Settings, get_settings
 from app.db import get_session
-from app.models import User, UserSettings
+from app.models import AIConnection, User, UserSettings
 
 router = APIRouter(prefix="/api/settings")
 
 SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
-
-KEY_FIELDS = {"anthropic": "anthropic_api_key", "gemini": "gemini_api_key"}
 
 
 def _user_settings(session: Session, user: User) -> UserSettings:
@@ -30,47 +31,81 @@ def _user_settings(session: Session, user: User) -> UserSettings:
     return found
 
 
-def _keys(settings: Settings, stored: UserSettings) -> UserKeys:
-    def read(value: str | None) -> str | None:
-        if not value:
-            return None
-        try:
-            return crypto.decrypt(settings.secret_key, value)
-        except crypto.KeyStoreError:
-            return None  # clé illisible : traitée comme absente, l'utilisateur la ressaisit
+def _rows(session: Session, user: User) -> dict[str, AIConnection]:
+    rows = session.scalars(select(AIConnection).where(AIConnection.user_id == user.id))
+    return {row.kind: row for row in rows}
 
-    return UserKeys(anthropic=read(stored.anthropic_api_key), gemini=read(stored.gemini_api_key))
+
+def _connection(settings: Settings, row: AIConnection) -> Connection:
+    secret = None
+    if row.secret:
+        try:
+            secret = crypto.decrypt(settings.secret_key, row.secret)
+        except crypto.KeyStoreError:
+            secret = None  # secret illisible : traité comme absent, l'utilisateur le ressaisit
+    return Connection(row.kind, row.model, row.base_url, secret)
+
+
+def _connections(session: Session, settings: Settings, user: User) -> dict[str, Connection]:
+    """Connexions du compte, dans l'ordre du catalogue. Une connexion devenue interdite (un
+    abonnement sur un compte qui n'est plus administrateur) est ignorée."""
+    rows = _rows(session, user)
+    return {
+        k.name: _connection(settings, rows[k.name])
+        for k in kinds_for(user.is_admin)
+        if k.name in rows
+    }
+
+
+def _active(stored: UserSettings, connections: dict[str, Connection], is_admin: bool) -> str | None:
+    """Fournisseur choisi, ou à défaut la première connexion complète."""
+    if stored.provider in connections:
+        return stored.provider
+    for name, conn in connections.items():
+        if conn.is_complete(is_admin):
+            return name
+    return None
 
 
 def get_provider(user: UserDep, session: SessionDep, settings: SettingsDep) -> Provider:
-    """Fournisseur d'IA du compte qui fait la requête, avec ses propres clés."""
-    stored = _user_settings(session, user)
-    keys = _keys(settings, stored)
-    name = stored.provider or default_provider(settings, user.is_admin, keys)
+    """Fournisseur d'IA du compte qui fait la requête, avec ses propres secrets."""
+    connections = _connections(session, settings, user)
+    name = _active(_user_settings(session, user), connections, user.is_admin)
+    if name is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Aucun fournisseur d'IA configuré : ajoute-en un dans Réglages.",
+        )
     try:
-        return build_provider(name, settings, user.is_admin, keys)
+        return build_provider(connections[name], user.is_admin)
     except AIError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
-class ProviderOut(BaseModel):
+class KindOut(BaseModel):
     name: str
     label: str
-    configured: bool
+    secret: str
+    secret_label: str
+    url_label: str | None
+    default_url: str | None
+    default_model: str
+    help_url: str | None
+    hint: str
+
+
+class ConnectionOut(BaseModel):
+    kind: str
     model: str
-    user_key: str | None
-
-
-class KeyStatus(BaseModel):
-    name: str
-    is_set: bool
-    hint: str | None  # 4 derniers caractères, pour reconnaître la clé
+    base_url: str | None
+    secret_hint: str | None  # 4 derniers caractères, pour reconnaître la clé
+    complete: bool
 
 
 class SettingsOut(BaseModel):
-    provider: str
-    providers: list[ProviderOut]
-    keys: list[KeyStatus]
+    provider: str | None
+    kinds: list[KindOut]
+    connections: list[ConnectionOut]
     can_store_keys: bool
 
 
@@ -78,25 +113,47 @@ class SettingsIn(BaseModel):
     provider: str
 
 
-class KeysIn(BaseModel):
-    """Clés à enregistrer. Absente : inchangée ; chaîne vide : supprimée."""
+class ConnectionIn(BaseModel):
+    """Connexion à créer ou modifier. secret absent : inchangé ; chaîne vide : supprimé."""
 
-    anthropic: str | None = Field(default=None, max_length=300, pattern=r"^\S*$")
-    gemini: str | None = Field(default=None, max_length=300, pattern=r"^\S*$")
+    model: str = Field(min_length=1, max_length=200, pattern=r"^\S+$")
+    base_url: str | None = Field(default=None, max_length=500)
+    secret: str | None = Field(default=None, max_length=4000, pattern=r"^\S*$")
+
+
+class TestOut(BaseModel):
+    ok: bool
+    message: str
+
+
+def _kind_out(kind: Kind) -> KindOut:
+    return KindOut(**{field: getattr(kind, field) for field in KindOut.model_fields})
 
 
 def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
-    stored = _user_settings(session, user)
-    keys = _keys(settings, stored)
+    connections = _connections(session, settings, user)
     return SettingsOut(
-        provider=stored.provider or default_provider(settings, user.is_admin, keys),
-        providers=[ProviderOut(**vars(p)) for p in list_providers(settings, user.is_admin, keys)],
-        keys=[
-            KeyStatus(name=name, is_set=bool(value), hint=value[-4:] if value else None)
-            for name, value in (("anthropic", keys.anthropic), ("gemini", keys.gemini))
+        provider=_active(_user_settings(session, user), connections, user.is_admin),
+        kinds=[_kind_out(k) for k in kinds_for(user.is_admin)],
+        connections=[
+            ConnectionOut(
+                kind=c.kind,
+                model=c.model,
+                base_url=c.base_url,
+                secret_hint=c.secret[-4:] if c.secret else None,
+                complete=c.is_complete(user.is_admin),
+            )
+            for c in connections.values()
         ],
         can_store_keys=bool(settings.secret_key),
     )
+
+
+def _kind_or_404(name: str, user: User) -> Kind:
+    kind = get_kind(name, user.is_admin)
+    if kind is None:
+        raise HTTPException(status_code=404, detail=f"Fournisseur inconnu : {name}")
+    return kind
 
 
 @router.get("", response_model=SettingsOut)
@@ -108,30 +165,86 @@ def read_settings(user: UserDep, session: SessionDep, settings: SettingsDep) -> 
 def update_settings(
     body: SettingsIn, user: UserDep, session: SessionDep, settings: SettingsDep
 ) -> SettingsOut:
-    stored = _user_settings(session, user)
-    known = {p.name for p in list_providers(settings, user.is_admin, _keys(settings, stored))}
-    if body.provider not in known:
-        raise HTTPException(status_code=422, detail=f"Fournisseur inconnu : {body.provider}")
-    stored.provider = body.provider
+    if body.provider not in _connections(session, settings, user):
+        raise HTTPException(status_code=422, detail="Configure d'abord ce fournisseur.")
+    _user_settings(session, user).provider = body.provider
     session.commit()
     return _out(session, settings, user)
 
 
-@router.put("/keys", response_model=SettingsOut)
-def update_keys(
-    body: KeysIn, user: UserDep, session: SessionDep, settings: SettingsDep
+@router.put("/connections/{name}", response_model=SettingsOut)
+def save_connection(
+    name: str, body: ConnectionIn, user: UserDep, session: SessionDep, settings: SettingsDep
 ) -> SettingsOut:
-    stored = _user_settings(session, user)
-    for name, field in KEY_FIELDS.items():
-        value = getattr(body, name)
-        if value is None:
-            continue
-        if value == "":
-            setattr(stored, field, None)
-            continue
+    kind = _kind_or_404(name, user)
+    base_url = None
+    if kind.url_label:
+        if not body.base_url:
+            raise HTTPException(status_code=422, detail="Adresse obligatoire.")
         try:
-            setattr(stored, field, crypto.encrypt(settings.secret_key, value))
+            base_url = check_url_format(body.base_url, public_only=not user.is_admin)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    row = _rows(session, user).get(name)
+    if row is None:
+        if kind.secret == "required" and not body.secret:
+            raise HTTPException(status_code=422, detail=f"{kind.secret_label} obligatoire.")
+        row = AIConnection(user_id=user.id, kind=name)
+        session.add(row)
+    row.model = body.model
+    row.base_url = base_url
+    if body.secret == "":
+        if kind.secret == "required":
+            raise HTTPException(status_code=422, detail=f"{kind.secret_label} obligatoire.")
+        row.secret = None
+    elif body.secret is not None:
+        try:
+            row.secret = crypto.encrypt(settings.secret_key, body.secret)
         except crypto.KeyStoreError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
     session.commit()
     return _out(session, settings, user)
+
+
+@router.delete("/connections/{name}", response_model=SettingsOut)
+def delete_connection(
+    name: str, user: UserDep, session: SessionDep, settings: SettingsDep
+) -> SettingsOut:
+    row = _rows(session, user).get(name)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Connexion introuvable")
+    session.delete(row)
+    stored = _user_settings(session, user)
+    if stored.provider == name:
+        stored.provider = None
+    session.commit()
+    return _out(session, settings, user)
+
+
+_TEST_SCHEMA = {
+    "type": "object",
+    "properties": {"reponse": {"type": "string"}},
+    "required": ["reponse"],
+    "additionalProperties": False,
+}
+
+
+@router.post("/connections/{name}/test", response_model=TestOut)
+async def test_connection(
+    name: str, user: UserDep, session: SessionDep, settings: SettingsDep
+) -> TestOut:
+    """Petite requête réelle au fournisseur, pour vérifier secret, adresse et modèle."""
+    _kind_or_404(name, user)
+    conn = _connections(session, settings, user).get(name)
+    if conn is None:
+        raise HTTPException(status_code=404, detail="Connexion introuvable")
+    try:
+        provider = build_provider(conn, user.is_admin)
+        data = await provider.complete_json(
+            "Tu réponds en JSON.", 'Réponds {"reponse": "ok"}.', _TEST_SCHEMA
+        )
+    except AIError as exc:
+        return TestOut(ok=False, message=str(exc))
+    if not isinstance(data, dict) or "reponse" not in data:
+        return TestOut(ok=False, message="Réponse reçue, mais pas au format JSON demandé.")
+    return TestOut(ok=True, message=f"Connexion réussie avec {conn.model}.")

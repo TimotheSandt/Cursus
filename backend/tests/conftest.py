@@ -116,8 +116,6 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 @pytest.fixture
 def settings() -> Settings:
     return Settings(
-        claude_code_oauth_token=None,
-        gemini_api_key="cle-de-test",
         secret_key=TEST_SECRET_KEY,
         admin_email=None,
     )

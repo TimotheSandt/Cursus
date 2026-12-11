@@ -1,16 +1,45 @@
-from collections.abc import Callable
+import asyncio
+import json
+from collections.abc import Callable, Iterator
+from typing import Any
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.ai.base import AIError
 from app.ai.claude import ClaudeProvider
-from app.ai.registry import UserKeys, build_provider, default_provider, list_providers
+from app.ai.http import OllamaProvider, OpenAICompatibleProvider, _HttpProvider
+from app.ai.registry import Connection, build_provider
 from app.auth import crypto
 from app.config import Settings
-from app.models import UserSettings
+from app.models import AIConnection
 from tests.conftest import TEST_SECRET_KEY
+
+SCHEMA = {"type": "object", "properties": {"a": {"type": "integer"}}}
+
+
+@pytest.fixture
+def http_calls() -> Iterator[list[httpx2.Request]]:
+    """Remplace le réseau des fournisseurs HTTP ; la réponse dépend de la requête."""
+    calls: list[httpx2.Request] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        body = json.loads(request.content)
+        if request.url.path.endswith("/api/chat"):
+            return httpx2.Response(200, json={"message": {"content": '{"reponse": "ok"}'}})
+        if request.headers.get("authorization") == "Bearer mauvaise":
+            return httpx2.Response(401, json={"error": {"message": "invalid key"}})
+        if body["response_format"]["type"] == "json_schema" and "sans-schema" in body["model"]:
+            return httpx2.Response(400, json={"error": {"message": "json_schema unsupported"}})
+        content = '```json\n{"a": 1, "reponse": "ok"}\n```'
+        return httpx2.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    _HttpProvider.transport = httpx2.MockTransport(handle)
+    yield calls
+    _HttpProvider.transport = None
 
 
 def test_encryption_roundtrip_and_wrong_key() -> None:
@@ -24,21 +53,28 @@ def test_encryption_roundtrip_and_wrong_key() -> None:
         crypto.encrypt(None, "x")
 
 
-def test_server_subscription_is_admin_only() -> None:
-    settings = Settings(claude_code_oauth_token="token-du-serveur", gemini_api_key="cle-serveur")
-    admin = [p.name for p in list_providers(settings, True, UserKeys())]
-    user = [p.name for p in list_providers(settings, False, UserKeys())]
-    assert admin == ["claude", "anthropic", "gemini"] and user == ["anthropic", "gemini"]
-    with pytest.raises(AIError, match="propriétaire"):
-        build_provider("claude", settings, False, UserKeys())
-    # Un utilisateur sans clé n'utilise pas la clé Gemini du serveur.
-    with pytest.raises(AIError, match="Gemini"):
-        build_provider("gemini", settings, False, UserKeys())
-    assert build_provider("gemini", settings, True, UserKeys()).name == "gemini"
-    assert default_provider(settings, False, UserKeys(gemini="k")) == "gemini"
+def test_subscription_is_offered_to_the_admin_only(
+    client: TestClient, new_client: Callable[[str], TestClient]
+) -> None:
+    admin_kinds = [k["name"] for k in client.get("/api/settings").json()["kinds"]]
+    assert admin_kinds[0] == "claude_subscription"
+    assert {"anthropic", "gemini", "openai", "mistral", "openrouter", "ollama"} <= set(admin_kinds)
+    user = new_client("autre@example.com")
+    assert "claude_subscription" not in [
+        k["name"] for k in user.get("/api/settings").json()["kinds"]
+    ]
+    saved = user.put(
+        "/api/settings/connections/claude_subscription",
+        json={"model": "claude-sonnet-5-5", "secret": "sk-ant-oat01-x"},
+    )
+    assert saved.status_code == 404
+    conn = Connection("claude_subscription", "m", None, "sk-ant-oat01-x")
+    with pytest.raises(AIError, match="inconnu"):
+        build_provider(conn, is_admin=False)
+    assert isinstance(build_provider(conn, is_admin=True), ClaudeProvider)
 
 
-def test_user_api_key_never_falls_back_to_server_token() -> None:
+def test_claude_auth_methods_never_mix() -> None:
     provider = ClaudeProvider("m", api_key="sk-ant-utilisateur")
     assert provider._env == {
         "CLAUDE_CODE_OAUTH_TOKEN": "",
@@ -48,47 +84,66 @@ def test_user_api_key_never_falls_back_to_server_token() -> None:
         ClaudeProvider("m", api_key="a", oauth_token="b")
 
 
-def test_keys_are_encrypted_masked_and_per_account(
+def test_connections_are_encrypted_masked_and_per_account(
     client: TestClient,
     new_client: Callable[[str], TestClient],
     session_factory: sessionmaker[Session],
 ) -> None:
-    out = client.put("/api/settings/keys", json={"anthropic": "sk-ant-api03-abcd1234"}).json()
-    status = {k["name"]: k for k in out["keys"]}
-    assert status["anthropic"] == {"name": "anthropic", "is_set": True, "hint": "1234"}
-    assert "sk-ant-api03-abcd1234" not in str(out)
-    assert {p["name"]: p["configured"] for p in out["providers"]}["anthropic"] is True
-
+    url = "/api/settings/connections/anthropic"
+    assert client.put(url, json={"model": "claude-sonnet-5-5"}).status_code == 422  # clé requise
+    out = client.put(url, json={"model": "claude-sonnet-5-5", "secret": "sk-ant-api03-abcd1234"})
+    data = out.json()
+    assert data["connections"] == [
+        {
+            "kind": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "base_url": None,
+            "secret_hint": "1234",
+            "complete": True,
+        }
+    ]
+    assert data["provider"] == "anthropic"  # première connexion complète
+    assert "sk-ant-api03-abcd1234" not in out.text
     with session_factory() as s:
-        stored = s.query(UserSettings).one()
-        assert stored.anthropic_api_key and "abcd1234" not in stored.anthropic_api_key
+        secret = s.query(AIConnection).one().secret
+        assert secret and "abcd1234" not in secret
+
+    # Secret absent : inchangé ; le modèle change.
+    data = client.put(url, json={"model": "claude-opus-5-5"}).json()
+    assert data["connections"][0]["secret_hint"] == "1234"
+    assert data["connections"][0]["model"] == "claude-opus-5-5"
+    assert client.put(url, json={"model": "m", "secret": ""}).status_code == 422
 
     other = new_client("autre@example.com").get("/api/settings").json()
-    assert {k["name"]: k["is_set"] for k in other["keys"]} == {"anthropic": False, "gemini": False}
-    assert "claude" not in {p["name"] for p in other["providers"]}
+    assert other["connections"] == [] and other["provider"] is None
 
-    cleared = client.put("/api/settings/keys", json={"anthropic": ""}).json()
-    assert {k["name"]: k["is_set"] for k in cleared["keys"]}["anthropic"] is False
+    assert client.delete(url).json()["connections"] == []
+    assert client.delete(url).status_code == 404
 
 
 def test_provider_choice_is_per_account(
     client: TestClient, new_client: Callable[[str], TestClient]
 ) -> None:
+    assert client.put("/api/settings", json={"provider": "gemini"}).status_code == 422
+    client.put("/api/settings/connections/anthropic", json={"model": "m", "secret": "k1"})
+    client.put("/api/settings/connections/gemini", json={"model": "g", "secret": "k2"})
+    assert client.get("/api/settings").json()["provider"] == "anthropic"
     assert client.put("/api/settings", json={"provider": "gemini"}).json()["provider"] == "gemini"
-    assert client.put("/api/settings", json={"provider": "autre"}).status_code == 422
     other = new_client("autre@example.com")
-    assert other.put("/api/settings", json={"provider": "claude"}).status_code == 422
+    assert other.put("/api/settings", json={"provider": "gemini"}).status_code == 422
     assert client.get("/api/settings").json()["provider"] == "gemini"
+    # Supprimer le fournisseur choisi revient à la première connexion complète.
+    assert client.delete("/api/settings/connections/gemini").json()["provider"] == "anthropic"
 
 
-def test_keys_cannot_be_saved_without_secret_key(client: TestClient, settings: Settings) -> None:
+def test_secrets_cannot_be_saved_without_secret_key(client: TestClient, settings: Settings) -> None:
     settings.secret_key = None
     assert client.get("/api/settings").json()["can_store_keys"] is False
-    response = client.put("/api/settings/keys", json={"gemini": "AIza-test"})
+    response = client.put("/api/settings/connections/gemini", json={"model": "g", "secret": "AIza"})
     assert response.status_code == 503 and "SECRET_KEY" in response.json()["detail"]
 
 
-def test_user_without_key_gets_a_clear_message(
+def test_user_without_connection_gets_a_clear_message(
     anonymous_client: TestClient, new_client: Callable[[str], TestClient]
 ) -> None:
     new_client("admin@example.com")
@@ -96,6 +151,68 @@ def test_user_without_key_gets_a_clear_message(
     response = user.post("/api/courses", json={"topic": "électricité"})
     assert response.status_code == 503
     assert "Réglages" in response.json()["detail"]
+
+
+def test_user_urls_must_be_public_https(
+    anonymous_client: TestClient, new_client: Callable[[str], TestClient]
+) -> None:
+    admin = new_client("admin@example.com")
+    user = new_client("eleve@example.com")
+    url = "/api/settings/connections/ollama"
+    assert user.put(url, json={"model": "qwen3"}).status_code == 422  # adresse requise
+    http = user.put(url, json={"model": "qwen3", "base_url": "http://mon-tunnel.example"})
+    assert http.status_code == 422 and "https" in http.json()["detail"]
+    creds = user.put(url, json={"model": "qwen3", "base_url": "https://a:b@x.example"})
+    assert creds.status_code == 422
+    # Adresse en https mais qui pointe vers la machine : refusée au moment de l'appel.
+    assert (
+        user.put(url, json={"model": "qwen3", "base_url": "https://127.0.0.1:11434"}).status_code
+        == 200
+    )
+    result = user.post(f"{url}/test").json()
+    assert result["ok"] is False and "privé" in result["message"]
+    # L'administrateur peut viser son propre réseau.
+    saved = admin.put(url, json={"model": "qwen3", "base_url": "http://192.168.1.20:11434/"})
+    assert saved.json()["connections"][0]["base_url"] == "http://192.168.1.20:11434"
+
+
+def test_connection_test_reports_success_and_failure(
+    client: TestClient, http_calls: list[httpx2.Request]
+) -> None:
+    url = "/api/settings/connections/openai"
+    client.put(url, json={"model": "gpt-6.2-sol", "secret": "sk-bonne"})
+    assert client.post(f"{url}/test").json() == {
+        "ok": True,
+        "message": "Connexion réussie avec gpt-6.2-sol.",
+    }
+    assert str(http_calls[0].url) == "https://api.openai.com/v1/chat/completions"
+    assert http_calls[0].headers["authorization"] == "Bearer sk-bonne"
+    client.put(url, json={"model": "gpt-6.2-sol", "secret": "mauvaise"})
+    failed = client.post(f"{url}/test").json()
+    assert failed["ok"] is False and "clé refusée" in failed["message"]
+    assert client.post("/api/settings/connections/mistral/test").status_code == 404
+
+
+def test_openai_compatible_falls_back_to_json_mode(http_calls: list[httpx2.Request]) -> None:
+    provider = OpenAICompatibleProvider(
+        "Test", "http://llm.local/v1/", "modele-sans-schema", None, public_only=False
+    )
+    assert asyncio.run(provider.complete_json("sys", "q", SCHEMA)) == {"a": 1, "reponse": "ok"}
+    first, second = (json.loads(r.content) for r in http_calls)
+    assert first["response_format"]["json_schema"]["schema"] == SCHEMA
+    assert second["response_format"] == {"type": "json_object"}
+    assert '"integer"' in second["messages"][0]["content"]
+    assert "authorization" not in http_calls[0].headers
+
+
+def test_ollama_uses_native_api_with_schema(http_calls: list[httpx2.Request]) -> None:
+    provider = OllamaProvider("https://t.example/v1", "qwen3", "jeton", public_only=False)
+    assert asyncio.run(provider.complete_json("sys", "q", SCHEMA)) == {"reponse": "ok"}
+    request = http_calls[0]
+    body: dict[str, Any] = json.loads(request.content)
+    assert str(request.url) == "https://t.example/api/chat"
+    assert body["format"] == SCHEMA and body["stream"] is False
+    assert request.headers["authorization"] == "Bearer jeton"
 
 
 def test_documents_and_chat_are_private(

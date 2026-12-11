@@ -3,7 +3,18 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, Table, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -21,7 +32,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True)
     password_hash: Mapped[str] = mapped_column(String(300))
-    # L'administrateur (propriétaire du serveur) peut utiliser les clés d'IA du serveur.
+    # L'administrateur (propriétaire du serveur) peut seul utiliser un abonnement Claude.
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -40,7 +51,7 @@ class AuthSession(Base):
 
 
 class UserSettings(Base):
-    """Réglages d'IA d'un compte. Les clés sont chiffrées (voir app/auth/crypto.py)."""
+    """Fournisseur d'IA choisi par un compte (un des types de ses connexions)."""
 
     __tablename__ = "user_settings"
 
@@ -48,8 +59,22 @@ class UserSettings(Base):
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     provider: Mapped[str | None] = mapped_column(String(30), nullable=True)
-    anthropic_api_key: Mapped[str | None] = mapped_column(Text, nullable=True)
-    gemini_api_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AIConnection(Base):
+    """Fournisseur d'IA configuré par un compte : modèle, adresse éventuelle et secret
+    (clé API ou token) chiffré (voir app/auth/crypto.py). Une connexion par type et par compte."""
+
+    __tablename__ = "ai_connections"
+    __table_args__ = (UniqueConstraint("user_id", "kind"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    model: Mapped[str] = mapped_column(String(200))
+    base_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 course_documents = Table(
