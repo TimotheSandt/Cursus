@@ -27,6 +27,20 @@ Règles :
   explication qui dit pourquoi la réponse est juste et corrige l'erreur fréquente.
 - `diagram` (Mermaid) pour un processus, une structure ou une carte mentale.
 - `math` pour une formule importante ; dans le Markdown, les formules vont entre $...$.
+- `scene3d` dès que le sujet est spatial (géométrie, molécules, mécanique, modélisation 3D,
+  astronomie…) : formes simples (box, sphere, cylinder, cone, torus, plane, arrow) dont
+  position / rotation / scale sont des expressions math.js des paramètres et de t (temps).
+  L'élève tourne autour de la scène à la souris et bouge les curseurs. Étiquette les objets.
+- `simulation` pour un phénomène qui évolue dans le temps (chute, pendule, ressort, circuit
+  RC, populations…) : variables avec valeur initiale et dérivée d/dt, paramètres en
+  curseurs, courbes en fonction du temps et/ou point animé 2D (`trajectory`).
+- `sandbox` (au plus un par leçon) pour un mini-jeu ou une manipulation qu'aucun autre
+  bloc ne permet : page HTML autonome, CSS/JS inline, aucune ressource externe, sobre et
+  lisible, utilisable à la souris et au tactile. Si c'est un exercice, `is_exercise` vaut
+  true et le jeu appelle parent.postMessage({type: 'cursus:result', correct: true|false}, '*')
+  une seule fois.
+- Varie les blocs : vise au moins un bloc manipulable (graphique, 3D, simulation, jeu) par
+  leçon, en choisissant celui qui sert le mieux l'idée à comprendre.
 - Termine par un petit défi qui mobilise l'idée de la leçon.
 - Sois exact. Si un fait est incertain, ne l'invente pas."""
 

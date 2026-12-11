@@ -3,17 +3,12 @@
 import { useId, useMemo, useState } from "react";
 import type { FunctionPlotBlock } from "@/lib/blocks";
 import { autoRange, compileCurve, niceTicks, sampleCurve } from "@/lib/plot";
+import { formatNumber as fmt, ParamSliders } from "./ParamSliders";
 
 const W = 560;
 const H = 320;
 const M = { left: 44, right: 12, top: 12, bottom: 28 };
 const COLORS = ["#4f46e5", "#e11d48", "#059669", "#d97706"];
-
-function fmt(v: number): string {
-  return Math.abs(v) >= 1000 || (Math.abs(v) < 0.01 && v !== 0)
-    ? v.toExponential(1)
-    : String(Number(v.toFixed(2)));
-}
 
 export function FunctionPlotView({ block }: { block: FunctionPlotBlock }) {
   const [values, setValues] = useState<Record<string, number>>(() =>
@@ -110,24 +105,11 @@ export function FunctionPlotView({ block }: { block: FunctionPlotBlock }) {
           Expression illisible : {errors.map((e) => e.label).join(", ")}
         </p>
       )}
-      <div className="mt-3 grid gap-3">
-        {block.params.map((p) => (
-          <label key={p.name} className="grid gap-1 text-sm">
-            <span>
-              {p.label} (<em>{p.name}</em>) = <strong>{fmt(values[p.name])}</strong>
-            </span>
-            <input
-              type="range"
-              min={p.min}
-              max={p.max}
-              step={p.step}
-              value={values[p.name]}
-              onChange={(e) => setValues((v) => ({ ...v, [p.name]: Number(e.target.value) }))}
-              className="accent-indigo-600"
-            />
-          </label>
-        ))}
-      </div>
+      <ParamSliders
+        params={block.params}
+        values={values}
+        onChange={(name, value) => setValues((v) => ({ ...v, [name]: value }))}
+      />
       <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">👉 {block.caption}</p>
     </figure>
   );
