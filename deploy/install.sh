@@ -6,8 +6,8 @@
 #   ./deploy/install.sh --no-start      # écrit la configuration sans lancer les conteneurs
 #   ./deploy/install.sh --non-interactive
 #       (réponses lues dans les variables d'environnement : CURSUS_DOMAIN, SSL_CERT_PATH,
-#        SSL_KEY_PATH, CURSUS_USER, CURSUS_PASSWORD, DEFAULT_AI_PROVIDER,
-#        CLAUDE_CODE_OAUTH_TOKEN, GEMINI_API_KEY)
+#        SSL_KEY_PATH, CLOUDFLARE_ONLY (oui/non), CURSUS_USER, CURSUS_PASSWORD,
+#        DEFAULT_AI_PROVIDER, CLAUDE_CODE_OAUTH_TOKEN, GEMINI_API_KEY)
 #
 # Relancer le script est sans risque : les réponses précédentes sont proposées par défaut et
 # le mot de passe de la base est conservé.
@@ -111,6 +111,18 @@ if ! openssl x509 -in "$SSL_CERT_PATH" -noout -checkhost "$CURSUS_DOMAIN" 2>/dev
   echo "Attention : le certificat ne couvre pas $CURSUS_DOMAIN (vérifie les noms choisis chez Cloudflare)."
 fi
 
+echo
+echo "Réserver l'accès à Cloudflare : le serveur refuse toute connexion qui ne passe pas par"
+echo "Cloudflare (recommandé ; « non » seulement pour tester sans Cloudflare)."
+ask CLOUDFLARE_ONLY "Réserver l'accès à Cloudflare (oui/non)" \
+  "$(get_kv "$DEPLOY_ENV" CLOUDFLARE_ONLY)"
+CLOUDFLARE_ONLY="$(printf '%s' "${CLOUDFLARE_ONLY:-oui}" | tr '[:upper:]' '[:lower:]')"
+case "$CLOUDFLARE_ONLY" in
+  o | oui | y | yes) CLOUDFLARE_ONLY=oui ;;
+  n | non | no) CLOUDFLARE_ONLY=non ;;
+  *) fail "Répondre oui ou non (Réserver l'accès à Cloudflare)." ;;
+esac
+
 # --- Accès protégé -------------------------------------------------------------------------
 echo
 echo "Accès au site : identifiant et mot de passe demandés par le navigateur."
@@ -155,6 +167,7 @@ CURSUS_DOMAIN=$CURSUS_DOMAIN
 SSL_CERT_PATH='$SSL_CERT_PATH'
 SSL_KEY_PATH='$SSL_KEY_PATH'
 POSTGRES_PASSWORD=$POSTGRES_PASSWORD
+CLOUDFLARE_ONLY=$CLOUDFLARE_ONLY
 ENV
 echo "  deploy/.env"
 
@@ -182,9 +195,17 @@ IPS="$(
 if ! printf '%s' "$IPS" | grep -qE '^[0-9a-f.:]+/[0-9]+$'; then
   IPS="$(grep -v '^#' "$NGINX_DIR/cloudflare-ips.default")"
 fi
-printf '%s\n' "$IPS" | grep -E '^[0-9a-f.:]+/[0-9]+$' | sed 's/.*/set_real_ip_from &;/' \
-  >"$NGINX_DIR/cloudflare-ips.inc"
-echo "  deploy/nginx/cloudflare-ips.inc"
+IPS="$(printf '%s\n' "$IPS" | grep -E '^[0-9a-f.:]+/[0-9]+$')"
+printf '%s\n' "$IPS" | sed 's/.*/set_real_ip_from &;/' >"$NGINX_DIR/cloudflare-ips.inc"
+printf '%s\n' "$IPS" | sed 's/.*/& 1;/' >"$NGINX_DIR/cloudflare-geo.inc"
+if [ "$CLOUDFLARE_ONLY" = oui ]; then
+  # 444 : nginx ferme la connexion sans rien répondre.
+  # shellcheck disable=SC2016 # variable nginx, pas shell
+  echo 'if ($from_cloudflare = 0) { return 444; }' >"$NGINX_DIR/cloudflare-only.inc"
+else
+  echo '# Accès direct autorisé (CLOUDFLARE_ONLY=non).' >"$NGINX_DIR/cloudflare-only.inc"
+fi
+echo "  deploy/nginx/cloudflare-*.inc (accès réservé à Cloudflare : $CLOUDFLARE_ONLY)"
 
 if [ -n "$CURSUS_PASSWORD" ]; then
   HASH="$(printf '%s' "$CURSUS_PASSWORD" | openssl passwd -apr1 -stdin)"
@@ -194,7 +215,7 @@ else
   mv "$HTPASSWD.tmp" "$HTPASSWD"
 fi
 # nginx tourne sous un autre utilisateur dans son conteneur : fichier lisible, pas modifiable.
-chmod 644 "$HTPASSWD" "$NGINX_DIR/cursus.conf" "$NGINX_DIR/cloudflare-ips.inc"
+chmod 644 "$HTPASSWD" "$NGINX_DIR"/cursus.conf "$NGINX_DIR"/cloudflare-*.inc
 echo "  deploy/nginx/htpasswd (identifiant : $CURSUS_USER)"
 
 if [ "$START" -eq 0 ]; then
@@ -211,17 +232,37 @@ say "Construction et démarrage des conteneurs (quelques minutes la première fo
 "${COMPOSE[@]}" exec -T nginx nginx -s reload >/dev/null 2>&1 || true
 
 say "Vérification"
+"${COMPOSE[@]}" exec -T nginx nginx -t -q || fail "configuration nginx refusée."
+done_msg() {
+  echo
+  say "Cursus tourne : https://$CURSUS_DOMAIN"
+  echo "Côté Cloudflare : enregistrement DNS A vers ce serveur (nuage orange, proxifié)"
+  echo "et SSL/TLS en mode « Full (strict) »."
+  echo "Mettre à jour plus tard : git pull && ./deploy/install.sh"
+  exit 0
+}
+# Requête locale à travers nginx ; affiche le code HTTP (000 si la connexion est coupée).
+local_request() {
+  local auth=()
+  if [ -n "$CURSUS_PASSWORD" ]; then auth=(-u "$CURSUS_USER:$CURSUS_PASSWORD"); fi
+  curl -sk --noproxy '*' --max-time 10 -o /dev/null -w '%{http_code}' "${auth[@]}" \
+    --resolve "$CURSUS_DOMAIN:443:127.0.0.1" "https://$CURSUS_DOMAIN/api/health" || true
+}
 for _ in $(seq 1 60); do
-  if [ -n "$CURSUS_PASSWORD" ]; then AUTH=(-u "$CURSUS_USER:$CURSUS_PASSWORD"); else AUTH=(); fi
-  CODE="$(curl -sk --noproxy '*' -o /dev/null -w '%{http_code}' "${AUTH[@]}" \
-    --resolve "$CURSUS_DOMAIN:443:127.0.0.1" "https://$CURSUS_DOMAIN/api/health" || true)"
-  if [ "$CODE" = "200" ] || { [ -z "$CURSUS_PASSWORD" ] && [ "$CODE" = "401" ]; }; then
-    echo
-    say "Cursus tourne : https://$CURSUS_DOMAIN"
-    echo "Côté Cloudflare : enregistrement DNS A vers ce serveur (nuage orange, proxifié)"
-    echo "et SSL/TLS en mode « Full (strict) »."
-    echo "Mettre à jour plus tard : git pull && ./deploy/install.sh"
-    exit 0
+  # L'API (et sa base) répond-elle ? Vérifié depuis son conteneur, sans passer par nginx.
+  if "${COMPOSE[@]}" exec -T backend .venv/bin/python -c \
+    "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=5)" \
+    >/dev/null 2>&1; then
+    CODE="$(local_request)"
+    if [ "$CLOUDFLARE_ONLY" = oui ]; then
+      # Une requête directe (hors Cloudflare) doit être coupée sans réponse.
+      [ "$CODE" = "000" ] || fail "l'accès direct n'est pas bloqué (code HTTP $CODE)."
+      echo "Accès direct au serveur bloqué : seul Cloudflare peut joindre le site."
+      done_msg
+    fi
+    if [ "$CODE" = "200" ] || { [ -z "$CURSUS_PASSWORD" ] && [ "$CODE" = "401" ]; }; then
+      done_msg
+    fi
   fi
   sleep 2
 done

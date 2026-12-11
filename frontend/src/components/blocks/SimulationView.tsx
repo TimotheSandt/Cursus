@@ -45,8 +45,10 @@ export function SimulationView({ block }: { block: SimulationBlock }) {
     const start = performance.now() - (result.t[shown] ?? 0) * 1000;
     const tick = (now: number) => {
       const elapsed = (now - start) / 1000;
-      const index = result.t.findIndex((t) => t >= elapsed);
-      if (index === -1) {
+      // Pas de temps fixe : l'indice se calcule directement.
+      const dt = result.t[1] ?? 0;
+      const index = dt > 0 ? Math.ceil(elapsed / dt) : last + 1;
+      if (index > last) {
         setFrame(last);
         setPlaying(false);
         return;

@@ -76,6 +76,7 @@ jobs:
           SSL_KEY_PATH: /tmp/certs/key.pem
           CURSUS_USER: ci
           CURSUS_PASSWORD: ci-password
+          CLOUDFLARE_ONLY: non
         run: ./deploy/install.sh --non-interactive
       - name: Vérifications HTTP
         run: |
@@ -87,6 +88,16 @@ jobs:
           # Rien d'autre que nginx n'est exposé.
           if curl -s --max-time 3 http://127.0.0.1:8000/api/health; then exit 1; fi
           if curl -s --max-time 3 http://127.0.0.1:3000/; then exit 1; fi
+          if (exec 3<>/dev/tcp/127.0.0.1/5432) 2>/dev/null; then exit 1; fi
+      - name: Accès réservé à Cloudflare (réinstallation, réponses gardées)
+        env:
+          CURSUS_PASSWORD: ci-password
+          CLOUDFLARE_ONLY: oui
+        run: |
+          ./deploy/install.sh --non-interactive
+          # Depuis une IP hors Cloudflare : connexion fermée sans réponse.
+          test "$(curl -sk -o /dev/null -w '%{http_code}' --resolve cursus.test:443:127.0.0.1 \
+            -u ci:ci-password https://cursus.test/api/health || true)" = 000
       - name: Journaux en cas d'échec
         if: failure()
         run: docker compose --env-file deploy/.env -f compose.prod.yaml logs --tail 100

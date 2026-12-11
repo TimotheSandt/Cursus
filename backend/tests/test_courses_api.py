@@ -123,12 +123,25 @@ def test_generate_returns_existing_lesson_unless_forced(
     assert forced["completed"] is False and forced["score_correct"] is None
 
 
-def test_progress_total_cannot_exceed_exercise_count(
+def test_progress_total_must_match_exercise_count(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
     course = _create(client, fake_provider)
     lesson_id = course["modules"][0]["lessons"][0]["id"]
     fake_provider.responses.append(LESSON)
     client.post(f"/api/lessons/{lesson_id}/generate")
-    response = client.post(f"/api/lessons/{lesson_id}/progress", json={"correct": 5, "total": 5})
-    assert response.status_code == 422
+    for total in (5, 0):  # LESSON contient un seul exercice
+        response = client.post(
+            f"/api/lessons/{lesson_id}/progress", json={"correct": 0, "total": total}
+        )
+        assert response.status_code == 422
+
+
+def test_generation_locks_are_released(client: TestClient, fake_provider: FakeProvider) -> None:
+    from app.courses.routes import _generation_locks
+
+    course = _create(client, fake_provider)
+    lesson_id = course["modules"][0]["lessons"][0]["id"]
+    fake_provider.responses.append(LESSON)
+    assert client.post(f"/api/lessons/{lesson_id}/generate").status_code == 200
+    assert len(_generation_locks) == 0

@@ -1,7 +1,8 @@
 """Routes HTTP des cours, leçons et réglages."""
 
 import asyncio
-from collections import defaultdict
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -159,7 +160,34 @@ def get_lesson(lesson_id: int, session: SessionDep) -> LessonOut:
     return _lesson_out(_get_lesson_or_404(session, lesson_id))
 
 
-_generation_locks: defaultdict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+class _LessonLocks:
+    """Un verrou par leçon en cours de génération, supprimé quand plus personne ne l'attend.
+
+    Valable pour un seul processus (un worker uvicorn), ce qui est le cas du déploiement.
+    """
+
+    def __init__(self) -> None:
+        self._locks: dict[int, tuple[asyncio.Lock, int]] = {}
+
+    @asynccontextmanager
+    async def hold(self, key: int) -> AsyncIterator[None]:
+        lock, users = self._locks.get(key, (asyncio.Lock(), 0))
+        self._locks[key] = (lock, users + 1)
+        try:
+            async with lock:
+                yield
+        finally:
+            lock, users = self._locks[key]
+            if users == 1:
+                del self._locks[key]
+            else:
+                self._locks[key] = (lock, users - 1)
+
+    def __len__(self) -> int:
+        return len(self._locks)
+
+
+_generation_locks = _LessonLocks()
 
 
 @router.post("/lessons/{lesson_id}/generate", response_model=LessonOut)
@@ -173,7 +201,7 @@ async def generate_lesson(
     attend la première et renvoie son résultat.
     """
     lesson = _get_lesson_or_404(session, lesson_id)
-    async with _generation_locks[lesson_id]:
+    async with _generation_locks.hold(lesson_id):
         session.refresh(lesson)
         if lesson.blocks is not None and not force:
             return _lesson_out(lesson)
@@ -191,9 +219,9 @@ def record_progress(lesson_id: int, body: ProgressIn, session: SessionDep) -> Le
     lesson = _get_lesson_or_404(session, lesson_id)
     if lesson.blocks is None:
         raise HTTPException(status_code=409, detail="La leçon n'a pas encore été générée")
-    if body.total > exercise_count(lesson.blocks):
+    if body.total != exercise_count(lesson.blocks):
         raise HTTPException(
-            status_code=422, detail="total dépasse le nombre d'exercices de la leçon"
+            status_code=422, detail="total doit être le nombre d'exercices de la leçon"
         )
     service.record_progress(session, lesson, body.correct, body.total)
     return _lesson_out(lesson)

@@ -6,6 +6,18 @@
 include /etc/nginx/conf.d/cloudflare-ips.inc;
 real_ip_header CF-Connecting-IP;
 
+# Connexions venues de Cloudflare ($realip_remote_addr = adresse avant remplacement par
+# CF-Connecting-IP). Si l'accès est réservé à Cloudflare (choix de install.sh), toute autre
+# source est coupée : impossible de contourner Cloudflare en visant l'IP du serveur.
+geo $realip_remote_addr $from_cloudflare {
+    default 0;
+    include /etc/nginx/conf.d/cloudflare-geo.inc;
+}
+
+# Limite de débit par visiteur (freine aussi les essais de mot de passe).
+limit_req_zone $binary_remote_addr zone=cursus:10m rate=20r/s;
+limit_req_status 429;
+
 # En-têtes WebSocket (rechargement Next.js, futurs flux en direct).
 map $http_upgrade $connection_upgrade {
     default upgrade;
@@ -15,6 +27,7 @@ map $http_upgrade $connection_upgrade {
 server {
     listen 80;
     server_name __DOMAIN__;
+    include /etc/nginx/conf.d/cloudflare-only.inc;
     return 301 https://$host$request_uri;
 }
 
@@ -28,7 +41,11 @@ server {
     ssl_certificate_key /etc/nginx/ssl/key.pem;
     ssl_protocols       TLSv1.2 TLSv1.3;
 
+    include /etc/nginx/conf.d/cloudflare-only.inc;
+    limit_req zone=cursus burst=100 nodelay;
+
     add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options SAMEORIGIN always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
     add_header Strict-Transport-Security "max-age=31536000" always;
 
@@ -44,7 +61,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto https;
         # Une génération de leçon peut durer plusieurs minutes.
         proxy_read_timeout 600s;
@@ -58,7 +75,7 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto https;
     }
 }

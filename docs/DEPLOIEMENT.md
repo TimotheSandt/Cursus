@@ -37,21 +37,22 @@ Le script demande :
 | Adresse du site | `cursus.mondomaine.fr` (une URL complète marche aussi) | remplace `__DOMAIN__` dans la config nginx, règle l'URL de l'API du site et le CORS |
 | Chemin du certificat | `/etc/ssl/cloudflare/cursus.pem` | vérifie qu'il est lisible, valide, et qu'il va avec la clé |
 | Chemin de la clé privée | `/etc/ssl/cloudflare/cursus.key` | monté en lecture seule dans nginx |
+| Réserver l'accès à Cloudflare | `oui` (défaut) | nginx coupe toute connexion qui ne vient pas d'une IP Cloudflare : impossible de contourner Cloudflare (pare-feu, limites) en visant l'IP du serveur |
 | Identifiant / mot de passe | `timothe` | accès au site protégé (voir plus bas) |
 | Fournisseur IA, token Claude, clé Gemini | sortie de `claude setup-token` | écrits dans `backend/.env` |
 
-Puis il construit les images, démarre les conteneurs et vérifie que `https://<domaine>/api/health`
-répond. Le mot de passe de la base est généré une fois et gardé dans `deploy/.env`.
+Puis il construit les images, démarre les conteneurs et vérifie que l'API répond, et, si l'accès
+est réservé à Cloudflare, qu'une requête directe au serveur est bien coupée. Le mot de passe de la base est généré une fois et gardé dans `deploy/.env`.
 
 Fichiers générés (non versionnés) : `deploy/.env`, `backend/.env`, `deploy/nginx/cursus.conf`,
-`deploy/nginx/cloudflare-ips.inc`, `deploy/nginx/htpasswd`.
+`deploy/nginx/cloudflare-*.inc`, `deploy/nginx/htpasswd`.
 
 ### Sans questions (automatisation)
 
 ```bash
 CURSUS_DOMAIN=cursus.mondomaine.fr \
 SSL_CERT_PATH=/etc/ssl/cloudflare/cursus.pem SSL_KEY_PATH=/etc/ssl/cloudflare/cursus.key \
-CURSUS_USER=timothe CURSUS_PASSWORD='…' CLAUDE_CODE_OAUTH_TOKEN='…' \
+CLOUDFLARE_ONLY=oui CURSUS_USER=timothe CURSUS_PASSWORD='…' CLAUDE_CODE_OAUTH_TOKEN='…' \
 ./deploy/install.sh --non-interactive
 ```
 
@@ -81,6 +82,10 @@ L'app appelle Claude avec ton abonnement : les règles d'Anthropic réservent ce
 usage personnel. nginx demande donc un identifiant et un mot de passe (authentification HTTP
 basique, chiffrée par HTTPS) avant toute page ou appel d'API. Pour ouvrir l'app à d'autres
 personnes, il faudra des comptes dans l'app et une clé API Anthropic à la place du token.
+
+Les tentatives sont freinées par une limite de débit par visiteur (20 requêtes/s, rafale de
+100) et, avec l'accès réservé à Cloudflare, par les protections de Cloudflare. Choisis un mot de
+passe long.
 
 Alternative possible : Cloudflare Access (Zero Trust) devant le domaine ; dans ce cas la
 protection nginx peut rester en double sécurité.

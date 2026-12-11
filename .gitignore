@@ -11,4 +11,6 @@ node_modules/
 # Fichiers générés par deploy/install.sh (secrets, configuration propre au serveur)
 deploy/nginx/cursus.conf
 deploy/nginx/cloudflare-ips.inc
+deploy/nginx/cloudflare-geo.inc
+deploy/nginx/cloudflare-only.inc
 deploy/nginx/htpasswd
