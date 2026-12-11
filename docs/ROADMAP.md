@@ -1,0 +1,12 @@
+# Plan par jalons
+
+| Jalon | Branche | Contenu | IDs |
+|---|---|---|---|
+| 0. Mise en place | (branche de mise en place) | Docs, squelette front/back/base, CI | APP-01 à 04 |
+| 1. Cours interactifs | `milestone/cours-interactifs` | Fournisseurs IA, génération de cours, blocs de base, progression | APP-05, IA-*, CRS-*, BLK-01 à 07 |
+| 2. Simulations et 3D | `milestone/simulations-3d` | Scènes 3D, simulations, mini-jeux en bac à sable | BLK-08 à 10 |
+| 3. Documents et chat | `milestone/documents-chat` | Import, RAG, chatbot avec sources | DOC-* |
+
+Ensuite, à planifier : gamification (XP, séries, badges), modes Explorer et S'informer, comptes, déploiement OVH.
+
+À la fin de chaque jalon : notes de version, PR `dev` → `main` préparée ; Timothe fusionne (merge commit) et pose le tag.
