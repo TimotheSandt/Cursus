@@ -72,6 +72,15 @@ def test_progress_rejects_more_correct_than_total(
     assert response.status_code == 422
 
 
+def test_progress_requires_a_generated_lesson(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _create(client, fake_provider)
+    lesson_id = course["modules"][0]["lessons"][0]["id"]
+    response = client.post(f"/api/lessons/{lesson_id}/progress", json={"correct": 0, "total": 0})
+    assert response.status_code == 409
+
+
 def test_delete_course(client: TestClient, fake_provider: FakeProvider) -> None:
     course = _create(client, fake_provider)
     assert client.delete(f"/api/courses/{course['id']}").status_code == 204

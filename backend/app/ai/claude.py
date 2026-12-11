@@ -4,7 +4,6 @@ Usage personnel uniquement : les règles d'Anthropic interdisent de faire passer
 d'autres utilisateurs par un abonnement. Pour un usage multi-utilisateurs, passer à une clé API.
 """
 
-import os
 from typing import Any
 
 from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
@@ -26,7 +25,8 @@ class ClaudeProvider:
             tools=[],
             setting_sources=[],
             output_format={"type": "json_schema", "schema": schema},
-            env={**os.environ, "CLAUDE_CODE_OAUTH_TOKEN": self._token},
+            # Le SDK hérite déjà de os.environ ; on n'ajoute que le token.
+            env={"CLAUDE_CODE_OAUTH_TOKEN": self._token},
         )
         result: ResultMessage | None = None
         try:
