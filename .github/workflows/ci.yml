@@ -106,7 +106,7 @@ jobs:
             -u ci:ci-password https://cursus.test:8443/api/health 2>&1)" || STATUS=$?
           echo "curl : code $STATUS"
           [[ "$STATUS" =~ ^(52|56)$ ]]
-          grep -q "SSL connection using" <<<"$TRACE"
+          grep -Eq "SSL connection using|TLS handshake, Finished" <<<"$TRACE"
       - name: Journaux en cas d'échec
         if: failure()
         run: docker compose --env-file deploy/.env -f compose.prod.yaml logs --tail 100

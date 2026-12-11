@@ -271,7 +271,7 @@ for _ in $(seq 1 60); do
       TRACE="$(curl -skv --http1.1 --noproxy '*' --max-time 10 -o /dev/null \
         --resolve "$CURSUS_DOMAIN:$HTTPS_PORT:127.0.0.1" \
         "https://$CURSUS_DOMAIN:$HTTPS_PORT/api/health" 2>&1)" || STATUS=$?
-      if [[ "$STATUS" =~ ^(52|56)$ ]] && grep -q "SSL connection using" <<<"$TRACE"; then
+      if [[ "$STATUS" =~ ^(52|56)$ ]] && grep -Eq "SSL connection using|TLS handshake, Finished" <<<"$TRACE"; then
         echo "Accès direct au serveur bloqué : seul Cloudflare peut joindre le site."
         done_msg
       fi
