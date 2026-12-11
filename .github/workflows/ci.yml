@@ -59,4 +59,54 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose build
+      - name: Compose de développement valide
+        run: docker compose config -q
+      - name: Script d'installation (shellcheck)
+        run: shellcheck deploy/install.sh
+      - name: Certificat de test (auto-signé, comme un certificat d'origine)
+        run: |
+          mkdir -p /tmp/certs
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=cursus.test" \
+            -addext "subjectAltName=DNS:cursus.test" \
+            -keyout /tmp/certs/key.pem -out /tmp/certs/cert.pem
+      - name: Installation complète derrière nginx
+        env:
+          CURSUS_DOMAIN: https://cursus.test/
+          SSL_CERT_PATH: /tmp/certs/cert.pem
+          SSL_KEY_PATH: /tmp/certs/key.pem
+          CURSUS_USER: ci
+          CURSUS_PASSWORD: ci-password
+          CLOUDFLARE_ONLY: non
+          # Ports non standards : 80/443 peuvent déjà être pris sur l'exécuteur GitHub.
+          HTTP_PORT: "8080"
+          HTTPS_PORT: "8443"
+        run: ./deploy/install.sh --non-interactive
+      - name: Vérifications HTTP
+        run: |
+          R=(--resolve cursus.test:8443:127.0.0.1 --resolve cursus.test:8080:127.0.0.1)
+          test "$(curl -s -o /dev/null -w '%{http_code}' "${R[@]}" http://cursus.test:8080/)" = 301
+          test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" https://cursus.test:8443/)" = 401
+          curl -skf "${R[@]}" -u ci:ci-password https://cursus.test:8443/api/health | grep -q '"database":true'
+          curl -skf "${R[@]}" -u ci:ci-password https://cursus.test:8443/ | grep -q Cursus
+          # Rien d'autre que nginx n'est exposé.
+          if curl -s --max-time 3 http://127.0.0.1:8000/api/health; then exit 1; fi
+          if curl -s --max-time 3 http://127.0.0.1:3000/; then exit 1; fi
+          if (exec 3<>/dev/tcp/127.0.0.1/5432) 2>/dev/null; then exit 1; fi
+      - name: Accès réservé à Cloudflare (réinstallation, réponses gardées)
+        env:
+          CURSUS_PASSWORD: ci-password
+          CLOUDFLARE_ONLY: oui
+        run: |
+          ./deploy/install.sh --non-interactive
+          # Depuis une IP hors Cloudflare : nginx ferme la connexion après TLS (curl : 52
+          # « réponse vide » ou 56 « connexion réinitialisée » via le proxy de Docker) ; un
+          # nginx arrêté donnerait 7, un TLS cassé 35.
+          STATUS=0
+          TRACE="$(curl -skv --http1.1 -o /dev/null --resolve cursus.test:8443:127.0.0.1 \
+            -u ci:ci-password https://cursus.test:8443/api/health 2>&1)" || STATUS=$?
+          echo "curl : code $STATUS"
+          [[ "$STATUS" =~ ^(52|56)$ ]]
+          grep -Eq "SSL connection using|TLS handshake, Finished" <<<"$TRACE"
+      - name: Journaux en cas d'échec
+        if: failure()
+        run: docker compose --env-file deploy/.env -f compose.prod.yaml logs --tail 100

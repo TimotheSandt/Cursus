@@ -14,3 +14,6 @@
 - **Historique du tuteur** : non enregistré, perdu en quittant la leçon.
 - **Doublons** : importer deux fois le même fichier crée deux documents.
 - **Mini-jeux (BLK-10), limites du bac à sable** : la CSP bloque réseau, sous-cadres et formulaires, mais ne peut pas empêcher le cadre de naviguer lui-même vers une autre page (`window.location`), ce qui permettrait à un contenu malveillant d'afficher un site tiers dans le cadre. Un jeu peut aussi déclarer `correct: true` sans être joué. Acceptable pour un usage personnel avec du contenu généré pour soi ; à revoir (route dédiée avec CSP en en-tête) si l'app s'ouvre à d'autres.
+- **Déploiement réel** (DEP-*) : testé avec un certificat auto-signé et des requêtes locales, pas encore sur un vrai serveur derrière Cloudflare. À vérifier par Timothe au premier déploiement : DNS proxifié, mode « Full (strict) », génération de leçon longue (délai de 600 s côté nginx ; Cloudflare coupe une requête au bout de 100 s sur les offres gratuites, ce qui peut interrompre une génération lente : à surveiller).
+- **Verrou de génération** : en mémoire, valable pour un seul processus (un worker uvicorn, comme dans `compose.prod.yaml`). Avec plusieurs workers, passer à un verrou en base.
+- **Sauvegardes** : la base est dans le volume Docker `db-data`, sans sauvegarde automatique.
