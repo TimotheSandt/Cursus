@@ -6,7 +6,7 @@ Ne sert qu'aux tests manuels ou automatisés de l'interface, sans clé d'IA.
 
 from typing import Any
 
-from app.courses.routes import get_provider
+from app.ai.routes import get_provider
 from app.main import app
 from tests.conftest import LESSON, PLAN
 

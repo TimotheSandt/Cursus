@@ -7,7 +7,8 @@
 | 2. Simulations et 3D | `milestone/simulations-3d` | Scènes 3D, simulations, mini-jeux en bac à sable | BLK-08 à 10 |
 | 3. Documents et chat | `milestone/documents-chat` | Import, RAG, chatbot avec sources | DOC-* |
 | 4. Déploiement | `milestone/deploiement` | nginx + Cloudflare, script d'installation interactif | DEP-* |
+| 5. Comptes | `milestone/comptes` | Inscription ouverte, données par compte, clés d'IA de chacun chiffrées | ACC-* |
 
-Ensuite, à planifier : gamification (XP, séries, badges), modes Explorer et S'informer, comptes.
+Ensuite, à planifier : gamification (XP, séries, badges), modes Explorer et S'informer, réinitialisation du mot de passe par e-mail.
 
 À la fin de chaque jalon : notes de version, PR `dev` → `main` préparée ; Timothe fusionne (merge commit) et pose le tag.

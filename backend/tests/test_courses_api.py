@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import LESSON, PLAN, FakeProvider
@@ -34,9 +35,14 @@ def test_invalid_ai_answer_is_retried_with_the_error(
     assert "invalide" in fake_provider.prompts[1]
 
 
-def test_ai_failure_returns_502(client: TestClient, fake_provider: FakeProvider) -> None:
+def test_ai_failure_is_logged_and_explained(
+    client: TestClient, fake_provider: FakeProvider, caplog: pytest.LogCaptureFixture
+) -> None:
     response = client.post("/api/courses", json={"topic": "électricité"})
-    assert response.status_code == 502
+    # Pas 502 : Cloudflare remplacerait la réponse (et son message) par sa propre page.
+    assert response.status_code == 424
+    assert response.json()["detail"]  # la cause est renvoyée à l'utilisateur
+    assert "Échec IA (création de cours" in caplog.text
     assert client.get("/api/courses").json() == []
 
 
@@ -90,17 +96,6 @@ def test_delete_course(client: TestClient, fake_provider: FakeProvider) -> None:
 def test_unknown_ids_return_404(client: TestClient) -> None:
     assert client.get("/api/courses/999").status_code == 404
     assert client.get("/api/lessons/999").status_code == 404
-
-
-def test_settings_lists_providers_and_saves_choice(client: TestClient) -> None:
-    settings = client.get("/api/settings").json()
-    assert settings["provider"] == "claude"
-    configured = {p["name"]: p["configured"] for p in settings["providers"]}
-    assert configured == {"claude": False, "gemini": True}
-
-    assert client.put("/api/settings", json={"provider": "gemini"}).json()["provider"] == "gemini"
-    assert client.get("/api/settings").json()["provider"] == "gemini"
-    assert client.put("/api/settings", json={"provider": "autre"}).status_code == 422
 
 
 def test_generate_returns_existing_lesson_unless_forced(

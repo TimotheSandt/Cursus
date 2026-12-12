@@ -1,7 +1,8 @@
 # Déploiement sur un serveur : nginx devant le frontend et l'API, rien d'autre d'exposé.
 # Ne pas lancer à la main la première fois : utiliser deploy/install.sh, qui crée deploy/.env,
 # backend/.env et la configuration nginx. Ensuite :
-#   docker compose --env-file deploy/.env -f compose.prod.yaml up -d --build
+#   docker compose --env-file deploy/.env -f compose.prod.yaml --profile nginx up -d --build
+# (ou, avec le nginx du serveur : -f compose.prod.yaml -f compose.host-nginx.yaml, sans profil).
 name: cursus
 
 services:
@@ -27,6 +28,16 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://cursus:${POSTGRES_PASSWORD}@db:5432/cursus
       CORS_ORIGINS: '["https://${CURSUS_DOMAIN:?lancer deploy/install.sh}"]'
+      COOKIE_SECURE: "true"
+    # En-têtes X-Forwarded-* acceptés seulement ici : le backend n'est joignable que par nginx,
+    # qui remplace X-Forwarded-For par l'adresse réelle du client.
+    command:
+      - sh
+      - -c
+      - >-
+        .venv/bin/alembic upgrade head &&
+        exec .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+        --proxy-headers --forwarded-allow-ips='*'
     depends_on:
       db:
         condition: service_healthy
@@ -41,7 +52,10 @@ services:
     depends_on:
       - backend
 
+  # nginx en conteneur, seulement si le serveur n'en a pas déjà un (profil « nginx », activé
+  # par deploy/install.sh ; sinon voir compose.host-nginx.yaml).
   nginx:
+    profiles: ["nginx"]
     image: nginx:1.29-alpine
     restart: unless-stopped
     ports:
@@ -54,6 +68,7 @@ services:
       - ./deploy/nginx/cloudflare-geo.inc:/etc/nginx/conf.d/cloudflare-geo.inc:ro
       - ./deploy/nginx/cloudflare-only.inc:/etc/nginx/conf.d/cloudflare-only.inc:ro
       - ./deploy/nginx/htpasswd:/etc/nginx/conf.d/htpasswd:ro
+      - ./deploy/nginx/basic-auth.inc:/etc/nginx/conf.d/basic-auth.inc:ro
       - ${SSL_CERT_PATH:?lancer deploy/install.sh}:/etc/nginx/ssl/cert.pem:ro
       - ${SSL_KEY_PATH:?lancer deploy/install.sh}:/etc/nginx/ssl/key.pem:ro
     depends_on:

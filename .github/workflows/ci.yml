@@ -57,6 +57,9 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
+    env:
+      # nginx en conteneur pour les premières étapes (le nginx de l'hôte est testé ensuite).
+      NGINX_MODE: conteneur
     steps:
       - uses: actions/checkout@v4
       - name: Compose de développement valide
@@ -74,6 +77,8 @@ jobs:
           CURSUS_DOMAIN: https://cursus.test/
           SSL_CERT_PATH: /tmp/certs/cert.pem
           SSL_KEY_PATH: /tmp/certs/key.pem
+          ADMIN_EMAIL: admin@cursus.test
+          SITE_PASSWORD: oui
           CURSUS_USER: ci
           CURSUS_PASSWORD: ci-password
           CLOUDFLARE_ONLY: non
@@ -88,10 +93,38 @@ jobs:
           test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" https://cursus.test:8443/)" = 401
           curl -skf "${R[@]}" -u ci:ci-password https://cursus.test:8443/api/health | grep -q '"database":true'
           curl -skf "${R[@]}" -u ci:ci-password https://cursus.test:8443/ | grep -q Cursus
+      - name: Comptes à travers nginx (sans mot de passe nginx)
+        env:
+          SITE_PASSWORD: non
+          CLOUDFLARE_ONLY: non
+        run: |
+          ./deploy/install.sh --non-interactive
+          R=(--resolve cursus.test:8443:127.0.0.1 -H "Origin: https://cursus.test")
+          J=(-H "Content-Type: application/json")
+          test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" https://cursus.test:8443/api/courses)" = 401
+          curl -skf "${R[@]}" "${J[@]}" -c /tmp/jar -d '{"email":"admin@cursus.test","password":"mot-de-passe-ci"}' \
+            https://cursus.test:8443/api/auth/register | grep -q '"is_admin":true'
+          grep -q cursus_session /tmp/jar
+          curl -skf "${R[@]}" -b /tmp/jar https://cursus.test:8443/api/settings | grep -q '"can_store_keys":true'
+          # Clé enregistrée chiffrée : jamais en clair en base.
+          curl -skf "${R[@]}" "${J[@]}" -b /tmp/jar -X PUT -d '{"gemini":"AIza-ci-cle-secrete"}' \
+            https://cursus.test:8443/api/settings/keys | grep -q '"hint":"rete"'
+          if docker compose --env-file deploy/.env -f compose.prod.yaml exec -T db \
+            psql -U cursus -tAc "select gemini_api_key from user_settings" | grep -q secrete; then exit 1; fi
           # Rien d'autre que nginx n'est exposé.
           if curl -s --max-time 3 http://127.0.0.1:8000/api/health; then exit 1; fi
           if curl -s --max-time 3 http://127.0.0.1:3000/; then exit 1; fi
           if (exec 3<>/dev/tcp/127.0.0.1/5432) 2>/dev/null; then exit 1; fi
+          # Limite de tentatives : un X-Forwarded-For inventé à chaque essai ne la contourne pas.
+          for i in $(seq 1 10); do
+            curl -sk -o /dev/null "${R[@]}" "${J[@]}" -H "X-Forwarded-For: 203.0.113.$i" \
+              -d '{"email":"admin@cursus.test","password":"mauvais-mot-de-passe"}' \
+              https://cursus.test:8443/api/auth/login
+          done
+          test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" "${J[@]}" \
+            -H "X-Forwarded-For: 198.51.100.7" \
+            -d '{"email":"admin@cursus.test","password":"mauvais-mot-de-passe"}' \
+            https://cursus.test:8443/api/auth/login)" = 429
       - name: Accès réservé à Cloudflare (réinstallation, réponses gardées)
         env:
           CURSUS_PASSWORD: ci-password
@@ -107,6 +140,47 @@ jobs:
           echo "curl : code $STATUS"
           [[ "$STATUS" =~ ^(52|56)$ ]]
           grep -Eq "SSL connection using|TLS handshake, Finished" <<<"$TRACE"
+      - name: nginx déjà installé sur le serveur (un autre site existant)
+        env:
+          NGINX_MODE: hote
+          CLOUDFLARE_ONLY: non
+          SITE_PASSWORD: non
+          BACKEND_PORT: "8100"
+          FRONTEND_PORT: "3100"
+        run: |
+          command -v nginx || { sudo apt-get update -q && sudo apt-get install -y -q nginx; }
+          sudo rm -f /etc/nginx/sites-enabled/default
+          printf 'server { listen 8081; location / { return 200 "autre site"; } }\n' |
+            sudo tee /etc/nginx/sites-available/autre >/dev/null
+          sudo ln -sf /etc/nginx/sites-available/autre /etc/nginx/sites-enabled/autre
+          sudo systemctl restart nginx
+          # Remplace le nginx en conteneur de l'étape précédente.
+          ./deploy/install.sh --non-interactive
+          test -z "$(docker ps -q --filter name=cursus-nginx)"
+          test "$(curl -s http://127.0.0.1:8081/)" = "autre site"
+          R=(--resolve cursus.test:8443:127.0.0.1 -H "Origin: https://cursus.test")
+          J=(-H "Content-Type: application/json")
+          curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
+          curl -skf "${R[@]}" https://cursus.test:8443/login | grep -q Cursus
+          # Les conteneurs ne sont publiés que sur 127.0.0.1.
+          docker ps --format '{{.Ports}}' | grep -q '127.0.0.1:8100->8000'
+          docker ps --format '{{.Ports}}' | grep -q '127.0.0.1:3100->3000'
+          if docker ps --format '{{.Ports}}' | grep -E '0\.0\.0\.0|:::'; then exit 1; fi
+          # Un site d'un autre service au même nom n'est jamais écrasé.
+          sudo cp /etc/nginx/sites-available/cursus.conf /tmp/cursus.conf.ok
+          echo 'server { listen 8082; return 200 "autre"; }' | sudo tee /etc/nginx/sites-available/cursus.conf >/dev/null
+          if ./deploy/install.sh --non-interactive; then exit 1; fi
+          grep -q 'listen 8082' /etc/nginx/sites-available/cursus.conf
+          sudo cp /tmp/cursus.conf.ok /etc/nginx/sites-available/cursus.conf
+          # La limite de tentatives tient aussi derrière ce nginx.
+          for i in $(seq 1 10); do
+            curl -sk -o /dev/null "${R[@]}" "${J[@]}" -H "X-Forwarded-For: 203.0.113.$i" \
+              -d '{"email":"admin@cursus.test","password":"mauvais-mot-de-passe"}' \
+              https://cursus.test:8443/api/auth/login
+          done
+          test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" "${J[@]}" \
+            -d '{"email":"admin@cursus.test","password":"mauvais-mot-de-passe"}' \
+            https://cursus.test:8443/api/auth/login)" = 429
       - name: Journaux en cas d'échec
         if: failure()
         run: docker compose --env-file deploy/.env -f compose.prod.yaml logs --tail 100

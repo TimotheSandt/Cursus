@@ -1,7 +1,9 @@
-"""Claude via le Claude Agent SDK, authentifié par le token d'abonnement (`claude setup-token`).
+"""Claude via le Claude Agent SDK.
 
-Usage personnel uniquement : les règles d'Anthropic interdisent de faire passer les requêtes
-d'autres utilisateurs par un abonnement. Pour un usage multi-utilisateurs, passer à une clé API.
+Deux authentifications :
+- token d'abonnement (`claude setup-token`) : usage personnel de son titulaire uniquement
+  (règles d'Anthropic), donc réservé à l'administrateur du serveur ;
+- clé API Anthropic : celle de l'utilisateur qui fait la requête.
 """
 
 from typing import Any
@@ -14,9 +16,19 @@ from app.ai.base import AIError
 class ClaudeProvider:
     name = "claude"
 
-    def __init__(self, oauth_token: str, model: str) -> None:
-        self._token = oauth_token
+    def __init__(
+        self, model: str, *, oauth_token: str | None = None, api_key: str | None = None
+    ) -> None:
+        if bool(oauth_token) == bool(api_key):
+            raise ValueError("Donner soit un token d'abonnement, soit une clé API.")
         self._model = model
+        # Le SDK fusionne os.environ dans l'environnement du processus Claude Code : on vide
+        # explicitement l'autre moyen d'authentification pour qu'une clé d'utilisateur ne
+        # retombe jamais sur le token du serveur, et inversement.
+        self._env = {
+            "CLAUDE_CODE_OAUTH_TOKEN": oauth_token or "",
+            "ANTHROPIC_API_KEY": api_key or "",
+        }
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         options = ClaudeAgentOptions(
@@ -25,8 +37,7 @@ class ClaudeProvider:
             tools=[],
             setting_sources=[],
             output_format={"type": "json_schema", "schema": schema},
-            # Le SDK hérite déjà de os.environ ; on n'ajoute que le token.
-            env={"CLAUDE_CODE_OAUTH_TOKEN": self._token},
+            env=self._env,
         )
         result: ResultMessage | None = None
         try:

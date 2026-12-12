@@ -78,19 +78,3 @@ class LessonOut(BaseModel):
 class ProgressIn(BaseModel):
     correct: int = Field(ge=0)
     total: int = Field(ge=0)
-
-
-class ProviderOut(BaseModel):
-    name: str
-    label: str
-    configured: bool
-    model: str
-
-
-class SettingsOut(BaseModel):
-    provider: str
-    providers: list[ProviderOut]
-
-
-class SettingsIn(BaseModel):
-    provider: str

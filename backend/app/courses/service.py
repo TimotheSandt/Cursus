@@ -10,38 +10,24 @@ from app.courses import prompts
 from app.courses.blocks import LessonContent
 from app.courses.plan import CoursePlan
 from app.documents import service as documents
-from app.models import AppSetting, Course, Document, Lesson, Module
-
-PROVIDER_KEY = "ai_provider"
-
-
-def current_provider_name(session: Session, default: str) -> str:
-    setting = session.get(AppSetting, PROVIDER_KEY)
-    return setting.value if setting else default
-
-
-def set_provider_name(session: Session, name: str) -> None:
-    setting = session.get(AppSetting, PROVIDER_KEY)
-    if setting:
-        setting.value = name
-    else:
-        session.add(AppSetting(key=PROVIDER_KEY, value=name))
-    session.commit()
+from app.models import Course, Document, Lesson, Module
 
 
 async def create_course(
     session: Session,
     provider: Provider,
+    user_id: int,
     topic: str,
     level: str,
     document_ids: list[int] | None = None,
 ) -> Course:
-    docs = _documents(session, document_ids or [])
+    docs = _documents(session, user_id, document_ids or [])
     extracts = documents.format_passages(documents.overview(session, [d.id for d in docs]))
     plan = await generate(
         provider, prompts.PLAN_SYSTEM, prompts.plan_prompt(topic, level, extracts), CoursePlan
     )
     course = Course(
+        user_id=user_id,
         documents=docs,
         topic=topic,
         level=level,
@@ -63,31 +49,43 @@ async def create_course(
     )
     session.add(course)
     session.commit()
-    return get_course(session, course.id) or course
+    return get_course(session, user_id, course.id) or course
 
 
-def _documents(session: Session, ids: list[int]) -> list[Document]:
-    found = list(session.scalars(select(Document).where(Document.id.in_(ids)))) if ids else []
+def _documents(session: Session, user_id: int, ids: list[int]) -> list[Document]:
+    stmt = select(Document).where(Document.id.in_(ids), Document.user_id == user_id)
+    found = list(session.scalars(stmt)) if ids else []
     missing = set(ids) - {d.id for d in found}
     if missing:
         raise LookupError(f"Documents introuvables : {sorted(missing)}")
     return found
 
 
-def list_courses(session: Session) -> list[Course]:
+def list_courses(session: Session, user_id: int) -> list[Course]:
     stmt = (
         select(Course)
+        .where(Course.user_id == user_id)
         .options(selectinload(Course.modules).selectinload(Module.lessons))
         .order_by(Course.created_at.desc())
     )
     return list(session.scalars(stmt))
 
 
-def get_course(session: Session, course_id: int) -> Course | None:
+def get_course(session: Session, user_id: int, course_id: int) -> Course | None:
     stmt = (
         select(Course)
-        .where(Course.id == course_id)
+        .where(Course.id == course_id, Course.user_id == user_id)
         .options(selectinload(Course.modules).selectinload(Module.lessons))
+    )
+    return session.scalars(stmt).first()
+
+
+def get_lesson(session: Session, user_id: int, lesson_id: int) -> Lesson | None:
+    stmt = (
+        select(Lesson)
+        .join(Module)
+        .join(Course)
+        .where(Lesson.id == lesson_id, Course.user_id == user_id)
     )
     return session.scalars(stmt).first()
 

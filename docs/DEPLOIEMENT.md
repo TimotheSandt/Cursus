@@ -24,6 +24,8 @@ Navigateur ── HTTPS ──> Cloudflare ── HTTPS (certificat d'origine) �
 ## 2. Sur le serveur
 
 Prérequis : Docker avec le plugin `docker compose`, `git`, `openssl`, ports 80 et 443 ouverts.
+Si le serveur a déjà un nginx qui sert d'autres sites, le script s'y intègre (voir plus bas) ;
+sinon il lance son propre nginx dans un conteneur.
 
 ```bash
 git clone https://github.com/TimotheSandt/Cursus.git && cd Cursus
@@ -38,25 +40,56 @@ Le script demande :
 | Chemin du certificat | `/etc/ssl/cloudflare/cursus.pem` | vérifie qu'il est lisible, valide, et qu'il va avec la clé |
 | Chemin de la clé privée | `/etc/ssl/cloudflare/cursus.key` | monté en lecture seule dans nginx |
 | Réserver l'accès à Cloudflare | `oui` (défaut) | nginx coupe toute connexion qui ne vient pas d'une IP Cloudflare : impossible de contourner Cloudflare (pare-feu, limites) en visant l'IP du serveur |
-| Identifiant / mot de passe | `timothe` | accès au site protégé (voir plus bas) |
-| Fournisseur IA, token Claude, clé Gemini | sortie de `claude setup-token` | écrits dans `backend/.env` |
+| nginx à utiliser | `hote` si nginx est déjà installé, sinon `conteneur` | `hote` : Cursus devient un site de plus du nginx du serveur ; `conteneur` : nginx dans Docker (ports 80 et 443 libres) |
+| Ports locaux de l'API et du site (`hote` seulement) | `8000` et `3000` | ports sur `127.0.0.1` où nginx joint les conteneurs ; à choisir libres |
+| E-mail de ton compte administrateur | `toi@exemple.fr` | ce compte (à créer ensuite sur le site) peut utiliser les clés d'IA du serveur |
+| Inscriptions ouvertes à tous | `oui` (défaut) | `non` : plus personne ne peut créer de compte |
+| Mot de passe du site (nginx) | `non` (défaut) | barrière supplémentaire avant toute page ; inutile si le site est ouvert à tous |
+| Fournisseur par défaut, ton token Claude, clé Gemini du serveur | sortie de `claude setup-token` | écrits dans `backend/.env`, réservés à ton compte administrateur |
 
 Puis il construit les images, démarre les conteneurs et vérifie que l'API répond, et, si l'accès
-est réservé à Cloudflare, qu'une requête directe au serveur est bien coupée. Le mot de passe de la base est généré une fois et gardé dans `deploy/.env`.
+est réservé à Cloudflare, qu'une requête directe au serveur est bien coupée. Le mot de passe de la base est généré une fois et gardé dans `deploy/.env` ; la clé de chiffrement
+des clés d'IA (`SECRET_KEY`) est générée une fois dans `backend/.env`. **Ne jamais la changer ni
+la perdre** : les clés enregistrées par les utilisateurs deviendraient illisibles (ils devraient
+les ressaisir). Sauvegarde `backend/.env` et `deploy/.env`.
+
+Ensuite, ouvre le site et **crée ton compte avec l'e-mail administrateur** donné au script.
 
 Fichiers générés (non versionnés) : `deploy/.env`, `backend/.env`, `deploy/nginx/cursus.conf`,
-`deploy/nginx/cloudflare-*.inc`, `deploy/nginx/htpasswd`.
+`deploy/nginx/cloudflare-*.inc`, `deploy/nginx/htpasswd`, `deploy/nginx/basic-auth.inc`.
 
 ### Sans questions (automatisation)
 
 ```bash
 CURSUS_DOMAIN=cursus.mondomaine.fr \
 SSL_CERT_PATH=/etc/ssl/cloudflare/cursus.pem SSL_KEY_PATH=/etc/ssl/cloudflare/cursus.key \
-CLOUDFLARE_ONLY=oui CURSUS_USER=timothe CURSUS_PASSWORD='…' CLAUDE_CODE_OAUTH_TOKEN='…' \
+CLOUDFLARE_ONLY=oui ADMIN_EMAIL=toi@exemple.fr ALLOW_REGISTRATION=oui SITE_PASSWORD=non \
+CLAUDE_CODE_OAUTH_TOKEN='…' \
 ./deploy/install.sh --non-interactive
 ```
 
+Ajouter `NGINX_MODE=hote BACKEND_PORT=8000 FRONTEND_PORT=3000` pour le nginx du serveur.
 `--no-start` écrit seulement la configuration. `HTTP_PORT` et `HTTPS_PORT` changent les ports du serveur (80 et 443 par défaut).
+
+## Avec le nginx déjà installé sur le serveur
+
+Réponse `hote` à la question « nginx à utiliser ». Le script :
+
+- publie le frontend et l'API sur `127.0.0.1` seulement (ports choisis), sans conteneur nginx ;
+- écrit le site dans `/etc/nginx/sites-available/cursus.conf` (lien dans `sites-enabled` ;
+  `/etc/nginx/conf.d/cursus.conf` si ce dossier n'existe pas) et ses fichiers inclus dans
+  `/etc/nginx/cursus/` ; le certificat est lu à son emplacement ;
+- lance `nginx -t`, puis recharge nginx. Si `nginx -t` échoue, l'ancienne configuration de
+  Cursus est remise : les autres sites ne sont jamais coupés.
+
+Il a besoin de `sudo` (ou d'être lancé en root) pour écrire dans `/etc/nginx`. Les réglages
+qui s'appliquent à tout nginx portent un nom propre à Cursus (`$cursus_from_cloudflare`,
+zone `cursus`…) et la vraie IP Cloudflare n'est restaurée que dans le site de Cursus : rien ne
+change pour les autres sites. HTTP/2 est déclaré selon la version de nginx (avant ou après
+1.25.1).
+
+Passer de `conteneur` à `hote` : relancer le script et répondre `hote` ; il arrête le conteneur
+nginx pour libérer les ports 80 et 443.
 
 ## Mettre à jour
 
@@ -72,21 +105,27 @@ Les migrations de la base sont appliquées au démarrage de l'API.
 DC="docker compose --env-file deploy/.env -f compose.prod.yaml"
 $DC ps                 # état des conteneurs
 $DC logs -f backend    # journaux de l'API
-$DC exec backend .venv/bin/python -m scripts.seed_demo   # cours de démonstration
+$DC exec backend .venv/bin/python -m scripts.seed_demo toi@exemple.fr  # cours de démo
 $DC down               # arrêt (les données restent dans le volume db-data)
 ```
 
-## Pourquoi un mot de passe
+## Comptes et clés d'IA
 
-L'app appelle Claude avec ton abonnement : les règles d'Anthropic réservent ce token à ton
-usage personnel. nginx demande donc un identifiant et un mot de passe (authentification HTTP
-basique, chiffrée par HTTPS) avant toute page ou appel d'API. Pour ouvrir l'app à d'autres
-personnes, il faudra des comptes dans l'app et une clé API Anthropic à la place du token.
+- Chacun crée son compte sur le site (e-mail + mot de passe de 10 caractères au moins), puis
+  ajoute **sa propre clé API** Anthropic (Claude) ou Gemini dans Réglages. Les clés sont
+  chiffrées en base (Fernet, avec `SECRET_KEY`), jamais renvoyées en clair, et ne servent qu'à
+  leur compte. Chaque compte ne voit que ses cours, ses documents et sa progression.
+- Ton **token d'abonnement Claude** et la clé Gemini du serveur ne servent qu'à ton compte
+  administrateur : les règles d'Anthropic réservent un abonnement à l'usage personnel de son
+  titulaire. Les autres utilisateurs passent par leurs propres clés API.
+- Les cours et documents créés avant l'arrivée des comptes reviennent à l'administrateur dès
+  la création de son compte.
+- Connexion : cookie de session `HttpOnly`, `Secure`, `SameSite=Lax` (30 jours) ; 10 échecs
+  de connexion par adresse IP bloquent les essais pendant 15 minutes.
 
-nginx ne limite pas finement les essais de mot de passe : sa limite de débit (20 requêtes/s par
-visiteur) évite surtout les abus. La vraie protection est un **mot de passe long et aléatoire**
-(par exemple `openssl rand -base64 24`), plus, si tu veux, une règle de limitation de débit
-dans Cloudflare (Sécurité > WAF > Règles de limitation de débit) ou Cloudflare Access.
+## Mot de passe du site (optionnel)
 
-Alternative possible : Cloudflare Access (Zero Trust) devant le domaine ; dans ce cas la
-protection nginx peut rester en double sécurité.
+Avec `SITE_PASSWORD=oui`, nginx demande en plus un identifiant et un mot de passe avant toute
+page (utile pour une instance privée). La limite de débit de nginx (20 requêtes/s par visiteur)
+ne remplace pas un mot de passe long et aléatoire (`openssl rand -base64 24`) ; Cloudflare
+Access ou une règle de limitation de débit Cloudflare sont des alternatives.

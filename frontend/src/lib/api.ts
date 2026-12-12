@@ -66,8 +66,26 @@ export type Lesson = {
   next_lesson_id: number | null;
 };
 
-export type ProviderInfo = { name: string; label: string; configured: boolean; model: string };
-export type AppSettings = { provider: string; providers: ProviderInfo[] };
+export type ProviderInfo = {
+  name: string;
+  label: string;
+  configured: boolean;
+  model: string;
+  /** Clé que le compte peut renseigner pour ce fournisseur (null : clé du serveur). */
+  user_key: KeyName | null;
+};
+export type KeyName = "anthropic" | "gemini";
+export type KeyStatus = { name: KeyName; is_set: boolean; hint: string | null };
+export type AppSettings = {
+  provider: string;
+  providers: ProviderInfo[];
+  keys: KeyStatus[];
+  can_store_keys: boolean;
+};
+export type User = { id: number; email: string; is_admin: boolean };
+
+/** Événement émis quand l'API répond 401 : la session a expiré ou n'existe pas. */
+export const UNAUTHORIZED_EVENT = "cursus:unauthorized";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -90,11 +108,16 @@ async function request<T>(
   try {
     response = await fetchImpl(`${API_URL}${path}`, {
       cache: "no-store",
+      // Cookie de session (même origine en production, autre port en développement).
+      credentials: "include",
       ...init,
       headers: json ? { "Content-Type": "application/json", ...init?.headers } : init?.headers,
     });
   } catch {
     throw new ApiError(0, "L'API est injoignable. Le backend est-il lancé ?");
+  }
+  if (response.status === 401 && !path.startsWith("/api/auth/") && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
   }
   if (!response.ok) {
     let detail = `Erreur ${response.status}`;
@@ -143,6 +166,15 @@ export const api = {
   getSettings: () => request<AppSettings>("/api/settings"),
   updateSettings: (provider: string) =>
     request<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify({ provider }) }),
+  /** Clé absente : inchangée ; chaîne vide : supprimée. */
+  updateKeys: (keys: Partial<Record<KeyName, string>>) =>
+    request<AppSettings>("/api/settings/keys", { method: "PUT", body: JSON.stringify(keys) }),
+  me: () => request<User>("/api/auth/me"),
+  login: (email: string, password: string) =>
+    request<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  register: (email: string, password: string) =>
+    request<User>("/api/auth/register", { method: "POST", body: JSON.stringify({ email, password }) }),
+  logout: () => request<void>("/api/auth/logout", { method: "POST" }),
 };
 
 export { request as _requestForTests };

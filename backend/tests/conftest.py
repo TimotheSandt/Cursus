@@ -1,5 +1,5 @@
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
@@ -9,10 +9,16 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.ai.base import AIError
+from app.ai.routes import get_provider
+from app.auth import security
+from app.auth.routes import login_attempts
 from app.config import Settings, get_settings
-from app.courses.routes import get_provider
 from app.db import Base, get_session
 from app.main import app
+
+# Clé Fernet de test (32 octets en base64 url).
+TEST_SECRET_KEY = "Y2xlLWRlLXRlc3QtY2hpZmZyZW1lbnQtY3Vyc3VzLTE="
+PASSWORD = "mot-de-passe-solide"
 
 PLAN = {
     "title": "Les circuits électriques",
@@ -98,18 +104,59 @@ def fake_provider() -> FakeProvider:
     return FakeProvider()
 
 
+@pytest.fixture(autouse=True)
+def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """scrypt allégé pendant les tests (le vrai coût est volontairement lent)."""
+    monkeypatch.setattr(security, "_N", 2**10)
+    login_attempts._failures.clear()
+    yield
+    login_attempts._failures.clear()
+
+
 @pytest.fixture
-def client(
-    session_factory: sessionmaker[Session], fake_provider: FakeProvider
+def settings() -> Settings:
+    return Settings(
+        claude_code_oauth_token=None,
+        gemini_api_key="cle-de-test",
+        secret_key=TEST_SECRET_KEY,
+        admin_email=None,
+    )
+
+
+@pytest.fixture
+def anonymous_client(
+    session_factory: sessionmaker[Session], settings: Settings
 ) -> Iterator[TestClient]:
+    """Client sans compte ; l'IA réelle n'est pas remplacée."""
+
     def _session() -> Iterator[Session]:
         with session_factory() as s:
             yield s
 
     app.dependency_overrides[get_session] = _session
-    app.dependency_overrides[get_provider] = lambda: fake_provider
-    app.dependency_overrides[get_settings] = lambda: Settings(
-        claude_code_oauth_token=None, gemini_api_key="cle-de-test"
-    )
+    app.dependency_overrides[get_settings] = lambda: settings
     yield TestClient(app)
     app.dependency_overrides.clear()
+
+
+def register(client: TestClient, email: str) -> TestClient:
+    response = client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
+    assert response.status_code == 201, response.text
+    return client
+
+
+@pytest.fixture
+def new_client(anonymous_client: TestClient) -> Callable[[str], TestClient]:
+    """Fabrique un client connecté à un nouveau compte (cookies séparés)."""
+
+    def make(email: str) -> TestClient:
+        return register(TestClient(app), email)
+
+    return make
+
+
+@pytest.fixture
+def client(anonymous_client: TestClient, fake_provider: FakeProvider) -> TestClient:
+    """Client connecté (premier compte, donc administrateur), avec le faux fournisseur."""
+    app.dependency_overrides[get_provider] = lambda: fake_provider
+    return register(anonymous_client, "eleve@example.com")

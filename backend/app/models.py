@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String, Table, Text
+from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, Table, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -11,6 +11,45 @@ from app.db import Base
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+class User(Base):
+    """Compte d'un élève. Chaque compte ne voit que ses propres cours et documents."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(300))
+    # L'administrateur (propriétaire du serveur) peut utiliser les clés d'IA du serveur.
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AuthSession(Base):
+    """Session de connexion. Seule l'empreinte SHA-256 du jeton est stockée."""
+
+    __tablename__ = "auth_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship()
+
+
+class UserSettings(Base):
+    """Réglages d'IA d'un compte. Les clés sont chiffrées (voir app/auth/crypto.py)."""
+
+    __tablename__ = "user_settings"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    provider: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    anthropic_api_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    gemini_api_key: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 course_documents = Table(
@@ -25,6 +64,10 @@ class Course(Base):
     __tablename__ = "courses"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    # Vide seulement pour les cours créés avant les comptes (rattachés au premier admin).
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
+    )
     topic: Mapped[str] = mapped_column(String(300))
     level: Mapped[str] = mapped_column(String(20))
     title: Mapped[str] = mapped_column(String(300))
@@ -73,21 +116,12 @@ class Lesson(Base):
     # [{document_id, filename, page, excerpt}].
     sources: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
 
-    # Progression (un seul utilisateur pour l'instant).
+    # Progression (le cours appartient à un seul compte).
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     score_correct: Mapped[int | None] = mapped_column(Integer, nullable=True)
     score_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     module: Mapped[Module] = relationship(back_populates="lessons")
-
-
-class AppSetting(Base):
-    """Réglages modifiables depuis l'interface (clé / valeur)."""
-
-    __tablename__ = "app_settings"
-
-    key: Mapped[str] = mapped_column(String(100), primary_key=True)
-    value: Mapped[str] = mapped_column(Text)
 
 
 class Document(Base):
@@ -96,6 +130,9 @@ class Document(Base):
     __tablename__ = "documents"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
+    )
     filename: Mapped[str] = mapped_column(String(300))
     kind: Mapped[str] = mapped_column(String(10))
     size: Mapped[int] = mapped_column(Integer)

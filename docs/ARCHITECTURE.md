@@ -15,8 +15,9 @@ Navigateur ──► frontend/ (Next.js 16, React 19, Tailwind)
 | `main.py` | Application FastAPI, routes |
 | `config.py` | Réglages lus depuis l'environnement |
 | `db.py` | Connexion PostgreSQL |
-| `ai/` (jalon 1) | Interface `Provider` + implémentations Claude, Gemini |
-| `courses/` | Génération des cours et leçons, progression, réglages |
+| `auth/` | Comptes : mots de passe (scrypt), sessions (cookie, empreinte du jeton en base), chiffrement des clés (Fernet), `current_user` |
+| `ai/` | Interface `Provider`, implémentations Claude (abonnement ou clé API) et Gemini, fournisseurs disponibles par compte, réglages `/api/settings` |
+| `courses/` | Génération des cours et leçons, progression (par compte) |
 | `documents/` | Import (PDF, DOCX, TXT, MD), découpage en passages, recherche BM25 |
 | `chat/` | Tuteur : réponse appuyée sur la leçon et les passages des documents |
 
