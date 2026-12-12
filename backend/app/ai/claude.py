@@ -6,11 +6,67 @@ Deux authentifications :
 - clé API Anthropic : celle du compte qui fait la requête.
 """
 
+import json
+import logging
+import re
 from typing import Any
 
 from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
 
 from app.ai.base import AIError
+
+logger = logging.getLogger("cursus.ai")
+
+_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
+# Consigne ajoutée au prompt système : si l'outil de sortie structurée n'est pas utilisé,
+# le texte final doit quand même être un JSON exploitable.
+_JSON_HINT = (
+    "\n\nRéponds uniquement par un objet JSON conforme au schéma demandé, "
+    "sans texte autour et sans l'envelopper dans une autre clé."
+)
+
+
+def _unwrap(data: Any, schema: dict[str, Any]) -> Any:
+    """Retire l'enveloppe {"output": ...} que l'agent ajoute parfois (SDK, issue #571)."""
+    props = schema.get("properties", {})
+    if (
+        isinstance(data, dict)
+        and len(data) == 1
+        and "output" in data
+        and "output" not in props
+        and isinstance(data["output"], dict)
+    ):
+        return data["output"]
+    return data
+
+
+def _from_text(text: str | None) -> Any:
+    """Décode le JSON du texte final : bloc ```json```, ou premier objet {...} trouvé."""
+    if not text:
+        return None
+    cleaned = _FENCE.sub("", text.strip())
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        pass
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start == -1 or end <= start:
+        return None
+    try:
+        return json.loads(cleaned[start : end + 1])
+    except json.JSONDecodeError:
+        return None
+
+
+def _describe(result: ResultMessage) -> str:
+    """Résumé tronqué de la réponse brute, pour les journaux."""
+    raw = (result.result or "")[:500]
+    return (
+        f"subtype={result.subtype}, tours={result.num_turns}, "
+        f"stop={result.stop_reason}, fin={result.terminal_reason}, "
+        f"http={result.api_error_status}, erreurs={result.errors}, "
+        f"texte={raw!r}"
+    )
 
 
 class ClaudeProvider:
@@ -30,13 +86,13 @@ class ClaudeProvider:
             "ANTHROPIC_API_KEY": api_key or "",
         }
 
-    async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+    async def _run(self, system: str, prompt: str, schema: dict[str, Any] | None) -> ResultMessage:
         options = ClaudeAgentOptions(
             system_prompt=system,
             model=self._model,
             tools=[],
             setting_sources=[],
-            output_format={"type": "json_schema", "schema": schema},
+            output_format={"type": "json_schema", "schema": schema} if schema else None,
             env=self._env,
         )
         result: ResultMessage | None = None
@@ -46,9 +102,36 @@ class ClaudeProvider:
                     result = message
         except Exception as exc:  # le SDK lève des erreurs variées (processus, réseau, auth)
             raise AIError(f"Claude : échec de l'appel ({exc})") from exc
-        if result is None or result.is_error:
-            detail = (result.errors or result.result) if result else "aucune réponse"
-            raise AIError(f"Claude : erreur ({detail})")
-        if result.structured_output is None:
-            raise AIError("Claude : pas de sortie structurée")
-        return result.structured_output
+        if result is None:
+            raise AIError("Claude : aucune réponse")
+        return result
+
+    async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        # 1) Sortie structurée native (outil StructuredOutput du Claude Code).
+        result = await self._run(system + _JSON_HINT, prompt, schema)
+        data = result.structured_output
+        if data is None:
+            data = _from_text(result.result)
+        if data is not None:
+            return _unwrap(data, schema)
+        logger.warning("Claude sans sortie structurée : %s", _describe(result))
+        if result.api_error_status or (
+            result.is_error and not result.subtype.startswith("error_max")
+        ):
+            raise AIError(f"Claude : erreur ({result.errors or result.result or result.subtype})")
+
+        # 2) Repli : JSON en texte libre, le schéma étant donné dans la consigne.
+        #    `generate` valide ensuite la réponse et redemande en cas d'écart.
+        fallback_system = (
+            f"{system}{_JSON_HINT}\n\nSchéma JSON à respecter :\n"
+            f"{json.dumps(schema, ensure_ascii=False)}"
+        )
+        retry = await self._run(fallback_system, prompt, None)
+        data = _from_text(retry.result)
+        if data is None:
+            logger.warning("Claude, repli en texte sans JSON : %s", _describe(retry))
+            if retry.is_error:
+                raise AIError(f"Claude : erreur ({retry.errors or retry.result or retry.subtype})")
+            raise AIError(f"Claude : pas de sortie structurée ({result.subtype})")
+        logger.info("Claude : JSON relu dans le texte (repli après %s)", result.subtype)
+        return _unwrap(data, schema)

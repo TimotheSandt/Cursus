@@ -172,3 +172,28 @@ def test_exercise_count_includes_sandbox_challenges() -> None:
         {"type": "sandbox", "is_exercise": False},
     ]
     assert exercise_count(blocks) == 2
+
+
+def _check_required_props(node: object) -> None:
+    if isinstance(node, dict):
+        if node.get("type") == "object":
+            props = node.get("properties", {})
+            missing = set(node.get("required", [])) - set(props)
+            assert not missing, f"requis sans propriété : {missing}"
+        for value in node.values():
+            _check_required_props(value)
+    elif isinstance(node, list):
+        for value in node:
+            _check_required_props(value)
+
+
+def test_schema_keeps_fields_named_like_dropped_keywords() -> None:
+    """Un champ « title » est une propriété, pas le mot-clé de schéma à retirer."""
+    from app.courses.plan import CoursePlan
+
+    for model in (CoursePlan, LessonContent):
+        schema = to_json_schema(model)
+        _check_required_props(schema)
+    plan = to_json_schema(CoursePlan)
+    assert "title" in plan["properties"]
+    assert "title" in plan["properties"]["modules"]["items"]["properties"]

@@ -9,10 +9,10 @@ Mis à jour le 2026-12-11 (jalon 1 : cours interactifs).
 | APP-03 | `compose.yaml` service `db` (pgvector/pgvector:pg16) → état `healthy` |
 | APP-04 | `.github/workflows/ci.yml` : jobs `backend`, `frontend` et `docker` verts sur le commit `6781cfb` ([run](https://github.com/TimotheSandt/Cursus/actions/runs/48731960182)) |
 | APP-05 | `backend/migrations/versions/6fe8e777513e_*.py` ; `alembic upgrade head`, `alembic check` (aucune différence), `downgrade base` OK sur PostgreSQL 16 ; lancés aussi en CI |
-| IA-01 | Partiel : `backend/app/ai/claude.py:ClaudeProvider` construit (`tests/test_settings.py`), **jamais appelé pour de vrai** (pas de token dans l'environnement de dev) |
+| IA-01 | Partiel : `backend/app/ai/claude.py:ClaudeProvider` ; `tests/test_claude_provider.py` (SDK simulé : sortie structurée, enveloppe `output`, JSON dans le texte, repli en JSON libre, erreur d'API sans nouvel essai, journal de la réponse brute). Test de connexion réussi en prod chez Timothe ; création de cours **à revérifier** après la correction du schéma (champs `title`) |
 | IA-02 | Partiel : `backend/app/ai/gemini.py:GeminiProvider` construit (`tests/test_settings.py`), **jamais appelé pour de vrai** (pas de clé) |
 | IA-03 | `app/ai/routes.py:update_settings` ; `test_provider_choice_is_per_account` ; page `/settings` vérifiée dans Chromium (voir AIP-*) |
-| IA-04 | `app/ai/base.py:generate`, `to_json_schema` ; `test_invalid_ai_answer_is_retried_with_the_error`, `test_json_schema_has_no_refs_and_closed_objects` |
+| IA-04 | `app/ai/base.py:generate`, `to_json_schema` ; `test_invalid_ai_answer_is_retried_with_the_error`, `test_json_schema_has_no_refs_and_closed_objects`, `test_schema_keeps_fields_named_like_dropped_keywords` |
 | CRS-01/02 | `service.create_course` ; `test_create_course_builds_modules_and_lessons` (faux fournisseur) |
 | CRS-03 | `service.generate_lesson` ; `test_generate_lesson_then_record_progress` ; sans fournisseur configuré, la page de leçon affiche « Claude n'est pas configuré : CLAUDE_CODE_OAUTH_TOKEN manquant » (vérifié dans Chromium) |
 | CRS-04/05 | `routes._summary` (`next_lesson_id`, compteurs) ; tests API ; parcours Chromium : leçon terminée → accueil affiche « 1/2 leçons » |
