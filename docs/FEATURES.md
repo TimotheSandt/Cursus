@@ -66,7 +66,18 @@
 |---|---|---|---|
 | ACC-01 | Inscription ouverte (réglable), connexion, déconnexion, sessions | 5 | ✅ |
 | ACC-02 | Cours, leçons, progression, documents et tuteur propres à chaque compte | 5 | ✅ |
-| ACC-03 | Clés d'IA de chaque compte (Anthropic, Gemini), chiffrées, masquées | 5 | ✅ |
-| ACC-04 | Abonnement Claude et clés du serveur réservés à l'administrateur | 5 | ✅ |
+| ACC-03 | Clés d'IA de chaque compte, chiffrées, masquées (étendu par AIP-*) | 5 | ✅ |
+| ACC-04 | Abonnement Claude réservé à l'administrateur (voir AIP-02 : plus de clés du serveur) | 5 | ✅ |
 | ACC-05 | Pages connexion / inscription, réglages des clés | 5 | ✅ |
 | ACC-06 | Mot de passe oublié (e-mail) | plus tard | ⬜ |
+
+## Fournisseurs d'IA par compte (jalon 6)
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| AIP-01 | Connexions d'IA par compte : modèle, adresse, secret chiffré ; plus rien dans `.env` ni dans `install.sh` | 6 | ✅ |
+| AIP-02 | Abonnement Claude (`claude setup-token`) proposé au seul administrateur (règles d'Anthropic) | 6 | ✅ |
+| AIP-03 | OpenAI, Mistral, OpenRouter et tout service compatible OpenAI (sortie JSON par schéma, repli en mode JSON) | 6 | ✅ |
+| AIP-04 | Ollama sur l'ordinateur de l'utilisateur via un tunnel https (API native, jeton facultatif) | 6 | ✅ |
+| AIP-05 | Adresses saisies par les utilisateurs limitées au https public (pas d'accès au réseau du serveur) | 6 | ✅ |
+| AIP-06 | Bouton « Tester » : vraie petite requête au fournisseur | 6 | ✅ |

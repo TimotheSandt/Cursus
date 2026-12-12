@@ -8,8 +8,7 @@
 #   ./deploy/install.sh --non-interactive
 #       (réponses lues dans les variables d'environnement : CURSUS_DOMAIN, SSL_CERT_PATH,
 #        SSL_KEY_PATH, CLOUDFLARE_ONLY (oui/non), ADMIN_EMAIL, ALLOW_REGISTRATION (oui/non),
-#        SITE_PASSWORD (oui/non), CURSUS_USER, CURSUS_PASSWORD, DEFAULT_AI_PROVIDER,
-#        CLAUDE_CODE_OAUTH_TOKEN, GEMINI_API_KEY, NGINX_MODE (hote/conteneur),
+#        SITE_PASSWORD (oui/non), CURSUS_USER, CURSUS_PASSWORD, NGINX_MODE (hote/conteneur),
 #        BACKEND_PORT, FRONTEND_PORT)
 #       HTTP_PORT / HTTPS_PORT (80 / 443 par défaut) : ports du serveur, sans question.
 #
@@ -39,7 +38,7 @@ for arg in "$@"; do
     --non-interactive) INTERACTIVE=0 ;;
     --no-start) START=0 ;;
     -h | --help)
-      sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -182,7 +181,8 @@ oui_non() {
 
 # --- Comptes -------------------------------------------------------------------------------
 echo
-echo "Comptes : chacun crée son compte sur le site et saisit ses propres clés d'IA."
+echo "Comptes : chacun crée son compte sur le site et configure ses fournisseurs d'IA dans"
+echo "Réglages (rien à configurer ici)."
 ask ADMIN_EMAIL "E-mail de ton compte administrateur (à créer ensuite sur le site)" \
   "$(get_kv "$BACKEND_ENV" ADMIN_EMAIL)"
 ADMIN_EMAIL="$(printf '%s' "$ADMIN_EMAIL" | tr '[:upper:]' '[:lower:]')"
@@ -211,24 +211,6 @@ if [ "$SITE_PASSWORD" = oui ]; then
 else
   CURSUS_PASSWORD=""
 fi
-
-# --- IA du serveur (réservée à l'administrateur) -------------------------------------------
-echo
-echo "Clés d'IA du serveur, utilisables seulement par ton compte administrateur. Les autres"
-echo "comptes saisissent leurs propres clés API dans Réglages. Le token d'abonnement Claude"
-echo "est réservé à ton usage personnel (règles d'Anthropic)."
-ask DEFAULT_AI_PROVIDER "Fournisseur par défaut de l'admin (claude, anthropic ou gemini)" \
-  "$(get_kv "$BACKEND_ENV" DEFAULT_AI_PROVIDER)"
-DEFAULT_AI_PROVIDER="${DEFAULT_AI_PROVIDER:-claude}"
-[[ "$DEFAULT_AI_PROVIDER" =~ ^(claude|anthropic|gemini)$ ]] ||
-  fail "Fournisseur inconnu : $DEFAULT_AI_PROVIDER"
-ask CLAUDE_CODE_OAUTH_TOKEN "Ton token Claude (sortie de « claude setup-token », vide si aucun)" \
-  "$(get_kv "$BACKEND_ENV" CLAUDE_CODE_OAUTH_TOKEN)" secret
-ask GEMINI_API_KEY "Clé API Gemini du serveur (vide si aucune)" \
-  "$(get_kv "$BACKEND_ENV" GEMINI_API_KEY)" secret
-for value in "$CLAUDE_CODE_OAUTH_TOKEN" "$GEMINI_API_KEY"; do
-  [[ "$value" =~ ^[A-Za-z0-9._~+/=-]*$ ]] || fail "Token ou clé avec des caractères inattendus."
-done
 
 # --- Écriture des fichiers -----------------------------------------------------------------
 echo
@@ -261,22 +243,23 @@ FRONTEND_PORT=${FRONTEND_PORT:-3000}
 ENV
 echo "  deploy/.env"
 
-# backend/.env : on met à jour nos clés et on garde les autres lignes telles quelles.
+# backend/.env : on met à jour nos clés et on garde les autres lignes telles quelles. Les
+# anciennes clés d'IA du serveur sont retirées : chaque compte configure les siennes dans
+# Réglages.
 # Clé de chiffrement des clés d'IA des comptes : générée une fois, jamais changée (sinon les
 # clés déjà enregistrées deviennent illisibles).
 SECRET_KEY="$(get_kv "$BACKEND_ENV" SECRET_KEY)"
 SECRET_KEY="${SECRET_KEY:-$(openssl rand 32 | openssl base64 -A | tr '+/' '-_')}"
 if [ "$ALLOW_REGISTRATION" = oui ]; then REGISTRATION=true; else REGISTRATION=false; fi
 
-MANAGED='^(SECRET_KEY|ADMIN_EMAIL|ALLOW_REGISTRATION|DEFAULT_AI_PROVIDER|CLAUDE_CODE_OAUTH_TOKEN|GEMINI_API_KEY|DATABASE_URL|CORS_ORIGINS|COOKIE_SECURE)='
+MANAGED='^(SECRET_KEY|ADMIN_EMAIL|ALLOW_REGISTRATION|DATABASE_URL|CORS_ORIGINS|COOKIE_SECURE'
+# Anciennes variables d'IA du serveur, retirées du fichier.
+MANAGED+='|DEFAULT_AI_PROVIDER|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_MODEL|GEMINI_API_KEY|GEMINI_MODEL)='
 {
   if [ -f "$BACKEND_ENV" ]; then grep -Ev "$MANAGED" "$BACKEND_ENV" || true; fi
   echo "SECRET_KEY=$SECRET_KEY"
   echo "ADMIN_EMAIL=$ADMIN_EMAIL"
   echo "ALLOW_REGISTRATION=$REGISTRATION"
-  echo "DEFAULT_AI_PROVIDER=$DEFAULT_AI_PROVIDER"
-  echo "CLAUDE_CODE_OAUTH_TOKEN=$CLAUDE_CODE_OAUTH_TOKEN"
-  echo "GEMINI_API_KEY=$GEMINI_API_KEY"
 } >"$BACKEND_ENV.tmp"
 mv "$BACKEND_ENV.tmp" "$BACKEND_ENV"
 echo "  backend/.env"
@@ -384,8 +367,8 @@ fi
 # configuration pour ne jamais casser les autres sites.
 # Jamais écraser le fichier ou le lien d'un autre service qui porterait le même nom.
 check_host_site() {
-  if [ -e "$HOST_SITE" ] && ! grep -q "Modèle de configuration nginx pour Cursus" "$HOST_SITE"; then
-    fail "$HOST_SITE existe déjà et n'a pas été créé par Cursus : renomme-le, puis relance."
+  if [ -e "$HOST_SITE" ] && ! grep -qF "$(head -n 1 "$NGINX_DIR/cursus.conf.template")" "$HOST_SITE"; then
+    fail "$HOST_SITE existe déjà sans l'en-tête du modèle Cursus (première ligne de deploy/nginx/cursus.conf.template) : s'il appartient à un autre service, renomme-le ; sinon remets cette ligne, puis relance."
   fi
   if [ -n "$HOST_LINK" ] && { [ -e "$HOST_LINK" ] || [ -L "$HOST_LINK" ]; } &&
     [ "$(readlink -f "$HOST_LINK")" != "$(readlink -f "$HOST_SITE")" ]; then
@@ -399,6 +382,8 @@ install_host_site() {
   check_host_site
   # Sauvegarde du site et de ses fichiers inclus, remis tels quels si nginx -t échoue.
   backup="$(mktemp -d)"
+  # shellcheck disable=SC2064 # chemin figé maintenant : la sauvegarde contient htpasswd
+  trap "rm -rf '$backup'" EXIT
   if [ -f "$HOST_SITE" ]; then site_existed=1 && cp "$HOST_SITE" "$backup/site.conf"; fi
   if [ -d "$HOST_INC" ]; then inc_existed=1 && cp -a "$HOST_INC" "$backup/inc"; fi
 
@@ -450,6 +435,7 @@ done_msg() {
   say "Cursus tourne : https://$CURSUS_DOMAIN"
   echo "Côté Cloudflare : enregistrement DNS A vers ce serveur (nuage orange, proxifié)"
   echo "et SSL/TLS en mode « Full (strict) »."
+  echo "Ensuite : crée ton compte ($ADMIN_EMAIL) sur le site et configure ton IA dans Réglages."
   echo "Mettre à jour plus tard : git pull && ./deploy/install.sh"
   exit 0
 }

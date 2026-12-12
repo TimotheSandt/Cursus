@@ -2,8 +2,8 @@
 
 Deux authentifications :
 - token d'abonnement (`claude setup-token`) : usage personnel de son titulaire uniquement
-  (règles d'Anthropic), donc réservé à l'administrateur du serveur ;
-- clé API Anthropic : celle de l'utilisateur qui fait la requête.
+  (règles d'Anthropic), donc proposé au seul administrateur, pour son propre compte ;
+- clé API Anthropic : celle du compte qui fait la requête.
 """
 
 from typing import Any

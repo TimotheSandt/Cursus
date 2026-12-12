@@ -66,22 +66,38 @@ export type Lesson = {
   next_lesson_id: number | null;
 };
 
-export type ProviderInfo = {
+/** Type de fournisseur d'IA qu'un compte peut configurer. */
+export type ProviderKind = {
   name: string;
   label: string;
-  configured: boolean;
-  model: string;
-  /** Clé que le compte peut renseigner pour ce fournisseur (null : clé du serveur). */
-  user_key: KeyName | null;
+  /** "required" ou "optional" */
+  secret: string;
+  secret_label: string;
+  /** Libellé de l'adresse à saisir ; null : adresse fixe. */
+  url_label: string | null;
+  default_url: string | null;
+  /** Modèle proposé ("" : à saisir). */
+  default_model: string;
+  help_url: string | null;
+  hint: string;
 };
-export type KeyName = "anthropic" | "gemini";
-export type KeyStatus = { name: KeyName; is_set: boolean; hint: string | null };
+export type AIConnection = {
+  kind: string;
+  model: string;
+  base_url: string | null;
+  /** 4 derniers caractères du secret enregistré. */
+  secret_hint: string | null;
+  complete: boolean;
+};
+/** Secret absent : inchangé ; chaîne vide : supprimé. */
+export type ConnectionInput = { model: string; base_url?: string | null; secret?: string };
 export type AppSettings = {
-  provider: string;
-  providers: ProviderInfo[];
-  keys: KeyStatus[];
+  provider: string | null;
+  kinds: ProviderKind[];
+  connections: AIConnection[];
   can_store_keys: boolean;
 };
+export type ConnectionTest = { ok: boolean; message: string };
 export type User = { id: number; email: string; is_admin: boolean };
 
 /** Événement émis quand l'API répond 401 : la session a expiré ou n'existe pas. */
@@ -166,9 +182,19 @@ export const api = {
   getSettings: () => request<AppSettings>("/api/settings"),
   updateSettings: (provider: string) =>
     request<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify({ provider }) }),
-  /** Clé absente : inchangée ; chaîne vide : supprimée. */
-  updateKeys: (keys: Partial<Record<KeyName, string>>) =>
-    request<AppSettings>("/api/settings/keys", { method: "PUT", body: JSON.stringify(keys) }),
+  saveConnection: (kind: string, input: ConnectionInput) =>
+    request<AppSettings>(`/api/settings/connections/${encodeURIComponent(kind)}`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+  deleteConnection: (kind: string) =>
+    request<AppSettings>(`/api/settings/connections/${encodeURIComponent(kind)}`, {
+      method: "DELETE",
+    }),
+  testConnection: (kind: string) =>
+    request<ConnectionTest>(`/api/settings/connections/${encodeURIComponent(kind)}/test`, {
+      method: "POST",
+    }),
   me: () => request<User>("/api/auth/me"),
   login: (email: string, password: string) =>
     request<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),

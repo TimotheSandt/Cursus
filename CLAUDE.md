@@ -34,7 +34,7 @@ Build sans avertissement, tests ajoutés et verts, lint + typage OK, docs et `ST
 docker compose up -d db                 # PostgreSQL 16 + pgvector sur :5433 (DB_PORT)
 
 cd backend
-cp .env.example .env                    # renseigner CLAUDE_CODE_OAUTH_TOKEN et/ou GEMINI_API_KEY
+cp .env.example .env                    # renseigner SECRET_KEY ; les IA se configurent dans Réglages
 uv sync                                 # dépendances
 uv run alembic upgrade head             # tables
 uv run python -m scripts.seed_demo moi@exemple.fr  # (option) cours de démo sans IA, pour un compte existant
@@ -59,7 +59,8 @@ shellcheck deploy/install.sh
 - Pas de `Math.random()` dans un rendu (prérendu Next) : `shuffleDeterministic`.
 - Toute route qui lit ou modifie des données prend `UserDep` et filtre par `user_id` (cours via `courses.service.get_course/get_lesson`, documents par `Document.user_id`). Test d'isolation à ajouter pour chaque nouvelle route.
 - `SECRET_KEY` chiffre les clés d'IA des comptes : ne jamais la changer en production.
-- Secrets IA du serveur (`CLAUDE_CODE_OAUTH_TOKEN`, `GEMINI_API_KEY`) dans `backend/.env`, jamais commités, réservés à l'administrateur. Le token d'abonnement Claude n'est autorisé que pour l'usage personnel de Timothe : si l'app sert à d'autres, passer à une clé API.
-- `deploy/install.sh` réécrit `backend/.env` (clés IA, fournisseur) : ne pas le lancer dans un clone de développement.
+- Aucune clé d'IA dans `.env` : chaque compte configure ses fournisseurs (table `ai_connections`, secrets chiffrés). L'abonnement Claude n'est proposé qu'à l'administrateur (`admin_only`, règles d'Anthropic) : ne jamais l'ouvrir aux autres comptes. Toute adresse saisie par un utilisateur passe par `ai/http.py` (https public seulement).
+- Nouveau fournisseur : l'ajouter à `registry.KINDS` (+ `build_provider`), avec un test.
+- `deploy/install.sh` réécrit `backend/.env` et, en mode `hote`, `/etc/nginx` : ne pas le lancer dans un clone de développement.
 - Ne pas modifier `deploy/nginx/cursus.conf` (généré) : modifier `cursus.conf.template`. Pas de `listen [::]` : nginx ne démarre pas sur un noyau sans IPv6.
 - Next.js 16 : API différentes de l'habitude, voir `frontend/AGENTS.md`.

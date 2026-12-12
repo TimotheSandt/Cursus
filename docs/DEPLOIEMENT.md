@@ -42,10 +42,9 @@ Le script demande :
 | Réserver l'accès à Cloudflare | `oui` (défaut) | nginx coupe toute connexion qui ne vient pas d'une IP Cloudflare : impossible de contourner Cloudflare (pare-feu, limites) en visant l'IP du serveur |
 | nginx à utiliser | `hote` si nginx est déjà installé, sinon `conteneur` | `hote` : Cursus devient un site de plus du nginx du serveur ; `conteneur` : nginx dans Docker (ports 80 et 443 libres) |
 | Ports locaux de l'API et du site (`hote` seulement) | `8000` et `3000` | ports sur `127.0.0.1` où nginx joint les conteneurs ; à choisir libres |
-| E-mail de ton compte administrateur | `toi@exemple.fr` | ce compte (à créer ensuite sur le site) peut utiliser les clés d'IA du serveur |
+| E-mail de ton compte administrateur | `toi@exemple.fr` | ce compte (à créer ensuite sur le site) est le seul à pouvoir utiliser un abonnement Claude |
 | Inscriptions ouvertes à tous | `oui` (défaut) | `non` : plus personne ne peut créer de compte |
 | Mot de passe du site (nginx) | `non` (défaut) | barrière supplémentaire avant toute page ; inutile si le site est ouvert à tous |
-| Fournisseur par défaut, ton token Claude, clé Gemini du serveur | sortie de `claude setup-token` | écrits dans `backend/.env`, réservés à ton compte administrateur |
 
 Puis il construit les images, démarre les conteneurs et vérifie que l'API répond, et, si l'accès
 est réservé à Cloudflare, qu'une requête directe au serveur est bien coupée. Le mot de passe de la base est généré une fois et gardé dans `deploy/.env` ; la clé de chiffrement
@@ -64,7 +63,6 @@ Fichiers générés (non versionnés) : `deploy/.env`, `backend/.env`, `deploy/n
 CURSUS_DOMAIN=cursus.mondomaine.fr \
 SSL_CERT_PATH=/etc/ssl/cloudflare/cursus.pem SSL_KEY_PATH=/etc/ssl/cloudflare/cursus.key \
 CLOUDFLARE_ONLY=oui ADMIN_EMAIL=toi@exemple.fr ALLOW_REGISTRATION=oui SITE_PASSWORD=non \
-CLAUDE_CODE_OAUTH_TOKEN='…' \
 ./deploy/install.sh --non-interactive
 ```
 
@@ -111,13 +109,21 @@ $DC down               # arrêt (les données restent dans le volume db-data)
 
 ## Comptes et clés d'IA
 
-- Chacun crée son compte sur le site (e-mail + mot de passe de 10 caractères au moins), puis
-  ajoute **sa propre clé API** Anthropic (Claude) ou Gemini dans Réglages. Les clés sont
+- Aucune IA ne se configure sur le serveur. Chacun crée son compte sur le site (e-mail + mot de
+  passe de 10 caractères au moins), puis ajoute **ses propres fournisseurs** dans Réglages :
+  clé API Claude, Gemini, OpenAI, Mistral, OpenRouter, Ollama sur son ordinateur via un tunnel,
+  ou tout service compatible OpenAI. Le bouton « Tester » vérifie la connexion. Les clés sont
   chiffrées en base (Fernet, avec `SECRET_KEY`), jamais renvoyées en clair, et ne servent qu'à
   leur compte. Chaque compte ne voit que ses cours, ses documents et sa progression.
-- Ton **token d'abonnement Claude** et la clé Gemini du serveur ne servent qu'à ton compte
-  administrateur : les règles d'Anthropic réservent un abonnement à l'usage personnel de son
-  titulaire. Les autres utilisateurs passent par leurs propres clés API.
+- **Abonnement Claude** (token de `claude setup-token`) : proposé seulement au compte
+  administrateur. Les [conditions d'Anthropic](https://code.claude.com/docs/en/legal-and-compliance)
+  interdisent à une application de stocker les identifiants d'abonnement de ses utilisateurs ;
+  les autres comptes utilisent une clé API. L'usage par le SDK consomme le crédit « Agent SDK »
+  mensuel de l'abonnement.
+- **Ollama via un tunnel** : exposer Ollama en https, par exemple
+  `cloudflared tunnel --url http://localhost:11434 --http-host-header localhost:11434`, puis
+  coller l'adresse `https://…` dans Réglages. Pour un compte normal, l'adresse doit être en https
+  et publique ; l'administrateur peut aussi viser une adresse locale (`http://192.168.…`).
 - Les cours et documents créés avant l'arrivée des comptes reviennent à l'administrateur dès
   la création de son compte.
 - Connexion : cookie de session `HttpOnly`, `Secure`, `SameSite=Lax` (30 jours) ; 10 échecs
