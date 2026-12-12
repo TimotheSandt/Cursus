@@ -1,0 +1,64 @@
+"""Point d'entrée de l'API FastAPI."""
+
+from collections.abc import Awaitable, Callable
+
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from app.ai.routes import router as settings_router
+from app.auth.routes import router as auth_router
+from app.chat.routes import router as chat_router
+from app.config import get_settings
+from app.courses.routes import router as courses_router
+from app.db import database_is_up
+from app.documents.routes import router as documents_router
+
+app = FastAPI(title="Cursus API", version="0.2.0")
+
+
+def _allowed_origins() -> set[str]:
+    """Origines autorisées, sans « / » final (un navigateur n'en envoie jamais)."""
+    return {o.rstrip("/") for o in get_settings().cors_origins}
+
+
+@app.middleware("http")
+async def check_origin(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Défense contre les requêtes intersites (CSRF), en plus du cookie SameSite=Lax :
+    une requête qui modifie des données et vient d'une autre origine est refusée."""
+    origin = request.headers.get("origin")
+    if (
+        request.method not in ("GET", "HEAD", "OPTIONS")
+        and origin
+        and origin.rstrip("/") not in _allowed_origins()
+    ):
+        return JSONResponse({"detail": "Origine non autorisée"}, status_code=403)
+    return await call_next(request)
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=sorted(_allowed_origins()),
+    allow_credentials=True,  # cookie de session (frontend de dev sur un autre port)
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.include_router(auth_router)
+app.include_router(settings_router)
+app.include_router(courses_router)
+app.include_router(documents_router)
+app.include_router(chat_router)
+
+
+class Health(BaseModel):
+    status: str
+    database: bool
+
+
+@app.get("/api/health", response_model=Health)
+def health() -> Health:
+    """État de l'API et de la base de données."""
+    return Health(status="ok", database=database_is_up())

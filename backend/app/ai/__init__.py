@@ -1,0 +1,1 @@
+"""Fournisseurs d'IA interchangeables."""

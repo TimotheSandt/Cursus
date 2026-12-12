@@ -1,0 +1,184 @@
+"""Types de fournisseurs d'IA qu'un compte peut configurer, et construction du fournisseur.
+
+Chaque compte enregistre ses propres connexions (table ai_connections) : rien ne vient du
+serveur. Cas particulier : l'abonnement Claude (token `claude setup-token`). Les conditions
+d'Anthropic interdisent à une application de stocker les identifiants Claude.ai de ses
+utilisateurs ou de faire passer leurs requêtes par un abonnement Free/Pro/Max ; l'abonnement
+n'est donc proposé qu'à l'administrateur, pour son propre usage.
+"""
+
+from dataclasses import dataclass
+
+from app.ai.base import AIError, Provider
+
+
+@dataclass(frozen=True)
+class Kind:
+    name: str
+    label: str
+    # Secret : "required", "optional" (jeton d'un tunnel, par exemple).
+    secret: str
+    secret_label: str
+    # Libellé de l'adresse si l'utilisateur la saisit ; None : adresse fixe (default_url).
+    url_label: str | None
+    default_url: str | None
+    # Modèle proposé ("" : à saisir).
+    default_model: str
+    help_url: str | None
+    admin_only: bool = False
+    hint: str = ""
+
+
+KINDS: tuple[Kind, ...] = (
+    Kind(
+        "claude_subscription",
+        "Claude (ton abonnement)",
+        "required",
+        "Token d'abonnement",
+        None,
+        None,
+        "claude-sonnet-5-5",
+        "https://code.claude.com/docs/en/authentication",
+        admin_only=True,
+        hint="Sortie de « claude setup-token ». Réservé au propriétaire du serveur (règles "
+        "d'Anthropic) ; consomme le crédit Agent SDK mensuel de l'abonnement.",
+    ),
+    Kind(
+        "anthropic",
+        "Claude (clé API Anthropic)",
+        "required",
+        "Clé API",
+        None,
+        None,
+        "claude-sonnet-5-5",
+        "https://platform.claude.com/settings/keys",
+    ),
+    Kind(
+        "gemini",
+        "Gemini",
+        "required",
+        "Clé API",
+        None,
+        None,
+        "gemini-3.5-flash",
+        "https://aistudio.google.com/apikey",
+        hint="Offre gratuite possible (quota limité).",
+    ),
+    Kind(
+        "openai",
+        "OpenAI",
+        "required",
+        "Clé API",
+        None,
+        "https://api.openai.com/v1",
+        "gpt-6.2-sol",
+        "https://platform.openai.com/api-keys",
+    ),
+    Kind(
+        "mistral",
+        "Mistral",
+        "required",
+        "Clé API",
+        None,
+        "https://api.mistral.ai/v1",
+        "mistral-medium-latest",
+        "https://console.mistral.ai/api-keys",
+    ),
+    Kind(
+        "openrouter",
+        "OpenRouter",
+        "required",
+        "Clé API",
+        None,
+        "https://openrouter.ai/api/v1",
+        "openrouter/auto",
+        "https://openrouter.ai/settings/keys",
+        hint="Donne accès à de nombreux modèles avec une seule clé.",
+    ),
+    Kind(
+        "ollama",
+        "Ollama (ton ordinateur, via un tunnel)",
+        "optional",
+        "Jeton du tunnel (facultatif)",
+        "Adresse du tunnel",
+        None,
+        "",
+        "https://docs.ollama.com/api",
+        hint="Adresse publique en https de ton Ollama (tunnel Cloudflare, ngrok…). Le jeton "
+        "facultatif est envoyé en « Authorization: Bearer ».",
+    ),
+    Kind(
+        "openai_compatible",
+        "Autre service compatible OpenAI",
+        "optional",
+        "Clé API (facultative)",
+        "Adresse de l'API (se termine souvent par /v1)",
+        None,
+        "",
+        None,
+        hint="Groq, Together, DeepSeek, LM Studio, vLLM…",
+    ),
+)
+
+_BY_NAME = {k.name: k for k in KINDS}
+
+
+def kinds_for(is_admin: bool) -> list[Kind]:
+    return [k for k in KINDS if is_admin or not k.admin_only]
+
+
+def get_kind(name: str, is_admin: bool) -> Kind | None:
+    kind = _BY_NAME.get(name)
+    if kind is None or (kind.admin_only and not is_admin):
+        return None
+    return kind
+
+
+@dataclass(frozen=True)
+class Connection:
+    """Connexion d'un compte, secret déchiffré (None si absent ou illisible)."""
+
+    kind: str
+    model: str
+    base_url: str | None
+    secret: str | None
+
+    def is_complete(self, is_admin: bool) -> bool:
+        kind = get_kind(self.kind, is_admin)
+        if kind is None:
+            return False
+        if kind.secret == "required" and not self.secret:
+            return False
+        if kind.url_label and not self.base_url:
+            return False
+        return bool(self.model)
+
+
+def build_provider(conn: Connection, is_admin: bool) -> Provider:
+    kind = get_kind(conn.kind, is_admin)
+    if kind is None:
+        raise AIError(f"Fournisseur inconnu : {conn.kind}")
+    if not conn.is_complete(is_admin):
+        raise AIError(f"{kind.label} : configuration incomplète, à compléter dans Réglages.")
+    if kind.name in ("claude_subscription", "anthropic"):
+        from app.ai.claude import ClaudeProvider
+
+        if kind.name == "claude_subscription":
+            return ClaudeProvider(conn.model, oauth_token=conn.secret)
+        return ClaudeProvider(conn.model, api_key=conn.secret)
+    if kind.name == "gemini":
+        from app.ai.gemini import GeminiProvider
+
+        return GeminiProvider(conn.secret or "", conn.model)
+
+    from app.ai.http import OllamaProvider, OpenAICompatibleProvider
+
+    url = conn.base_url or kind.default_url or ""
+    # Adresse saisie par un utilisateur : jamais vers le réseau interne du serveur.
+    # L'administrateur peut viser sa machine ou son réseau local.
+    public_only = kind.url_label is not None and not is_admin
+    if kind.name == "ollama":
+        return OllamaProvider(url, conn.model, conn.secret, public_only=public_only)
+    return OpenAICompatibleProvider(
+        kind.label, url, conn.model, conn.secret, public_only=public_only
+    )

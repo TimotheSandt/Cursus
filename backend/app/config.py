@@ -1,0 +1,30 @@
+"""Configuration lue depuis l'environnement (fichier .env en local)."""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql+psycopg://cursus:cursus@localhost:5433/cursus"
+    cors_origins: list[str] = ["http://localhost:3000"]
+
+    # Comptes. SECRET_KEY chiffre les clés d'IA des utilisateurs (clé Fernet : 32 octets en
+    # base64 url ; deploy/install.sh la génère). Sans elle, impossible d'enregistrer une clé.
+    secret_key: str | None = None
+    # Cookie de session « Secure » (HTTPS seulement) : true en production.
+    cookie_secure: bool = False
+    session_days: int = 30
+    allow_registration: bool = True
+    # Compte administrateur (propriétaire du serveur) ; vide : le premier compte créé.
+    admin_email: str | None = None
+
+    # Fournisseurs d'IA : configurés par chaque compte dans Réglages (table ai_connections),
+    # jamais ici.
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

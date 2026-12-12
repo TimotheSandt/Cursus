@@ -1,0 +1,165 @@
+import os
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.ai import routes as ai_routes
+from app.ai.base import AIError
+from app.ai.routes import get_provider
+from app.auth import security
+from app.auth.routes import login_attempts
+from app.config import Settings, get_settings
+from app.db import Base, get_session
+from app.main import app
+
+# Clé Fernet de test (32 octets en base64 url).
+TEST_SECRET_KEY = "Y2xlLWRlLXRlc3QtY2hpZmZyZW1lbnQtY3Vyc3VzLTE="
+PASSWORD = "mot-de-passe-solide"
+
+PLAN = {
+    "title": "Les circuits électriques",
+    "description": "Comprendre tension, courant et résistance.",
+    "modules": [
+        {
+            "title": "Les bases",
+            "objectives": ["Savoir ce qu'est un courant"],
+            "lessons": [
+                {"title": "Le courant", "summary": "Des charges qui bougent."},
+                {"title": "La tension", "summary": "Une différence de potentiel."},
+            ],
+        },
+        {
+            "title": "La loi d'Ohm",
+            "objectives": ["Calculer U = RI"],
+            "lessons": [{"title": "U = RI", "summary": "Relier tension et courant."}],
+        },
+    ],
+}
+
+LESSON = {
+    "blocks": [
+        {"type": "text", "markdown": "Pourquoi une ampoule s'allume-t-elle ?"},
+        {
+            "type": "function_plot",
+            "title": "Loi d'Ohm",
+            "curves": [{"expr": "R*x", "label": "U"}],
+            "x_min": 0,
+            "x_max": 10,
+            "y_min": None,
+            "y_max": None,
+            "params": [
+                {"name": "R", "label": "Résistance", "min": 1, "max": 100, "step": 1, "default": 10}
+            ],
+            "caption": "Plus R est grand, plus la pente est forte.",
+        },
+        {
+            "type": "quiz",
+            "question": "Unité de la résistance ?",
+            "choices": ["Volt", "Ohm", "Ampère"],
+            "correct_index": 1,
+            "explanation": "La résistance se mesure en ohms.",
+        },
+    ]
+}
+
+
+class FakeProvider:
+    """Fournisseur de test : renvoie des réponses préparées, dans l'ordre."""
+
+    name = "fake"
+
+    def __init__(self, responses: list[Any] | None = None) -> None:
+        self.responses = list(responses or [])
+        self.prompts: list[str] = []
+
+    async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        self.prompts.append(prompt)
+        if not self.responses:
+            raise AIError("plus de réponse préparée")
+        return self.responses.pop(0)
+
+
+@pytest.fixture
+def session_factory() -> Iterator[sessionmaker[Session]]:
+    url = os.environ.get("TEST_DATABASE_URL", "sqlite://")
+    kwargs: dict[str, Any] = (
+        {"connect_args": {"check_same_thread": False}, "poolclass": StaticPool}
+        if url.startswith("sqlite")
+        else {}
+    )
+    engine = create_engine(url, **kwargs)
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    yield sessionmaker(bind=engine, expire_on_commit=False)
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+
+@pytest.fixture
+def fake_provider() -> FakeProvider:
+    return FakeProvider()
+
+
+@pytest.fixture(autouse=True)
+def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """scrypt allégé pendant les tests (le vrai coût est volontairement lent)."""
+    monkeypatch.setattr(security, "_N", 2**10)
+    # Pas d'attente entre deux tests de connexion (sauf test dédié).
+    monkeypatch.setattr(ai_routes, "TEST_INTERVAL", 0.0)
+    login_attempts._failures.clear()
+    ai_routes._last_test.clear()
+    yield
+    login_attempts._failures.clear()
+    ai_routes._last_test.clear()
+
+
+@pytest.fixture
+def settings() -> Settings:
+    return Settings(
+        secret_key=TEST_SECRET_KEY,
+        admin_email=None,
+    )
+
+
+@pytest.fixture
+def anonymous_client(
+    session_factory: sessionmaker[Session], settings: Settings
+) -> Iterator[TestClient]:
+    """Client sans compte ; l'IA réelle n'est pas remplacée."""
+
+    def _session() -> Iterator[Session]:
+        with session_factory() as s:
+            yield s
+
+    app.dependency_overrides[get_session] = _session
+    app.dependency_overrides[get_settings] = lambda: settings
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+def register(client: TestClient, email: str) -> TestClient:
+    response = client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
+    assert response.status_code == 201, response.text
+    return client
+
+
+@pytest.fixture
+def new_client(anonymous_client: TestClient) -> Callable[[str], TestClient]:
+    """Fabrique un client connecté à un nouveau compte (cookies séparés)."""
+
+    def make(email: str) -> TestClient:
+        return register(TestClient(app), email)
+
+    return make
+
+
+@pytest.fixture
+def client(anonymous_client: TestClient, fake_provider: FakeProvider) -> TestClient:
+    """Client connecté (premier compte, donc administrateur), avec le faux fournisseur."""
+    app.dependency_overrides[get_provider] = lambda: fake_provider
+    return register(anonymous_client, "eleve@example.com")

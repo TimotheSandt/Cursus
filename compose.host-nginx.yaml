@@ -1,0 +1,11 @@
+# Variante pour un serveur qui a déjà son propre nginx (d'autres sites) : pas de conteneur
+# nginx, le frontend et l'API sont publiés sur 127.0.0.1 seulement, et deploy/install.sh
+# installe un site dans le nginx du serveur. Utilisé avec compose.prod.yaml :
+#   docker compose --env-file deploy/.env -f compose.prod.yaml -f compose.host-nginx.yaml up -d
+services:
+  backend:
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+  frontend:
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"

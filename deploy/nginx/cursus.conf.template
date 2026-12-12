@@ -1,0 +1,88 @@
+# Modèle de configuration nginx pour Cursus.
+# Ne pas modifier deploy/nginx/cursus.conf à la main : il est régénéré par deploy/install.sh
+# à partir de ce modèle (__DOMAIN__ : domaine saisi ; __INC__ : dossier des fichiers inclus ;
+# __BACKEND__ / __FRONTEND__ : adresses des conteneurs ; __SSL_CERT__ / __SSL_KEY__ ;
+# __LISTEN_HTTP__ / __LISTEN_HTTPS__ / __HTTP2_* : écoute ; HTTP/2 s'écrit
+# différemment avant nginx 1.25.1).
+#
+# Le fichier sert tel quel au nginx du conteneur ou au nginx déjà installé sur le serveur :
+# tout ce qui est au niveau « http » porte un nom propre à Cursus, et rien ne change le
+# comportement des autres sites.
+
+# Connexions venues de Cloudflare ($realip_remote_addr = adresse avant remplacement par
+# CF-Connecting-IP). Si l'accès est réservé à Cloudflare (choix de install.sh), toute autre
+# source est coupée : impossible de contourner Cloudflare en visant l'IP du serveur.
+geo $realip_remote_addr $cursus_from_cloudflare {
+    default 0;
+    include __INC__/cloudflare-geo.inc;
+}
+
+# Limite de débit par visiteur (contre les abus ; ne remplace pas un mot de passe fort).
+limit_req_zone $binary_remote_addr zone=cursus:10m rate=20r/s;
+
+# En-têtes WebSocket (rechargement Next.js, futurs flux en direct).
+map $http_upgrade $cursus_connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen __LISTEN_HTTP__;
+    server_name __DOMAIN__;
+    # Vraie IP des visiteurs derrière le proxy Cloudflare.
+    include __INC__/cloudflare-ips.inc;
+    real_ip_header CF-Connecting-IP;
+    include __INC__/cloudflare-only.inc;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen __LISTEN_HTTPS__ ssl__HTTP2_LISTEN__;
+    __HTTP2_ON__
+    server_name __DOMAIN__;
+    include __INC__/cloudflare-ips.inc;
+    real_ip_header CF-Connecting-IP;
+
+    # Certificat d'origine Cloudflare (mode SSL « Full (strict) » côté Cloudflare).
+    ssl_certificate     __SSL_CERT__;
+    ssl_certificate_key __SSL_KEY__;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    include __INC__/cloudflare-only.inc;
+    limit_req zone=cursus burst=100 nodelay;
+    limit_req_status 429;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options SAMEORIGIN always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    # Mot de passe nginx optionnel, en plus des comptes de l'app (choix de install.sh).
+    include __INC__/basic-auth.inc;
+
+    # Import de documents (20 Mo côté API, marge pour l'enveloppe multipart).
+    client_max_body_size 25m;
+
+    location /api/ {
+        proxy_pass http://__BACKEND__;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        # Une génération de leçon peut durer plusieurs minutes.
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+    }
+
+    location / {
+        proxy_pass http://__FRONTEND__;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $cursus_connection_upgrade;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}

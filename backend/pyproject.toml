@@ -1,0 +1,42 @@
+[project]
+name = "cursus-backend"
+version = "0.1.0"
+description = "API de Cursus"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1",
+    "claude-agent-sdk>=0.2.191",
+    "cryptography>=51.0.1",
+    "fastapi>=0.167.0",
+    "google-genai>=3.9.0",
+    "httpx2>=2.18.1",
+    "psycopg[binary]>=3.3.10",
+    "pydantic-settings>=2.16.4",
+    "pypdf>=7.3.1",
+    "python-docx>=1.2.0",
+    "python-multipart>=0.0.34",
+    "sqlalchemy>=2",
+    "uvicorn[standard]>=0.56.0",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[tool.ruff]
+extend-exclude = ["migrations/versions"]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
