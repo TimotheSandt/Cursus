@@ -92,8 +92,14 @@ nginx pour libérer les ports 80 et 443.
 ## Mettre à jour
 
 ```bash
-git pull && ./deploy/install.sh     # Entrée à chaque question pour garder les réponses
+./deploy/update.sh          # récupère le code de la branche actuelle, sans aucune question
+./deploy/update.sh dev      # passe sur une autre branche (ex. dev) puis met à jour
 ```
+
+Le script reprend les réponses déjà enregistrées (`deploy/.env`, `backend/.env`, mot de passe
+du site), reconstruit les conteneurs et recharge nginx. Il s'arrête si des fichiers du dépôt
+ont été modifiés à la main. Pour changer une réponse (domaine, certificats, ports…), relancer
+`./deploy/install.sh`.
 
 Les migrations de la base sont appliquées au démarrage de l'API.
 

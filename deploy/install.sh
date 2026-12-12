@@ -436,7 +436,7 @@ done_msg() {
   echo "Côté Cloudflare : enregistrement DNS A vers ce serveur (nuage orange, proxifié)"
   echo "et SSL/TLS en mode « Full (strict) »."
   echo "Ensuite : crée ton compte ($ADMIN_EMAIL) sur le site et configure ton IA dans Réglages."
-  echo "Mettre à jour plus tard : git pull && ./deploy/install.sh"
+  echo "Mettre à jour plus tard, sans questions : ./deploy/update.sh"
   exit 0
 }
 # Requête locale à travers nginx ; affiche le code HTTP (000 si la connexion est coupée).
