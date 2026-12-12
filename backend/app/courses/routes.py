@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
-from app.ai.routes import get_provider
+from app.ai.routes import ai_failure, get_provider
 from app.auth.routes import UserDep
 from app.courses import service
 from app.courses.blocks import exercise_count
@@ -125,7 +125,7 @@ async def create_course(
     except LookupError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except AIError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        raise ai_failure(exc, provider, user, "création de cours") from exc
     return _course_out(course)
 
 
@@ -198,7 +198,7 @@ async def generate_lesson(
         try:
             await service.generate_lesson(session, provider, lesson)
         except AIError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+            raise ai_failure(exc, provider, user, "génération de leçon") from exc
     return _lesson_out(lesson)
 
 

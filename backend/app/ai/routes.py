@@ -2,6 +2,7 @@
 fournisseur utilisé, test de connexion ; et fournisseur des requêtes d'IA."""
 
 import asyncio
+import logging
 import time
 from typing import Annotated
 
@@ -20,6 +21,20 @@ from app.db import get_session
 from app.models import AIConnection, User, UserSettings
 
 router = APIRouter(prefix="/api/settings")
+logger = logging.getLogger("cursus.ai")
+
+# Échec d'un fournisseur d'IA. Pas 502/504 : derrière Cloudflare, ces réponses de l'origine
+# sont remplacées par une page d'erreur Cloudflare et le message (la vraie cause) est perdu.
+AI_FAILURE_STATUS = 424
+
+
+def ai_failure(exc: AIError, provider: Provider, user: User, action: str) -> HTTPException:
+    """Journalise l'échec d'un appel à l'IA et le renvoie à l'utilisateur avec sa cause."""
+    logger.warning(
+        "Échec IA (%s, compte %s, fournisseur %s) : %s", action, user.id, provider.name, exc
+    )
+    return HTTPException(status_code=AI_FAILURE_STATUS, detail=str(exc))
+
 
 SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
