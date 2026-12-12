@@ -60,6 +60,7 @@
 | DEP-03 | Accès protégé par identifiant / mot de passe | 4 | ✅ |
 | DEP-04 | Vraie IP des visiteurs derrière Cloudflare | 4 | ✅ |
 | DEP-05 | Intégration au nginx déjà installé sur le serveur (autres sites intacts) | 5 | ✅ |
+| DEP-06 | Mise à jour sans questions (`deploy/update.sh`) | 6 | ✅ |
 
 ## ACC : comptes
 | ID | Fonctionnalité | Jalon | État |

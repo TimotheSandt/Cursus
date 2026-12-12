@@ -65,7 +65,7 @@ jobs:
       - name: Compose de développement valide
         run: docker compose config -q
       - name: Script d'installation (shellcheck)
-        run: shellcheck deploy/install.sh
+        run: shellcheck deploy/install.sh deploy/update.sh
       - name: Certificat de test (auto-signé, comme un certificat d'origine)
         run: |
           mkdir -p /tmp/certs
@@ -93,6 +93,18 @@ jobs:
           test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" https://cursus.test:8443/)" = 401
           curl -skf "${R[@]}" -u ci:ci-password https://cursus.test:8443/api/health | grep -q '"database":true'
           curl -skf "${R[@]}" -u ci:ci-password https://cursus.test:8443/ | grep -q Cursus
+      - name: Mise à jour sans questions (réponses reprises)
+        run: |
+          ./deploy/update.sh --no-pull </dev/null
+          grep -q '^CURSUS_DOMAIN=cursus.test$' deploy/.env
+          grep -q '^HTTPS_PORT=8443$' deploy/.env
+          R=(--resolve cursus.test:8443:127.0.0.1)
+          # Mot de passe du site conservé.
+          test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" https://cursus.test:8443/)" = 401
+          curl -skf "${R[@]}" -u ci:ci-password https://cursus.test:8443/api/health | grep -q '"database":true'
+          # Pas encore installé : refus clair.
+          mkdir -p /tmp/vide/deploy && cp deploy/update.sh /tmp/vide/deploy/
+          if /tmp/vide/deploy/update.sh --no-pull; then exit 1; fi
       - name: Comptes à travers nginx (sans mot de passe nginx)
         env:
           SITE_PASSWORD: non

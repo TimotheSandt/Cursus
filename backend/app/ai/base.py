@@ -34,7 +34,9 @@ def to_json_schema(model: type[BaseModel]) -> dict[str, Any]:
             if "$ref" in node:
                 return walk(defs[node["$ref"].split("/")[-1]])
             out = {
-                ("anyOf" if k == "oneOf" else k): walk(v)
+                ("anyOf" if k == "oneOf" else k): walk_properties(v)
+                if k == "properties"
+                else walk(v)
                 for k, v in node.items()
                 if k not in _DROP_KEYS
             }
@@ -44,6 +46,11 @@ def to_json_schema(model: type[BaseModel]) -> dict[str, Any]:
         if isinstance(node, list):
             return [walk(v) for v in node]
         return node
+
+    def walk_properties(props: dict[str, Any]) -> dict[str, Any]:
+        # Les clés de « properties » sont des noms de champs (« title », « default »...),
+        # pas des mots-clés de schéma : on les garde toutes.
+        return {name: walk(sub) for name, sub in props.items()}
 
     result: dict[str, Any] = walk(raw)
     return result
