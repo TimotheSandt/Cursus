@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
-from app.ai.routes import get_provider
+from app.ai.routes import ai_failure, get_provider
 from app.auth.routes import UserDep
 from app.chat.service import ChatMessage, answer
 from app.courses.service import get_course, get_lesson
@@ -54,5 +54,5 @@ async def chat(
     try:
         text, sources = await answer(session, provider, body.messages, course, lesson)
     except AIError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        raise ai_failure(exc, provider, user, "tuteur") from exc
     return ChatOut(answer=text, sources=[ChatSource(**s) for s in sources])

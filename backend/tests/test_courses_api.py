@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import LESSON, PLAN, FakeProvider
@@ -34,9 +35,14 @@ def test_invalid_ai_answer_is_retried_with_the_error(
     assert "invalide" in fake_provider.prompts[1]
 
 
-def test_ai_failure_returns_502(client: TestClient, fake_provider: FakeProvider) -> None:
+def test_ai_failure_is_logged_and_explained(
+    client: TestClient, fake_provider: FakeProvider, caplog: pytest.LogCaptureFixture
+) -> None:
     response = client.post("/api/courses", json={"topic": "électricité"})
-    assert response.status_code == 502
+    # Pas 502 : Cloudflare remplacerait la réponse (et son message) par sa propre page.
+    assert response.status_code == 424
+    assert response.json()["detail"]  # la cause est renvoyée à l'utilisateur
+    assert "Échec IA (création de cours" in caplog.text
     assert client.get("/api/courses").json() == []
 
 
