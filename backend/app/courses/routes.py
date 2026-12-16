@@ -76,7 +76,7 @@ def _lesson_summary(lesson: Lesson, progress: service.Progress) -> LessonSummary
         title=lesson.title,
         summary=lesson.summary,
         generated=lesson.blocks is not None,
-        generating=lesson.id in jobs.jobs.lessons,
+        generating=jobs.jobs.lesson_running(lesson.id),
         generation_error=lesson.generation_error,
         completed=done is not None,
         locked=service.is_locked(lesson, progress),
@@ -127,7 +127,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         title=lesson.title,
         summary=lesson.summary,
         blocks=None if locked else lesson.blocks,
-        generating=lesson.id in jobs.jobs.lessons,
+        generating=jobs.jobs.lesson_running(lesson.id),
         generation_error=lesson.generation_error,
         locked=locked,
         sources=lesson.sources or [],
@@ -267,10 +267,10 @@ def generate_lesson(
             status_code=403, detail="Seul l'auteur du cours peut faire écrire ses leçons."
         )
     response.status_code = 202
-    if lesson.id not in jobs.jobs.lessons:
+    if not jobs.jobs.lesson_running(lesson.id):
         lesson.generation_error = None
         session.commit()
-        jobs.jobs.lessons.add(lesson.id)
+        jobs.jobs.start_lesson(lesson.id)
         background.add_task(jobs.run_lesson, factory, provider, lesson.id, user.id, force)
     return _lesson_out(session, lesson, user)
 

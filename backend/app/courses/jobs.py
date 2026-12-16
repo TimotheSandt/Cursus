@@ -11,6 +11,7 @@ et peut être relancé.
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
@@ -53,11 +54,28 @@ class _LessonLocks:
 
 class Jobs:
     def __init__(self) -> None:
-        # Cours dont le plan ou la génération complète tourne.
+        # Cours dont le plan ou la génération complète tourne (une seule à la fois : 409).
         self.courses: set[int] = set()
-        # Leçons en cours de génération (seules ou dans une génération complète).
-        self.lessons: set[int] = set()
+        # Leçons en cours de génération : nombre de tâches qui la marquent (une génération
+        # complète et une demande de l'élève peuvent viser la même leçon). Chaque tâche ne
+        # retire que sa propre marque.
+        self._lessons: Counter[int] = Counter()
         self.locks = _LessonLocks()
+
+    def start_lesson(self, lesson_id: int) -> None:
+        self._lessons[lesson_id] += 1
+
+    def end_lesson(self, lesson_id: int) -> None:
+        self._lessons[lesson_id] -= 1
+        if self._lessons[lesson_id] <= 0:
+            del self._lessons[lesson_id]
+
+    def lesson_running(self, lesson_id: int) -> bool:
+        return self._lessons[lesson_id] > 0
+
+    def clear(self) -> None:
+        self.courses.clear()
+        self._lessons.clear()
 
 
 jobs = Jobs()
@@ -71,7 +89,7 @@ async def _generate_one(
         session.refresh(lesson)
         if lesson.blocks is not None and not force:
             return None
-        jobs.lessons.add(lesson.id)
+        jobs.start_lesson(lesson.id)
         try:
             await service.generate_lesson(session, provider, lesson)
         except AIError as exc:
@@ -87,7 +105,7 @@ async def _generate_one(
             session.commit()
             return INTERNAL_ERROR
         finally:
-            jobs.lessons.discard(lesson.id)
+            jobs.end_lesson(lesson.id)
     return None
 
 
@@ -157,4 +175,4 @@ async def run_lesson(
             if lesson is not None:
                 await _generate_one(session, provider, lesson, user_id, force)
     finally:
-        jobs.lessons.discard(lesson_id)
+        jobs.end_lesson(lesson_id)  # marque posée par la route qui a lancé la tâche
