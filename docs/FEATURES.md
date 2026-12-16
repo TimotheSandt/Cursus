@@ -87,12 +87,12 @@
 
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
-| LVL-01 | Plage de niveaux à la création : de (débutant, intermédiaire, avancé, expert) à (idem), ex. « débutant → avancé » | 7 | ⬜ |
-| LVL-02 | Niveau expert (contenu, exigences et exercices adaptés) | 7 | ⬜ |
-| TST-01 | Test de fin de module (questions notées, score, corrigé expliqué) | 7 | ⬜ |
-| TST-02 | Examen final du cours, déblocable une fois les modules faits | 7 | ⬜ |
-| GEN-01 | Option « générer le cours en entier » : toutes les leçons et tests en arrière-plan | 7 | ⬜ |
-| GEN-02 | Suivi de la génération (avancement, reprise après erreur) sans requête longue (évite la coupure Cloudflare à 100 s) | 7 | ⬜ |
+| LVL-01 | Plage de niveaux à la création : de (débutant, intermédiaire, avancé, expert) à (idem), ex. « débutant → avancé » | 7 | ✅ |
+| LVL-02 | Niveau expert (contenu, exigences et exercices adaptés) | 7 | ✅ |
+| TST-01 | Test de fin de module (questions notées, score, corrigé expliqué) | 7 | ✅ |
+| TST-02 | Examen final du cours, déblocable une fois les modules faits | 7 | ✅ |
+| GEN-01 | Option « générer le cours en entier » : toutes les leçons et tests en arrière-plan | 7 | ✅ |
+| GEN-02 | Suivi de la génération (avancement, reprise après erreur) sans requête longue (évite la coupure Cloudflare à 100 s) | 7 | ✅ |
 
 ## Partage et publication (jalon 8)
 

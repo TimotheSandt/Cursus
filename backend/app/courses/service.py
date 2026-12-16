@@ -98,7 +98,7 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
                     position=0,
                     kind="exam",
                     title=EXAM_MODULE_TITLE,
-                    summary="Toutes les notions du cours, ouvert une fois le reste terminé.",
+                    summary="Toutes les notions du cours.",
                 )
             ],
         )

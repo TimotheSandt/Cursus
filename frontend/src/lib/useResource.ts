@@ -34,3 +34,12 @@ export function useResource<T>(fetcher: () => Promise<T>) {
 
   return { ...state, reload, setData };
 }
+
+/** Relance `reload` toutes les `ms` millisecondes tant que `active` est vrai. */
+export function usePolling(active: boolean, reload: () => void, ms = 2500) {
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(reload, ms);
+    return () => clearInterval(timer);
+  }, [active, reload, ms]);
+}

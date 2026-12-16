@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import type { LessonSummary } from "./api";
+import { stepStatus } from "./steps";
+
+const base: LessonSummary = {
+  id: 1,
+  kind: "lesson",
+  title: "t",
+  summary: "s",
+  generated: true,
+  generating: false,
+  generation_error: null,
+  completed: false,
+  locked: false,
+  score_correct: null,
+  score_total: null,
+  passed: null,
+};
+
+describe("stepStatus", () => {
+  it("montre une leçon en cours d'écriture avant tout le reste", () => {
+    expect(stepStatus({ ...base, generating: true, completed: true }).icon).toBe("⏳");
+  });
+
+  it("ferme l'examen final tant que le reste n'est pas fait", () => {
+    expect(stepStatus({ ...base, kind: "exam", locked: true })).toEqual({
+      icon: "🔒",
+      note: "ouvert une fois le reste terminé",
+    });
+  });
+
+  it("donne le score d'un test, réussi ou à retenter", () => {
+    const done = { ...base, kind: "test" as const, completed: true, score_correct: 4, score_total: 5 };
+    expect(stepStatus({ ...done, passed: true })).toEqual({ icon: "✅", note: "réussi (4/5)" });
+    expect(stepStatus({ ...done, passed: false, score_correct: 3 }).note).toBe(
+      "à retenter (3/5, 70 % requis)",
+    );
+  });
+
+  it("signale une écriture ratée ou pas encore faite", () => {
+    expect(stepStatus({ ...base, generated: false, generation_error: "quota" }).icon).toBe("⚠️");
+    expect(stepStatus({ ...base, kind: "test", generated: false })).toEqual({
+      icon: "📝",
+      note: "pas encore écrite",
+    });
+  });
+});
