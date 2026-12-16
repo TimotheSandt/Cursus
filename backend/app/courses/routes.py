@@ -156,6 +156,15 @@ def owned_course_or_404(session: Session, user: User, course_id: int) -> Course:
     return course
 
 
+def _owned_course(course_id: int, user: UserDep, session: SessionDep) -> Course:
+    return owned_course_or_404(session, user, course_id)
+
+
+# À placer AVANT ProviderDep : le 403 d'un lecteur passe avant la recherche de son IA (sinon
+# un lecteur sans IA recevrait « Aucun fournisseur configuré » au lieu du vrai refus).
+OwnedCourseDep = Annotated[Course, Depends(_owned_course)]
+
+
 def _get_lesson_or_404(session: Session, user: User, lesson_id: int) -> Lesson:
     lesson = service.get_lesson(session, user.id, lesson_id)
     if lesson is None:
@@ -198,7 +207,7 @@ def create_course(
 
 @router.post("/courses/{course_id}/generate", response_model=CourseOut, status_code=202)
 def generate_course(
-    course_id: int,
+    course: OwnedCourseDep,
     user: UserDep,
     session: SessionDep,
     provider: ProviderDep,
@@ -206,7 +215,6 @@ def generate_course(
     background: BackgroundTasks,
 ) -> CourseOut:
     """Génère tout ce qui manque ; reprend après une erreur. Plan raté : relance le plan."""
-    course = owned_course_or_404(session, user, course_id)
     if course.id in jobs.jobs.courses:
         raise HTTPException(status_code=409, detail="Une génération est déjà en cours.")
     course.error = None
@@ -241,9 +249,22 @@ def get_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> LessonOut:
     return _lesson_out(session, _get_lesson_or_404(session, user, lesson_id), user)
 
 
+def _writable_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> Lesson:
+    """Leçon que le compte peut faire écrire (vérifié avant de chercher son IA)."""
+    lesson = _get_lesson_or_404(session, user, lesson_id)
+    course = lesson.module.course
+    if course.user_id != user.id:
+        raise HTTPException(
+            status_code=403, detail="Seul l'auteur du cours peut faire écrire ses leçons."
+        )
+    if service.is_locked(lesson, service.progress_of(session, user.id, course)):
+        raise HTTPException(status_code=409, detail="Termine d'abord les leçons et les tests.")
+    return lesson
+
+
 @router.post("/lessons/{lesson_id}/generate", response_model=LessonOut)
 def generate_lesson(
-    lesson_id: int,
+    lesson: Annotated[Lesson, Depends(_writable_lesson)],
     user: UserDep,
     session: SessionDep,
     provider: ProviderDep,
@@ -257,15 +278,14 @@ def generate_lesson(
     Une leçon déjà générée est renvoyée telle quelle (200), sauf avec `force=true`. Une
     génération déjà en cours n'est pas relancée (double clic, deux onglets).
     """
-    lesson = _get_lesson_or_404(session, user, lesson_id)
-    progress = service.progress_of(session, user.id, lesson.module.course)
-    if service.is_locked(lesson, progress):
-        raise HTTPException(status_code=409, detail="Termine d'abord les leçons et les tests.")
     if lesson.blocks is not None and not force:
         return _lesson_out(session, lesson, user)
-    if lesson.module.course.user_id != user.id:
+    if lesson.module.course.visibility == "public":
+        # Le contenu public a été vérifié avant publication : le réécrire le contournerait.
         raise HTTPException(
-            status_code=403, detail="Seul l'auteur du cours peut faire écrire ses leçons."
+            status_code=409,
+            detail="Ce cours est dans le catalogue public : retire-le du catalogue pour "
+            "réécrire une leçon.",
         )
     response.status_code = 202
     if not jobs.jobs.lesson_running(lesson.id):

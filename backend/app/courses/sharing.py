@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.ai.base import Provider, generate
 from app.courses import prompts
-from app.courses.service import ordered_lessons
+from app.courses.schemas import LEVEL_ORDER
+from app.courses.service import add_reader, ordered_lessons
 from app.models import Course, CourseReader, Module, User
 
 
@@ -44,12 +45,7 @@ def add_account(session: Session, course: Course, email: str) -> User:
         raise LookupError("Aucun compte avec cet e-mail : la personne doit d'abord s'inscrire.")
     if user.id == course.user_id:
         raise ValueError("C'est ton propre compte.")
-    reader = session.get(CourseReader, (course.id, user.id))
-    if reader is None:
-        session.add(CourseReader(course_id=course.id, user_id=user.id, via="account"))
-    else:
-        reader.via = "account"  # partage explicite : survit à la coupure du lien
-    session.commit()
+    add_reader(session, course, user.id, "account")  # explicite : survit à la coupure du lien
     return user
 
 
@@ -85,12 +81,7 @@ def course_by_token(session: Session, token: str) -> Course | None:
 
 def follow(session: Session, course: Course, user_id: int, via: str) -> None:
     """Ajoute le cours à « Mes cours » du compte (sans rien changer pour l'auteur)."""
-    if course.user_id == user_id:
-        return
-    if session.get(CourseReader, (course.id, user_id)) is not None:
-        return
-    session.add(CourseReader(course_id=course.id, user_id=user_id, via=via))
-    session.commit()
+    add_reader(session, course, user_id, via)
 
 
 # --- Publication ------------------------------------------------------------------------------
@@ -113,6 +104,17 @@ def _outline(course: Course) -> str:
     return "\n".join(lines)
 
 
+def _texts(value: object) -> str:
+    """Tous les textes d'une leçon (ce que les lecteurs verront), à plat."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return "\n".join(_texts(v) for v in value.values())
+    if isinstance(value, list):
+        return "\n".join(_texts(v) for v in value)
+    return ""
+
+
 async def publish(session: Session, provider: Provider, course: Course) -> None:
     """Publie le cours s'il est complet et porte sur un sujet général (sinon PublishRefused)."""
     if course.status != "ready" or any(le.blocks is None for le in ordered_lessons(course)):
@@ -125,7 +127,8 @@ async def publish(session: Session, provider: Provider, course: Course) -> None:
             "partage-le par lien ou avec des comptes plutôt."
         )
     outline = _outline(course)
-    if _EMAIL.search(outline) or _PHONE.search(outline):
+    texts = [outline] + [_texts(le.blocks) for le in ordered_lessons(course)]
+    if any(_EMAIL.search(t) or _PHONE.search(t) for t in texts):
         raise PublishRefused("Le cours contient une adresse e-mail ou un numéro de téléphone.")
     verdict = await generate(
         provider, prompts.PUBLISH_SYSTEM, prompts.publish_prompt(outline), PublishCheck
@@ -184,7 +187,12 @@ def catalog(session: Session, query: str = "", level: str | None = None) -> list
         .order_by(Course.published_at.desc())
     )
     if level:
-        stmt = stmt.where(Course.level == level)
+        # Le cours couvre une plage de niveaux : il est listé pour chaque niveau de la plage.
+        rank = LEVEL_ORDER.index(level)
+        stmt = stmt.where(
+            Course.level.in_(LEVEL_ORDER[: rank + 1]),
+            func.coalesce(Course.level_end, Course.level).in_(LEVEL_ORDER[rank:]),
+        )
     courses = list(session.scalars(stmt))
     if not query.strip():
         return courses

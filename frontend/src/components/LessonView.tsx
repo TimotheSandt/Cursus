@@ -22,8 +22,9 @@ export function LessonView() {
   // arrière-plan : la page suit l'avancement). Pas de relance automatique après une erreur.
   const fetcher = useCallback(async () => {
     const lesson = await api.getLesson(Number(id));
-    if (lesson.blocks !== null || lesson.locked || lesson.generating || lesson.generation_error)
-      return lesson;
+    // Seul l'auteur fait écrire ses leçons (avec ses clés d'IA).
+    const waiting = lesson.locked || lesson.generating || lesson.generation_error;
+    if (lesson.role !== "owner" || lesson.blocks !== null || waiting) return lesson;
     return api.generateLesson(lesson.id);
   }, [id]);
   const { data: lesson, error: loadError, reload, setData } = useResource(fetcher);

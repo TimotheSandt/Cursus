@@ -9,7 +9,13 @@ from app.ai.base import AIError, Provider
 from app.ai.routes import ai_failure, get_provider
 from app.auth.routes import UserDep
 from app.courses import sharing
-from app.courses.routes import course_out, get_course_or_404, owned_course_or_404, summary
+from app.courses.routes import (
+    OwnedCourseDep,
+    course_out,
+    get_course_or_404,
+    owned_course_or_404,
+    summary,
+)
 from app.courses.schemas import (
     CourseOut,
     CourseSummary,
@@ -82,10 +88,9 @@ def remove_reader(course_id: int, reader_id: int, user: UserDep, session: Sessio
 
 @router.post("/courses/{course_id}/publish", response_model=CourseOut)
 async def publish(
-    course_id: int, user: UserDep, session: SessionDep, provider: ProviderDep
+    course: OwnedCourseDep, user: UserDep, session: SessionDep, provider: ProviderDep
 ) -> CourseOut:
     """Publie dans le catalogue : cours complet, sujet général (vérifié par l'IA)."""
-    course = owned_course_or_404(session, user, course_id)
     try:
         await sharing.publish(session, provider, course)
     except sharing.PublishRefused as exc:
@@ -102,9 +107,12 @@ def unpublish(course_id: int, user: UserDep, session: SessionDep) -> CourseOut:
     return course_out(session, course, user)
 
 
-@router.get("/shared/{token}", response_model=CourseOut)
+@router.post("/shared/{token}", response_model=CourseOut)
 def open_shared(token: str, user: UserDep, session: SessionDep) -> CourseOut:
-    """Ouvre un lien de partage : le cours rejoint « Mes cours » du compte connecté."""
+    """Ouvre un lien de partage : le cours rejoint « Mes cours » du compte connecté.
+
+    POST et non GET : un aperçu de lien ou un préchargement ne doit inscrire personne.
+    """
     course = sharing.course_by_token(session, token)
     if course is None:
         raise HTTPException(status_code=404, detail="Lien de partage invalide ou désactivé.")

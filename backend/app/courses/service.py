@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 
 from sqlalchemy import ColumnElement, delete, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.ai.base import Provider, generate
@@ -267,18 +268,50 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
     return lesson
 
 
+# Du plus faible au plus fort : un accès explicite n'est jamais remplacé par un plus faible
+# (un lecteur venu du catalogue qui reçoit le lien le garde si le cours est dépublié).
+_VIA_RANK = {"public": 0, "link": 1, "account": 2}
+
+
+def add_reader(session: Session, course: Course, user_id: int, via: str) -> None:
+    """Ajoute (ou renforce) l'accès d'un lecteur ; sûr face à deux requêtes simultanées."""
+    if course.user_id == user_id:
+        return
+    for attempt in range(2):
+        reader = session.get(CourseReader, (course.id, user_id))
+        if reader is None:
+            session.add(CourseReader(course_id=course.id, user_id=user_id, via=via))
+        elif _VIA_RANK[via] > _VIA_RANK.get(reader.via, 0):
+            reader.via = via
+        try:
+            session.commit()
+            return
+        except IntegrityError:
+            # Une autre requête vient d'insérer la même ligne : on relit et on recommence.
+            session.rollback()
+            if attempt:
+                raise
+
+
 def record_progress(
     session: Session, user_id: int, lesson: Lesson, correct: int, total: int
 ) -> None:
     course = lesson.module.course
     if role(session, course, user_id) == "visitor":
         # Commencer un cours public, c'est le suivre : il apparaît dans « Mes cours ».
-        session.add(CourseReader(course_id=course.id, user_id=user_id, via="public"))
-    done = session.get(LessonProgress, (user_id, lesson.id))
-    if done is None:
-        done = LessonProgress(user_id=user_id, lesson_id=lesson.id)
-        session.add(done)
-    done.completed_at = datetime.now(UTC)
-    done.score_correct = correct
-    done.score_total = total
-    session.commit()
+        add_reader(session, course, user_id, "public")
+    for attempt in range(2):
+        done = session.get(LessonProgress, (user_id, lesson.id))
+        if done is None:
+            done = LessonProgress(user_id=user_id, lesson_id=lesson.id)
+            session.add(done)
+        done.completed_at = datetime.now(UTC)
+        done.score_correct = correct
+        done.score_total = total
+        try:
+            session.commit()
+            return
+        except IntegrityError:
+            session.rollback()
+            if attempt:
+                raise

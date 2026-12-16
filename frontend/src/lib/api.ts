@@ -273,7 +273,8 @@ export const api = {
   publish: (id: number) => request<Course>(`/api/courses/${id}/publish`, { method: "POST" }),
   unpublish: (id: number) => request<Course>(`/api/courses/${id}/publish`, { method: "DELETE" }),
   /** Ouvre un lien de partage : le cours rejoint « Mes cours ». */
-  openShared: (token: string) => request<Course>(`/api/shared/${encodeURIComponent(token)}`),
+  openShared: (token: string) =>
+    request<Course>(`/api/shared/${encodeURIComponent(token)}`, { method: "POST" }),
   follow: (id: number) => request<Course>(`/api/courses/${id}/follow`, { method: "POST" }),
   unfollow: (id: number) => request<void>(`/api/courses/${id}/follow`, { method: "DELETE" }),
   catalog: (q = "", level: Level | "" = "") => {

@@ -1,8 +1,10 @@
 """Partage par lien et par compte, progression par lecteur, publication, catalogue."""
 
+import copy
 from collections.abc import Callable
 
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session, sessionmaker
 
 from tests.conftest import EXAM, LESSON, PLAN, TEST, FakeProvider
 
@@ -30,7 +32,7 @@ def test_link_share_gives_read_access_and_own_progress(
     assert other.get(f"/api/courses/{course['id']}").status_code == 404
 
     token = client.post(f"/api/courses/{course['id']}/sharing/link").json()["link_token"]
-    opened = other.get(f"/api/shared/{token}")
+    opened = other.post(f"/api/shared/{token}")
     assert opened.status_code == 200 and opened.json()["role"] == "reader"
     assert [c["id"] for c in other.get("/api/courses").json()] == [course["id"]]
 
@@ -51,7 +53,7 @@ def test_link_share_gives_read_access_and_own_progress(
     # Nouveau lien : l'ancien ne marche plus ; lien coupé : accès retiré.
     new_token = client.post(f"/api/courses/{course['id']}/sharing/link").json()["link_token"]
     assert new_token != token
-    assert new_client("autre@example.com").get(f"/api/shared/{token}").status_code == 404
+    assert new_client("autre@example.com").post(f"/api/shared/{token}").status_code == 404
     client.delete(f"/api/courses/{course['id']}/sharing/link")
     assert other.get(f"/api/courses/{course['id']}").status_code == 404
 
@@ -82,7 +84,7 @@ def test_reader_can_leave_a_course(
     course = _course(client, fake_provider)
     token = client.post(f"/api/courses/{course['id']}/sharing/link").json()["link_token"]
     other = new_client("ami@example.com")
-    other.get(f"/api/shared/{token}")
+    other.post(f"/api/shared/{token}")
     assert other.delete(f"/api/courses/{course['id']}/follow").status_code == 204
     assert other.get("/api/courses").json() == []
 
@@ -94,7 +96,7 @@ def test_regenerating_a_lesson_resets_every_readers_score(
     lesson_id = _first_lesson(course)
     token = client.post(f"/api/courses/{course['id']}/sharing/link").json()["link_token"]
     other = new_client("ami@example.com")
-    other.get(f"/api/shared/{token}")
+    other.post(f"/api/shared/{token}")
     other.post(f"/api/lessons/{lesson_id}/progress", json={"correct": 1, "total": 1})
 
     fake_provider.responses.append(LESSON)
@@ -167,3 +169,125 @@ def test_public_catalog_similar_topics_and_unpublish(
     client.delete(f"/api/courses/{course['id']}/publish")
     assert other.get(f"/api/courses/{course['id']}").status_code == 404
     assert other.get("/api/catalog").json() == []
+
+
+def _publish(client: TestClient, fake: FakeProvider, course_id: int) -> None:
+    fake.responses.append({"allowed": True, "reason": "Sujet général."})
+    assert client.post(f"/api/courses/{course_id}/publish").status_code == 200
+
+
+def test_reader_without_ai_gets_403_not_503(
+    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+) -> None:
+    from fastapi import HTTPException
+
+    from app.ai.routes import get_provider
+    from app.main import app
+
+    course = _course(client, fake_provider)
+    token = client.post(f"/api/courses/{course['id']}/sharing/link").json()["link_token"]
+    other = new_client("ami@example.com")
+    other.post(f"/api/shared/{token}")
+
+    def no_ai() -> None:
+        raise HTTPException(status_code=503, detail="Aucun fournisseur d'IA configuré")
+
+    app.dependency_overrides[get_provider] = no_ai
+    lesson = _first_lesson(course)
+    assert other.post(f"/api/lessons/{lesson}/generate").status_code == 403
+    assert other.post(f"/api/courses/{course['id']}/generate").status_code == 403
+    assert other.post(f"/api/courses/{course['id']}/publish").status_code == 403
+
+
+def test_public_course_lessons_cannot_be_rewritten(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _course(client, fake_provider, full=True)
+    _publish(client, fake_provider, course["id"])
+    calls = len(fake_provider.prompts)
+    refused = client.post(f"/api/lessons/{_first_lesson(course)}/generate?force=true")
+    assert refused.status_code == 409 and "catalogue" in refused.json()["detail"]
+    assert len(fake_provider.prompts) == calls
+
+
+def test_publication_checks_lesson_content_for_contact_details(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    leaky = copy.deepcopy(LESSON)
+    leaky["blocks"].append({"type": "text", "markdown": "Écris-moi : prof@exemple.fr"})
+    fake_provider.responses.extend([PLAN, leaky, LESSON, TEST, LESSON, TEST, EXAM])
+    created = client.post("/api/courses", json={"topic": "électricité", "generate_all": True})
+    refused = client.post(f"/api/courses/{created.json()['id']}/publish")
+    assert refused.status_code == 422 and "e-mail" in refused.json()["detail"]
+
+
+def test_catalog_level_filter_uses_the_course_range(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    fake_provider.responses.extend(FULL)
+    created = client.post(
+        "/api/courses",
+        json={
+            "topic": "électricité",
+            "level": "debutant",
+            "level_end": "avance",
+            "generate_all": True,
+        },
+    ).json()
+    _publish(client, fake_provider, created["id"])
+
+    def ids(level: str) -> list[int]:
+        return [c["id"] for c in client.get("/api/catalog", params={"level": level}).json()]
+
+    assert ids("intermediaire") == [created["id"]]
+    assert ids("avance") == [created["id"]]
+    assert ids("expert") == []
+
+
+def test_opening_a_link_is_a_post_and_is_idempotent(
+    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+) -> None:
+    course = _course(client, fake_provider)
+    token = client.post(f"/api/courses/{course['id']}/sharing/link").json()["link_token"]
+    other = new_client("ami@example.com")
+    assert other.get(f"/api/shared/{token}").status_code == 405  # pas d'effet de bord en GET
+    assert other.post(f"/api/shared/{token}").status_code == 200
+    assert other.post(f"/api/shared/{token}").status_code == 200
+    assert len(client.get(f"/api/courses/{course['id']}/sharing").json()["readers"]) == 1
+
+
+def test_link_access_survives_unpublishing(
+    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+) -> None:
+    """Un lecteur venu du catalogue qui reçoit ensuite le lien garde l'accès par le lien."""
+    course = _course(client, fake_provider, full=True)
+    _publish(client, fake_provider, course["id"])
+    other = new_client("ami@example.com")
+    other.post(f"/api/courses/{course['id']}/follow")
+    token = client.post(f"/api/courses/{course['id']}/sharing/link").json()["link_token"]
+    other.post(f"/api/shared/{token}")
+    client.delete(f"/api/courses/{course['id']}/publish")
+    assert other.get(f"/api/courses/{course['id']}").status_code == 200
+
+
+def test_adding_a_reader_twice_from_two_sessions_does_not_fail(
+    client: TestClient,
+    fake_provider: FakeProvider,
+    new_client: Callable[[str], TestClient],
+    session_factory: "sessionmaker[Session]",
+) -> None:
+    """Deux requêtes simultanées (double clic, deux onglets) : pas d'erreur 500."""
+    from app.courses import service
+    from app.models import Course, CourseReader
+
+    course = _course(client, fake_provider)
+    new_client("ami@example.com")
+    with session_factory() as first, session_factory() as second:
+        c1 = first.get(Course, course["id"])
+        c2 = second.get(Course, course["id"])
+        assert c1 is not None and c2 is not None
+        assert first.get(CourseReader, (c1.id, 2)) is None  # chacune croit qu'il manque
+        assert second.get(CourseReader, (c2.id, 2)) is None
+        service.add_reader(first, c1, 2, "link")
+        service.add_reader(second, c2, 2, "link")
+    assert client.get(f"/api/courses/{course['id']}/sharing").json()["readers"][0]["via"] == "link"
