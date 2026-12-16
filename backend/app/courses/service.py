@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, delete, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.ai.base import Provider, generate
@@ -11,7 +11,7 @@ from app.courses.blocks import ExamContent, LessonContent, TestContent
 from app.courses.plan import CoursePlan
 from app.courses.schemas import LEVEL_ORDER
 from app.documents import service as documents
-from app.models import Course, Document, Lesson, Module
+from app.models import Course, CourseReader, Document, Lesson, LessonProgress, Module
 
 PASS_RATIO = 0.7
 EXAM_MODULE_TITLE = "Examen final"
@@ -120,10 +120,18 @@ def _documents(session: Session, user_id: int, ids: list[int]) -> list[Document]
     return found
 
 
+def _readable(user_id: int) -> ColumnElement[bool]:
+    """Cours visibles par un compte : les siens, ceux qu'il suit, et les cours publics."""
+    followed = select(CourseReader.course_id).where(CourseReader.user_id == user_id)
+    return or_(Course.user_id == user_id, Course.visibility == "public", Course.id.in_(followed))
+
+
 def list_courses(session: Session, user_id: int) -> list[Course]:
+    """« Mes cours » : ceux du compte et ceux qu'il suit."""
+    followed = select(CourseReader.course_id).where(CourseReader.user_id == user_id)
     stmt = (
         select(Course)
-        .where(Course.user_id == user_id)
+        .where(or_(Course.user_id == user_id, Course.id.in_(followed)))
         .options(selectinload(Course.modules).selectinload(Module.lessons))
         .order_by(Course.created_at.desc())
     )
@@ -133,7 +141,7 @@ def list_courses(session: Session, user_id: int) -> list[Course]:
 def get_course(session: Session, user_id: int, course_id: int) -> Course | None:
     stmt = (
         select(Course)
-        .where(Course.id == course_id, Course.user_id == user_id)
+        .where(Course.id == course_id, _readable(user_id))
         .options(selectinload(Course.modules).selectinload(Module.lessons))
     )
     return session.scalars(stmt).first()
@@ -141,31 +149,52 @@ def get_course(session: Session, user_id: int, course_id: int) -> Course | None:
 
 def get_lesson(session: Session, user_id: int, lesson_id: int) -> Lesson | None:
     stmt = (
-        select(Lesson)
-        .join(Module)
-        .join(Course)
-        .where(Lesson.id == lesson_id, Course.user_id == user_id)
+        select(Lesson).join(Module).join(Course).where(Lesson.id == lesson_id, _readable(user_id))
     )
     return session.scalars(stmt).first()
+
+
+def role(session: Session, course: Course, user_id: int) -> str:
+    """« owner » (auteur), « reader » (suit le cours) ou « visitor » (cours public non suivi)."""
+    if course.user_id == user_id:
+        return "owner"
+    if session.get(CourseReader, (course.id, user_id)) is not None:
+        return "reader"
+    return "visitor"
 
 
 def ordered_lessons(course: Course) -> list[Lesson]:
     return [lesson for module in course.modules for lesson in module.lessons]
 
 
-def is_locked(lesson: Lesson) -> bool:
+Progress = dict[int, LessonProgress]
+
+
+def progress_of(session: Session, user_id: int, course: Course) -> Progress:
+    """Progression du compte sur les leçons du cours, par id de leçon."""
+    ids = [le.id for le in ordered_lessons(course)]
+    if not ids:
+        return {}
+    stmt = select(LessonProgress).where(
+        LessonProgress.user_id == user_id, LessonProgress.lesson_id.in_(ids)
+    )
+    return {p.lesson_id: p for p in session.scalars(stmt)}
+
+
+def is_locked(lesson: Lesson, progress: Progress) -> bool:
     """L'examen final s'ouvre quand toutes les autres leçons et tous les tests sont faits."""
     if lesson.kind != "exam":
         return False
     return any(
-        le.completed_at is None for le in ordered_lessons(lesson.module.course) if le.kind != "exam"
+        le.id not in progress for le in ordered_lessons(lesson.module.course) if le.kind != "exam"
     )
 
 
-def passed(lesson: Lesson) -> bool | None:
-    if lesson.kind == "lesson" or not lesson.score_total or lesson.score_correct is None:
+def passed(lesson: Lesson, progress: Progress) -> bool | None:
+    done = progress.get(lesson.id)
+    if lesson.kind == "lesson" or done is None or not done.score_total:
         return None
-    return lesson.score_correct >= PASS_RATIO * lesson.score_total
+    return done.score_correct >= PASS_RATIO * done.score_total
 
 
 async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) -> Lesson:
@@ -232,17 +261,24 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
     lesson.sources = [p.source() for p in passages] or None
     lesson.generated_at = datetime.now(UTC)
     lesson.generation_error = None
-    # Le contenu change : l'ancien score ne correspond plus aux nouveaux exercices.
-    lesson.completed_at = None
-    lesson.score_correct = None
-    lesson.score_total = None
+    # Le contenu change : les anciens scores (de tous les lecteurs) ne valent plus.
+    session.execute(delete(LessonProgress).where(LessonProgress.lesson_id == lesson.id))
     session.commit()
     return lesson
 
 
-def record_progress(session: Session, lesson: Lesson, correct: int, total: int) -> Lesson:
-    lesson.completed_at = datetime.now(UTC)
-    lesson.score_correct = correct
-    lesson.score_total = total
+def record_progress(
+    session: Session, user_id: int, lesson: Lesson, correct: int, total: int
+) -> None:
+    course = lesson.module.course
+    if role(session, course, user_id) == "visitor":
+        # Commencer un cours public, c'est le suivre : il apparaît dans « Mes cours ».
+        session.add(CourseReader(course_id=course.id, user_id=user_id, via="public"))
+    done = session.get(LessonProgress, (user_id, lesson.id))
+    if done is None:
+        done = LessonProgress(user_id=user_id, lesson_id=lesson.id)
+        session.add(done)
+    done.completed_at = datetime.now(UTC)
+    done.score_correct = correct
+    done.score_total = total
     session.commit()
-    return lesson

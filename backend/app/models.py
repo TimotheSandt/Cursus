@@ -108,6 +108,11 @@ class Course(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Génération complète demandée : toutes les leçons et tous les tests.
     full_generation: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # « private » ou « public » (catalogue). Public : seulement un cours complet, vérifié.
+    visibility: Mapped[str] = mapped_column(String(10), default="private", server_default="private")
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Lien de partage (jeton aléatoire), None si désactivé.
+    share_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
 
     documents: Mapped[list["Document"]] = relationship(secondary=course_documents)
     modules: Mapped[list["Module"]] = relationship(
@@ -156,12 +161,39 @@ class Lesson(Base):
     # [{document_id, filename, page, excerpt}].
     sources: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
 
-    # Progression (le cours appartient à un seul compte).
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    score_correct: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    score_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
-
     module: Mapped[Module] = relationship(back_populates="lessons")
+
+
+class CourseReader(Base):
+    """Compte qui suit le cours d'un autre : partagé avec lui, par lien, ou public."""
+
+    __tablename__ = "course_readers"
+
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    # « account » (ajouté par l'auteur), « link » (lien de partage) ou « public » (catalogue).
+    via: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class LessonProgress(Base):
+    """Progression d'un compte sur une leçon (chaque lecteur a la sienne)."""
+
+    __tablename__ = "lesson_progress"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    lesson_id: Mapped[int] = mapped_column(
+        ForeignKey("lessons.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    score_correct: Mapped[int] = mapped_column(Integer)
+    score_total: Mapped[int] = mapped_column(Integer)
 
 
 class Document(Base):

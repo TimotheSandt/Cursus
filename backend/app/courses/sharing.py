@@ -1,0 +1,210 @@
+"""Partage (lien, comptes), publication dans le catalogue public, cours similaires."""
+
+import re
+import secrets
+import unicodedata
+from datetime import UTC, datetime
+
+from pydantic import BaseModel
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.ai.base import Provider, generate
+from app.courses import prompts
+from app.courses.service import ordered_lessons
+from app.models import Course, CourseReader, Module, User
+
+
+class PublishRefused(Exception):
+    """Publication refusée ; le message dit pourquoi (montré à l'auteur)."""
+
+
+# --- Lien et comptes --------------------------------------------------------------------------
+
+
+def enable_link(session: Session, course: Course) -> str:
+    """Crée (ou remplace) le lien de partage. L'ancien lien cesse de marcher."""
+    course.share_token = secrets.token_urlsafe(24)
+    session.commit()
+    return course.share_token
+
+
+def disable_link(session: Session, course: Course) -> None:
+    """Coupe le lien ; ceux qui l'avaient suivi perdent l'accès."""
+    course.share_token = None
+    session.execute(
+        delete(CourseReader).where(CourseReader.course_id == course.id, CourseReader.via == "link")
+    )
+    session.commit()
+
+
+def add_account(session: Session, course: Course, email: str) -> User:
+    user = session.scalars(select(User).where(User.email == email.strip().lower())).first()
+    if user is None:
+        raise LookupError("Aucun compte avec cet e-mail : la personne doit d'abord s'inscrire.")
+    if user.id == course.user_id:
+        raise ValueError("C'est ton propre compte.")
+    reader = session.get(CourseReader, (course.id, user.id))
+    if reader is None:
+        session.add(CourseReader(course_id=course.id, user_id=user.id, via="account"))
+    else:
+        reader.via = "account"  # partage explicite : survit à la coupure du lien
+    session.commit()
+    return user
+
+
+def remove_reader(session: Session, course: Course, user_id: int) -> None:
+    session.execute(
+        delete(CourseReader).where(
+            CourseReader.course_id == course.id, CourseReader.user_id == user_id
+        )
+    )
+    session.commit()
+
+
+def readers(session: Session, course: Course) -> list[tuple[User, str]]:
+    stmt = (
+        select(User, CourseReader.via)
+        .join(CourseReader, CourseReader.user_id == User.id)
+        .where(CourseReader.course_id == course.id)
+        .order_by(CourseReader.created_at)
+    )
+    return [(user, via) for user, via in session.execute(stmt)]
+
+
+def course_by_token(session: Session, token: str) -> Course | None:
+    if not token:
+        return None
+    stmt = (
+        select(Course)
+        .where(Course.share_token == token)
+        .options(selectinload(Course.modules).selectinload(Module.lessons))
+    )
+    return session.scalars(stmt).first()
+
+
+def follow(session: Session, course: Course, user_id: int, via: str) -> None:
+    """Ajoute le cours à « Mes cours » du compte (sans rien changer pour l'auteur)."""
+    if course.user_id == user_id:
+        return
+    if session.get(CourseReader, (course.id, user_id)) is not None:
+        return
+    session.add(CourseReader(course_id=course.id, user_id=user_id, via=via))
+    session.commit()
+
+
+# --- Publication ------------------------------------------------------------------------------
+
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+_PHONE = re.compile(r"(?:\+|\b0)\d(?:[\s.-]?\d{2}){4}\b")
+
+
+class PublishCheck(BaseModel):
+    """Avis de l'IA sur la publication d'un cours."""
+
+    allowed: bool
+    reason: str
+
+
+def _outline(course: Course) -> str:
+    lines = [f"Sujet : {course.topic}", f"Titre : {course.title}", course.description]
+    for m in course.modules:
+        lines.append(f"- {m.title} : " + " ; ".join(le.title for le in m.lessons))
+    return "\n".join(lines)
+
+
+async def publish(session: Session, provider: Provider, course: Course) -> None:
+    """Publie le cours s'il est complet et porte sur un sujet général (sinon PublishRefused)."""
+    if course.status != "ready" or any(le.blocks is None for le in ordered_lessons(course)):
+        raise PublishRefused(
+            "Seul un cours généré en entier peut être public : génère d'abord tout le cours."
+        )
+    if course.documents:
+        raise PublishRefused(
+            "Ce cours est tiré de tes documents, qui peuvent être personnels ou protégés : "
+            "partage-le par lien ou avec des comptes plutôt."
+        )
+    outline = _outline(course)
+    if _EMAIL.search(outline) or _PHONE.search(outline):
+        raise PublishRefused("Le cours contient une adresse e-mail ou un numéro de téléphone.")
+    verdict = await generate(
+        provider, prompts.PUBLISH_SYSTEM, prompts.publish_prompt(outline), PublishCheck
+    )
+    if not verdict.allowed:
+        raise PublishRefused(verdict.reason or "Sujet trop personnel pour être public.")
+    course.visibility = "public"
+    course.published_at = datetime.now(UTC)
+    session.commit()
+
+
+def unpublish(session: Session, course: Course) -> None:
+    """Retire le cours du catalogue ; ceux qui l'y avaient trouvé perdent l'accès."""
+    course.visibility = "private"
+    course.published_at = None
+    session.execute(
+        delete(CourseReader).where(
+            CourseReader.course_id == course.id, CourseReader.via == "public"
+        )
+    )
+    session.commit()
+
+
+# --- Catalogue et cours similaires ------------------------------------------------------------
+
+_STOPWORDS = set(
+    "les des une un le la du de d l et en au aux pour sur avec dans par a the of and to in "
+    "cours introduction bases base initiation notions apprendre comprendre".split()
+)
+
+
+def _words(text: str) -> set[str]:
+    plain = unicodedata.normalize("NFKD", text.lower())
+    plain = "".join(c for c in plain if not unicodedata.combining(c))
+    return {w for w in re.findall(r"[a-z0-9]+", plain) if len(w) > 1 and w not in _STOPWORDS}
+
+
+def similarity(a: str, b: str) -> float:
+    """Recouvrement des mots significatifs (0 à 1) ; 1 si l'un contient tous les mots de l'autre."""
+    wa, wb = _words(a), _words(b)
+    if not wa or not wb:
+        return 0.0
+    if wa <= wb or wb <= wa:
+        return 1.0
+    return len(wa & wb) / len(wa | wb)
+
+
+SIMILAR_THRESHOLD = 0.5
+
+
+def catalog(session: Session, query: str = "", level: str | None = None) -> list[Course]:
+    stmt = (
+        select(Course)
+        .where(Course.visibility == "public")
+        .options(selectinload(Course.modules).selectinload(Module.lessons))
+        .order_by(Course.published_at.desc())
+    )
+    if level:
+        stmt = stmt.where(Course.level == level)
+    courses = list(session.scalars(stmt))
+    if not query.strip():
+        return courses
+    words = _words(query)
+    return [
+        c
+        for c in courses
+        if similarity(query, f"{c.topic} {c.title}") > 0 or words & _words(c.description)
+    ]
+
+
+def similar(session: Session, topic: str, limit: int = 3) -> list[tuple[Course, float]]:
+    """Cours publics sur le même sujet, les plus proches d'abord."""
+    scored = [
+        (c, max(similarity(topic, c.topic), similarity(topic, c.title))) for c in catalog(session)
+    ]
+    found = [(c, s) for c, s in scored if s >= SIMILAR_THRESHOLD]
+    return sorted(found, key=lambda cs: -cs[1])[:limit]
+
+
+def readers_count(session: Session, course: Course) -> int:
+    stmt = select(func.count()).where(CourseReader.course_id == course.id)
+    return int(session.scalar(stmt) or 0)
