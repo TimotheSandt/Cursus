@@ -1,6 +1,8 @@
 # Questions ouvertes
 
-Aucune pour l'instant.
+- **Q2. Niveaux** (2026-12-16) : compris comme une plage « de … à … » parmi débutant, intermédiaire, avancé, expert (ex. débutant → avancé), plutôt qu'un seul niveau. Choix appliqué en attendant confirmation.
+- **Q3. Cours public déjà existant** : l'app le propose avant de générer, mais on peut quand même créer le sien. Choix appliqué en attendant confirmation.
+- **Q4. Révision et planning** : rangés après le jalon 8 (REV-*), à préciser plus tard.
 
 ## Réglées
 
