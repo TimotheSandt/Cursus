@@ -99,6 +99,8 @@ class CourseOut(CourseSummary):
 
 class LessonOut(BaseModel):
     id: int
+    # Rôle du compte sur le cours : seul l'auteur (owner) fait écrire ou régénérer.
+    role: Role
     course_id: int
     course_title: str
     module_title: str

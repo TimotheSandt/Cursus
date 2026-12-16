@@ -120,6 +120,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
     locked = service.is_locked(lesson, progress)
     return LessonOut(
         id=lesson.id,
+        role=service.role(session, course, user.id),
         course_id=course.id,
         course_title=course.title,
         module_title=lesson.module.title,
