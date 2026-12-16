@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel, model_validator
 
+from app.courses.schemas import Level
+
 
 class LessonPlan(BaseModel):
     title: str
@@ -10,6 +12,8 @@ class LessonPlan(BaseModel):
 
 class ModulePlan(BaseModel):
     title: str
+    # Niveau visé par le module, dans la plage demandée.
+    level: Level
     objectives: list[str]
     lessons: list[LessonPlan]
 

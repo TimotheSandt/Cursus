@@ -9,9 +9,10 @@ def _course_with_doc(client: TestClient, fake: FakeProvider) -> dict:  # type: i
         files={"file": ("ohm.txt", "La résistance se mesure en ohms avec un ohmmètre.".encode())},
     ).json()
     fake.responses.append(PLAN)
-    return client.post(  # type: ignore[no-any-return]
+    created = client.post(
         "/api/courses", json={"topic": "électricité", "document_ids": [doc["id"]]}
     ).json()
+    return client.get(f"/api/courses/{created['id']}").json()  # type: ignore[no-any-return]
 
 
 def test_chat_uses_lesson_and_documents_and_returns_cited_sources(

@@ -14,7 +14,8 @@ from app.ai.routes import get_provider
 from app.auth import security
 from app.auth.routes import login_attempts
 from app.config import Settings, get_settings
-from app.db import Base, get_session
+from app.courses.jobs import jobs
+from app.db import Base, get_session, get_session_factory
 from app.main import app
 
 # Clé Fernet de test (32 octets en base64 url).
@@ -27,6 +28,7 @@ PLAN = {
     "modules": [
         {
             "title": "Les bases",
+            "level": "debutant",
             "objectives": ["Savoir ce qu'est un courant"],
             "lessons": [
                 {"title": "Le courant", "summary": "Des charges qui bougent."},
@@ -35,6 +37,7 @@ PLAN = {
         },
         {
             "title": "La loi d'Ohm",
+            "level": "debutant",
             "objectives": ["Calculer U = RI"],
             "lessons": [{"title": "U = RI", "summary": "Relier tension et courant."}],
         },
@@ -66,6 +69,25 @@ LESSON = {
         },
     ]
 }
+
+
+def _quiz(i: int) -> dict[str, Any]:
+    return {
+        "type": "quiz",
+        "question": f"Question {i} ?",
+        "choices": ["a", "b", "c"],
+        "correct_index": 0,
+        "explanation": "Parce que.",
+    }
+
+
+# Test de module : une introduction et 5 questions notées (le minimum).
+TEST = {
+    "blocks": [{"type": "text", "markdown": "Ce test vérifie le module."}]
+    + [_quiz(i) for i in range(5)]
+}
+# Examen final : 10 questions (le minimum).
+EXAM = {"blocks": [{"type": "text", "markdown": "Examen final."}] + [_quiz(i) for i in range(10)]}
 
 
 class FakeProvider:
@@ -113,6 +135,8 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(ai_routes, "TEST_INTERVAL", 0.0)
     login_attempts._failures.clear()
     ai_routes._last_test.clear()
+    jobs.courses.clear()
+    jobs.lessons.clear()
     yield
     login_attempts._failures.clear()
     ai_routes._last_test.clear()
@@ -137,6 +161,7 @@ def anonymous_client(
             yield s
 
     app.dependency_overrides[get_session] = _session
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
     app.dependency_overrides[get_settings] = lambda: settings
     yield TestClient(app)
     app.dependency_overrides.clear()

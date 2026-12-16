@@ -1,7 +1,7 @@
 """Connexion à la base PostgreSQL."""
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import lru_cache
 
 from sqlalchemy import Engine, create_engine, text
@@ -42,3 +42,8 @@ def database_is_up(engine: Engine | None = None) -> bool:
     except SQLAlchemyError as exc:
         logger.warning("Base de données injoignable : %s", exc)
         return False
+
+
+def get_session_factory() -> Callable[[], Session]:
+    """Dépendance FastAPI : de quoi ouvrir une session hors requête (tâches en arrière-plan)."""
+    return get_sessionmaker()

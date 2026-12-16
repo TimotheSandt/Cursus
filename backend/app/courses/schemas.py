@@ -3,15 +3,30 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-Level = Literal["debutant", "intermediaire", "avance"]
+Level = Literal["debutant", "intermediaire", "avance", "expert"]
+LEVEL_ORDER: list[str] = ["debutant", "intermediaire", "avance", "expert"]
+LessonKind = Literal["lesson", "test", "exam"]
+CourseStatus = Literal["planning", "ready", "failed"]
 
 
 class CourseCreate(BaseModel):
     topic: str = Field(min_length=2, max_length=300)
+    # Plage de niveaux : de `level` à `level_end` (même niveau si absent).
     level: Level = "debutant"
+    level_end: Level | None = None
     document_ids: list[int] = []
+    # Générer tout le cours (leçons, tests, examen) en arrière-plan, sans attendre l'élève.
+    generate_all: bool = False
+
+    @model_validator(mode="after")
+    def _check_range(self) -> "CourseCreate":
+        if self.level_end is not None and LEVEL_ORDER.index(self.level_end) < LEVEL_ORDER.index(
+            self.level
+        ):
+            raise ValueError("le niveau d'arrivée doit être au moins le niveau de départ")
+        return self
 
 
 class DocumentRef(BaseModel):
@@ -28,15 +43,25 @@ class Source(BaseModel):
 
 class LessonSummary(BaseModel):
     id: int
+    kind: LessonKind
     title: str
     summary: str
     generated: bool
+    generating: bool
+    generation_error: str | None
     completed: bool
+    # Examen final : fermé tant que les autres leçons et tests ne sont pas faits.
+    locked: bool
+    score_correct: int | None
+    score_total: int | None
+    # Tests et examen : réussi à partir de 70 % de bonnes réponses (None : pas encore fait).
+    passed: bool | None
 
 
 class ModuleOut(BaseModel):
     id: int
     title: str
+    level: Level | None
     objectives: list[str]
     lessons: list[LessonSummary]
 
@@ -46,9 +71,16 @@ class CourseSummary(BaseModel):
     title: str
     topic: str
     level: Level
+    level_end: Level
     description: str
     created_at: datetime
+    status: CourseStatus
+    error: str | None
+    full_generation: bool
+    # Génération complète en cours (en arrière-plan).
+    generating: bool
     lessons_total: int
+    lessons_generated: int
     lessons_completed: int
     next_lesson_id: int | None
 
@@ -64,13 +96,19 @@ class LessonOut(BaseModel):
     course_id: int
     course_title: str
     module_title: str
+    kind: LessonKind
     title: str
     summary: str
+    # None tant que la leçon n'est pas générée, ou tant que l'examen est fermé.
     blocks: list[dict[str, Any]] | None
+    generating: bool
+    generation_error: str | None
+    locked: bool
     sources: list[Source]
     completed: bool
     score_correct: int | None
     score_total: int | None
+    passed: bool | None
     previous_lesson_id: int | None
     next_lesson_id: int | None
 
