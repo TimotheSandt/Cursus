@@ -44,4 +44,11 @@ describe("stepStatus", () => {
       note: "pas encore écrite",
     });
   });
+
+  it("dit au lecteur que l'auteur n'a pas encore écrit l'étape", () => {
+    expect(stepStatus({ ...base, generated: false, generation_error: "quota" }, "reader")).toEqual({
+      icon: "⚪",
+      note: "pas encore écrite par l'auteur",
+    });
+  });
 });

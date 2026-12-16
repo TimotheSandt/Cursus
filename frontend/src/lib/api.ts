@@ -17,9 +17,17 @@ export function levelRange(start: Level, end: Level): string {
 
 export type LessonKind = "lesson" | "test" | "exam";
 export type CourseStatus = "planning" | "ready" | "failed";
+/** owner : auteur ; reader : suit le cours ; visitor : cours public ouvert sans le suivre. */
+export type Role = "owner" | "reader" | "visitor";
+export type Visibility = "private" | "public";
+
+export type Reader = { id: number; email: string | null; via: "account" | "link" | "public" };
+export type Sharing = { link_token: string | null; visibility: Visibility; readers: Reader[] };
 
 export type CourseSummary = {
   id: number;
+  role: Role;
+  visibility: Visibility;
   title: string;
   topic: string;
   level: Level;
@@ -92,6 +100,7 @@ export type Course = CourseSummary & {
 
 export type Lesson = {
   id: number;
+  role: Role;
   course_id: number;
   course_title: string;
   module_title: string;
@@ -251,6 +260,32 @@ export const api = {
     request<ConnectionTest>(`/api/settings/connections/${encodeURIComponent(kind)}/test`, {
       method: "POST",
     }),
+  getSharing: (id: number) => request<Sharing>(`/api/courses/${id}/sharing`),
+  enableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "POST" }),
+  disableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "DELETE" }),
+  shareWithAccount: (id: number, email: string) =>
+    request<Sharing>(`/api/courses/${id}/sharing/accounts`, {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  removeReader: (id: number, readerId: number) =>
+    request<Sharing>(`/api/courses/${id}/sharing/readers/${readerId}`, { method: "DELETE" }),
+  publish: (id: number) => request<Course>(`/api/courses/${id}/publish`, { method: "POST" }),
+  unpublish: (id: number) => request<Course>(`/api/courses/${id}/publish`, { method: "DELETE" }),
+  /** Ouvre un lien de partage : le cours rejoint « Mes cours ». */
+  openShared: (token: string) => request<Course>(`/api/shared/${encodeURIComponent(token)}`),
+  follow: (id: number) => request<Course>(`/api/courses/${id}/follow`, { method: "POST" }),
+  unfollow: (id: number) => request<void>(`/api/courses/${id}/follow`, { method: "DELETE" }),
+  catalog: (q = "", level: Level | "" = "") => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (level) params.set("level", level);
+    return request<CourseSummary[]>(`/api/catalog?${params}`);
+  },
+  similar: (topic: string) =>
+    request<{ course: CourseSummary; score: number }[]>(
+      `/api/catalog/similar?${new URLSearchParams({ topic })}`,
+    ),
   me: () => request<User>("/api/auth/me"),
   login: (email: string, password: string) =>
     request<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
@@ -287,4 +322,9 @@ export async function fetchHealth({
   } catch {
     return null;
   }
+}
+
+/** Adresse complète d'un lien de partage, sur ce site. */
+export function shareUrl(token: string, origin: string): string {
+  return `${origin}/partage/${encodeURIComponent(token)}`;
 }

@@ -25,3 +25,7 @@
 - **Limite d'essais de connexion** : en mémoire, un seul processus ; remise à zéro au redémarrage de l'API.
 
 - **Tests et examen avec une vraie IA** (TST-01/02) : testés avec un fournisseur simulé ; la qualité et la difficulté réelles des questions (surtout au niveau expert) restent à juger à l'usage.
+- **Lien de partage** (SHR-01) : il faut un compte pour l'ouvrir (pas de lecture anonyme). Voir QUESTIONS Q5.
+- **Vérification avant publication** (PUB-02) : faite par l'IA de l'auteur (ses clés), donc aussi fiable que ce modèle ; testée avec des réponses simulées. Un cours publié n'est pas revérifié s'il est régénéré ensuite. Pas de signalement par les lecteurs ni de modération par l'administrateur.
+- **Recherche du catalogue et cours similaires** (PUB-03/04) : par mots (accents et petits mots ignorés), pas par le sens ; « électricité » ne trouve pas « circuits » si aucun de ces mots n'est dans le titre ou le sujet.
+- **Cours partagé tiré de documents** : ses lecteurs voient les extraits cités et le tuteur cherche dans les documents de l'auteur. C'est voulu pour le partage ; un tel cours ne peut pas être public.

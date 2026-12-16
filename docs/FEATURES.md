@@ -98,13 +98,13 @@
 
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
-| SHR-01 | Partage par lien (lecture, lien révocable) | 8 | ⬜ |
-| SHR-02 | Partage avec des comptes précis | 8 | ⬜ |
-| SHR-03 | Progression propre à chaque lecteur d'un cours partagé ou public | 8 | ⬜ |
-| PUB-01 | Publier un cours dans le catalogue public, seulement s'il est généré en entier | 8 | ⬜ |
-| PUB-02 | Refus de publication pour un sujet trop spécifique, sur une personne ou avec des infos personnelles (vérification par l'IA + règles simples) ; le partage par lien reste possible | 8 | ⬜ |
-| PUB-03 | Avant de créer un cours, recherche d'un cours public sur le même sujet, proposé à la place | 8 | ⬜ |
-| PUB-04 | Catalogue public : recherche, niveaux, aperçu | 8 | ⬜ |
+| SHR-01 | Partage par lien (compte requis, lien renouvelable ou désactivable) | 8 | ✅ |
+| SHR-02 | Partage avec des comptes précis | 8 | ✅ |
+| SHR-03 | Progression propre à chaque lecteur d'un cours partagé ou public | 8 | ✅ |
+| PUB-01 | Publier un cours dans le catalogue public, seulement s'il est généré en entier | 8 | ✅ |
+| PUB-02 | Refus de publication pour un sujet trop spécifique, sur une personne ou avec des infos personnelles (vérification par l'IA + règles simples) ; le partage par lien reste possible | 8 | ✅ |
+| PUB-03 | Avant de créer un cours, recherche d'un cours public sur le même sujet, proposé à la place | 8 | ✅ |
+| PUB-04 | Catalogue public : recherche, niveaux, aperçu | 8 | ✅ |
 
 ## Plus tard
 

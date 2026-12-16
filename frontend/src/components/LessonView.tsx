@@ -93,7 +93,13 @@ export function LessonView() {
         </div>
       )}
 
-      {!lesson.generating && lesson.generation_error && (
+      {lesson.role !== "owner" && !lesson.blocks && !lesson.locked && (
+        <p className="rounded-xl border border-zinc-200 p-6 text-center dark:border-zinc-800">
+          L&apos;auteur du cours n&apos;a pas encore fait écrire cette étape.
+        </p>
+      )}
+
+      {lesson.role === "owner" && !lesson.generating && lesson.generation_error && (
         <div className="grid gap-3">
           <ErrorBox message={`L'écriture a échoué : ${lesson.generation_error}`} />
           <button

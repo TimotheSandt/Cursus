@@ -8,6 +8,7 @@ import { stepStatus } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
+import { SharePanel } from "./SharePanel";
 
 export function CourseView() {
   const { id } = useParams<{ id: string }>();
@@ -49,11 +50,33 @@ export function CourseView() {
     }
   };
 
-  const deleteLink = (
+  const owner = course.role === "owner";
+  const leave = async () => {
+    if (!window.confirm(`Retirer « ${course.title} » de tes cours ? Ta progression sera gardée.`)) return;
+    try {
+      await api.unfollow(course.id);
+      router.push("/");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const followCourse = async () => {
+    try {
+      setData(await api.follow(course.id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const deleteLink = owner ? (
     <button type="button" onClick={remove} className="w-fit text-sm text-red-600 hover:underline">
       Supprimer ce cours
     </button>
-  );
+  ) : course.role === "reader" ? (
+    <button type="button" onClick={leave} className="w-fit text-sm text-red-600 hover:underline">
+      Retirer de mes cours
+    </button>
+  ) : null;
 
   // Échec d'une relecture (réseau, session expirée, cours supprimé ailleurs) : on le montre
   // au lieu de laisser l'écran figé sur l'avancement.
@@ -78,9 +101,11 @@ export function CourseView() {
       <div className="grid gap-4">
         <h1 className="text-2xl font-bold">{course.topic}</h1>
         <ErrorBox message={`La création du plan a échoué : ${course.error ?? "erreur inconnue"}`} />
-        <button type="button" className={`${buttonClass} w-fit`} onClick={generateAll}>
-          Relancer
-        </button>
+        {owner && (
+          <button type="button" className={`${buttonClass} w-fit`} onClick={generateAll}>
+            Relancer
+          </button>
+        )}
         {actionError && <ErrorBox message={actionError} />}
         {deleteLink}
       </div>
@@ -96,6 +121,8 @@ export function CourseView() {
         <p className="text-sm text-zinc-500">
           {levelRange(course.level, course.level_end)} · {course.lessons_completed}/{course.lessons_total}{" "}
           étapes terminées
+          {course.visibility === "public" && " · 🌍 public"}
+          {course.role === "reader" && " · partagé avec toi"}
         </p>
         <h1 className="text-3xl font-bold tracking-tight">{course.title}</h1>
         <p className="text-zinc-600 dark:text-zinc-400">{course.description}</p>
@@ -110,7 +137,16 @@ export function CourseView() {
               {course.lessons_completed ? "Reprendre" : "Commencer"}
             </Link>
           )}
-          {missing > 0 && !course.generating && (
+          {course.role === "visitor" && (
+            <button
+              type="button"
+              onClick={followCourse}
+              className="rounded-lg px-4 py-2 font-medium text-indigo-600 hover:underline"
+            >
+              Ajouter à mes cours
+            </button>
+          )}
+          {owner && missing > 0 && !course.generating && (
             <button
               type="button"
               onClick={generateAll}
@@ -137,6 +173,8 @@ export function CourseView() {
         {refreshError}
       </header>
 
+      {owner && <SharePanel course={course} onChange={setData} />}
+
       <ol className="grid gap-6">
         {course.modules.map((m, mi) => (
           <li key={m.id} className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
@@ -155,7 +193,7 @@ export function CourseView() {
             </ul>
             <ol className="mt-3 grid gap-1">
               {m.lessons.map((l) => {
-                const { icon, note } = stepStatus(l);
+                const { icon, note } = stepStatus(l, course.role);
                 const content = (
                   <>
                     <span aria-hidden className="mt-0.5">
