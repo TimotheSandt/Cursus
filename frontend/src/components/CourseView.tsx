@@ -55,6 +55,12 @@ export function CourseView() {
     </button>
   );
 
+  // Échec d'une relecture (réseau, session expirée, cours supprimé ailleurs) : on le montre
+  // au lieu de laisser l'écran figé sur l'avancement.
+  const refreshError = loadError && (
+    <ErrorBox message={`Impossible de mettre à jour la page : ${loadError}`} onRetry={load} />
+  );
+
   if (course.status === "planning") {
     return (
       <div className="grid gap-2 rounded-xl border border-dashed border-indigo-300 p-6 text-center dark:border-indigo-800">
@@ -63,6 +69,7 @@ export function CourseView() {
         <p className="text-sm text-zinc-500">
           Ça prend en général une à deux minutes. Tu peux quitter la page, ça continue sans toi.
         </p>
+        {refreshError}
       </div>
     );
   }
@@ -127,6 +134,7 @@ export function CourseView() {
           <ErrorBox message={`La génération s'est arrêtée : ${course.error}`} />
         )}
         {actionError && <ErrorBox message={actionError} />}
+        {refreshError}
       </header>
 
       <ol className="grid gap-6">

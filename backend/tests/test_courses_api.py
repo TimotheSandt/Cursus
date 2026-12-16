@@ -175,7 +175,7 @@ def test_running_generation_is_not_started_twice(
     lesson_id = course["modules"][0]["lessons"][0]["id"]
     calls = len(fake_provider.prompts)
 
-    jobs.lessons.add(lesson_id)  # génération déjà lancée (autre onglet)
+    jobs.start_lesson(lesson_id)  # génération déjà lancée (autre onglet)
     response = client.post(f"/api/lessons/{lesson_id}/generate")
     assert response.status_code == 202 and response.json()["generating"] is True
     assert len(fake_provider.prompts) == calls
@@ -314,4 +314,18 @@ def test_generation_locks_and_running_marks_are_released(
     lesson_id = course["modules"][0]["lessons"][0]["id"]
     fake_provider.responses.append(LESSON)
     assert client.post(f"/api/lessons/{lesson_id}/generate").status_code == 202
-    assert len(jobs.locks) == 0 and not jobs.lessons and not jobs.courses
+    assert len(jobs.locks) == 0 and not jobs.lesson_running(lesson_id) and not jobs.courses
+
+
+def test_running_mark_stays_while_another_task_still_targets_the_lesson() -> None:
+    """Une génération complète qui finit une leçon ne retire pas la marque d'une demande
+    de l'élève encore en attente du verrou."""
+    from app.courses.jobs import Jobs
+
+    marks = Jobs()
+    marks.start_lesson(7)  # demande de l'élève (route), en attente du verrou
+    marks.start_lesson(7)  # génération complète en train d'écrire la leçon
+    marks.end_lesson(7)  # la génération complète a fini
+    assert marks.lesson_running(7)
+    marks.end_lesson(7)
+    assert not marks.lesson_running(7)

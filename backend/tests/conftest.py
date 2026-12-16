@@ -135,8 +135,7 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(ai_routes, "TEST_INTERVAL", 0.0)
     login_attempts._failures.clear()
     ai_routes._last_test.clear()
-    jobs.courses.clear()
-    jobs.lessons.clear()
+    jobs.clear()
     yield
     login_attempts._failures.clear()
     ai_routes._last_test.clear()
