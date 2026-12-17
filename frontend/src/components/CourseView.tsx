@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
-import { api, LEVEL_LABELS, levelRange } from "@/lib/api";
-import { stepStatus } from "@/lib/steps";
+import { api, type CourseLevel, LEVEL_LABELS, levelRange, type Role } from "@/lib/api";
+import { courseBusy, currentLevel, levelsProgress, validatedLabel } from "@/lib/levels";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
@@ -21,11 +21,7 @@ export function CourseView() {
     setData,
   } = useResource(useCallback(() => api.getCourse(Number(id)), [id]));
   const [actionError, setError] = useState<string | null>(null);
-  const busy =
-    course !== null &&
-    (course.status === "planning" ||
-      course.generating ||
-      course.modules.some((m) => m.lessons.some((l) => l.generating)));
+  const busy = course !== null && courseBusy(course);
   usePolling(busy, load);
   const error = loadError ?? actionError;
 
@@ -114,14 +110,18 @@ export function CourseView() {
   }
 
   const missing = course.lessons_total - course.lessons_generated;
+  const failedLevels = course.levels.some((l) => l.status === "failed");
+  const progress = levelsProgress(course.levels);
+  const current = currentLevel(course.levels);
   const pct = course.lessons_total ? Math.round((course.lessons_generated / course.lessons_total) * 100) : 0;
 
   return (
     <>
       <header className="grid gap-2">
         <p className="text-sm text-zinc-500">
-          {levelRange(course.level, course.level_end)} · {course.lessons_completed}/{course.lessons_total}{" "}
-          étapes terminées
+          {levelRange(course.level, course.level_end)}
+          {progress.total > 0 && ` · ${progress.validated}/${progress.total} niveaux validés`} ·{" "}
+          {course.lessons_completed}/{course.lessons_total} étapes terminées
           {course.visibility === "public" && " · 🌍 public"}
           {course.role === "reader" && " · partagé avec toi"}
         </p>
@@ -160,13 +160,13 @@ export function CourseView() {
               Ajouter à mes cours
             </button>
           )}
-          {owner && missing > 0 && !course.generating && (
+          {owner && (missing > 0 || failedLevels) && !course.generating && (
             <button
               type="button"
               onClick={generateAll}
               className="rounded-lg px-4 py-2 font-medium text-indigo-600 hover:underline"
             >
-              {course.error ? "Reprendre la génération" : "Générer tout le cours"}
+              {course.error ? "Reprendre la génération" : "Générer le cours entier"}
             </button>
           )}
         </div>
@@ -189,60 +189,111 @@ export function CourseView() {
 
       {owner && <SharePanel course={course} onChange={setData} />}
 
-      <ol className="grid gap-6">
-        {course.modules.map((m, mi) => (
-          <li key={m.id} className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
-            <h2 className="flex flex-wrap items-baseline gap-2 text-lg font-semibold">
-              {mi + 1}. {m.title}
-              {m.level && course.level !== course.level_end && (
-                <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-normal text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                  {LEVEL_LABELS[m.level]}
-                </span>
-              )}
-            </h2>
-            <ul className="mt-1 list-disc pl-5 text-sm text-zinc-600 dark:text-zinc-400">
-              {m.objectives.map((o) => (
-                <li key={o}>{o}</li>
-              ))}
-            </ul>
-            <ol className="mt-3 grid gap-1">
-              {m.lessons.map((l) => {
-                const { icon, note } = stepStatus(l, course.role);
-                const content = (
-                  <>
-                    <span aria-hidden className="mt-0.5">
-                      {icon}
-                    </span>
-                    <span>
-                      <span className="font-medium">{l.title}</span>
-                      <span className="block text-sm text-zinc-500">
-                        {l.summary}
-                        {note && <span className="italic"> · {note}</span>}
-                      </span>
-                    </span>
-                  </>
-                );
-                return (
-                  <li key={l.id} data-kind={l.kind}>
-                    {l.locked ? (
-                      <div className="flex items-start gap-3 rounded-lg p-2 opacity-60">{content}</div>
-                    ) : (
-                      <Link
-                        href={`/lessons/${l.id}`}
-                        className="flex items-start gap-3 rounded-lg p-2 hover:bg-zinc-50 dark:hover:bg-zinc-900"
-                      >
-                        {content}
-                      </Link>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          </li>
-        ))}
-      </ol>
+      <section className="grid gap-4" aria-labelledby="niveaux">
+        <h2 id="niveaux" className="text-xl font-semibold">
+          Les niveaux du parcours
+        </h2>
+        {course.levels.length === 0 && (
+          <p className="text-zinc-500">✨ L&apos;IA prépare les niveaux du parcours…</p>
+        )}
+        <ol className="grid gap-6">
+          {course.levels.map((level, i) => (
+            <LevelCard
+              key={level.id}
+              courseId={course.id}
+              level={level}
+              index={i}
+              current={current?.id === level.id}
+              role={course.role}
+            />
+          ))}
+        </ol>
+      </section>
 
       {deleteLink}
     </>
+  );
+}
+
+/** Carte d'un niveau : un cours complet à part entière, menant à sa page. */
+function LevelCard({
+  courseId,
+  level,
+  index,
+  current,
+  role,
+}: {
+  courseId: number;
+  level: CourseLevel;
+  index: number;
+  current: boolean;
+  role: Role;
+}) {
+  const validated = validatedLabel(level);
+  const pct = level.lessons_total ? Math.round((level.lessons_completed / level.lessons_total) * 100) : 0;
+  const border = validated
+    ? "border-emerald-400 dark:border-emerald-700"
+    : current
+      ? "border-indigo-400 dark:border-indigo-700"
+      : "border-zinc-200 dark:border-zinc-800";
+  return (
+    <li data-level={level.level}>
+      <Link
+        href={`/courses/${courseId}/niveaux/${level.id}`}
+        className={`grid gap-2 rounded-xl border-2 p-5 hover:bg-zinc-50 dark:hover:bg-zinc-900 ${border}`}
+      >
+        <p className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-semibold text-zinc-500">Niveau {index + 1}</span>
+          <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+            {LEVEL_LABELS[level.level]}
+          </span>
+          {validated && (
+            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+              {validated}
+            </span>
+          )}
+          {current && !validated && <span className="text-xs text-indigo-600">← tu en es là</span>}
+        </p>
+        <h3 className="text-xl font-semibold">{level.title}</h3>
+        {level.description && <p className="text-zinc-600 dark:text-zinc-400">{level.description}</p>}
+        {level.notions.length > 0 && (
+          <ul className="flex flex-wrap gap-1.5 text-xs" aria-label="Notions clés">
+            {level.notions.map((n) => (
+              <li
+                key={n}
+                className="rounded-full border border-zinc-300 px-2 py-0.5 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400"
+              >
+                {n}
+              </li>
+            ))}
+          </ul>
+        )}
+        {level.status === "planning" && (
+          <p className="text-sm text-zinc-500" role="status">
+            ✨ L&apos;IA prépare le plan de ce niveau…
+          </p>
+        )}
+        {level.status === "failed" && (
+          <p className="text-sm text-red-600">
+            ⚠️ La préparation de ce niveau a échoué
+            {role === "owner" && level.error ? ` : ${level.error}` : "."}
+          </p>
+        )}
+        {level.status === "ready" && (
+          <div className="grid gap-1 text-sm text-zinc-500">
+            <p>
+              {level.lessons_completed}/{level.lessons_total} étapes terminées
+              {level.generating && ` · ✨ écriture ${level.lessons_generated}/${level.lessons_total}`}
+            </p>
+            <div className="h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+              <div
+                className={`h-full ${validated ? "bg-emerald-500" : "bg-indigo-600"}`}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </div>
+        )}
+      </Link>
+    </li>
   );
 }
