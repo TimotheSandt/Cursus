@@ -245,11 +245,13 @@ jobs:
           grep -q 'Fichiers de déploiement : localhost:5000/cursus:deploy-ci' /tmp/sans-depot.log
           grep -q '^CURSUS_VERSION=ci$' "$S/deploy/.env"
           # Une branche désigne son dernier commit (dépôt du code local ici, au lieu de GitHub).
-          SHA="$(git rev-parse --short=7 HEAD)"
+          # (dépôt de test à un commit : la copie de la CI est partielle et ne se pousse pas.)
+          git init -q -b essai /tmp/source
+          git -C /tmp/source -c user.name=ci -c user.email=ci@cursus.test commit -q --allow-empty -m essai
+          SHA="$(git -C /tmp/source rev-parse --short=7 HEAD)"
           docker tag localhost:5000/cursus:deploy-ci "localhost:5000/cursus:deploy-$SHA"
           docker push -q "localhost:5000/cursus:deploy-$SHA"
-          git init -q --bare /tmp/source.git && git push -q /tmp/source.git HEAD:refs/heads/essai
-          echo /tmp/source.git >"$S/deploy/SOURCE"
+          echo /tmp/source >"$S/deploy/SOURCE"
           (cd "$S" && ./deploy/update.sh essai | tee /tmp/branche.log)
           grep -q "Branche essai : dernier commit $SHA" /tmp/branche.log
           grep -q "Fichiers de déploiement : localhost:5000/cursus:deploy-$SHA" /tmp/branche.log
