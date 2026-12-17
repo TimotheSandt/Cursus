@@ -1,0 +1,403 @@
+"""Plusieurs connexions et modèles par fournisseur, IA par rôle (plan, leçons simples,
+relecture), revue des leçons."""
+
+import copy
+import json
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.ai import routes as ai_routes
+from app.ai.http import _HttpProvider
+from app.ai.roles import LEVELS, AISet
+from app.ai.routes import get_ai
+from app.courses.schemas import LEVEL_ORDER
+from app.main import app
+from app.models import AIConnection
+from tests.conftest import LESSON, PLAN, TEST, FakeProvider
+
+
+def add(client: TestClient, kind: str, **body: Any) -> int:
+    """Ajoute une connexion et renvoie son id."""
+    response = client.post("/api/settings/connections", json={"kind": kind, **body})
+    assert response.status_code == 201, response.text
+    return int(response.json()["connections"][-1]["id"])
+
+
+REVIEW = {
+    "verdict": "a_ameliorer",
+    "summary": "Leçon claire, un exercice à revoir.",
+    "issues": [
+        {"severity": "moyen", "block": 3, "problem": "Distracteurs faibles.", "fix": "Ajouter…"},
+        {"severity": "mineur", "block": 99, "problem": "Bloc inventé.", "fix": ""},
+    ],
+    "suggestions": ["Commencer par une ampoule qui grille."],
+    "exercise_ideas": [
+        {
+            "title": "Le circuit mystère",
+            "description": "Trouver la résistance.",
+            "block_type": "sandbox",
+        }
+    ],
+}
+
+
+class Named(FakeProvider):
+    def __init__(self, label: str, responses: list[Any] | None = None) -> None:
+        super().__init__(responses)
+        self.label = label
+
+
+@pytest.fixture
+def ai_override() -> Iterator[Callable[[AISet], None]]:
+    def use(ai: AISet) -> None:
+        app.dependency_overrides[get_ai] = lambda: ai
+
+    yield use
+    app.dependency_overrides.pop(get_ai, None)
+
+
+def test_levels_match_course_levels() -> None:
+    assert list(LEVELS) == LEVEL_ORDER
+
+
+# --- Connexions et rôles -------------------------------------------------------------------
+
+
+def test_connections_are_encrypted_masked_and_per_account(
+    client: TestClient,
+    new_client: Callable[[str], TestClient],
+    session_factory: sessionmaker[Session],
+) -> None:
+    create = {"kind": "anthropic", "model": "claude-sonnet-5-5"}
+    assert client.post("/api/settings/connections", json=create).status_code == 422  # clé
+    out = client.post(
+        "/api/settings/connections",
+        json={**create, "label": " Clé perso ", "secret": "sk-ant-api03-abcd1234"},
+    )
+    data = out.json()
+    conn_id = data["connections"][0]["id"]
+    assert data["connections"] == [
+        {
+            "id": conn_id,
+            "kind": "anthropic",
+            "label": "Clé perso",
+            "model": "claude-sonnet-5-5",
+            "base_url": None,
+            "secret_hint": "1234",
+            "complete": True,
+        }
+    ]
+    # Aucun rôle choisi : la première connexion complète sert d'IA principale.
+    assert data["roles"] == {}
+    assert data["active"] == {"main": "Clé perso · claude-sonnet-5-5"}
+    assert data["light_max_level"] == "debutant" and data["review_auto"] is True
+    assert "sk-ant-api03-abcd1234" not in out.text
+    with session_factory() as s:
+        secret = s.query(AIConnection).one().secret
+        assert secret and "abcd1234" not in secret
+
+    # Secret absent : inchangé ; le modèle change.
+    url = f"/api/settings/connections/{conn_id}"
+    data = client.put(url, json={"model": "claude-opus-5-5"}).json()
+    assert data["connections"][0]["secret_hint"] == "1234"
+    assert data["connections"][0]["model"] == "claude-opus-5-5"
+    assert client.put(url, json={"model": "m", "secret": ""}).status_code == 422
+
+    other = new_client("autre@example.com")
+    assert other.get("/api/settings").json()["connections"] == []
+    assert other.put(url, json={"model": "m"}).status_code == 404
+    assert other.delete(url).status_code == 404
+    assert other.post(f"{url}/test").status_code == 404
+
+    assert client.delete(url).json()["connections"] == []
+    assert client.delete(url).status_code == 404
+
+
+def test_several_connections_of_one_kind_and_models_per_role(
+    client: TestClient, new_client: Callable[[str], TestClient]
+) -> None:
+    perso = add(client, "gemini", label="Perso", model="gemini-3.5-flash", secret="k1")
+    pro = add(client, "gemini", label="Pro", model="gemini-3.5-pro", secret="k2")
+    roles = {
+        "main": {"connection_id": pro, "model": None},
+        # Même clé que l'IA principale, autre modèle.
+        "light": {"connection_id": pro, "model": "gemini-3.5-flash-lite"},
+        "review": {"connection_id": perso, "model": ""},
+        "light_max_level": "intermediaire",
+        "review_auto": False,
+    }
+    data = client.put("/api/settings/roles", json=roles).json()
+    assert data["roles"] == {
+        "main": {"connection_id": pro, "model": None},
+        "light": {"connection_id": pro, "model": "gemini-3.5-flash-lite"},
+        "review": {"connection_id": perso, "model": None},
+    }
+    assert data["active"] == {
+        "main": "Pro · gemini-3.5-pro",
+        "light": "Pro · gemini-3.5-flash-lite",
+        "review": "Perso · gemini-3.5-flash",
+    }
+    assert data["light_max_level"] == "intermediaire" and data["review_auto"] is False
+
+    # Un compte ne peut viser que ses propres connexions.
+    other = new_client("autre@example.com")
+    stolen = other.put("/api/settings/roles", json={"main": {"connection_id": pro}})
+    assert stolen.status_code == 422
+    bad_level = client.put("/api/settings/roles", json={"light_max_level": "facile"})
+    assert bad_level.status_code == 422
+    bad_model = client.put(
+        "/api/settings/roles", json={"main": {"connection_id": pro, "model": "a b"}}
+    )
+    assert bad_model.status_code == 422
+
+    # Supprimer une connexion retire les rôles qui la visaient.
+    data = client.delete(f"/api/settings/connections/{pro}").json()
+    assert data["roles"] == {"review": {"connection_id": perso, "model": None}}
+    assert data["active"] == {
+        "main": "Perso · gemini-3.5-flash",
+        "review": "Perso · gemini-3.5-flash",
+    }
+    # Un rôle absent n'est plus utilisé.
+    data = client.put("/api/settings/roles", json={"main": {"connection_id": perso}}).json()
+    assert set(data["roles"]) == {"main"} and set(data["active"]) == {"main"}
+
+
+def test_connections_are_limited_per_account(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ai_routes, "MAX_CONNECTIONS", 2)
+    add(client, "gemini", model="g", secret="k1")
+    add(client, "gemini", model="g", secret="k2")
+    third = client.post(
+        "/api/settings/connections", json={"kind": "gemini", "model": "g", "secret": "k3"}
+    )
+    assert third.status_code == 422
+
+
+def test_secrets_cannot_be_saved_without_secret_key(client: TestClient, settings: Any) -> None:
+    settings.secret_key = None
+    assert client.get("/api/settings").json()["can_store_keys"] is False
+    response = client.post(
+        "/api/settings/connections", json={"kind": "gemini", "model": "g", "secret": "AIza"}
+    )
+    assert response.status_code == 503 and "SECRET_KEY" in response.json()["detail"]
+
+
+def test_incomplete_choice_falls_back_to_a_complete_connection(
+    client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    add(client, "anthropic", model="m", secret="k1")
+    gemini = add(client, "gemini", model="g", secret="k2")
+    data = client.put(
+        "/api/settings/roles",
+        json={"main": {"connection_id": gemini}, "review": {"connection_id": gemini}},
+    ).json()
+    assert data["active"]["main"] == "Gemini · g"
+    with session_factory() as s:  # secret devenu illisible (SECRET_KEY changée, par exemple)
+        s.query(AIConnection).filter_by(kind="gemini").one().secret = "illisible"
+        s.commit()
+    # L'IA principale se rabat sur une connexion complète ; la revue n'est plus active.
+    data = client.get("/api/settings").json()
+    assert data["active"] == {"main": "Claude (clé API Anthropic) · m"}
+
+
+@pytest.fixture
+def http_calls() -> Iterator[list[httpx2.Request]]:
+    calls: list[httpx2.Request] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        if request.headers.get("authorization") == "Bearer mauvaise":
+            return httpx2.Response(401, json={"error": {"message": "invalid key"}})
+        content = '{"reponse": "ok"}'
+        return httpx2.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    _HttpProvider.transport = httpx2.MockTransport(handle)
+    yield calls
+    _HttpProvider.transport = None
+
+
+def test_connection_test_reports_success_and_failure(
+    client: TestClient, http_calls: list[httpx2.Request]
+) -> None:
+    conn_id = add(client, "openai", model="gpt-6.2-sol", secret="sk-bonne")
+    url = f"/api/settings/connections/{conn_id}"
+    assert client.post(f"{url}/test").json() == {
+        "ok": True,
+        "message": "Connexion réussie avec gpt-6.2-sol.",
+    }
+    assert str(http_calls[0].url) == "https://api.openai.com/v1/chat/completions"
+    assert http_calls[0].headers["authorization"] == "Bearer sk-bonne"
+    # Un autre modèle avec la même clé (choix d'un rôle).
+    other = client.post(f"{url}/test", params={"model": "gpt-6.2-mini"}).json()
+    assert other["message"] == "Connexion réussie avec gpt-6.2-mini."
+    assert json.loads(http_calls[1].content)["model"] == "gpt-6.2-mini"
+    assert client.post(f"{url}/test", params={"model": "a b"}).status_code == 422
+    client.put(url, json={"model": "gpt-6.2-sol", "secret": "mauvaise"})
+    failed = client.post(f"{url}/test").json()
+    assert failed["ok"] is False and "clé refusée" in failed["message"]
+    assert client.post("/api/settings/connections/999/test").status_code == 404
+
+
+def test_user_urls_must_be_public_https(
+    anonymous_client: TestClient, new_client: Callable[[str], TestClient]
+) -> None:
+    admin = new_client("admin@example.com")
+    user = new_client("eleve@example.com")
+    url = "/api/settings/connections"
+    ollama = {"kind": "ollama", "model": "qwen3"}
+    assert user.post(url, json=ollama).status_code == 422  # adresse requise
+    http = user.post(url, json={**ollama, "base_url": "http://mon-tunnel.example"})
+    assert http.status_code == 422 and "https" in http.json()["detail"]
+    creds = user.post(url, json={**ollama, "base_url": "https://a:b@x.example"})
+    assert creds.status_code == 422
+    # Adresse en https mais qui pointe vers la machine : refusée au moment de l'appel.
+    conn_id = add(user, "ollama", model="qwen3", base_url="https://127.0.0.1:11434")
+    result = user.post(f"{url}/{conn_id}/test").json()
+    assert result["ok"] is False and "privé" in result["message"]
+    # Même contrôle quand on modifie l'adresse.
+    changed = user.put(f"{url}/{conn_id}", json={"model": "q", "base_url": "http://x.example"})
+    assert changed.status_code == 422
+    # L'administrateur peut viser son propre réseau.
+    saved = admin.post(url, json={**ollama, "base_url": "http://192.168.1.20:11434/"})
+    assert saved.json()["connections"][0]["base_url"] == "http://192.168.1.20:11434"
+
+
+def test_subscription_cannot_be_used_once_no_longer_admin(
+    client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    from app.models import User
+
+    add(client, "claude_subscription", model="claude-sonnet-5-5", secret="sk-ant-oat01-x")
+    with session_factory() as s:
+        s.query(User).one().is_admin = False
+        s.commit()
+    data = client.get("/api/settings").json()
+    assert data["connections"] == [] and data["active"] == {}
+
+
+# --- IA par rôle pendant la génération ------------------------------------------------------
+
+
+def _create(client: TestClient, **body: Any) -> dict[str, Any]:
+    response = client.post("/api/courses", json={"topic": "électricité", **body})
+    assert response.status_code == 201, response.text
+    data: dict[str, Any] = client.get(f"/api/courses/{response.json()['id']}").json()
+    return data
+
+
+def _lessons(course: dict[str, Any]) -> list[dict[str, Any]]:
+    return [lesson for module in course["modules"] for lesson in module["lessons"]]
+
+
+def test_plan_by_main_simple_lessons_by_light_ai(
+    client: TestClient, ai_override: Callable[[AISet], None]
+) -> None:
+    plan: dict[str, Any] = copy.deepcopy(PLAN)
+    plan["modules"][1]["level"] = "avance"
+    main = Named("Principale · gros", [plan, LESSON])
+    light = Named("Économique · petit", [LESSON, LESSON, TEST])
+    ai_override(
+        AISet(main=main, light=light, light_levels=frozenset({"debutant", "intermediaire"}))
+    )
+    course = _create(client, level="debutant", level_end="avance")
+    assert len(main.prompts) == 1  # le plan, toujours par l'IA principale
+    lessons = _lessons(course)
+    simple = [le for le in lessons if le["title"] in ("Le courant", "La tension")]
+    hard = next(le for le in lessons if le["title"] == "U = RI")
+    test = next(le for le in lessons if le["kind"] == "test")  # test du module débutant
+    for lesson in [*simple, test]:
+        client.post(f"/api/lessons/{lesson['id']}/generate")
+        got = client.get(f"/api/lessons/{lesson['id']}").json()
+        assert got["generated_by"] == "Économique · petit"
+    client.post(f"/api/lessons/{hard['id']}/generate")
+    assert client.get(f"/api/lessons/{hard['id']}").json()["generated_by"] == "Principale · gros"
+    assert not light.responses and not main.responses
+
+
+def test_exam_is_always_written_by_main_ai() -> None:
+    main, light = FakeProvider(), FakeProvider()
+    ai = AISet(main=main, light=light, light_levels=frozenset(LEVELS))
+    assert ai.writer("exam", "debutant") is main
+    assert ai.writer("test", "debutant") is light
+    assert AISet(main=main).writer("lesson", "debutant") is main
+
+
+# --- Relecture -----------------------------------------------------------------------------
+
+
+def test_lessons_are_reviewed_after_generation_and_review_is_private(
+    client: TestClient,
+    ai_override: Callable[[AISet], None],
+    new_client: Callable[[str], TestClient],
+) -> None:
+    main = Named("Principale · m", [PLAN, LESSON])
+    reviewer = Named("Revue · r", [REVIEW])
+    ai_override(AISet(main=main, review=reviewer, review_auto=True))
+    lesson_id = _lessons(_create(client))[0]["id"]
+    client.post(f"/api/lessons/{lesson_id}/generate")
+    got = client.get(f"/api/lessons/{lesson_id}").json()
+    assert got["reviewed_by"] == "Revue · r" and got["reviewing"] is False
+    assert got["review"]["verdict"] == "a_ameliorer"
+    issues = got["review"]["issues"]
+    assert [i["block"] for i in issues] == [3, None]  # numéro inventé rattaché à la leçon
+    # Le relecteur voit les blocs numérotés.
+    assert '[1] {"type": "text"' in reviewer.prompts[0]
+
+    # Un lecteur ne voit pas la relecture.
+    course_id = got["course_id"]
+    token = client.post(f"/api/courses/{course_id}/sharing/link").json()["link_token"]
+    reader = new_client("ami@example.com")
+    reader.post(f"/api/shared/{token}")
+    seen = reader.get(f"/api/lessons/{lesson_id}").json()
+    assert seen["review"] is None and seen["reviewed_by"] is None
+    assert reader.post(f"/api/lessons/{lesson_id}/review").status_code == 403
+
+
+def test_review_on_demand_and_rewrite_with_review(
+    client: TestClient, ai_override: Callable[[AISet], None]
+) -> None:
+    main = Named("Principale · m", [PLAN, LESSON, LESSON])
+    reviewer = Named("Revue · r", [{"oops": 1}, {"oops": 2}, REVIEW])
+    ai_override(AISet(main=main, review=None))
+    lesson_id = _lessons(_create(client))[0]["id"]
+    url = f"/api/lessons/{lesson_id}"
+    assert client.post(f"{url}/review").status_code == 409  # pas encore écrite
+    client.post(f"{url}/generate")
+    no_reviewer = client.post(f"{url}/review")
+    assert no_reviewer.status_code == 422 and "Réglages" in no_reviewer.json()["detail"]
+    assert client.post(f"{url}/generate", params={"apply_review": True}).status_code == 409
+
+    ai_override(AISet(main=main, review=reviewer, review_auto=False))
+    # Réponse invalide deux fois : l'erreur est notée, la leçon reste intacte.
+    assert client.post(f"{url}/review").status_code == 202
+    got = client.get(url).json()
+    assert got["review"] is None and "invalide" in got["review_error"]
+    assert got["blocks"] is not None
+    assert client.post(f"{url}/review").status_code == 202
+    got = client.get(url).json()
+    assert got["review"]["summary"] == REVIEW["summary"] and got["review_error"] is None
+
+    # Réécriture qui tient compte de la relecture ; l'ancienne relecture disparaît.
+    assert client.post(f"{url}/generate", params={"apply_review": True}).status_code == 202
+    assert "Distracteurs faibles." in main.prompts[-1]
+    assert "Le circuit mystère" in main.prompts[-1]
+    got = client.get(url).json()
+    assert got["review"] is None and got["reviewed_by"] is None
+
+
+def test_review_failure_does_not_fail_generation(
+    client: TestClient, ai_override: Callable[[AISet], None]
+) -> None:
+    main = Named("Principale · m", [PLAN, LESSON])
+    ai_override(AISet(main=main, review=FakeProvider([]), review_auto=True))
+    lesson_id = _lessons(_create(client))[0]["id"]
+    client.post(f"/api/lessons/{lesson_id}/generate")
+    got = client.get(f"/api/lessons/{lesson_id}").json()
+    assert got["blocks"] is not None and got["generation_error"] is None
+    assert got["review"] is None and got["review_error"] == "plus de réponse préparée"

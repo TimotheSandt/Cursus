@@ -113,6 +113,13 @@ class LessonOut(BaseModel):
     generation_error: str | None
     locked: bool
     sources: list[Source]
+    # IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »).
+    generated_by: str | None
+    # Relecture par l'IA de revue (voir app/courses/review.py) : auteur seulement.
+    review: dict[str, Any] | None
+    reviewed_by: str | None
+    review_error: str | None
+    reviewing: bool
     completed: bool
     score_correct: int | None
     score_total: int | None

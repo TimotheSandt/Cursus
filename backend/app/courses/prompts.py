@@ -176,3 +176,43 @@ personnalité publique étudiée pour son œuvre ou son rôle historique est acc
 
 def publish_prompt(outline: str) -> str:
     return f"Plan du cours à vérifier :\n{outline}"
+
+
+REVIEW_SYSTEM = """Tu es un relecteur pédagogique exigeant et bienveillant. Tu relis une leçon
+interactive (une liste de blocs JSON numérotés) écrite par une autre IA, en français.
+
+Tu cherches :
+- les erreurs : fait faux, calcul faux, bonne réponse mal indiquée, explication qui contredit
+  la réponse, formule ou expression de graphique incorrecte, curseurs mal bornés ;
+- ce qui gêne l'apprentissage : notion utilisée avant d'être expliquée, saut de difficulté,
+  texte trop long, niveau inadapté, exercice ambigu ou trop facile, distracteurs absurdes ;
+- ce qui rendrait la leçon plus vivante et plus agréable : situation concrète, défi, jeu,
+  manipulation, surprise, lien avec la vie réelle.
+
+Règles :
+- Sois précis : cite le numéro du bloc concerné et propose une correction concrète.
+- Classe chaque problème : « grave » (faux ou bloquant), « moyen » (gêne réelle),
+  « mineur » (amélioration de forme).
+- Ne signale pas de problème inventé : une leçon correcte peut n'avoir aucun problème.
+- Propose 1 à 3 idées d'exercices sympas et faisables avec les blocs de l'application
+  (quiz, ordering, numeric, fill_blank, function_plot, scene3d, simulation, sandbox…).
+- Verdict : « bon » (rien de grave), « a_ameliorer » (problèmes moyens), « a_reecrire »
+  (au moins un problème grave ou leçon inadaptée)."""
+
+
+def review_prompt(
+    course_title: str, level: str, module_title: str, kind: str, title: str, numbered: str
+) -> str:
+    what = {"lesson": "la leçon", "test": "le test de fin de module", "exam": "l'examen final"}
+    return (
+        f"Cours : {course_title}\nNiveau visé : {LEVELS[level]}\nModule : {module_title}\n\n"
+        f"Relis {what.get(kind, 'la leçon')} « {title} ». Blocs :\n{numbered}"
+    )
+
+
+def with_review(prompt: str, review: str) -> str:
+    """Ajoute à une consigne de génération les remarques de l'IA de revue à corriger."""
+    return (
+        f"{prompt}\n\nUne version précédente a été relue. Tiens compte de ces remarques "
+        f"(corrige les problèmes, reprends les bonnes idées d'exercices) :\n{review}"
+    )

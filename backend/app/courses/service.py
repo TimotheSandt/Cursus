@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.ai.base import Provider, generate
+from app.ai.roles import label_of
 from app.courses import prompts
 from app.courses.blocks import ExamContent, LessonContent, TestContent
 from app.courses.plan import CoursePlan
@@ -198,7 +199,14 @@ def passed(lesson: Lesson, progress: Progress) -> bool | None:
     return done.score_correct >= PASS_RATIO * done.score_total
 
 
-async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) -> Lesson:
+async def generate_lesson(
+    session: Session, provider: Provider, lesson: Lesson, feedback: str | None = None
+) -> Lesson:
+    """Écrit la leçon. `feedback` : remarques d'une relecture à prendre en compte."""
+
+    def ask(prompt: str) -> str:
+        return prompts.with_review(prompt, feedback) if feedback else prompt
+
     module = lesson.module
     course = module.course
     doc_ids = [d.id for d in course.documents]
@@ -209,12 +217,14 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
         content: LessonContent | TestContent = await generate(
             provider,
             prompts.TEST_SYSTEM,
-            prompts.exam_prompt(
-                course.title,
-                course.level,
-                level_end(course),
-                [(m.title, m.objectives) for m in course.modules if m is not module],
-                documents.format_passages(passages),
+            ask(
+                prompts.exam_prompt(
+                    course.title,
+                    course.level,
+                    level_end(course),
+                    [(m.title, m.objectives) for m in course.modules if m is not module],
+                    documents.format_passages(passages),
+                )
             ),
             ExamContent,
         )
@@ -225,13 +235,15 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
         content = await generate(
             provider,
             prompts.TEST_SYSTEM,
-            prompts.test_prompt(
-                course.title,
-                level,
-                module.title,
-                module.objectives,
-                [le.title for le in module.lessons if le.kind == "lesson"],
-                documents.format_passages(passages),
+            ask(
+                prompts.test_prompt(
+                    course.title,
+                    level,
+                    module.title,
+                    module.objectives,
+                    [le.title for le in module.lessons if le.kind == "lesson"],
+                    documents.format_passages(passages),
+                )
             ),
             TestContent,
         )
@@ -246,15 +258,17 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
         content = await generate(
             provider,
             prompts.LESSON_SYSTEM,
-            prompts.lesson_prompt(
-                course.title,
-                level,
-                module.title,
-                module.objectives,
-                lesson.title,
-                lesson.summary,
-                previous,
-                documents.format_passages(passages),
+            ask(
+                prompts.lesson_prompt(
+                    course.title,
+                    level,
+                    module.title,
+                    module.objectives,
+                    lesson.title,
+                    lesson.summary,
+                    previous,
+                    documents.format_passages(passages),
+                )
             ),
             LessonContent,
         )
@@ -262,6 +276,9 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
     lesson.sources = [p.source() for p in passages] or None
     lesson.generated_at = datetime.now(UTC)
     lesson.generation_error = None
+    lesson.generated_by = label_of(provider)
+    # L'ancienne relecture portait sur l'ancien contenu.
+    lesson.review = lesson.reviewed_by = lesson.review_error = None
     # Le contenu change : les anciens scores (de tous les lecteurs) ne valent plus.
     session.execute(delete(LessonProgress).where(LessonProgress.lesson_id == lesson.id))
     session.commit()
