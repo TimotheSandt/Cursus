@@ -83,6 +83,16 @@ LEVEL_SEPARATION = (
 )
 
 
+def with_brief(prompt: str, brief: str | None) -> str:
+    """Ajoute les attentes de l'élève (discussion de cadrage) à un prompt de plan ou de leçon."""
+    if not brief:
+        return prompt
+    return (
+        f"{prompt}\n\nAttentes de l'élève, discutées avant la création (à respecter : ce qu'il "
+        f"faut couvrir, éviter et privilégier ; elles priment sur les choix par défaut) :\n{brief}"
+    )
+
+
 def outline_prompt(
     topic: str, level: str, level_end: str, extracts: str = "", papers: str = ""
 ) -> str:

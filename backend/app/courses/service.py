@@ -45,6 +45,7 @@ def new_course(
     document_ids: list[int],
     full_generation: bool,
     use_papers: bool = False,
+    brief: str | None = None,
 ) -> Course:
     """Crée le cours sans plan (état « planning ») : le plan est généré en arrière-plan."""
     course = Course(
@@ -59,6 +60,7 @@ def new_course(
         status="planning",
         full_generation=full_generation,
         use_papers=use_papers,
+        brief=(brief or "").strip() or None,
     )
     session.add(course)
     session.commit()
@@ -81,8 +83,11 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
     outline = await generate(
         provider,
         prompts.PLAN_SYSTEM,
-        prompts.outline_prompt(
-            course.topic, start, end, extracts, papers.format_for_prompt(course)
+        prompts.with_brief(
+            prompts.outline_prompt(
+                course.topic, start, end, extracts, papers.format_for_prompt(course)
+            ),
+            course.brief,
         ),
         CourseOutline.for_range(start, end),
     )
@@ -121,13 +126,16 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
     plan = await generate(
         provider,
         prompts.PLAN_SYSTEM,
-        prompts.level_plan_prompt(
-            course.topic,
-            course.title,
-            _steps(course),
-            course.levels.index(level),
-            extracts,
-            papers.format_for_prompt(course),
+        prompts.with_brief(
+            prompts.level_plan_prompt(
+                course.topic,
+                course.title,
+                _steps(course),
+                course.levels.index(level),
+                extracts,
+                papers.format_for_prompt(course),
+            ),
+            course.brief,
         ),
         LevelPlan,
     )
@@ -390,16 +398,19 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
         content = await generate(
             provider,
             prompts.LESSON_SYSTEM,
-            prompts.lesson_prompt(
-                f"{course.title}, étape « {step.title} »",
-                level,
-                module.title,
-                module.objectives,
-                lesson.title,
-                lesson.summary,
-                previous,
-                documents.format_passages(passages),
-                papers.format_for_prompt(course),
+            prompts.with_brief(
+                prompts.lesson_prompt(
+                    f"{course.title}, étape « {step.title} »",
+                    level,
+                    module.title,
+                    module.objectives,
+                    lesson.title,
+                    lesson.summary,
+                    previous,
+                    documents.format_passages(passages),
+                    papers.format_for_prompt(course),
+                ),
+                course.brief,
             ),
             LessonContent,
         )
