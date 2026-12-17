@@ -469,6 +469,10 @@ def test_broken_secondary_ai_does_not_block_main_ai(
     ai = ai_routes._ai_set(*_deps(client))
     assert ai is not None and ai.review is None
     assert ai_routes.get_provider(ai) is ai.main
+    # Réglages : la revue n'est pas affichée comme active, la cause est donnée.
+    data = client.get("/api/settings").json()
+    assert set(data["active"]) == {"main"}
+    assert data["errors"] == {"review": "OpenAI : configuration cassée"}
 
 
 def _deps(client: TestClient) -> tuple[Any, Any, Any]:

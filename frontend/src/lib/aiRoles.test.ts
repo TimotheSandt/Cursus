@@ -29,6 +29,7 @@ const settings: AppSettings = {
   connections: [conn(1, "gemini"), conn(2, "gemini"), conn(3, "gemini", "Pro")],
   roles: { main: { connection_id: 3, model: null }, light: { connection_id: 3, model: "lite" } },
   active: {},
+  errors: {},
   light_max_level: "intermediaire",
   review_auto: false,
   can_store_keys: true,
