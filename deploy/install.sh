@@ -130,9 +130,17 @@ fi
 # depuis un autre dossier. Cas normal : réinstallation de la même instance dans un nouveau
 # dossier, en gardant sa base.
 if command -v docker >/dev/null 2>&1; then
-  OTHER_DIR="$(docker ps -a --filter "label=com.docker.compose.project=$CURSUS_INSTANCE" \
-    --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null |
-    grep -vxF "$ROOT" | head -n 1 || true)"
+  # Chemins résolus des deux côtés : un dossier atteint par un lien symbolique reste le même.
+  ROOT_REAL="$(cd "$ROOT" && pwd -P)"
+  OTHER_DIR=""
+  while IFS= read -r dir; do
+    [ -n "$dir" ] || continue
+    if [ "$(realpath -m "$dir" 2>/dev/null || echo "$dir")" != "$ROOT_REAL" ]; then
+      OTHER_DIR="$dir"
+      break
+    fi
+  done < <(docker ps -a --filter "label=com.docker.compose.project=$CURSUS_INSTANCE" \
+    --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | sort -u || true)
   if [ -n "$OTHER_DIR" ]; then
     echo "L'instance « $CURSUS_INSTANCE » tourne déjà depuis $OTHER_DIR."
     echo "« oui » : ce dossier la remplace (mêmes conteneurs, même base de données)."
