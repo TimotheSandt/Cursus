@@ -230,7 +230,7 @@ def test_course_is_planned_without_papers_when_the_ai_fails_on_them(
 ) -> None:
     # Choix des papiers invalide (numéro manquant) : l'étape est sautée, le plan se fait.
     bad = {"picks": [{"reason": "x"}]}
-    fake_provider.responses.extend([QUERY, bad, bad, PLAN])  # 2 essais ratés, puis le plan
+    fake_provider.responses.extend([QUERY, bad, bad, *PLAN])  # 2 essais ratés, puis le plan
     created = client.post("/api/courses", json={"topic": "électricité", "use_papers": True})
     course = client.get(f"/api/courses/{created.json()['id']}").json()
     assert course["status"] == "ready" and course["papers"] == []
