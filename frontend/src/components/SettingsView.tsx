@@ -305,6 +305,11 @@ function RolesForm({
                 {result.ok ? "✅" : "❌"} {result.message}
               </p>
             )}
+            {settings.errors[name] && (
+              <p className="text-sm text-red-600">
+                ⚠️ Inutilisable pour l&apos;instant : {settings.errors[name]}
+              </p>
+            )}
             {settings.active[name] && (
               <p className="text-xs text-zinc-500">Utilisée maintenant : {settings.active[name]}</p>
             )}
