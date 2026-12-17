@@ -174,6 +174,11 @@ async def _generate_remaining(
         error = await _fill_level(session, provider, level, user_id)
         if error:
             course.error = error
+            # Les niveaux suivants pas encore planifiés le disent, sans faire croire à une panne.
+            for later in course.levels:
+                if later.status == "planning":
+                    later.status = "failed"
+                    later.error = f"Plan pas encore écrit : la génération s'est arrêtée ({error})."
             session.commit()
             return
 
@@ -238,6 +243,7 @@ async def run_level(
                 level.course.error = error
                 session.commit()
     finally:
+        jobs.levels.discard(level_id)  # marque posée par la route, même si le niveau a disparu
         jobs.courses.discard(course_id)
 
 

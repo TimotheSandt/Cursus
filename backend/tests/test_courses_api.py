@@ -288,6 +288,32 @@ def _two_levels(client: TestClient, fake: FakeProvider) -> dict:  # type: ignore
     return client.get(f"/api/courses/{created['id']}").json()  # type: ignore[no-any-return]
 
 
+def test_full_generation_error_marks_unplanned_levels_honestly(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    fake_provider.responses.extend([outline("debutant", "intermediaire"), LEVEL_PLAN, RECAP])
+    created = client.post(
+        "/api/courses",
+        json={
+            "topic": "électricité",
+            "level": "debutant",
+            "level_end": "intermediaire",
+            "generate_all": True,
+        },
+    ).json()
+    course = client.get(f"/api/courses/{created['id']}").json()
+    second = course["levels"][1]
+    assert course["error"].startswith("Le courant : ")
+    assert second["status"] == "failed" and "pas encore écrit" in second["error"]
+    assert "redémarrage" not in second["error"]
+
+    fake_provider.responses.extend([*LEVEL_CONTENT[1:], LEVEL_PLAN, *LEVEL_CONTENT])
+    client.post(f"/api/courses/{course['id']}/generate")
+    course = client.get(f"/api/courses/{course['id']}").json()
+    assert course["error"] is None and all(lv["status"] == "ready" for lv in course["levels"])
+    assert course["lessons_generated"] == course["lessons_total"] == 14
+
+
 def test_generate_one_level_only(
     client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
 ) -> None:
