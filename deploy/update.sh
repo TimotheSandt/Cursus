@@ -159,7 +159,7 @@ bundle_update() {
   # Deux temps : tout est copié à côté (.nouveau) ; si une copie échoue, rien n'est remplacé.
   # Puis des renommages (atomiques : bash lit encore ce script pendant ce temps).
   # (set -e ne s'applique pas ici : appel suivi de « || return 1 », d'où les tests.)
-  local file f backup manifest="$root/deploy/.paquet.sha256" saved=0 files=()
+  local file f problem backup manifest="$root/deploy/.paquet.sha256" saved=0 files=()
   backup="$root/deploy/ancien-$(date +%Y%m%d-%H%M%S)"
   # Fichiers du paquet (ce que deploy.Dockerfile y met), sauf ceux propres à ce serveur.
   while IFS= read -r file; do
@@ -171,22 +171,28 @@ bundle_update() {
         ;;
     esac
     files+=("$file")
-    if ! { mkdir -p "$root/$(dirname "$file")" && cp -T "$tmp/$file" "$root/$file.nouveau"; }; then
-      for f in "${files[@]}"; do rm -f "$root/$f.nouveau"; done
-      rm -rf "$tmp"
-      echo "Copie de $file impossible : mise à jour arrêtée, aucun fichier remplacé." >&2
-      return 1
-    fi
-  done < <(cd "$tmp" && find . -type f | sed 's|^\./||' | sort)
-  for file in "${files[@]}"; do
+    problem=""
+    # Fichier modifié à la main : sauvegardé avant tout remplacement.
     if [ -f "$root/$file" ] && [ -f "$manifest" ] &&
       ! (cd "$root" && awk -v f="$file" '$2 == f' "$manifest" | sha256sum -c --status 2>/dev/null); then
       if mkdir -p "$backup/$(dirname "$file")" && cp -p "$root/$file" "$backup/$file"; then
         saved=1
       else
-        echo "Attention : sauvegarde de $file (modifié à la main) impossible." >&2
+        problem="Sauvegarde de $file (modifié à la main)"
       fi
     fi
+    if [ -z "$problem" ] &&
+      ! { mkdir -p "$root/$(dirname "$file")" && cp -T "$tmp/$file" "$root/$file.nouveau"; }; then
+      problem="Copie de $file"
+    fi
+    if [ -n "$problem" ]; then
+      for f in "${files[@]}"; do rm -f "$root/$f.nouveau"; done
+      rm -rf "$tmp"
+      echo "$problem impossible : mise à jour arrêtée, aucun fichier remplacé." >&2
+      return 1
+    fi
+  done < <(cd "$tmp" && find . -type f | sed 's|^\./||' | sort)
+  for file in "${files[@]}"; do
     mv -fT "$root/$file.nouveau" "$root/$file" || {
       for f in "${files[@]}"; do rm -f "$root/$f.nouveau"; done
       rm -rf "$tmp"
