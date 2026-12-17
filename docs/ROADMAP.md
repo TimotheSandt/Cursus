@@ -11,6 +11,7 @@
 | 6. Fournisseurs d'IA | `milestone/fournisseurs-ia` | Chaque compte configure ses IA dans l'app : abonnement Claude (admin), clé Claude, Gemini, OpenAI, Mistral, OpenRouter, Ollama via tunnel, service compatible OpenAI | AIP-* |
 | 7. Niveaux et tests | `milestone/niveaux-tests` | Plage de niveaux (débutant → expert), tests de module et examen final, génération complète en arrière-plan avec suivi | LVL-*, TST-*, GEN-* |
 | 8. Partage et publication | `milestone/partage-publication` | Partage par lien ou compte, catalogue public (cours complets seulement, sujets personnels refusés), recherche d'un cours existant avant création | SHR-*, PUB-* |
+| 9. Images publiées | `milestone/images-registre` | La CI publie les images sur le registre ; le serveur télécharge la version voulue (`update.sh v0.2.0`) | DEP-07 |
 | 10. Papiers scientifiques | `milestone/papiers-scientifiques` | Vrais papiers (Semantic Scholar, arXiv) : lectures par leçon, suggestions du tuteur, cours appuyés sur des papiers | PAP-* |
 | 11. Niveaux séparés | `milestone/niveaux-separes` | Débutant → expert par défaut en parties séparées, génération par niveau, résumé express d'un niveau | NIV-* |
 | 12. Cadrage du cours | `milestone/cadrage` | Discussion facultative avant la création pour préciser le sujet, résumé transmis au plan | CAD-* |
