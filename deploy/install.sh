@@ -11,6 +11,9 @@
 #        SITE_PASSWORD (oui/non), CURSUS_USER, CURSUS_PASSWORD, NGINX_MODE (hote/conteneur),
 #        BACKEND_PORT, FRONTEND_PORT)
 #       HTTP_PORT / HTTPS_PORT (80 / 443 par défaut) : ports du serveur, sans question.
+#       REGISTRY_IMAGES (ex. registre.exemple.fr/cursus, « aucun » pour construire ici),
+#       REGISTRY_USERNAME / REGISTRY_TOKEN (connexion au registre, gardée par Docker),
+#       CURSUS_VERSION (dev, main, v0.2.0... : version des images ; par défaut celle du code)
 #
 # Relancer le script est sans risque : les réponses précédentes sont proposées par défaut et
 # le mot de passe de la base est conservé.
@@ -38,7 +41,7 @@ for arg in "$@"; do
     --non-interactive) INTERACTIVE=0 ;;
     --no-start) START=0 ;;
     -h | --help)
-      sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -168,6 +171,44 @@ if [ "$NGINX_MODE" = hote ]; then
   if [ "$(id -u)" -eq 0 ]; then SUDO=(); else SUDO=(sudo); fi
 fi
 
+# --- Images ---------------------------------------------------------------------------------
+# Version des images : celle du code présent ici (tag exact, sinon branche). Les « / » d'une
+# branche deviennent « - », comme dans les noms d'images publiés par la CI.
+code_version() {
+  local ref
+  ref="$(git -C "$ROOT" describe --tags --exact-match 2>/dev/null ||
+    git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+  if [ -z "$ref" ] || [ "$ref" = HEAD ]; then ref=local; fi
+  printf '%s' "${ref//\//-}"
+}
+
+echo
+echo "Images : la CI peut les construire et les publier sur ton registre ; ce serveur les"
+echo "télécharge alors au lieu de les construire. Laisser vide (ou « aucun ») pour construire ici."
+ask REGISTRY_IMAGES "Registre des images (ex. registre.exemple.fr/cursus)" \
+  "$(get_kv "$DEPLOY_ENV" REGISTRY_IMAGES)"
+case "$(printf '%s' "$REGISTRY_IMAGES" | tr '[:upper:]' '[:lower:]')" in
+  aucun | non | none | -) REGISTRY_IMAGES="" ;;
+esac
+REGISTRY_IMAGES="${REGISTRY_IMAGES#https://}"
+REGISTRY_IMAGES="${REGISTRY_IMAGES%/}"
+if [ -n "$REGISTRY_IMAGES" ]; then
+  [[ "$REGISTRY_IMAGES" =~ ^[a-z0-9.:-]+(/[a-z0-9._-]+)+$ ]] ||
+    fail "Registre invalide (forme attendue : registre.exemple.fr/cursus) : $REGISTRY_IMAGES"
+  REGISTRY_HOST="${REGISTRY_IMAGES%%/*}"
+  if [ "$INTERACTIVE" -eq 1 ] && [ -z "${REGISTRY_USERNAME:-}" ]; then
+    echo "Connexion au registre (gardée par Docker sur ce serveur ; vide pour garder l'actuelle)."
+  fi
+  ask REGISTRY_USERNAME "Identifiant du registre" ""
+  if [ -n "$REGISTRY_USERNAME" ]; then
+    ask REGISTRY_TOKEN "Mot de passe ou jeton du registre" "" secret
+    [ -n "$REGISTRY_TOKEN" ] || fail "Jeton du registre manquant."
+  fi
+fi
+CURSUS_VERSION="${CURSUS_VERSION:-$(code_version)}"
+[[ "$CURSUS_VERSION" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] ||
+  fail "Version d'image invalide : $CURSUS_VERSION"
+
 # oui_non VAR : normalise une réponse oui/non (fail sinon).
 oui_non() {
   local var="$1" value
@@ -240,6 +281,8 @@ HTTPS_PORT=$HTTPS_PORT
 NGINX_MODE=$NGINX_MODE
 BACKEND_PORT=${BACKEND_PORT:-8000}
 FRONTEND_PORT=${FRONTEND_PORT:-3000}
+REGISTRY_IMAGES=$REGISTRY_IMAGES
+CURSUS_VERSION=$CURSUS_VERSION
 ENV
 echo "  deploy/.env"
 
@@ -358,7 +401,11 @@ fi
 if [ "$START" -eq 0 ]; then
   echo
   say "Configuration prête. Pour lancer :"
-  echo "  ${COMPOSE[*]} up -d --build"
+  if [ -n "$REGISTRY_IMAGES" ]; then
+    echo "  ${COMPOSE[*]} pull backend frontend && ${COMPOSE[*]} up -d --no-build"
+  else
+    echo "  ${COMPOSE[*]} up -d --build"
+  fi
   [ "$NGINX_MODE" = conteneur ] || echo "puis relancer ce script pour installer le site dans nginx."
   exit 0
 fi
@@ -415,13 +462,28 @@ install_host_site() {
 
 # --- Démarrage -----------------------------------------------------------------------------
 echo
-say "Construction et démarrage des conteneurs (quelques minutes la première fois)"
+if [ -n "$REGISTRY_IMAGES" ]; then
+  if [ -n "${REGISTRY_USERNAME:-}" ]; then
+    say "Connexion au registre $REGISTRY_HOST"
+    printf '%s' "$REGISTRY_TOKEN" |
+      docker login "$REGISTRY_HOST" --username "$REGISTRY_USERNAME" --password-stdin >/dev/null ||
+      fail "connexion au registre $REGISTRY_HOST refusée (identifiant ou jeton)."
+  fi
+  say "Téléchargement des images $REGISTRY_IMAGES (version $CURSUS_VERSION)"
+  "${COMPOSE[@]}" pull backend frontend ||
+    fail "images introuvables pour la version $CURSUS_VERSION : la CI les a-t-elle publiées (onglet Actions) ? Connexion : relance ./deploy/install.sh. Pour construire ici : REGISTRY_IMAGES=aucun ./deploy/install.sh"
+  BUILD=(--no-build)
+else
+  say "Construction des images (quelques minutes la première fois)"
+  BUILD=(--build)
+fi
+say "Démarrage des conteneurs"
 if [ "$NGINX_MODE" = hote ]; then
   check_host_site
   # Passage du nginx en conteneur au nginx du serveur : libère les ports 80 et 443.
   "${COMPOSE_BASE[@]}" --profile nginx rm -sf nginx >/dev/null 2>&1 || true
 fi
-"${COMPOSE[@]}" up -d --build --remove-orphans
+"${COMPOSE[@]}" up -d "${BUILD[@]}" --remove-orphans
 
 say "Vérification"
 if [ "$NGINX_MODE" = hote ]; then

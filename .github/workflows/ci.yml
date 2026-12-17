@@ -3,7 +3,8 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, dev, "milestone/**"]
+    branches: [main, dev, "milestone/**", "fix/**"]
+    tags: ["v*"]
 
 jobs:
   backend:
@@ -197,3 +198,78 @@ jobs:
       - name: Journaux en cas d'échec
         if: failure()
         run: docker compose --env-file deploy/.env -f compose.prod.yaml logs --tail 100
+
+      - name: Images téléchargées depuis un registre (registre local)
+        env:
+          SITE_PASSWORD: non
+          CLOUDFLARE_ONLY: non
+          REGISTRY_IMAGES: localhost:5000/cursus
+          CURSUS_VERSION: ci
+        run: |
+          docker run -d -p 5000:5000 --name registre registry:2
+          C=(docker compose --env-file deploy/.env -f compose.prod.yaml)
+          "${C[@]}" build backend frontend
+          "${C[@]}" push backend frontend
+          docker image rm localhost:5000/cursus/backend:ci localhost:5000/cursus/frontend:ci
+          # Version absente du registre : refus clair, le site en place continue de tourner.
+          if CURSUS_VERSION=absente ./deploy/install.sh --non-interactive; then exit 1; fi
+          ./deploy/install.sh --non-interactive | tee /tmp/install.log
+          grep -q 'Téléchargement des images localhost:5000/cursus (version ci)' /tmp/install.log
+          grep -q '^REGISTRY_IMAGES=localhost:5000/cursus$' deploy/.env
+          grep -q '^CURSUS_VERSION=ci$' deploy/.env
+          docker image inspect localhost:5000/cursus/backend:ci >/dev/null
+          # Frontend : l'API est appelée sur la même origine (pas d'adresse figée dans l'image).
+          if "${C[@]}" exec -T frontend grep -rqs localhost:8000 .next/static; then exit 1; fi
+          R=(--resolve cursus.test:8443:127.0.0.1)
+          curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
+          curl -skf "${R[@]}" https://cursus.test:8443/ | grep -q Cursus
+
+  # Images publiées sur le registre de Timothe, seulement quand tout est vert, sur un push (pas
+  # sur une PR). Réglages du dépôt : variable REGISTRY_IMAGES (ex. registre.exemple.fr/cursus),
+  # secrets REGISTRY_USERNAME et REGISTRY_TOKEN. Sans la variable, l'étape est sautée.
+  # Noms : <REGISTRY_IMAGES>/backend et /frontend ; étiquettes : la branche (« / » → « - »),
+  # le tag (v0.2.0), sha-<commit>, et latest pour main.
+  images:
+    needs: [backend, frontend, docker]
+    if: github.event_name == 'push' && vars.REGISTRY_IMAGES != ''
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Registre
+        id: registry
+        env:
+          IMAGES: ${{ vars.REGISTRY_IMAGES }}
+        run: |
+          IMAGES="${IMAGES#https://}"
+          IMAGES="${IMAGES%/}"
+          echo "images=$IMAGES" >>"$GITHUB_OUTPUT"
+          echo "host=${IMAGES%%/*}" >>"$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ steps.registry.outputs.host }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.registry.outputs.images }}/${{ matrix.image }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.image }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Frontend : API sur la même origine que la page (nginx), image valable partout.
+          build-args: |
+            NEXT_PUBLIC_API_URL=
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}

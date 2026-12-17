@@ -92,16 +92,46 @@ nginx pour libérer les ports 80 et 443.
 ## Mettre à jour
 
 ```bash
-./deploy/update.sh          # récupère le code de la branche actuelle, sans aucune question
+./deploy/update.sh          # version actuelle : dernier état de la branche, sans question
 ./deploy/update.sh dev      # passe sur une autre branche (ex. dev) puis met à jour
+./deploy/update.sh v0.2.0   # passe sur une version publiée (tag)
 ```
 
 Le script reprend les réponses déjà enregistrées (`deploy/.env`, `backend/.env`, mot de passe
-du site), reconstruit les conteneurs et recharge nginx. Il s'arrête si des fichiers du dépôt
-ont été modifiés à la main. Pour changer une réponse (domaine, certificats, ports…), relancer
-`./deploy/install.sh`.
+du site), récupère ou construit les images, redémarre les conteneurs et recharge nginx. Il
+s'arrête si des fichiers du dépôt ont été modifiés à la main. Pour changer une réponse
+(domaine, certificats, ports, registre…), relancer `./deploy/install.sh`.
 
 Les migrations de la base sont appliquées au démarrage de l'API.
+
+## Images publiées par la CI (registre)
+
+Au lieu de construire les images sur le serveur, la CI peut les publier sur un registre
+Docker ; le serveur les télécharge alors pour la version voulue.
+
+1. Dans GitHub, *Settings → Secrets and variables → Actions* :
+   - variable `REGISTRY_IMAGES` : le registre et le dossier des images, par exemple
+     `registre.mondomaine.fr/cursus` ;
+   - secrets `REGISTRY_USERNAME` et `REGISTRY_TOKEN` : l'identifiant et le mot de passe (ou
+     jeton) qui peuvent publier sur ce registre.
+2. À chaque push sur `main`, `dev`, `milestone/…`, `fix/…` ou d'un tag `v…`, et seulement
+   si tous les tests passent, la CI publie `<REGISTRY_IMAGES>/backend` et
+   `<REGISTRY_IMAGES>/frontend` avec ces étiquettes : le nom de la branche (`/` remplacé par
+   `-`), le tag (`v0.2.0`), `sha-<commit>`, et `latest` pour `main`. Sans la variable, cette
+   étape est sautée.
+3. Sur le serveur, `./deploy/install.sh` demande le registre (même valeur que
+   `REGISTRY_IMAGES`) et l'identifiant et le jeton pour s'y connecter. La connexion est gardée
+   par Docker (`docker login`), pas dans le dépôt. Répondre `aucun` pour reconstruire sur le
+   serveur.
+
+Ensuite, `./deploy/update.sh v0.2.0` récupère les fichiers de déploiement de cette version et
+télécharge ses images, sans rien construire. La version des images suit le code : le tag
+quand le dépôt est sur un tag, sinon le nom de la branche. Si les images d'une version
+n'existent pas (CI pas finie ou en échec), le script s'arrête avant de toucher au site en
+place.
+
+L'image du frontend ne dépend pas du domaine : elle appelle l'API sur la même adresse que la
+page, et nginx envoie `/api/` vers le backend.
 
 ## Commandes utiles
 
