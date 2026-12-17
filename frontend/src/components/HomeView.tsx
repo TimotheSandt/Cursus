@@ -7,6 +7,7 @@ import { api, type CourseSummary, type FramingTurn, type Level, LEVEL_LABELS, le
 import { papersByDefault } from "@/lib/papers";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
+import { CostEstimateBox } from "./CostEstimateBox";
 import { ErrorBox } from "./ErrorBox";
 import { FramingChat } from "./FramingChat";
 
@@ -269,6 +270,12 @@ export function HomeView() {
             S&apos;appuyer sur de vrais papiers scientifiques (cités dans les leçons ; conseillé à partir du
             niveau avancé)
           </label>
+          <CostEstimateBox
+            level={level}
+            levelEnd={levelEnd}
+            generateAll={generateAll}
+            usePapers={usePapers}
+          />
           <button
             type="submit"
             className={`${buttonClass} w-fit`}
