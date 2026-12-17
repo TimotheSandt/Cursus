@@ -11,7 +11,7 @@
 #        SITE_PASSWORD (oui/non), CURSUS_USER, CURSUS_PASSWORD, NGINX_MODE (hote/conteneur),
 #        BACKEND_PORT, FRONTEND_PORT)
 #       HTTP_PORT / HTTPS_PORT (80 / 443 par défaut) : ports du serveur, sans question.
-#       REGISTRY_IMAGES (ex. registre.exemple.fr/cursus, « aucun » pour construire ici),
+#       REGISTRY_IMAGES (dépôt d'images, ex. docker.io/moi/cursus, « aucun » pour construire ici),
 #       REGISTRY_USERNAME / REGISTRY_TOKEN (connexion au registre, gardée par Docker),
 #       CURSUS_VERSION (dev, main, v0.2.0... : version des images ; par défaut celle du code)
 #
@@ -172,20 +172,24 @@ if [ "$NGINX_MODE" = hote ]; then
 fi
 
 # --- Images ---------------------------------------------------------------------------------
-# Version des images : celle du code présent ici (tag exact, sinon branche). Les « / » d'une
-# branche deviennent « - », comme dans les noms d'images publiés par la CI.
+# Version des images : celle du code présent ici, comme la CI les nomme : le tag de version
+# s'il y en a un sur ce commit, sinon le commit (7 premiers caractères).
+# Sans dépôt git (fichiers de déploiement seuls) : la version notée dans deploy/VERSION.
 code_version() {
-  local ref
-  ref="$(git -C "$ROOT" describe --tags --exact-match 2>/dev/null ||
-    git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-  if [ -z "$ref" ] || [ "$ref" = HEAD ]; then ref=local; fi
-  printf '%s' "${ref//\//-}"
+  local ref=""
+  if [ -d "$ROOT/.git" ]; then
+    ref="$(git -C "$ROOT" describe --tags --exact-match --match 'v*' 2>/dev/null ||
+      git -C "$ROOT" rev-parse HEAD 2>/dev/null | cut -c1-7 || true)"
+  elif [ -f "$ROOT/deploy/VERSION" ]; then
+    ref="$(tr -d '[:space:]' <"$ROOT/deploy/VERSION")"
+  fi
+  printf '%s' "${ref:-local}"
 }
 
 echo
 echo "Images : la CI peut les construire et les publier sur ton registre ; ce serveur les"
 echo "télécharge alors au lieu de les construire. Laisser vide (ou « aucun ») pour construire ici."
-ask REGISTRY_IMAGES "Registre des images (ex. registre.exemple.fr/cursus)" \
+ask REGISTRY_IMAGES "Dépôt des images (ex. docker.io/moi/cursus)" \
   "$(get_kv "$DEPLOY_ENV" REGISTRY_IMAGES)"
 case "$(printf '%s' "$REGISTRY_IMAGES" | tr '[:upper:]' '[:lower:]')" in
   aucun | non | none | -) REGISTRY_IMAGES="" ;;
@@ -194,8 +198,13 @@ REGISTRY_IMAGES="${REGISTRY_IMAGES#https://}"
 REGISTRY_IMAGES="${REGISTRY_IMAGES%/}"
 if [ -n "$REGISTRY_IMAGES" ]; then
   [[ "$REGISTRY_IMAGES" =~ ^[a-z0-9.:-]+(/[a-z0-9._-]+)+$ ]] ||
-    fail "Registre invalide (forme attendue : registre.exemple.fr/cursus) : $REGISTRY_IMAGES"
+    fail "Dépôt d'images invalide (forme attendue : docker.io/moi/cursus) : $REGISTRY_IMAGES"
+  # Un seul dépôt : backend, frontend et deploy y sont des étiquettes (backend-v0.2.0...).
+  # Hôte : la première partie si c'est un nom de serveur, sinon Docker Hub (moi/cursus).
   REGISTRY_HOST="${REGISTRY_IMAGES%%/*}"
+  if [[ "$REGISTRY_HOST" != *.* && "$REGISTRY_HOST" != *:* && "$REGISTRY_HOST" != localhost ]]; then
+    REGISTRY_HOST=docker.io
+  fi
   if [ "$INTERACTIVE" -eq 1 ] && [ -z "${REGISTRY_USERNAME:-}" ]; then
     echo "Connexion au registre (gardée par Docker sur ce serveur ; vide pour garder l'actuelle)."
   fi
@@ -204,6 +213,9 @@ if [ -n "$REGISTRY_IMAGES" ]; then
     ask REGISTRY_TOKEN "Mot de passe ou jeton du registre" "" secret
     [ -n "$REGISTRY_TOKEN" ] || fail "Jeton du registre manquant."
   fi
+fi
+if [ -z "$REGISTRY_IMAGES" ] && [ ! -d "$ROOT/backend/app" ]; then
+  fail "Pas de code source ici (fichiers de déploiement seuls) : un registre d'images est nécessaire."
 fi
 CURSUS_VERSION="${CURSUS_VERSION:-$(code_version)}"
 [[ "$CURSUS_VERSION" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] ||
@@ -220,8 +232,8 @@ if [ -n "$REGISTRY_IMAGES" ] && [ "$START" -eq 1 ]; then
   fi
   say "Téléchargement des images $REGISTRY_IMAGES (version $CURSUS_VERSION)"
   for image in backend frontend; do
-    docker pull -q "$REGISTRY_IMAGES/$image:$CURSUS_VERSION" >/dev/null ||
-      fail "image $REGISTRY_IMAGES/$image:$CURSUS_VERSION introuvable : la CI l'a-t-elle publiée (onglet Actions) ? Connexion : relance ./deploy/install.sh. Pour construire ici : REGISTRY_IMAGES=aucun ./deploy/install.sh. Rien n'a été modifié."
+    docker pull -q "$REGISTRY_IMAGES:$image-$CURSUS_VERSION" >/dev/null ||
+      fail "image $REGISTRY_IMAGES:$image-$CURSUS_VERSION introuvable : la CI l'a-t-elle publiée (onglet Actions) ? Connexion : relance ./deploy/install.sh. Pour construire ici : REGISTRY_IMAGES=aucun ./deploy/install.sh. Rien n'a été modifié."
   done
 fi
 
@@ -311,6 +323,7 @@ SECRET_KEY="$(get_kv "$BACKEND_ENV" SECRET_KEY)"
 SECRET_KEY="${SECRET_KEY:-$(openssl rand 32 | openssl base64 -A | tr '+/' '-_')}"
 if [ "$ALLOW_REGISTRATION" = oui ]; then REGISTRATION=true; else REGISTRATION=false; fi
 
+mkdir -p "$(dirname "$BACKEND_ENV")" # absent sans le dépôt (fichiers de déploiement seuls)
 MANAGED='^(SECRET_KEY|ADMIN_EMAIL|ALLOW_REGISTRATION|DATABASE_URL|CORS_ORIGINS|COOKIE_SECURE'
 # Anciennes variables d'IA du serveur, retirées du fichier.
 MANAGED+='|DEFAULT_AI_PROVIDER|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_MODEL|GEMINI_API_KEY|GEMINI_MODEL)='
@@ -413,6 +426,8 @@ if [ "$NGINX_MODE" = hote ]; then
 else
   COMPOSE=("${COMPOSE_BASE[@]}" --profile nginx)
 fi
+# Sans registre : construction ici, depuis le code du dépôt.
+if [ -z "$REGISTRY_IMAGES" ]; then COMPOSE+=(-f "$ROOT/compose.build.yaml"); fi
 
 if [ "$START" -eq 0 ]; then
   echo
