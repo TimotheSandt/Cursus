@@ -153,8 +153,27 @@ bundle_update() {
   docker rm -f "$id" >/dev/null
   # Version d'images réelle (commit ou tag) notée par la CI dans le paquet.
   echo "Code : $(cat "$tmp/deploy/VERSION")"
-  cp -R "$tmp/." "$root/"
+  # Seuls les fichiers de déploiement connus sont remplacés (jamais .env, htpasswd ni la
+  # configuration générée). Un fichier modifié à la main depuis la dernière extraction
+  # (empreintes dans deploy/.paquet.sha256) est d'abord sauvegardé.
+  local file backup manifest="$root/deploy/.paquet.sha256" saved=0
+  backup="$root/deploy/ancien-$(date +%Y%m%d-%H%M%S)"
+  for file in compose.prod.yaml compose.host-nginx.yaml compose.build.yaml deploy/install.sh \
+    deploy/update.sh deploy/nginx/cursus.conf.template deploy/nginx/cloudflare-ips.default \
+    deploy/VERSION deploy/SOURCE; do
+    [ -f "$tmp/$file" ] || continue
+    if [ -f "$root/$file" ] && [ -f "$manifest" ] &&
+      ! (cd "$root" && awk -v f="$file" '$2 == f' "$manifest" | sha256sum -c --status 2>/dev/null); then
+      mkdir -p "$backup/$(dirname "$file")"
+      cp -p "$root/$file" "$backup/$file"
+      saved=1
+    fi
+    mkdir -p "$root/$(dirname "$file")"
+    cp "$tmp/$file" "$root/$file"
+  done
+  (cd "$tmp" && find . -type f | sed 's|^\./||' | sort | xargs sha256sum) >"$manifest"
   rm -rf "$tmp"
+  if [ "$saved" -eq 1 ]; then echo "Fichiers modifiés à la main, sauvegardés dans $backup"; fi
 }
 
 main "$@"

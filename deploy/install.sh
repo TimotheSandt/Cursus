@@ -241,8 +241,11 @@ fi
 code_version() {
   local ref=""
   if [ -d "$ROOT/.git" ]; then
+    # Échec de git (absent, dossier d'un autre utilisateur : « dubious ownership »...) : arrêt,
+    # jamais de repli silencieux sur des images « local » qui n'existent pas sur le registre.
     ref="$(git -C "$ROOT" describe --tags --exact-match --match 'v*' 2>/dev/null ||
-      git -C "$ROOT" rev-parse HEAD 2>/dev/null | cut -c1-7 || true)"
+      git -C "$ROOT" rev-parse --short=7 HEAD)" ||
+      fail "version du code illisible avec git dans $ROOT (voir l'erreur ci-dessus) ; ou donner CURSUS_VERSION."
   elif [ -f "$ROOT/deploy/VERSION" ]; then
     ref="$(tr -d '[:space:]' <"$ROOT/deploy/VERSION")"
   fi

@@ -178,7 +178,8 @@ Mise à jour : `./deploy/update.sh v0.3.0` (ou un commit, ex. `1a2b3c4`, ou `dev
 lit sur GitHub le dernier commit de `dev` et prend ses images, si la CI les a publiées ; le dépôt du code doit être public pour cette recherche, sinon donner le commit) remplace les fichiers de déploiement par ceux de cette version,
 puis relance l'installation avec les réponses gardées. Sans argument, il réapplique la version
 actuelle. Les réponses (`deploy/.env`, `backend/.env`, configuration nginx générée) ne sont
-pas dans l'image et restent en place.
+pas dans l'image et restent en place. Seuls les fichiers du paquet sont remplacés ; un fichier du paquet modifié à la
+main depuis la mise à jour précédente est d'abord copié dans `deploy/ancien-<date>/`.
 
 ## Données et sauvegarde
 
