@@ -96,12 +96,19 @@ nginx pour libérer les ports 80 et 443.
 ./deploy/update.sh dev      # passe sur une autre branche (ex. dev) puis met à jour
 ./deploy/update.sh v0.2.0   # passe sur une version publiée (tag)
 ./deploy/update.sh 1a2b3c4  # passe sur un commit précis, pour le tester
+./deploy/update.sh --garder # pose seulement les questions qui n'ont pas encore de réponse
 ```
 
 Le script reprend les réponses déjà enregistrées (`deploy/.env`, `backend/.env`, mot de passe
 du site), récupère ou construit les images, redémarre les conteneurs et recharge nginx. Il
 s'arrête si des fichiers du dépôt ont été modifiés à la main. Pour changer une réponse
 (domaine, certificats, ports, registre…), relancer `./deploy/install.sh`.
+
+Option `--garder` (`-y`), pour `install.sh` comme pour `update.sh` : toutes les réponses déjà
+enregistrées sont reprises sans les redemander, et seules celles qui manquent sont posées (par
+exemple une question ajoutée par une nouvelle version). Sans elle, `update.sh` ne pose aucune
+question et s'arrête s'il manque une réponse ; `install.sh` repose toutes les questions, avec
+les réponses précédentes proposées par défaut.
 
 Les migrations de la base sont appliquées au démarrage de l'API.
 

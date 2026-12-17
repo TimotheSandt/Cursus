@@ -5,6 +5,8 @@
 # Usage :
 #   ./deploy/install.sh                 # questions interactives, puis démarrage
 #   ./deploy/install.sh --no-start      # écrit la configuration sans lancer les conteneurs
+#   ./deploy/install.sh --garder        # garde sans les reposer les réponses déjà enregistrées ;
+#                                       # seules les questions sans réponse sont posées
 #   ./deploy/install.sh --non-interactive
 #       (réponses lues dans les variables d'environnement : CURSUS_DOMAIN, SSL_CERT_PATH,
 #        SSL_KEY_PATH, CLOUDFLARE_ONLY (oui/non), ADMIN_EMAIL, ALLOW_REGISTRATION (oui/non),
@@ -36,12 +38,14 @@ fi
 
 INTERACTIVE=1
 START=1
+KEEP=0
 for arg in "$@"; do
   case "$arg" in
     --non-interactive) INTERACTIVE=0 ;;
     --no-start) START=0 ;;
+    --garder | -y) KEEP=1 ;;
     -h | --help)
-      sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -57,6 +61,9 @@ fail() {
   exit 1
 }
 
+# Avec --garder, seulement pour une installation existante (deploy/.env présent).
+if [ "$KEEP" -eq 1 ] && [ ! -f "$DEPLOY_ENV" ]; then KEEP=0; fi
+
 # Valeur d'une clé dans un fichier KEY=valeur (guillemets simples retirés), vide sinon.
 get_kv() {
   local file="$1" key="$2"
@@ -66,11 +73,20 @@ get_kv() {
 
 # ask VAR "Question" défaut [secret]
 # Ordre de priorité : variable d'environnement, réponse saisie, défaut.
+# ask VAR question [défaut] [secret] [vide_ok] : avec --garder, une réponse déjà connue
+# (défaut non vide) est gardée sans question ; vide_ok : une réponse vide garde l'existant
+# (mot de passe, connexion au registre), donc rien à demander non plus.
 ask() {
-  local var="$1" question="$2" default="${3:-}" secret="${4:-}" answer=""
+  local var="$1" question="$2" default="${3:-}" secret="${4:-}" empty_ok="${5:-}" answer=""
   local current="${!var:-}"
   if [ -n "$current" ]; then default="$current"; fi
-  if [ "$INTERACTIVE" -eq 1 ]; then
+  if [ "$INTERACTIVE" -eq 1 ] && [ "$KEEP" -eq 1 ] && { [ -n "$default" ] || [ -n "$empty_ok" ]; }; then
+    if [ -n "$secret" ] || [ -z "$default" ]; then
+      echo "$question : inchangé"
+    else
+      echo "$question : $default"
+    fi
+  elif [ "$INTERACTIVE" -eq 1 ]; then
     local hint=""
     if [ -n "$default" ]; then
       if [ -n "$secret" ]; then hint=" [déjà défini, Entrée pour garder]"; else hint=" [$default]"; fi
@@ -208,7 +224,10 @@ if [ -n "$REGISTRY_IMAGES" ]; then
   if [ "$INTERACTIVE" -eq 1 ] && [ -z "${REGISTRY_USERNAME:-}" ]; then
     echo "Connexion au registre (gardée par Docker sur ce serveur ; vide pour garder l'actuelle)."
   fi
-  ask REGISTRY_USERNAME "Identifiant du registre" ""
+  # Même registre qu'avant : la connexion gardée par Docker reste valable.
+  SAME_REGISTRY=""
+  if [ "$REGISTRY_IMAGES" = "$(get_kv "$DEPLOY_ENV" REGISTRY_IMAGES)" ]; then SAME_REGISTRY=1; fi
+  ask REGISTRY_USERNAME "Identifiant du registre" "" "" "$SAME_REGISTRY"
   if [ -n "$REGISTRY_USERNAME" ]; then
     ask REGISTRY_TOKEN "Mot de passe ou jeton du registre" "" secret
     [ -n "$REGISTRY_TOKEN" ] || fail "Jeton du registre manquant."
@@ -273,7 +292,9 @@ oui_non SITE_PASSWORD
 if [ "$SITE_PASSWORD" = oui ]; then
   ask CURSUS_USER "Identifiant" "$(cut -d: -f1 "$HTPASSWD" 2>/dev/null | head -n 1)"
   [[ "$CURSUS_USER" =~ ^[A-Za-z0-9._-]+$ ]] || fail "Identifiant invalide (lettres, chiffres, . _ -)."
-  ask CURSUS_PASSWORD "Mot de passe (laisser vide pour garder l'actuel)" "" secret
+  KNOWN_USER=""
+  if grep -q "^$CURSUS_USER:" "$HTPASSWD" 2>/dev/null; then KNOWN_USER=1; fi
+  ask CURSUS_PASSWORD "Mot de passe (laisser vide pour garder l'actuel)" "" secret "$KNOWN_USER"
   if [ -z "$CURSUS_PASSWORD" ] && ! grep -q "^$CURSUS_USER:" "$HTPASSWD" 2>/dev/null; then
     fail "Un mot de passe est nécessaire pour un nouvel identifiant."
   fi
