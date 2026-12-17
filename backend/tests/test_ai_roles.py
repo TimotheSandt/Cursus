@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.ai import routes as ai_routes
 from app.ai.http import _HttpProvider
 from app.ai.roles import LEVELS, AISet
-from app.ai.routes import get_ai
+from app.ai.routes import get_ai, get_provider
 from app.courses.schemas import LEVEL_ORDER
 from app.main import app
 from app.models import AIConnection
@@ -411,3 +411,35 @@ def test_review_failure_does_not_fail_generation(
     got = client.get(f"/api/lessons/{lesson_id}").json()
     assert got["blocks"] is not None and got["generation_error"] is None
     assert got["review"] is None and got["review_error"] == "plus de réponse préparée"
+
+
+def test_review_marks_are_counted() -> None:
+    from app.courses.jobs import Jobs
+
+    jobs = Jobs()
+    jobs.start_review(1)  # bouton « Faire relire »
+    jobs.start_review(1)  # relecture automatique
+    jobs.end_review(1)
+    assert jobs.review_running(1)
+    jobs.end_review(1)
+    assert not jobs.review_running(1)
+
+
+def test_account_ai_is_built_once_per_request(
+    client: TestClient, fake_provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_provider.responses.extend(PLAN)
+    lesson_id = _lessons(_create(client))[0]["id"]
+    add(client, "gemini", model="g", secret="k")
+    app.dependency_overrides.pop(get_provider)  # vraie IA du compte, sans appel réseau ici
+    calls: list[int] = []
+    real = ai_routes._ai_set
+
+    def counted(*args: Any) -> Any:
+        calls.append(1)
+        return real(*args)
+
+    monkeypatch.setattr(ai_routes, "_ai_set", counted)
+    # IA principale et IA par rôle résolues (puis 409 : leçon pas encore écrite).
+    assert client.post(f"/api/lessons/{lesson_id}/review").status_code == 409
+    assert len(calls) == 1

@@ -153,37 +153,29 @@ def _no_ai() -> HTTPException:
     )
 
 
-def get_provider(user: UserDep, session: SessionDep, settings: SettingsDep) -> Provider:
-    """IA principale du compte qui fait la requête, avec ses propres secrets."""
+def _account_ai(user: UserDep, session: SessionDep, settings: SettingsDep) -> AISet | None:
+    """IA du compte par rôle (None : aucune connexion prête). Calculé une fois par requête :
+    FastAPI garde le résultat d'une dépendance pour toute la requête."""
     try:
-        ai = _ai_set(session, settings, user)
+        return _ai_set(session, settings, user)
     except AIError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+AccountAIDep = Annotated[AISet | None, Depends(_account_ai)]
+
+
+def get_provider(ai: AccountAIDep) -> Provider:
+    """IA principale du compte qui fait la requête, avec ses propres secrets."""
     if ai is None:
         raise _no_ai()
     return ai.main
 
 
-def get_ai(
-    user: UserDep,
-    session: SessionDep,
-    settings: SettingsDep,
-    main: Annotated[Provider, Depends(get_provider)],
-) -> AISet:
-    """Toutes les IA du compte par rôle (l'IA principale vient de get_provider)."""
-    try:
-        ai = _ai_set(session, settings, user)
-    except AIError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    if ai is None:
-        return AISet(main=main)
-    return AISet(
-        main=main,
-        light=ai.light,
-        review=ai.review,
-        light_levels=ai.light_levels,
-        review_auto=ai.review_auto,
-    )
+def get_ai(ai: AccountAIDep, main: Annotated[Provider, Depends(get_provider)]) -> AISet:
+    """Toutes les IA du compte par rôle. L'IA principale passe par get_provider (que les
+    tests remplacent par un faux fournisseur)."""
+    return replace(ai, main=main) if ai is not None else AISet(main=main)
 
 
 class KindOut(BaseModel):

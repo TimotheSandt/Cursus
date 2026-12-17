@@ -64,8 +64,9 @@ class Jobs:
         # retire que sa propre marque.
         self._lessons: Counter[int] = Counter()
         self.locks = _LessonLocks()
-        # Leçons en cours de relecture.
-        self.reviews: set[int] = set()
+        # Leçons en cours de relecture : nombre de tâches qui la marquent (relecture
+        # automatique et bouton « Faire relire »), comme pour les générations.
+        self._reviews: Counter[int] = Counter()
 
     def start_lesson(self, lesson_id: int) -> None:
         self._lessons[lesson_id] += 1
@@ -82,7 +83,18 @@ class Jobs:
         self.courses.clear()
         self.levels.clear()
         self._lessons.clear()
-        self.reviews.clear()
+        self._reviews.clear()
+
+    def start_review(self, lesson_id: int) -> None:
+        self._reviews[lesson_id] += 1
+
+    def end_review(self, lesson_id: int) -> None:
+        self._reviews[lesson_id] -= 1
+        if self._reviews[lesson_id] <= 0:
+            del self._reviews[lesson_id]
+
+    def review_running(self, lesson_id: int) -> bool:
+        return self._reviews[lesson_id] > 0
 
 
 jobs = Jobs()
@@ -92,7 +104,7 @@ async def _review_one(session: Session, ai: AISet, lesson: Lesson, user_id: int)
     """Relit la leçon avec l'IA de revue ; un échec est noté sur la leçon, sans la toucher."""
     if ai.review is None or lesson.blocks is None:
         return
-    jobs.reviews.add(lesson.id)
+    jobs.start_review(lesson.id)
     try:
         await review.review_lesson(session, ai.review, lesson)
     except AIError as exc:
@@ -106,7 +118,7 @@ async def _review_one(session: Session, ai: AISet, lesson: Lesson, user_id: int)
         lesson.review_error = INTERNAL_ERROR
         session.commit()
     finally:
-        jobs.reviews.discard(lesson.id)
+        jobs.end_review(lesson.id)
 
 
 async def _generate_one(
@@ -299,4 +311,4 @@ async def run_review(factory: SessionFactory, ai: AISet, lesson_id: int, user_id
                     session.refresh(lesson)
                     await _review_one(session, ai, lesson, user_id)
     finally:
-        jobs.reviews.discard(lesson_id)  # marque posée par la route
+        jobs.end_review(lesson_id)  # marque posée par la route

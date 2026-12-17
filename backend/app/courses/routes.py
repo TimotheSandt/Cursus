@@ -219,7 +219,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         review=lesson.review if owner and not locked else None,
         reviewed_by=lesson.reviewed_by if owner else None,
         review_error=lesson.review_error if owner else None,
-        reviewing=owner and lesson.id in jobs.jobs.reviews,
+        reviewing=owner and jobs.jobs.review_running(lesson.id),
         papers=[
             LessonPaperOut(**paper_out(lp.paper).model_dump(), reason=lp.reason, cited=lp.cited)
             for lp in lesson.papers
@@ -443,10 +443,10 @@ def review_lesson(
         )
     if jobs.jobs.lesson_running(lesson.id):
         raise HTTPException(status_code=409, detail="La leçon est en cours d'écriture.")
-    if lesson.id not in jobs.jobs.reviews:
+    if not jobs.jobs.review_running(lesson.id):
         lesson.review_error = None
         session.commit()
-        jobs.jobs.reviews.add(lesson.id)
+        jobs.jobs.start_review(lesson.id)
         background.add_task(jobs.run_review, factory, ai, lesson.id, user.id)
     return _lesson_out(session, lesson, user)
 
