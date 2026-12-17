@@ -10,6 +10,7 @@ rien mais ne couvre que la physique, les maths, l'informatique et quelques domai
 """
 
 import logging
+import re
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -65,6 +66,12 @@ def _clean(text: str | None) -> str:
     return " ".join((text or "").split())
 
 
+def _web(url: str | None) -> str | None:
+    """Adresse http(s) seulement : elle finit en lien dans la page (pas de « javascript: »)."""
+    url = (url or "").strip()
+    return url if url.startswith(("https://", "http://")) else None
+
+
 async def _semantic_scholar(
     http: httpx2.AsyncClient, query: str, limit: int, reviews: bool, api_key: str | None
 ) -> list[FoundPaper]:
@@ -91,8 +98,8 @@ async def _semantic_scholar(
                 authors=[a["name"] for a in item.get("authors") or [] if a.get("name")],
                 year=item.get("year"),
                 abstract=abstract[:MAX_ABSTRACT],
-                url=f"https://doi.org/{doi}" if doi else str(item.get("url") or ""),
-                pdf_url=pdf,
+                url=f"https://doi.org/{doi}" if doi else _web(item.get("url")) or "",
+                pdf_url=_web(pdf),
                 doi=doi,
                 venue=_clean(item.get("venue")) or None,
                 citations=item.get("citationCount"),
@@ -119,6 +126,8 @@ async def _arxiv(http: httpx2.AsyncClient, query: str, limit: int) -> list[Found
         if not raw_id or not title or not abstract:
             continue
         arxiv_id = raw_id.rsplit("/abs/", 1)[-1]
+        if not re.fullmatch(r"[\w./-]+", arxiv_id):
+            continue
         pdf = next(
             (
                 link.get("href")
@@ -140,7 +149,7 @@ async def _arxiv(http: httpx2.AsyncClient, query: str, limit: int) -> list[Found
                 year=int(published[:4]) if published[:4].isdigit() else None,
                 abstract=abstract[:MAX_ABSTRACT],
                 url=f"https://arxiv.org/abs/{arxiv_id}",
-                pdf_url=pdf,
+                pdf_url=_web(pdf),
                 venue="arXiv",
             )
         )

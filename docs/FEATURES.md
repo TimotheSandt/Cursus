@@ -111,10 +111,10 @@ Demande de Timothe (2026-12-17) : sources scientifiques, lectures proposées, tu
 
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
-| PAP-01 | Recherche de vrais papiers (Semantic Scholar, repli arXiv) : titre, auteurs, année, résumé, lien, PDF libre ; jamais inventés par l'IA | 10 | ⬜ |
-| PAP-02 | « Pour aller plus loin » : 2 à 3 papiers choisis pour une leçon, adaptés au niveau (synthèses pour débuter, recherche primaire ensuite), avec la raison | 10 | ⬜ |
-| PAP-03 | Tuteur : propose des papiers quand l'élève en demande ou quand un papier aide vraiment | 10 | ⬜ |
-| PAP-04 | Cours appuyé sur des papiers (option à la création, cochée par défaut dès « avancé ») : plan et leçons s'appuient sur leurs résumés et les citent | 10 | ⬜ |
+| PAP-01 | Recherche de vrais papiers (Semantic Scholar, repli arXiv) : titre, auteurs, année, résumé, lien, PDF libre ; jamais inventés par l'IA | 10 | ✅ |
+| PAP-02 | « Pour aller plus loin » : 2 à 3 papiers choisis pour une leçon, adaptés au niveau (synthèses pour débuter, recherche primaire ensuite), avec la raison | 10 | ✅ |
+| PAP-03 | Tuteur : propose des papiers quand l'élève en demande ou quand un papier aide vraiment | 10 | ✅ |
+| PAP-04 | Cours appuyé sur des papiers (option à la création, cochée par défaut dès « avancé ») : plan et leçons s'appuient sur leurs résumés et les citent | 10 | ✅ |
 
 ## Niveaux séparés (jalon 11)
 Demande de Timothe (2026-12-17) : chaque cours va de débutant à expert par défaut, niveaux bien séparés, génération par niveau, résumé rapide d'un niveau. Remplace la plage de niveaux du jalon 7 (LVL-01).
