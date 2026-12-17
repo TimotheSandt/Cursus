@@ -244,6 +244,15 @@ jobs:
           (cd "$S" && ./deploy/update.sh ci | tee /tmp/sans-depot.log)
           grep -q 'Fichiers de déploiement : localhost:5000/cursus:deploy-ci' /tmp/sans-depot.log
           grep -q '^CURSUS_VERSION=ci$' "$S/deploy/.env"
+          # Une branche désigne son dernier commit (dépôt du code local ici, au lieu de GitHub).
+          SHA="$(git rev-parse --short=7 HEAD)"
+          docker tag localhost:5000/cursus:deploy-ci "localhost:5000/cursus:deploy-$SHA"
+          docker push -q "localhost:5000/cursus:deploy-$SHA"
+          git init -q --bare /tmp/source.git && git push -q /tmp/source.git HEAD:refs/heads/essai
+          echo /tmp/source.git >"$S/deploy/SOURCE"
+          (cd "$S" && ./deploy/update.sh essai | tee /tmp/branche.log)
+          grep -q "Branche essai : dernier commit $SHA" /tmp/branche.log
+          grep -q "Fichiers de déploiement : localhost:5000/cursus:deploy-$SHA" /tmp/branche.log
           curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
           # Sans registre ni code source : refus clair.
           if (cd "$S" && REGISTRY_IMAGES=aucun ./deploy/install.sh --non-interactive); then exit 1; fi

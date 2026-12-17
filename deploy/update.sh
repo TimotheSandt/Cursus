@@ -110,12 +110,12 @@ bundle_update() {
           2>/dev/null | sed -n 's/^  "sha": "\([0-9a-f]\{7\}\).*/\1/p' | head -n 1)"
       fi
     fi
-    if [ -z "$sha" ]; then
-      echo "Branche « $version » introuvable sur $source." >&2
-      return 1
+    # Pas une branche : la valeur est prise telle quelle comme version (ex. une étiquette
+    # construite à la main) ; si elle n'existe pas, le téléchargement le dira.
+    if [ -n "$sha" ]; then
+      echo "Branche $version : dernier commit $sha"
+      version="$sha"
     fi
-    echo "Branche $version : dernier commit $sha"
-    version="$sha"
   fi
   # Commit complet : les images portent les 7 premiers caractères.
   if [[ "$version" =~ ^[0-9a-f]{8,40}$ ]]; then version="${version:0:7}"; fi
