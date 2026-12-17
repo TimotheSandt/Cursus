@@ -147,9 +147,11 @@ def _set_lesson_papers(
 async def attach_to_course(session: Session, provider: Provider, course: Course) -> None:
     """Choisit les papiers du cours avant le plan. Sans résultat, le cours se fait sans."""
     subject = course.topic
-    query = await search_query(provider, subject)
-    found = await find(provider, query, course.level_end or course.level)
-    chosen = await pick(provider, subject, course.level_end or course.level, found, COURSE_PAPERS)
+    level = course.level_end or course.level
+    with meter.context(**meter.of(course)):
+        query = await search_query(provider, subject)
+        found = await find(provider, query, level)
+        chosen = await pick(provider, subject, level, found, COURSE_PAPERS)
     course.papers.clear()
     session.flush()
     for i, (f, _) in enumerate(chosen):
@@ -187,12 +189,13 @@ async def suggest_for_lesson(session: Session, provider: Provider, lesson: Lesso
     course = module.course
     level = module.level or course.level
     subject = f"{course.title} — {module.title} — {lesson.title} : {lesson.summary}"
-    query = await search_query(provider, subject)
-    found = await find(provider, query, level)
-    cited = [(lp.paper, lp.reason, True) for lp in lesson.papers if lp.cited]
-    cited_ids = {p.external_id for p, _, _ in cited}
-    found = [f for f in found if f.external_id not in cited_ids]
-    chosen = await pick(provider, subject, level, found, LESSON_PAPERS)
+    with meter.context(**meter.of(course, module.course_level)):
+        query = await search_query(provider, subject)
+        found = await find(provider, query, level)
+        cited = [(lp.paper, lp.reason, True) for lp in lesson.papers if lp.cited]
+        cited_ids = {p.external_id for p, _, _ in cited}
+        found = [f for f in found if f.external_id not in cited_ids]
+        chosen = await pick(provider, subject, level, found, LESSON_PAPERS)
     stored = [(store(session, f), reason, False) for f, reason in chosen]
     _set_lesson_papers(session, lesson, cited + stored)
     session.commit()

@@ -114,7 +114,8 @@ async def answer(
     if result.paper_query and result.paper_query.strip():
         level = (lesson.module.level if lesson else None) or (course.level if course else "")
         try:
-            found = await papers.for_chat(provider, result.paper_query, level or "avance")
+            with meter.context(**(meter.of(course) if course else {})):
+                found = await papers.for_chat(provider, result.paper_query, level or "avance")
         except PaperSearchError as exc:
             logger.warning("Papiers pour le tuteur : %s", exc)
     return result.answer, sources, found
