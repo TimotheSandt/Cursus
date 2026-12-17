@@ -106,6 +106,16 @@
 | PUB-03 | Avant de créer un cours, recherche d'un cours public sur le même sujet, proposé à la place | 8 | ✅ |
 | PUB-04 | Catalogue public : recherche, niveaux, aperçu | 8 | ✅ |
 
+## Papiers scientifiques (jalon 10)
+Demande de Timothe (2026-12-17) : sources scientifiques, lectures proposées, tuteur qui suggère des papiers, cours appuyés sur des papiers surtout à partir du niveau avancé.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| PAP-01 | Recherche de vrais papiers (Semantic Scholar, repli arXiv) : titre, auteurs, année, résumé, lien, PDF libre ; jamais inventés par l'IA | 10 | ⬜ |
+| PAP-02 | « Pour aller plus loin » : 2 à 3 papiers choisis pour une leçon, adaptés au niveau (synthèses pour débuter, recherche primaire ensuite), avec la raison | 10 | ⬜ |
+| PAP-03 | Tuteur : propose des papiers quand l'élève en demande ou quand un papier aide vraiment | 10 | ⬜ |
+| PAP-04 | Cours appuyé sur des papiers (option à la création, cochée par défaut dès « avancé ») : plan et leçons s'appuient sur leurs résumés et les citent | 10 | ⬜ |
+
 ## Plus tard
 
 | ID | Fonctionnalité | Jalon | État |

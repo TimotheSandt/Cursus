@@ -11,6 +11,7 @@
 | 6. Fournisseurs d'IA | `milestone/fournisseurs-ia` | Chaque compte configure ses IA dans l'app : abonnement Claude (admin), clé Claude, Gemini, OpenAI, Mistral, OpenRouter, Ollama via tunnel, service compatible OpenAI | AIP-* |
 | 7. Niveaux et tests | `milestone/niveaux-tests` | Plage de niveaux (débutant → expert), tests de module et examen final, génération complète en arrière-plan avec suivi | LVL-*, TST-*, GEN-* |
 | 8. Partage et publication | `milestone/partage-publication` | Partage par lien ou compte, catalogue public (cours complets seulement, sujets personnels refusés), recherche d'un cours existant avant création | SHR-*, PUB-* |
+| 10. Papiers scientifiques | `milestone/papiers-scientifiques` | Vrais papiers (Semantic Scholar, arXiv) : lectures par leçon, suggestions du tuteur, cours appuyés sur des papiers | PAP-* |
 
 Ensuite, à planifier : aide à la révision et planning (REV-*), paiement (PAY-01), gamification (XP, séries, badges), modes Explorer et S'informer, réinitialisation du mot de passe par e-mail.
 
