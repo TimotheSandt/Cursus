@@ -27,6 +27,20 @@ class ScriptedProvider:
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         await asyncio.sleep(DELAY)
         properties = schema.get("properties", {})
+        if "ready" in properties:  # discussion de cadrage : deux questions puis le résumé
+            asked = prompt.count("\nToi : ")
+            if asked >= 2 or "Termine maintenant" in prompt:
+                return {
+                    "reply": "Voici ce que je retiens.",
+                    "choices": [],
+                    "ready": True,
+                    "brief": "- Objectif : réparer ses montages\n- Privilégier la pratique",
+                    "level": "intermediaire",
+                    "level_end": "avance",
+                }
+            question = ["Pourquoi veux-tu apprendre ce sujet ?", "Que sais-tu déjà ?"][asked]
+            choices = [["Un projet", "Un examen"], ["Rien", "Les bases"]][asked]
+            return {"reply": question, "choices": choices, "ready": False}
         if "allowed" in properties:  # vérification avant publication
             personal = "tante" in prompt.lower()
             reason = "Ce cours porte sur une personne privée." if personal else "Sujet général."

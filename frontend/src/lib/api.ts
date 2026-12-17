@@ -41,6 +41,8 @@ export type CourseSummary = {
   full_generation: boolean;
   /** Cours appuyé sur de vrais papiers scientifiques. */
   use_papers: boolean;
+  /** Résumé de la discussion de cadrage (ce que le cours doit couvrir), ou null. */
+  brief: string | null;
   /** Génération complète en cours. */
   generating: boolean;
   lessons_total: number;
@@ -116,6 +118,19 @@ export type CourseInput = {
   documentIds?: number[];
   generateAll?: boolean;
   usePapers?: boolean;
+  /** Résumé de la discussion de cadrage, transmis au plan et aux leçons. */
+  brief?: string;
+};
+
+/** Discussion de cadrage avant la création (rien n'est enregistré côté serveur). */
+export type FramingMessage = { role: "user" | "assistant"; content: string };
+export type FramingTurn = {
+  reply: string;
+  choices: string[];
+  ready: boolean;
+  brief: string | null;
+  level: Level | null;
+  level_end: Level | null;
 };
 
 /** Papier scientifique réel (Semantic Scholar ou arXiv), jamais inventé par l'IA. */
@@ -284,6 +299,7 @@ export const api = {
     documentIds = [],
     generateAll = false,
     usePapers = false,
+    brief,
   }: CourseInput) =>
     request<Course>("/api/courses", {
       method: "POST",
@@ -294,7 +310,14 @@ export const api = {
         document_ids: documentIds,
         generate_all: generateAll,
         use_papers: usePapers,
+        brief: brief?.trim() || null,
       }),
+    }),
+  /** Un tour de la discussion de cadrage ; `finish` demande le résumé tout de suite. */
+  frameCourse: (topic: string, messages: FramingMessage[], finish = false) =>
+    request<FramingTurn>("/api/courses/framing", {
+      method: "POST",
+      body: JSON.stringify({ topic, messages, finish }),
     }),
   /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
   generateCourse: (id: number) => request<Course>(`/api/courses/${id}/generate`, { method: "POST" }),
