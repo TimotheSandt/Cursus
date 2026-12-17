@@ -205,6 +205,10 @@ jobs:
           CLOUDFLARE_ONLY: non
           REGISTRY_IMAGES: localhost:5000/cursus
           CURSUS_VERSION: ci
+          # Suite de l'étape précédente : nginx du serveur (il occupe déjà les ports 8080/8443).
+          NGINX_MODE: hote
+          BACKEND_PORT: "8100"
+          FRONTEND_PORT: "3100"
         run: |
           docker run -d -p 5000:5000 --name registre registry:2
           C=(docker compose --env-file deploy/.env -f compose.prod.yaml)
