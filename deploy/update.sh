@@ -164,14 +164,21 @@ bundle_update() {
     [ -f "$tmp/$file" ] || continue
     if [ -f "$root/$file" ] && [ -f "$manifest" ] &&
       ! (cd "$root" && awk -v f="$file" '$2 == f' "$manifest" | sha256sum -c --status 2>/dev/null); then
-      mkdir -p "$backup/$(dirname "$file")"
-      cp -p "$root/$file" "$backup/$file"
+      if ! { mkdir -p "$backup/$(dirname "$file")" && cp -p "$root/$file" "$backup/$file"; }; then
+        rm -rf "$tmp"
+        echo "Sauvegarde de $file impossible : mise à jour arrêtée." >&2
+        return 1
+      fi
       saved=1
     fi
-    mkdir -p "$root/$(dirname "$file")"
     # Copie puis renommage : remplacement atomique (bash lit encore ce script pendant ce temps).
-    cp "$tmp/$file" "$root/$file.nouveau"
-    mv -f "$root/$file.nouveau" "$root/$file"
+    # (set -e ne s'applique pas ici : appel suivi de « || return 1 », d'où les tests.)
+    if ! { mkdir -p "$root/$(dirname "$file")" && cp "$tmp/$file" "$root/$file.nouveau" &&
+      mv -f "$root/$file.nouveau" "$root/$file"; }; then
+      rm -rf "$tmp"
+      echo "Impossible de remplacer $file : mise à jour arrêtée avant l'installation." >&2
+      return 1
+    fi
   done
   (cd "$tmp" && find . -type f | sed 's|^\./||' | sort | xargs sha256sum) >"$manifest"
   rm -rf "$tmp"
