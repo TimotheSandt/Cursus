@@ -117,7 +117,7 @@ bundle_update() {
         repo="${repo#https://github.com/}"
         [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] &&
           sha="$(curl -fsS "https://api.github.com/repos/$repo/commits/$version" \
-          2>/dev/null | sed -n 's/^  "sha": "\([0-9a-f]\{7\}\).*/\1/p' | head -n 1)"
+          2>/dev/null | grep -o '"sha": *"[0-9a-f]\{7\}' | head -n 1 | grep -o '[0-9a-f]\{7\}$')"
       fi
     fi
     # Pas une branche : la valeur est prise telle quelle comme version (ex. une étiquette
