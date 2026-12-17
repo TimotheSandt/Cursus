@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Met à jour Cursus sur le serveur sans reposer de questions : récupère le code, puis relance
 # l'installation avec les réponses déjà enregistrées (deploy/.env, backend/.env, htpasswd).
-# Les conteneurs sont reconstruits, les migrations passent au démarrage de l'API et nginx est
-# rechargé.
+# Avec un registre (REGISTRY_IMAGES), les images de la version sont téléchargées ; sinon elles
+# sont construites ici. Les migrations passent au démarrage de l'API et nginx est rechargé.
 #
 # Usage :
-#   ./deploy/update.sh            # branche actuelle
+#   ./deploy/update.sh            # version actuelle (branche : dernier état ; tag : inchangé)
 #   ./deploy/update.sh dev        # passe sur la branche « dev » puis met à jour
+#   ./deploy/update.sh v0.2.0     # passe sur la version publiée v0.2.0 (tag)
 #   ./deploy/update.sh --no-pull  # sans git (code déjà à jour)
 #
 # Pour changer une réponse (domaine, certificats, ports...) : ./deploy/install.sh
@@ -21,7 +22,7 @@ main() {
     case "$arg" in
       --no-pull) pull=0 ;;
       -h | --help)
-        sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+        sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
         return 0
         ;;
       -*)
@@ -44,15 +45,28 @@ main() {
       git status --short --untracked-files=no >&2
       return 1
     fi
-    if [ -n "$branch" ]; then
-      git fetch origin "$branch"
-      git checkout "$branch"
+    git fetch --tags --force origin
+    if [ -n "$branch" ] && git rev-parse -q --verify "refs/tags/$branch" >/dev/null; then
+      # Version publiée : le code (compose, nginx) et les images de ce tag.
+      echo "Passage à la version $branch"
+      git checkout -q "refs/tags/$branch"
+    else
+      if [ -n "$branch" ]; then
+        git fetch origin "$branch"
+        git checkout "$branch"
+      fi
+      branch="$(git rev-parse --abbrev-ref HEAD)"
+      if [ "$branch" = HEAD ]; then
+        echo "Version figée (tag) : rien à récupérer. Pour changer : ./deploy/update.sh <version>"
+      else
+        echo "Mise à jour de la branche $branch"
+        git pull --ff-only origin "$branch"
+      fi
     fi
-    branch="$(git rev-parse --abbrev-ref HEAD)"
-    echo "Mise à jour de la branche $branch"
-    git pull --ff-only origin "$branch"
-    git log -1 --format='Version : %h %s'
+    git log -1 --format='Code : %h %s'
   fi
+  # Version des images : celle du code récupéré (et non celle de la mise à jour précédente).
+  unset CURSUS_VERSION
 
   # Réponses précédentes reprises par défaut ; mot de passe du site et de la base conservés.
   exec "$root/deploy/install.sh" --non-interactive
