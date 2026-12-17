@@ -122,7 +122,7 @@ Demande de Timothe (2026-12-17) : chaque cours va de débutant à expert par dé
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
 | NIV-01 | Cours en parties séparées par niveau (débutant → expert par défaut), chacune complète : modules, tests, examen de niveau ; étapes intermédiaires si le sujet le demande | 11 | ⬜ |
-| NIV-02 | Génération par niveau (« Générer tout ce niveau ») | 11 | ⬜ |
+| NIV-02 | Génération par niveau (« Générer tout ce niveau ») et bouton pour générer le cours entier | 11 | ⬜ |
 | NIV-03 | Résumé express d'un niveau (fiche de rappel + petit test) ; réussi, il valide le niveau | 11 | ⬜ |
 
 ## Cadrage du cours (jalon 12)
