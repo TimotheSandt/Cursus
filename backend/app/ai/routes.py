@@ -133,9 +133,16 @@ def _ai_set(session: Session, settings: Settings, user: User) -> AISet | None:
         return None
     labels = _labels(session, user)
     stored = _user_settings(session, user)
-    built = {
-        role: _build(choice, connections, labels, user.is_admin) for role, choice in chosen.items()
-    }
+    built = {"main": _build(chosen["main"], connections, labels, user.is_admin)}
+    for role, choice in chosen.items():
+        if role == "main":
+            continue
+        # Une IA secondaire inutilisable ne bloque pas l'IA principale (tuteur, publication…) :
+        # le rôle est simplement ignoré.
+        try:
+            built[role] = _build(choice, connections, labels, user.is_admin)
+        except AIError as exc:
+            logger.warning("IA « %s » ignorée (compte %s) : %s", role, user.id, exc)
     limit = LEVELS.index(stored.light_max_level) if stored.light_max_level in LEVELS else 0
     return AISet(
         main=built["main"],
