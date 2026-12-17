@@ -81,6 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           {user && (
             <>
               <NavLink href="/">Mes cours</NavLink>
+              <NavLink href="/catalogue">Catalogue</NavLink>
               <NavLink href="/documents">Documents</NavLink>
               <span className="ml-auto flex items-center gap-4">
                 <NavLink href="/settings">Réglages</NavLink>

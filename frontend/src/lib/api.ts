@@ -1,32 +1,74 @@
 import type { Block } from "./blocks";
 
 export type Health = { status: string; database: boolean };
-export type Level = "debutant" | "intermediaire" | "avance";
+export type Level = "debutant" | "intermediaire" | "avance" | "expert";
 
 export const LEVEL_LABELS: Record<Level, string> = {
   debutant: "Débutant",
   intermediaire: "Intermédiaire",
   avance: "Avancé",
+  expert: "Expert",
 };
+
+/** « Débutant », ou « Débutant → Avancé » pour une plage. */
+export function levelRange(start: Level, end: Level): string {
+  return start === end ? LEVEL_LABELS[start] : `${LEVEL_LABELS[start]} → ${LEVEL_LABELS[end]}`;
+}
+
+export type LessonKind = "lesson" | "test" | "exam";
+export type CourseStatus = "planning" | "ready" | "failed";
+/** owner : auteur ; reader : suit le cours ; visitor : cours public ouvert sans le suivre. */
+export type Role = "owner" | "reader" | "visitor";
+export type Visibility = "private" | "public";
+
+export type Reader = { id: number; email: string | null; via: "account" | "link" | "public" };
+export type Sharing = { link_token: string | null; visibility: Visibility; readers: Reader[] };
 
 export type CourseSummary = {
   id: number;
+  role: Role;
+  visibility: Visibility;
   title: string;
   topic: string;
   level: Level;
+  level_end: Level;
   description: string;
   created_at: string;
+  /** planning : l'IA prépare le plan ; failed : voir error. */
+  status: CourseStatus;
+  error: string | null;
+  full_generation: boolean;
+  /** Génération complète en cours. */
+  generating: boolean;
   lessons_total: number;
+  lessons_generated: number;
   lessons_completed: number;
   next_lesson_id: number | null;
 };
 
 export type LessonSummary = {
   id: number;
+  kind: LessonKind;
   title: string;
   summary: string;
   generated: boolean;
+  generating: boolean;
+  generation_error: string | null;
   completed: boolean;
+  /** Examen final fermé tant que le reste n'est pas fait. */
+  locked: boolean;
+  score_correct: number | null;
+  score_total: number | null;
+  /** Tests et examen : réussi (≥ 70 %), raté, ou null si pas encore fait. */
+  passed: boolean | null;
+};
+
+export type CourseInput = {
+  topic: string;
+  level: Level;
+  levelEnd: Level;
+  documentIds?: number[];
+  generateAll?: boolean;
 };
 
 export type DocumentRef = { id: number; filename: string };
@@ -47,21 +89,34 @@ export type ChatReply = { answer: string; sources: (Source & { ref: number })[] 
 export type Course = CourseSummary & {
   provider: string;
   documents: DocumentRef[];
-  modules: { id: number; title: string; objectives: string[]; lessons: LessonSummary[] }[];
+  modules: {
+    id: number;
+    title: string;
+    level: Level | null;
+    objectives: string[];
+    lessons: LessonSummary[];
+  }[];
 };
 
 export type Lesson = {
   id: number;
+  role: Role;
   course_id: number;
   course_title: string;
   module_title: string;
+  kind: LessonKind;
   title: string;
   summary: string;
+  /** null tant que la leçon n'est pas générée, ou tant que l'examen est fermé. */
   blocks: Block[] | null;
+  generating: boolean;
+  generation_error: string | null;
+  locked: boolean;
   sources: Source[];
   completed: boolean;
   score_correct: number | null;
   score_total: number | null;
+  passed: boolean | null;
   previous_lesson_id: number | null;
   next_lesson_id: number | null;
 };
@@ -151,14 +206,24 @@ async function request<T>(
 
 export const api = {
   listCourses: () => request<CourseSummary[]>("/api/courses"),
-  createCourse: (topic: string, level: Level, documentIds: number[] = []) =>
+  /** Crée le cours ; le plan est écrit en arrière-plan (suivre `status`). */
+  createCourse: ({ topic, level, levelEnd, documentIds = [], generateAll = false }: CourseInput) =>
     request<Course>("/api/courses", {
       method: "POST",
-      body: JSON.stringify({ topic, level, document_ids: documentIds }),
+      body: JSON.stringify({
+        topic,
+        level,
+        level_end: levelEnd,
+        document_ids: documentIds,
+        generate_all: generateAll,
+      }),
     }),
+  /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
+  generateCourse: (id: number) => request<Course>(`/api/courses/${id}/generate`, { method: "POST" }),
   getCourse: (id: number) => request<Course>(`/api/courses/${id}`),
   deleteCourse: (id: number) => request<void>(`/api/courses/${id}`, { method: "DELETE" }),
   getLesson: (id: number) => request<Lesson>(`/api/lessons/${id}`),
+  /** Lance la génération en arrière-plan ; renvoie la leçon (generating: true) ou son contenu. */
   generateLesson: (id: number, force = false) =>
     request<Lesson>(`/api/lessons/${id}/generate${force ? "?force=true" : ""}`, { method: "POST" }),
   recordProgress: (id: number, correct: number, total: number) =>
@@ -195,6 +260,33 @@ export const api = {
     request<ConnectionTest>(`/api/settings/connections/${encodeURIComponent(kind)}/test`, {
       method: "POST",
     }),
+  getSharing: (id: number) => request<Sharing>(`/api/courses/${id}/sharing`),
+  enableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "POST" }),
+  disableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "DELETE" }),
+  shareWithAccount: (id: number, email: string) =>
+    request<Sharing>(`/api/courses/${id}/sharing/accounts`, {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  removeReader: (id: number, readerId: number) =>
+    request<Sharing>(`/api/courses/${id}/sharing/readers/${readerId}`, { method: "DELETE" }),
+  publish: (id: number) => request<Course>(`/api/courses/${id}/publish`, { method: "POST" }),
+  unpublish: (id: number) => request<Course>(`/api/courses/${id}/publish`, { method: "DELETE" }),
+  /** Ouvre un lien de partage : le cours rejoint « Mes cours ». */
+  openShared: (token: string) =>
+    request<Course>(`/api/shared/${encodeURIComponent(token)}`, { method: "POST" }),
+  follow: (id: number) => request<Course>(`/api/courses/${id}/follow`, { method: "POST" }),
+  unfollow: (id: number) => request<void>(`/api/courses/${id}/follow`, { method: "DELETE" }),
+  catalog: (q = "", level: Level | "" = "") => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (level) params.set("level", level);
+    return request<CourseSummary[]>(`/api/catalog?${params}`);
+  },
+  similar: (topic: string) =>
+    request<{ course: CourseSummary; score: number }[]>(
+      `/api/catalog/similar?${new URLSearchParams({ topic })}`,
+    ),
   me: () => request<User>("/api/auth/me"),
   login: (email: string, password: string) =>
     request<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
@@ -231,4 +323,9 @@ export async function fetchHealth({
   } catch {
     return null;
   }
+}
+
+/** Adresse complète d'un lien de partage, sur ce site. */
+export function shareUrl(token: string, origin: string): string {
+  return `${origin}/partage/${encodeURIComponent(token)}`;
 }

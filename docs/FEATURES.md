@@ -83,3 +83,34 @@
 | AIP-04 | Ollama sur l'ordinateur de l'utilisateur via un tunnel https (API native, jeton facultatif) | 6 | ✅ |
 | AIP-05 | Adresses saisies par les utilisateurs limitées au https public (pas d'accès au réseau du serveur) | 6 | ✅ |
 | AIP-06 | Bouton « Tester » : vraie petite requête au fournisseur | 6 | ✅ |
+
+## Niveaux, tests et génération complète (jalon 7)
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| LVL-01 | Plage de niveaux à la création : de (débutant, intermédiaire, avancé, expert) à (idem), ex. « débutant → avancé » | 7 | ✅ |
+| LVL-02 | Niveau expert (contenu, exigences et exercices adaptés) | 7 | ✅ |
+| TST-01 | Test de fin de module (questions notées, score, corrigé expliqué) | 7 | ✅ |
+| TST-02 | Examen final du cours, déblocable une fois les modules faits | 7 | ✅ |
+| GEN-01 | Option « générer le cours en entier » : toutes les leçons et tests en arrière-plan | 7 | ✅ |
+| GEN-02 | Suivi de la génération (avancement, reprise après erreur) sans requête longue (évite la coupure Cloudflare à 100 s) | 7 | ✅ |
+
+## Partage et publication (jalon 8)
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| SHR-01 | Partage par lien (compte requis, lien renouvelable ou désactivable) | 8 | ✅ |
+| SHR-02 | Partage avec des comptes précis | 8 | ✅ |
+| SHR-03 | Progression propre à chaque lecteur d'un cours partagé ou public | 8 | ✅ |
+| PUB-01 | Publier un cours dans le catalogue public, seulement s'il est généré en entier | 8 | ✅ |
+| PUB-02 | Refus de publication pour un sujet trop spécifique, sur une personne ou avec des infos personnelles (vérification par l'IA + règles simples) ; le partage par lien reste possible | 8 | ✅ |
+| PUB-03 | Avant de créer un cours, recherche d'un cours public sur le même sujet, proposé à la place | 8 | ✅ |
+| PUB-04 | Catalogue public : recherche, niveaux, aperçu | 8 | ✅ |
+
+## Plus tard
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| REV-01 | Aide à la révision (répétition espacée sur les exercices ratés) | plus tard | ⬜ |
+| REV-02 | Planning d'apprentissage / de révision | plus tard | ⬜ |
+| PAY-01 | Options de paiement | plus tard | ⬜ |

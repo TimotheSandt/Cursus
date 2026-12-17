@@ -5,6 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Lesson } from "@/lib/api";
 import { isExercise } from "@/lib/blocks";
 import { BlockView } from "./blocks/BlockView";
+
+/** Part de bonnes réponses pour réussir un test ou l'examen (comme l'API). */
+const PASS_RATIO = 0.7;
 import { buttonClass } from "./blocks/Feedback";
 
 /**
@@ -67,15 +70,35 @@ export function LessonPlayer({ lesson, onCompleted }: { lesson: Lesson; onComple
         )}
         {finished && !saved && (
           <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-900 dark:bg-indigo-950">
-            <p className="font-semibold">Leçon terminée 🎉</p>
-            {total > 0 && (
-              <p className="text-sm">
-                {correct} / {total} exercice{total > 1 ? "s" : ""} réussi{correct > 1 ? "s" : ""} du premier
-                coup.
-              </p>
+            {lesson.kind === "lesson" ? (
+              <>
+                <p className="font-semibold">Leçon terminée 🎉</p>
+                {total > 0 && (
+                  <p className="text-sm">
+                    {correct} / {total} exercice{total > 1 ? "s" : ""} réussi{correct > 1 ? "s" : ""} du
+                    premier coup.
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="font-semibold">
+                  {lesson.kind === "exam" ? "Examen terminé" : "Test terminé"} : {correct} / {total} (
+                  {total ? Math.round((correct / total) * 100) : 0} %)
+                </p>
+                <p className="text-sm">
+                  {total && correct / total >= PASS_RATIO
+                    ? "Réussi ✅"
+                    : "Pas encore : 70 % de bonnes réponses sont demandés. Revois les leçons du module, puis retente."}
+                </p>
+              </>
             )}
             <button type="button" className={`${buttonClass} mt-3`} disabled={saving} onClick={finish}>
-              {saving ? "Enregistrement…" : "Valider la leçon"}
+              {saving
+                ? "Enregistrement…"
+                : lesson.kind === "lesson"
+                  ? "Valider la leçon"
+                  : "Enregistrer mon score"}
             </button>
             {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
           </div>
@@ -84,7 +107,7 @@ export function LessonPlayer({ lesson, onCompleted }: { lesson: Lesson; onComple
           <div className="flex flex-wrap gap-3">
             {saved.next_lesson_id ? (
               <Link href={`/lessons/${saved.next_lesson_id}`} className={buttonClass}>
-                Leçon suivante →
+                Suivant →
               </Link>
             ) : (
               <p className="font-semibold">Tu as fini le cours ! 🏆</p>

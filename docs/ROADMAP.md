@@ -9,7 +9,10 @@
 | 4. Déploiement | `milestone/deploiement` | nginx + Cloudflare, script d'installation interactif | DEP-* |
 | 5. Comptes | `milestone/comptes` | Inscription ouverte, données par compte, clés d'IA de chacun chiffrées, intégration au nginx du serveur | ACC-*, DEP-05 |
 | 6. Fournisseurs d'IA | `milestone/fournisseurs-ia` | Chaque compte configure ses IA dans l'app : abonnement Claude (admin), clé Claude, Gemini, OpenAI, Mistral, OpenRouter, Ollama via tunnel, service compatible OpenAI | AIP-* |
+| 7. Niveaux et tests | `milestone/niveaux-tests` | Plage de niveaux (débutant → expert), tests de module et examen final, génération complète en arrière-plan avec suivi | LVL-*, TST-*, GEN-* |
+| 8. Partage et publication | `milestone/partage-publication` | Partage par lien ou compte, catalogue public (cours complets seulement, sujets personnels refusés), recherche d'un cours existant avant création | SHR-*, PUB-* |
+| 9. Images publiées | `milestone/images-registre` | La CI publie les images sur le registre ; le serveur télécharge la version voulue (`update.sh v0.2.0`) | DEP-07 |
 
-Ensuite, à planifier : gamification (XP, séries, badges), modes Explorer et S'informer, réinitialisation du mot de passe par e-mail.
+Ensuite, à planifier : aide à la révision et planning (REV-*), paiement (PAY-01), gamification (XP, séries, badges), modes Explorer et S'informer, réinitialisation du mot de passe par e-mail.
 
 À la fin de chaque jalon : notes de version, PR `dev` → `main` préparée ; Timothe fusionne (merge commit) et pose le tag.

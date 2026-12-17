@@ -28,11 +28,16 @@ logger = logging.getLogger("cursus.ai")
 AI_FAILURE_STATUS = 424
 
 
+def log_ai_failure(exc: AIError, provider: Provider, user_id: int, action: str) -> None:
+    """Journalise l'échec d'un appel à l'IA (aussi pour les générations en arrière-plan)."""
+    logger.warning(
+        "Échec IA (%s, compte %s, fournisseur %s) : %s", action, user_id, provider.name, exc
+    )
+
+
 def ai_failure(exc: AIError, provider: Provider, user: User, action: str) -> HTTPException:
     """Journalise l'échec d'un appel à l'IA et le renvoie à l'utilisateur avec sa cause."""
-    logger.warning(
-        "Échec IA (%s, compte %s, fournisseur %s) : %s", action, user.id, provider.name, exc
-    )
+    log_ai_failure(exc, provider, user.id, action)
     return HTTPException(status_code=AI_FAILURE_STATUS, detail=str(exc))
 
 

@@ -4,7 +4,18 @@ LEVELS = {
     "debutant": "débutant complet, aucun prérequis",
     "intermediaire": "intermédiaire, connaît les bases",
     "avance": "avancé, veut approfondir",
+    "expert": (
+        "expert, maîtrise déjà le domaine : vise les subtilités, la rigueur, les cas limites, "
+        "l'état de l'art et des exercices exigeants"
+    ),
 }
+
+
+def level_range(start: str, end: str) -> str:
+    if start == end:
+        return LEVELS[start]
+    return f"de {LEVELS[start]} jusqu'à {LEVELS[end]}"
+
 
 PLAN_SYSTEM = """Tu es un concepteur pédagogique expert, dans l'esprit de Brilliant.org.
 Tu conçois des parcours d'apprentissage progressifs, concrets et ludiques, en français.
@@ -53,7 +64,7 @@ DOCUMENTS_RULES = (
 )
 
 
-def plan_prompt(topic: str, level: str, extracts: str = "") -> str:
+def plan_prompt(topic: str, level: str, level_end: str, extracts: str = "") -> str:
     documents = (
         f"\n\n{DOCUMENTS_RULES}\nLe parcours doit couvrir le contenu de ces documents.\n\n"
         f"Extraits :\n{extracts}"
@@ -61,10 +72,14 @@ def plan_prompt(topic: str, level: str, extracts: str = "") -> str:
         else ""
     )
     return (
-        f"Sujet : {topic}\nNiveau de l'élève : {LEVELS[level]}{documents}\n\n"
-        "Propose un parcours de 3 à 6 modules, chacun avec 2 à 5 leçons, du plus simple au "
-        "plus avancé. Pour chaque module, 2 à 4 objectifs concrets (« savoir… », « être capable "
-        "de… »). Pour chaque leçon, un titre accrocheur et un résumé d'une phrase."
+        f"Sujet : {topic}\nNiveaux du parcours : {level_range(level, level_end)}{documents}\n\n"
+        "Propose un parcours de 3 à 8 modules (plus la plage de niveaux est large, plus il y a "
+        "de modules), chacun avec 2 à 5 leçons, du plus simple au plus avancé. Chaque module a "
+        f"un niveau (`level`) entre « {level} » et « {level_end} », dans l'ordre croissant : "
+        "le premier module est au niveau de départ, le dernier au niveau d'arrivée. Pour "
+        "chaque module, 2 à 4 objectifs concrets (« savoir… », « être capable de… »). Pour "
+        "chaque leçon, un titre accrocheur et un résumé d'une phrase. Ne prévois pas de test "
+        "ni d'examen : ils sont ajoutés automatiquement."
     )
 
 
@@ -87,3 +102,77 @@ def lesson_prompt(
         f"Leçons déjà vues :\n{previous}\n\n"
         f"Écris la leçon « {lesson_title} » : {lesson_summary}"
     )
+
+
+TEST_SYSTEM = """Tu es un professeur qui écrit des tests d'évaluation en français : ils vérifient
+que l'élève a vraiment compris, pas qu'il a retenu des formulations.
+
+Règles :
+- Commence par un bloc `text` court qui dit ce qui est évalué.
+- Ensuite, uniquement des questions notées : `quiz` (distracteurs plausibles, issus des erreurs
+  fréquentes), `numeric` (calcul, tolérance adaptée), `fill_blank` (un seul ___), `ordering`.
+- Varie les types et la difficulté, du plus simple au plus difficile ; au moins une question
+  demande d'appliquer l'idée à une situation nouvelle.
+- Chaque question a une explication qui corrige l'erreur fréquente.
+- Pas de graphique, de 3D, de simulation ni de mini-jeu : c'est un test.
+- Sois exact. Si un fait est incertain, ne pose pas la question."""
+
+
+def test_prompt(
+    course_title: str,
+    level: str,
+    module_title: str,
+    objectives: list[str],
+    lesson_titles: list[str],
+    extracts: str = "",
+) -> str:
+    goals = "\n".join(f"- {o}" for o in objectives)
+    lessons = "\n".join(f"- {t}" for t in lesson_titles)
+    documents = f"{DOCUMENTS_RULES}\n\nExtraits :\n{extracts}\n\n" if extracts else ""
+    return (
+        f"{documents}Cours : {course_title}\nNiveau : {LEVELS[level]}\n"
+        f"Module : {module_title}\nObjectifs du module :\n{goals}\n\n"
+        f"Leçons du module :\n{lessons}\n\n"
+        "Écris le test de fin de module : 6 à 10 questions notées qui couvrent tous les "
+        "objectifs."
+    )
+
+
+def exam_prompt(
+    course_title: str,
+    level: str,
+    level_end: str,
+    modules: list[tuple[str, list[str]]],
+    extracts: str = "",
+) -> str:
+    parts = "\n".join(f"- {title} : " + "; ".join(objectives) for title, objectives in modules)
+    documents = f"{DOCUMENTS_RULES}\n\nExtraits :\n{extracts}\n\n" if extracts else ""
+    return (
+        f"{documents}Cours : {course_title}\nNiveaux : {level_range(level, level_end)}\n\n"
+        f"Modules et objectifs :\n{parts}\n\n"
+        "Écris l'examen final du cours : 12 à 20 questions notées qui couvrent tous les "
+        "modules, dont plusieurs mobilisent des idées de modules différents."
+    )
+
+
+PUBLISH_SYSTEM = """Tu vérifies si un cours peut entrer dans un catalogue public, ouvert à tous.
+
+Refuse (allowed = false) si le cours :
+- porte sur une personne précise qui n'est pas une personnalité publique (un proche, un
+  collègue, l'auteur lui-même), ou rassemble des informations sur la vie privée de quelqu'un,
+  même célèbre ;
+- contient des informations personnelles : nom complet d'un particulier, adresse, numéro,
+  identifiant, données de santé, notes ou dossier de quelqu'un ;
+- est trop spécifique pour servir à d'autres : le projet, l'entreprise, la famille, la classe
+  ou les cours particuliers de l'auteur (« mon cours de M. Untel », « le code de mon appli ») ;
+- présente comme vrais des contenus dangereux ou haineux.
+
+Accepte (allowed = true) un sujet général qu'un autre élève pourrait vouloir apprendre, même
+pointu (« les bases de Blender », « la théorie des groupes », « l'histoire de Rome »). Une
+personnalité publique étudiée pour son œuvre ou son rôle historique est acceptée.
+
+`reason` : une phrase en français, adressée à l'auteur, qui explique la décision."""
+
+
+def publish_prompt(outline: str) -> str:
+    return f"Plan du cours à vérifier :\n{outline}"

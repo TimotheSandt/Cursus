@@ -146,7 +146,8 @@ def test_accounts_do_not_see_each_other(
 
     assert isinstance(fake_provider, FakeProvider)
     fake_provider.responses.append(PLAN)
-    course = client.post("/api/courses", json={"topic": "électricité"}).json()
+    created = client.post("/api/courses", json={"topic": "électricité"}).json()
+    course = client.get(f"/api/courses/{created['id']}").json()
     other = new_client("intrus@example.com")
     url = path.format(id=course["id"], lesson=course["modules"][0]["lessons"][0]["id"])
     assert client.get(url).status_code == 200

@@ -14,6 +14,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -94,11 +95,24 @@ class Course(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
     )
     topic: Mapped[str] = mapped_column(String(300))
+    # Plage de niveaux : de `level` à `level_end` (None pour les anciens cours : même niveau).
     level: Mapped[str] = mapped_column(String(20))
+    level_end: Mapped[str | None] = mapped_column(String(20), nullable=True)
     title: Mapped[str] = mapped_column(String(300))
     description: Mapped[str] = mapped_column(Text)
     provider: Mapped[str] = mapped_column(String(30))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # « planning » : plan en cours de génération (en arrière-plan) ; « ready » ; « failed ».
+    status: Mapped[str] = mapped_column(String(20), default="ready", server_default="ready")
+    # Dernière erreur de génération (plan ou génération complète), vidée à la relance.
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Génération complète demandée : toutes les leçons et tous les tests.
+    full_generation: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # « private » ou « public » (catalogue). Public : seulement un cours complet, vérifié.
+    visibility: Mapped[str] = mapped_column(String(10), default="private", server_default="private")
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Lien de partage (jeton aléatoire), None si désactivé.
+    share_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
 
     documents: Mapped[list["Document"]] = relationship(secondary=course_documents)
     modules: Mapped[list["Module"]] = relationship(
@@ -116,6 +130,8 @@ class Module(Base):
     position: Mapped[int] = mapped_column(Integer)
     title: Mapped[str] = mapped_column(String(300))
     objectives: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Niveau visé par le module, dans la plage du cours (None pour les anciens cours).
+    level: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     course: Mapped[Course] = relationship(back_populates="modules")
     lessons: Mapped[list["Lesson"]] = relationship(
@@ -131,8 +147,12 @@ class Lesson(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
     position: Mapped[int] = mapped_column(Integer)
+    # « lesson », « test » (fin de module) ou « exam » (examen final du cours).
+    kind: Mapped[str] = mapped_column(String(10), default="lesson", server_default="lesson")
     title: Mapped[str] = mapped_column(String(300))
     summary: Mapped[str] = mapped_column(Text)
+    # Dernière erreur de génération de cette leçon, vidée à la relance.
+    generation_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Liste de blocs (voir app/courses/blocks.py), None tant que la leçon n'est pas générée.
     blocks: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -141,12 +161,39 @@ class Lesson(Base):
     # [{document_id, filename, page, excerpt}].
     sources: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
 
-    # Progression (le cours appartient à un seul compte).
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    score_correct: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    score_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
-
     module: Mapped[Module] = relationship(back_populates="lessons")
+
+
+class CourseReader(Base):
+    """Compte qui suit le cours d'un autre : partagé avec lui, par lien, ou public."""
+
+    __tablename__ = "course_readers"
+
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    # « account » (ajouté par l'auteur), « link » (lien de partage) ou « public » (catalogue).
+    via: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class LessonProgress(Base):
+    """Progression d'un compte sur une leçon (chaque lecteur a la sienne)."""
+
+    __tablename__ = "lesson_progress"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    lesson_id: Mapped[int] = mapped_column(
+        ForeignKey("lessons.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    score_correct: Mapped[int] = mapped_column(Integer)
+    score_total: Mapped[int] = mapped_column(Integer)
 
 
 class Document(Base):
