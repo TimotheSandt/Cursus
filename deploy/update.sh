@@ -109,7 +109,7 @@ bundle_update() {
     source="$(cat "$root/deploy/SOURCE" 2>/dev/null || echo https://github.com/TimotheSandt/Cursus)"
     if [[ "$version" =~ ^[A-Za-z0-9._/-]+$ ]]; then
       if command -v git >/dev/null; then
-        sha="$(git ls-remote "$source" "refs/heads/$version" 2>/dev/null | cut -c1-7)"
+        sha="$(GIT_TERMINAL_PROMPT=0 git ls-remote "$source" "refs/heads/$version" 2>/dev/null | cut -c1-7)"
       else
         sha="$(curl -fsS "https://api.github.com/repos/${source#https://github.com/}/commits/$version" \
           2>/dev/null | sed -n 's/^  "sha": "\([0-9a-f]\{7\}\).*/\1/p' | head -n 1)"
