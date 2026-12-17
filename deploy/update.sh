@@ -9,7 +9,10 @@
 #   ./deploy/update.sh dev        # passe sur la branche « dev » puis met à jour
 #   ./deploy/update.sh v0.2.0     # passe sur la version publiée v0.2.0 (tag)
 #   ./deploy/update.sh 1a2b3c4    # passe sur un commit précis (pour tester)
-#   ./deploy/update.sh --no-pull  # sans git (code déjà à jour)
+#   ./deploy/update.sh --no-pull  # sans téléchargement (fichiers déjà à jour)
+#
+# Sans dépôt git (fichiers de déploiement seuls, voir docs/DEPLOIEMENT.md) : les fichiers de
+# déploiement de la version sont tirés de l'image <REGISTRY_IMAGES>/deploy:<version>.
 #
 # Pour changer une réponse (domaine, certificats, ports...) : ./deploy/install.sh
 set -euo pipefail
@@ -23,7 +26,7 @@ main() {
     case "$arg" in
       --no-pull) pull=0 ;;
       -h | --help)
-        sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+        sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
         return 0
         ;;
       -*)
@@ -39,7 +42,9 @@ main() {
     return 1
   fi
 
-  if [ "$pull" -eq 1 ]; then
+  if [ "$pull" -eq 1 ] && [ ! -d "$root/.git" ]; then
+    bundle_update "$root" "$branch" || return 1
+  elif [ "$pull" -eq 1 ]; then
     cd "$root"
     if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
       echo "Fichiers du dépôt modifiés à la main (git status) : mise à jour annulée." >&2
@@ -76,6 +81,37 @@ main() {
 
   # Réponses précédentes reprises par défaut ; mot de passe du site et de la base conservés.
   exec "$root/deploy/install.sh" --non-interactive
+}
+
+# Fichiers de déploiement seuls : ceux de la version demandée (par défaut la version actuelle)
+# sont extraits de l'image « deploy » du registre et remplacent les anciens. Les réponses
+# (deploy/.env, backend/.env, certificats, htpasswd) ne sont pas dans l'image : elles restent.
+bundle_update() {
+  local root="$1" version="$2" images tmp id
+  images="$(sed -n 's/^REGISTRY_IMAGES=//p' "$root/deploy/.env" | tail -n 1)"
+  if [ -z "$images" ]; then
+    echo "Pas de dépôt git ni de registre d'images (REGISTRY_IMAGES) : rien pour mettre à jour." >&2
+    return 1
+  fi
+  if [ -z "$version" ]; then
+    version="$(tr -d '[:space:]' <"$root/deploy/VERSION" 2>/dev/null || true)"
+  fi
+  if ! [[ "$version" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+    echo "Version invalide ou inconnue : « $version ». Usage : ./deploy/update.sh v0.2.0" >&2
+    return 1
+  fi
+  echo "Fichiers de déploiement : $images/deploy:$version"
+  docker pull -q "$images/deploy:$version" >/dev/null || {
+    echo "Version $version introuvable sur le registre (docker login fait ?)." >&2
+    return 1
+  }
+  tmp="$(mktemp -d)"
+  id="$(docker create "$images/deploy:$version" true)"
+  docker cp "$id:/bundle/." "$tmp" >/dev/null && docker rm -f "$id" >/dev/null
+  # Version d'images réelle (commit ou tag) notée par la CI dans le paquet.
+  echo "Code : $(cat "$tmp/deploy/VERSION")"
+  cp -R "$tmp/." "$root/"
+  rm -rf "$tmp"
 }
 
 main "$@"

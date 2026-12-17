@@ -116,8 +116,8 @@ Docker ; le serveur les télécharge alors pour la version voulue.
    - secrets `REGISTRY_USERNAME` et `REGISTRY_TOKEN` : l'identifiant et le mot de passe (ou
      jeton) qui peuvent publier sur ce registre.
 2. À chaque push sur `main` ou `dev` (et `milestone/…`, `fix/…`), et seulement si tous les
-   tests passent, la CI publie `<REGISTRY_IMAGES>/backend` et `<REGISTRY_IMAGES>/frontend`
-   étiquetées avec le commit (7 premiers caractères, ex. `1a2b3c4`) et le nom de la branche
+   tests passent, la CI publie `<REGISTRY_IMAGES>/backend`, `<REGISTRY_IMAGES>/frontend` et
+   `<REGISTRY_IMAGES>/deploy` (les fichiers de déploiement seuls, voir plus bas) étiquetées avec le commit (7 premiers caractères, ex. `1a2b3c4`) et le nom de la branche
    (`latest` aussi pour `main`). Un tag de version poussé (`v0.2.0`) publie les images
    étiquetées `v0.2.0`, seulement si ce commit est sur `main`. Sans la variable, cette étape
    est sautée.
@@ -135,6 +135,48 @@ rien n'est modifié, ni fichiers ni conteneurs.
 
 L'image du frontend ne dépend pas du domaine : elle appelle l'API sur la même adresse que la
 page, et nginx envoie `/api/` vers le backend.
+
+### Serveur sans le dépôt (fichiers de déploiement seuls)
+
+Avec un registre, le serveur n'a pas besoin du code : l'image `<REGISTRY_IMAGES>/deploy`
+contient seulement `compose.prod.yaml`, `compose.host-nginx.yaml`, `compose.build.yaml`,
+`deploy/install.sh`, `deploy/update.sh`, le modèle nginx et `deploy/VERSION` (la version des
+images à utiliser). Installation de zéro :
+
+```bash
+sudo mkdir -p /opt/cursus && sudo chown "$USER" /opt/cursus && cd /opt/cursus
+docker login registre.mondomaine.fr            # hôte de REGISTRY_IMAGES
+docker run --rm registre.mondomaine.fr/cursus/deploy:v0.2.0 tar -C /bundle -c . | tar -x
+./deploy/install.sh                            # répondre au registre : registre.mondomaine.fr/cursus
+```
+
+Mise à jour : `./deploy/update.sh v0.3.0` (ou un commit, ex. `1a2b3c4`, ou `dev` pour le
+dernier commit publié de `dev`) remplace les fichiers de déploiement par ceux de cette version,
+puis relance l'installation avec les réponses gardées. Sans argument, il réapplique la version
+actuelle. Les réponses (`deploy/.env`, `backend/.env`, configuration nginx générée) ne sont
+pas dans l'image et restent en place.
+
+## Données et sauvegarde
+
+La base PostgreSQL est dans le volume Docker `cursus_db-data` : elle reste après un
+`docker compose down`, un redémarrage du serveur ou une mise à jour. Elle n'est effacée que
+par `docker compose down -v` ou `docker volume rm cursus_db-data`. Les documents importés sont
+stockés dans la base. Les clés d'IA des comptes y sont chiffrées avec `SECRET_KEY` de
+`backend/.env` : garder ce fichier avec la sauvegarde.
+
+```bash
+DC="docker compose --env-file deploy/.env -f compose.prod.yaml"
+$DC exec -T db pg_dump -U cursus -Fc cursus > cursus.dump          # sauvegarde
+# Restauration dans une installation neuve (après ./deploy/install.sh) :
+$DC exec -T db pg_restore -U cursus -d cursus --clean --if-exists < cursus.dump
+$DC restart backend
+```
+
+**Réinstaller ailleurs en gardant les données** : copier l'ancien `deploy/.env` (mot de passe
+de la base) et l'ancien `backend/.env` (`SECRET_KEY`) dans le nouveau dossier *avant*
+`./deploy/install.sh`. Le volume porte le nom du projet (`cursus`), pas celui du dossier : la
+nouvelle installation retrouve donc la base. Sans l'ancien `deploy/.env`, un nouveau mot de
+passe serait généré et l'API ne pourrait plus se connecter à la base existante.
 
 ## Commandes utiles
 

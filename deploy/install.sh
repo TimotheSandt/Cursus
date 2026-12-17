@@ -174,10 +174,15 @@ fi
 # --- Images ---------------------------------------------------------------------------------
 # Version des images : celle du code présent ici, comme la CI les nomme : le tag de version
 # s'il y en a un sur ce commit, sinon le commit (7 premiers caractères).
+# Sans dépôt git (fichiers de déploiement seuls) : la version notée dans deploy/VERSION.
 code_version() {
-  local ref
-  ref="$(git -C "$ROOT" describe --tags --exact-match --match 'v*' 2>/dev/null ||
-    git -C "$ROOT" rev-parse HEAD 2>/dev/null | cut -c1-7 || true)"
+  local ref=""
+  if [ -d "$ROOT/.git" ]; then
+    ref="$(git -C "$ROOT" describe --tags --exact-match --match 'v*' 2>/dev/null ||
+      git -C "$ROOT" rev-parse HEAD 2>/dev/null | cut -c1-7 || true)"
+  elif [ -f "$ROOT/deploy/VERSION" ]; then
+    ref="$(tr -d '[:space:]' <"$ROOT/deploy/VERSION")"
+  fi
   printf '%s' "${ref:-local}"
 }
 
@@ -203,6 +208,9 @@ if [ -n "$REGISTRY_IMAGES" ]; then
     ask REGISTRY_TOKEN "Mot de passe ou jeton du registre" "" secret
     [ -n "$REGISTRY_TOKEN" ] || fail "Jeton du registre manquant."
   fi
+fi
+if [ -z "$REGISTRY_IMAGES" ] && [ ! -d "$ROOT/backend/app" ]; then
+  fail "Pas de code source ici (fichiers de déploiement seuls) : un registre d'images est nécessaire."
 fi
 CURSUS_VERSION="${CURSUS_VERSION:-$(code_version)}"
 [[ "$CURSUS_VERSION" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] ||
@@ -310,6 +318,7 @@ SECRET_KEY="$(get_kv "$BACKEND_ENV" SECRET_KEY)"
 SECRET_KEY="${SECRET_KEY:-$(openssl rand 32 | openssl base64 -A | tr '+/' '-_')}"
 if [ "$ALLOW_REGISTRATION" = oui ]; then REGISTRATION=true; else REGISTRATION=false; fi
 
+mkdir -p "$(dirname "$BACKEND_ENV")" # absent sans le dépôt (fichiers de déploiement seuls)
 MANAGED='^(SECRET_KEY|ADMIN_EMAIL|ALLOW_REGISTRATION|DATABASE_URL|CORS_ORIGINS|COOKIE_SECURE'
 # Anciennes variables d'IA du serveur, retirées du fichier.
 MANAGED+='|DEFAULT_AI_PROVIDER|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_MODEL|GEMINI_API_KEY|GEMINI_MODEL)='
@@ -412,6 +421,8 @@ if [ "$NGINX_MODE" = hote ]; then
 else
   COMPOSE=("${COMPOSE_BASE[@]}" --profile nginx)
 fi
+# Sans registre : construction ici, depuis le code du dépôt.
+if [ -z "$REGISTRY_IMAGES" ]; then COMPOSE+=(-f "$ROOT/compose.build.yaml"); fi
 
 if [ "$START" -eq 0 ]; then
   echo
