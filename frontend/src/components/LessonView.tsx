@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useState } from "react";
-import { api } from "@/lib/api";
+import { api, type Lesson } from "@/lib/api";
+import { displayedLesson } from "@/lib/profile";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
 import { LessonPlayer } from "./LessonPlayer";
 import { SourcesList } from "./SourcesList";
+import { SuggestPanel } from "./SuggestPanel";
 import { TutorPanel } from "./TutorPanel";
 
 const KIND_LABELS = { lesson: null, test: "📝 Test de module", exam: "🎓 Examen final" } as const;
@@ -28,7 +30,9 @@ export function LessonView() {
     return api.generateLesson(lesson.id);
   }, [id]);
   const { data: lesson, error: loadError, reload, setData } = useResource(fetcher);
-  usePolling(Boolean(lesson?.generating), reload);
+  usePolling(Boolean(lesson?.generating || lesson?.adaptation?.status === "running"), reload);
+  // Version affichée quand une adaptation est prête : la sienne (par défaut) ou l'originale.
+  const [showAdapted, setShowAdapted] = useState(true);
   const error = loadError ?? actionError;
 
   const start = async (force: boolean) => {
@@ -117,7 +121,26 @@ export function LessonView() {
 
       {lesson.blocks && !lesson.generating && (
         <>
-          <LessonPlayer key={`${lesson.id}-${attempt}`} lesson={lesson} onCompleted={setData} />
+          {lesson.kind === "lesson" && (
+            <AdaptPanel
+              lesson={lesson}
+              showAdapted={showAdapted}
+              onToggle={() => {
+                setShowAdapted((v) => !v);
+                setAttempt((a) => a + 1);
+              }}
+              onChange={(next) => {
+                setData(next);
+                setShowAdapted(true);
+                setAttempt((a) => a + 1);
+              }}
+            />
+          )}
+          <LessonPlayer
+            key={`${lesson.id}-${attempt}-${showAdapted && lesson.adaptation?.status === "ready"}`}
+            lesson={displayedLesson(lesson, showAdapted)}
+            onCompleted={setData}
+          />
           {lesson.sources.length > 0 && (
             <details className="text-sm">
               <summary className="cursor-pointer text-zinc-500">
@@ -150,9 +173,107 @@ export function LessonView() {
               </Link>
             )}
           </footer>
+          <SuggestPanel key={lesson.id} lessonId={lesson.id} compact />
           {lesson.kind === "lesson" && <TutorPanel lessonId={lesson.id} />}
         </>
       )}
     </>
+  );
+}
+
+/** « Adapter pour moi » : l'IA réécrit la leçon selon le profil et la demande de l'élève. */
+function AdaptPanel({
+  lesson,
+  showAdapted,
+  onToggle,
+  onChange,
+}: {
+  lesson: Lesson;
+  showAdapted: boolean;
+  onToggle: () => void;
+  onChange: (lesson: Lesson) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [wish, setWish] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const adaptation = lesson.adaptation;
+
+  const run = async (action: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await action();
+      onChange(await api.getLesson(lesson.id));
+      setOpen(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <div className="grid gap-2 rounded-xl bg-indigo-50 p-3 text-sm dark:bg-indigo-950/40">
+      <div className="flex flex-wrap items-center gap-3">
+        {adaptation?.status === "running" ? (
+          <span role="status">✨ L&apos;IA adapte cette leçon pour toi…</span>
+        ) : adaptation?.status === "ready" ? (
+          <>
+            <span>{showAdapted ? "🎯 Version adaptée pour toi" : "📄 Version d'origine"}</span>
+            <button type="button" className="text-indigo-600 hover:underline" onClick={onToggle}>
+              {showAdapted ? "Voir l'original" : "Voir ma version"}
+            </button>
+          </>
+        ) : (
+          <span>🎯 Cette leçon ne te convient pas tout à fait ?</span>
+        )}
+        {adaptation?.status !== "running" && (
+          <span className="ml-auto flex gap-3">
+            <button
+              type="button"
+              className="font-medium text-indigo-600 hover:underline"
+              onClick={() => setOpen((o) => !o)}
+            >
+              {adaptation ? "Réadapter" : "Adapter pour moi"}
+            </button>
+            {adaptation && (
+              <button
+                type="button"
+                className="text-zinc-500 hover:underline"
+                onClick={() => run(() => api.removeAdaptation(lesson.id))}
+              >
+                Revenir à l&apos;original
+              </button>
+            )}
+          </span>
+        )}
+      </div>
+      {adaptation?.status === "failed" && (
+        <p className="text-red-600">L&apos;adaptation a échoué : {adaptation.error}</p>
+      )}
+      {open && (
+        <form
+          className="grid gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(() => api.adaptLesson(lesson.id, wish.trim()));
+          }}
+        >
+          <label className="grid gap-1">
+            <span className="text-zinc-600 dark:text-zinc-400">
+              L&apos;IA tient compte de ton profil (préférences, ce que tu sais). Une demande en plus ?
+            </span>
+            <input
+              value={wish}
+              onChange={(e) => setWish(e.target.value)}
+              maxLength={1000}
+              placeholder="Ex. : plus simple, avec des exemples de cuisine"
+              className="rounded-lg border-2 border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+            />
+          </label>
+          <button type="submit" className={`${buttonClass} w-fit`}>
+            Adapter la leçon
+          </button>
+        </form>
+      )}
+      {error && <p className="text-red-600">{error}</p>}
+    </div>
   );
 }
