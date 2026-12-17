@@ -49,9 +49,9 @@ class ScriptedProvider:
             if "test de fin de module" in prompt:
                 return TEST
             if "version adaptée" in prompt:  # leçon adaptée : texte d'accueil changé
-                adapted = copy.deepcopy(LESSON)
-                adapted["blocks"][0]["markdown"] = "Version adaptée : imagine un tuyau d'eau…"
-                return adapted
+                blocks: list[dict[str, Any]] = copy.deepcopy(LESSON["blocks"])  # type: ignore[arg-type]
+                blocks[0]["markdown"] = "Version adaptée : imagine un tuyau d'eau…"
+                return {"blocks": blocks}
             return LESSON
         cited = [1] if "[S1]" in prompt else []
         return {
