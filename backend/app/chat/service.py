@@ -35,10 +35,10 @@ class ChatAnswer(BaseModel):
         return self
 
 
-def _lesson_text(lesson: Lesson) -> str:
-    """Version texte de la leçon, pour que le tuteur sache ce que l'élève a sous les yeux."""
+def blocks_text(blocks: list[dict[str, Any]] | None) -> str:
+    """Version texte d'une leçon, pour que l'IA sache ce que l'élève a sous les yeux."""
     lines: list[str] = []
-    for block in lesson.blocks or []:
+    for block in blocks or []:
         kind = block.get("type")
         if kind == "text":
             lines.append(block["markdown"])
@@ -67,7 +67,7 @@ async def answer(
     if course:
         context.append(f"Cours : {course.title} — {course.description}")
     if lesson:
-        context.append(f"Leçon en cours : {lesson.title}\n{_lesson_text(lesson)}")
+        context.append(f"Leçon en cours : {lesson.title}\n{blocks_text(lesson.blocks)}")
 
     passages = []
     if course and course.documents:

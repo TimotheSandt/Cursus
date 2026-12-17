@@ -12,10 +12,24 @@ from app.courses.blocks import ExamContent, LessonContent, TestContent
 from app.courses.plan import CoursePlan
 from app.courses.schemas import LEVEL_ORDER
 from app.documents import service as documents
-from app.models import Course, CourseReader, Document, Lesson, LessonProgress, Module
+from app.models import (
+    Course,
+    CourseReader,
+    Document,
+    Lesson,
+    LessonAdaptation,
+    LessonProgress,
+    Module,
+)
+from app.profile.memory import memory_prompt
 
 PASS_RATIO = 0.7
 EXAM_MODULE_TITLE = "Examen final"
+
+
+def _with_memory(prompt: str, memory: str) -> str:
+    """Ajoute la mémoire (préférences de l'auteur, remarques validées) à la consigne."""
+    return f"{prompt}\n\n{memory}" if memory else prompt
 
 
 def level_end(course: Course) -> str:
@@ -64,7 +78,10 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
     plan = await generate(
         provider,
         prompts.PLAN_SYSTEM,
-        prompts.plan_prompt(course.topic, start, end, extracts),
+        _with_memory(
+            prompts.plan_prompt(course.topic, start, end, extracts),
+            memory_prompt(session, course.user_id, course.topic),
+        ),
         CoursePlan,
     )
     modules = [
@@ -203,18 +220,23 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
     course = module.course
     doc_ids = [d.id for d in course.documents]
     level = module.level or course.level
+    # Mémoire du compte qui fait écrire le cours (l'auteur) et remarques validées.
+    memory = memory_prompt(session, course.user_id, course.topic, lesson.id)
     passages: list[documents.Passage] = []
     if lesson.kind == "exam":
         passages = documents.overview(session, doc_ids)
         content: LessonContent | TestContent = await generate(
             provider,
             prompts.TEST_SYSTEM,
-            prompts.exam_prompt(
-                course.title,
-                course.level,
-                level_end(course),
-                [(m.title, m.objectives) for m in course.modules if m is not module],
-                documents.format_passages(passages),
+            _with_memory(
+                prompts.exam_prompt(
+                    course.title,
+                    course.level,
+                    level_end(course),
+                    [(m.title, m.objectives) for m in course.modules if m is not module],
+                    documents.format_passages(passages),
+                ),
+                memory,
             ),
             ExamContent,
         )
@@ -225,13 +247,16 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
         content = await generate(
             provider,
             prompts.TEST_SYSTEM,
-            prompts.test_prompt(
-                course.title,
-                level,
-                module.title,
-                module.objectives,
-                [le.title for le in module.lessons if le.kind == "lesson"],
-                documents.format_passages(passages),
+            _with_memory(
+                prompts.test_prompt(
+                    course.title,
+                    level,
+                    module.title,
+                    module.objectives,
+                    [le.title for le in module.lessons if le.kind == "lesson"],
+                    documents.format_passages(passages),
+                ),
+                memory,
             ),
             TestContent,
         )
@@ -246,15 +271,18 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
         content = await generate(
             provider,
             prompts.LESSON_SYSTEM,
-            prompts.lesson_prompt(
-                course.title,
-                level,
-                module.title,
-                module.objectives,
-                lesson.title,
-                lesson.summary,
-                previous,
-                documents.format_passages(passages),
+            _with_memory(
+                prompts.lesson_prompt(
+                    course.title,
+                    level,
+                    module.title,
+                    module.objectives,
+                    lesson.title,
+                    lesson.summary,
+                    previous,
+                    documents.format_passages(passages),
+                ),
+                memory,
             ),
             LessonContent,
         )
@@ -264,6 +292,8 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
     lesson.generation_error = None
     # Le contenu change : les anciens scores (de tous les lecteurs) ne valent plus.
     session.execute(delete(LessonProgress).where(LessonProgress.lesson_id == lesson.id))
+    # Les versions adaptées partaient de l'ancien contenu : elles ne valent plus non plus.
+    session.execute(delete(LessonAdaptation).where(LessonAdaptation.lesson_id == lesson.id))
     session.commit()
     return lesson
 
