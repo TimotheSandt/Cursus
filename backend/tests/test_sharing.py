@@ -6,21 +6,31 @@ from collections.abc import Callable
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from tests.conftest import EXAM, LESSON, PLAN, TEST, FakeProvider
+from tests.conftest import (
+    EXAM,
+    LESSON,
+    LEVEL_CONTENT,
+    LEVEL_PLAN,
+    PLAN,
+    RECAP,
+    TEST,
+    FakeProvider,
+    outline,
+)
 
-FULL = [PLAN, LESSON, LESSON, TEST, LESSON, TEST, EXAM]
+FULL = [*PLAN, *LEVEL_CONTENT]
 
 
 def _course(
     client: TestClient, fake: FakeProvider, full: bool = False, topic: str = "électricité"
 ) -> dict:  # type: ignore[type-arg]
-    fake.responses.extend(FULL if full else [PLAN])
+    fake.responses.extend(FULL if full else PLAN)
     created = client.post("/api/courses", json={"topic": topic, "generate_all": full}).json()
     return client.get(f"/api/courses/{created['id']}").json()  # type: ignore[no-any-return]
 
 
 def _first_lesson(course: dict) -> int:  # type: ignore[type-arg]
-    return course["modules"][0]["lessons"][0]["id"]  # type: ignore[no-any-return]
+    return course["levels"][0]["modules"][1]["lessons"][0]["id"]  # type: ignore[no-any-return]
 
 
 def test_link_share_gives_read_access_and_own_progress(
@@ -215,7 +225,7 @@ def test_publication_checks_lesson_content_for_contact_details(
 ) -> None:
     leaky = copy.deepcopy(LESSON)
     leaky["blocks"].append({"type": "text", "markdown": "Écris-moi : prof@exemple.fr"})
-    fake_provider.responses.extend([PLAN, leaky, LESSON, TEST, LESSON, TEST, EXAM])
+    fake_provider.responses.extend([*PLAN, RECAP, leaky, LESSON, TEST, LESSON, TEST, EXAM])
     created = client.post("/api/courses", json={"topic": "électricité", "generate_all": True})
     refused = client.post(f"/api/courses/{created.json()['id']}/publish")
     assert refused.status_code == 422 and "e-mail" in refused.json()["detail"]
@@ -224,7 +234,10 @@ def test_publication_checks_lesson_content_for_contact_details(
 def test_catalog_level_filter_uses_the_course_range(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
-    fake_provider.responses.extend(FULL)
+    three = [outline("debutant", "intermediaire", "avance")]
+    for _ in range(3):
+        three += [LEVEL_PLAN, *LEVEL_CONTENT]
+    fake_provider.responses.extend(three)
     created = client.post(
         "/api/courses",
         json={

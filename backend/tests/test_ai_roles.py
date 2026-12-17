@@ -1,7 +1,6 @@
 """Plusieurs connexions et modèles par fournisseur, IA par rôle (plan, leçons simples,
 relecture), revue des leçons."""
 
-import copy
 import json
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -18,7 +17,7 @@ from app.ai.routes import get_ai
 from app.courses.schemas import LEVEL_ORDER
 from app.main import app
 from app.models import AIConnection
-from tests.conftest import LESSON, PLAN, TEST, FakeProvider
+from tests.conftest import LESSON, LEVEL_PLAN, PLAN, TEST, FakeProvider, outline
 
 
 def add(client: TestClient, kind: str, **body: Any) -> int:
@@ -292,31 +291,42 @@ def _create(client: TestClient, **body: Any) -> dict[str, Any]:
 
 
 def _lessons(course: dict[str, Any]) -> list[dict[str, Any]]:
-    return [lesson for module in course["modules"] for lesson in module["lessons"]]
+    """Leçons ordinaires du cours (sans résumé express, tests ni examen)."""
+    return [
+        lesson
+        for level in course["levels"]
+        for module in level["modules"]
+        for lesson in module["lessons"]
+        if lesson["kind"] == "lesson"
+    ]
 
 
 def test_plan_by_main_simple_lessons_by_light_ai(
     client: TestClient, ai_override: Callable[[AISet], None]
 ) -> None:
-    plan: dict[str, Any] = copy.deepcopy(PLAN)
-    plan["modules"][1]["level"] = "avance"
-    main = Named("Principale · gros", [plan, LESSON])
-    light = Named("Économique · petit", [LESSON, LESSON, TEST])
-    ai_override(
-        AISet(main=main, light=light, light_levels=frozenset({"debutant", "intermediaire"}))
+    # Découpage et plans des deux niveaux : toujours l'IA principale.
+    main = Named(
+        "Principale · gros", [outline("debutant", "intermediaire"), LEVEL_PLAN, LEVEL_PLAN]
     )
-    course = _create(client, level="debutant", level_end="avance")
-    assert len(main.prompts) == 1  # le plan, toujours par l'IA principale
-    lessons = _lessons(course)
-    simple = [le for le in lessons if le["title"] in ("Le courant", "La tension")]
-    hard = next(le for le in lessons if le["title"] == "U = RI")
-    test = next(le for le in lessons if le["kind"] == "test")  # test du module débutant
-    for lesson in [*simple, test]:
-        client.post(f"/api/lessons/{lesson['id']}/generate")
-        got = client.get(f"/api/lessons/{lesson['id']}").json()
-        assert got["generated_by"] == "Économique · petit"
-    client.post(f"/api/lessons/{hard['id']}/generate")
-    assert client.get(f"/api/lessons/{hard['id']}").json()["generated_by"] == "Principale · gros"
+    light = Named("Économique · petit", [])
+    ai_override(AISet(main=main, light=light, light_levels=frozenset({"debutant"})))
+    course = _create(client, level="debutant", level_end="intermediaire")
+    assert not main.responses and not light.prompts
+    by_level = {lv["level"]: lv for lv in course["levels"]}
+
+    def first(level: str, kind: str) -> int:
+        lessons = [le for m in by_level[level]["modules"] for le in m["lessons"]]
+        return int(next(le["id"] for le in lessons if le["kind"] == kind))
+
+    light.responses += [LESSON, TEST]
+    main.responses += [LESSON]
+    for lesson_id, writer in [
+        (first("debutant", "lesson"), "Économique · petit"),
+        (first("debutant", "test"), "Économique · petit"),
+        (first("intermediaire", "lesson"), "Principale · gros"),
+    ]:
+        client.post(f"/api/lessons/{lesson_id}/generate")
+        assert client.get(f"/api/lessons/{lesson_id}").json()["generated_by"] == writer
     assert not light.responses and not main.responses
 
 
@@ -336,7 +346,7 @@ def test_lessons_are_reviewed_after_generation_and_review_is_private(
     ai_override: Callable[[AISet], None],
     new_client: Callable[[str], TestClient],
 ) -> None:
-    main = Named("Principale · m", [PLAN, LESSON])
+    main = Named("Principale · m", [*PLAN, LESSON])
     reviewer = Named("Revue · r", [REVIEW])
     ai_override(AISet(main=main, review=reviewer, review_auto=True))
     lesson_id = _lessons(_create(client))[0]["id"]
@@ -362,7 +372,7 @@ def test_lessons_are_reviewed_after_generation_and_review_is_private(
 def test_review_on_demand_and_rewrite_with_review(
     client: TestClient, ai_override: Callable[[AISet], None]
 ) -> None:
-    main = Named("Principale · m", [PLAN, LESSON, LESSON])
+    main = Named("Principale · m", [*PLAN, LESSON, LESSON])
     reviewer = Named("Revue · r", [{"oops": 1}, {"oops": 2}, REVIEW])
     ai_override(AISet(main=main, review=None))
     lesson_id = _lessons(_create(client))[0]["id"]
@@ -394,7 +404,7 @@ def test_review_on_demand_and_rewrite_with_review(
 def test_review_failure_does_not_fail_generation(
     client: TestClient, ai_override: Callable[[AISet], None]
 ) -> None:
-    main = Named("Principale · m", [PLAN, LESSON])
+    main = Named("Principale · m", [*PLAN, LESSON])
     ai_override(AISet(main=main, review=FakeProvider([]), review_auto=True))
     lesson_id = _lessons(_create(client))[0]["id"]
     client.post(f"/api/lessons/{lesson_id}/generate")

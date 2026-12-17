@@ -7,7 +7,9 @@ from pydantic import BaseModel, Field, model_validator
 
 Level = Literal["debutant", "intermediaire", "avance", "expert"]
 LEVEL_ORDER: list[str] = ["debutant", "intermediaire", "avance", "expert"]
-LessonKind = Literal["lesson", "test", "exam"]
+LessonKind = Literal["lesson", "test", "exam", "recap"]
+ModuleKind = Literal["module", "recap", "exam"]
+LevelStatus = Literal["planning", "ready", "failed"]
 CourseStatus = Literal["planning", "ready", "failed"]
 # owner : auteur ; reader : suit le cours (partagé, lien, catalogue) ; visitor : cours public
 # ouvert sans le suivre.
@@ -23,6 +25,8 @@ class CourseCreate(BaseModel):
     document_ids: list[int] = []
     # Générer tout le cours (leçons, tests, examen) en arrière-plan, sans attendre l'élève.
     generate_all: bool = False
+    # S'appuyer sur de vrais papiers scientifiques (résumés), cités dans les leçons.
+    use_papers: bool = False
 
     @model_validator(mode="after")
     def _check_range(self) -> "CourseCreate":
@@ -36,6 +40,27 @@ class CourseCreate(BaseModel):
 class DocumentRef(BaseModel):
     id: int
     filename: str
+
+
+class PaperOut(BaseModel):
+    """Papier réel (Semantic Scholar ou arXiv)."""
+
+    id: int | None
+    source: str
+    title: str
+    authors: list[str]
+    year: int | None
+    abstract: str
+    url: str
+    pdf_url: str | None
+    venue: str | None
+    citations: int | None
+    is_review: bool
+
+
+class LessonPaperOut(PaperOut):
+    reason: str
+    cited: bool
 
 
 class Source(BaseModel):
@@ -64,6 +89,7 @@ class LessonSummary(BaseModel):
 
 class ModuleOut(BaseModel):
     id: int
+    kind: ModuleKind
     title: str
     level: Level | None
     objectives: list[str]
@@ -83,18 +109,48 @@ class CourseSummary(BaseModel):
     status: CourseStatus
     error: str | None
     full_generation: bool
+    use_papers: bool
     # Génération complète en cours (en arrière-plan).
     generating: bool
     lessons_total: int
     lessons_generated: int
     lessons_completed: int
+    levels_total: int
+    levels_validated: int
     next_lesson_id: int | None
+
+
+class LevelOut(BaseModel):
+    """Niveau (étape) du cours : une partie complète, avec son résumé express et son examen."""
+
+    id: int
+    position: int
+    level: Level
+    title: str
+    description: str
+    notions: list[str]
+    status: LevelStatus
+    error: str | None
+    generating: bool
+    lessons_total: int
+    lessons_generated: int
+    lessons_completed: int
+    # Validé par l'examen du niveau ou par le résumé express, réussis (≥ 70 %).
+    validated: bool
+    validated_by: Literal["exam", "recap"] | None
+    recap_lesson_id: int | None
+    exam_lesson_id: int | None
+    next_lesson_id: int | None
+    # Dans l'ordre : résumé express, modules, examen du niveau.
+    modules: list[ModuleOut]
 
 
 class CourseOut(CourseSummary):
     provider: str
     documents: list[DocumentRef]
-    modules: list[ModuleOut]
+    # Papiers sur lesquels s'appuie le cours, numérotés [P1]… dans les leçons.
+    papers: list[PaperOut]
+    levels: list[LevelOut]
 
 
 class LessonOut(BaseModel):
@@ -103,6 +159,9 @@ class LessonOut(BaseModel):
     role: Role
     course_id: int
     course_title: str
+    level_id: int
+    level_title: str
+    level: Level
     module_title: str
     kind: LessonKind
     title: str
@@ -120,6 +179,8 @@ class LessonOut(BaseModel):
     reviewed_by: str | None
     review_error: str | None
     reviewing: bool
+    # Lectures : papiers cités dans la leçon, puis « pour aller plus loin ».
+    papers: list[LessonPaperOut]
     completed: bool
     score_correct: int | None
     score_total: int | None

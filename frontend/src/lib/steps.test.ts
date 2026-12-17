@@ -22,11 +22,18 @@ describe("stepStatus", () => {
     expect(stepStatus({ ...base, generating: true, completed: true }).icon).toBe("⏳");
   });
 
-  it("ferme l'examen final tant que le reste n'est pas fait", () => {
+  it("ferme l'examen du niveau tant que le reste du niveau n'est pas fait", () => {
     expect(stepStatus({ ...base, kind: "exam", locked: true })).toEqual({
       icon: "🔒",
-      note: "ouvert une fois le reste terminé",
+      note: "ouvert une fois les leçons et tests du niveau terminés",
     });
+  });
+
+  it("donne une icône propre au résumé express, et son score une fois fait", () => {
+    expect(stepStatus({ ...base, kind: "recap" })).toEqual({ icon: "⚡", note: null });
+    expect(
+      stepStatus({ ...base, kind: "recap", completed: true, passed: true, score_correct: 4, score_total: 5 }),
+    ).toEqual({ icon: "✅", note: "réussi (4/5)" });
   });
 
   it("donne le score d'un test, réussi ou à retenter", () => {

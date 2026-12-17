@@ -1,7 +1,7 @@
 """ia par role
 
 Revision ID: 140186025403
-Revises: 37eb67ba7928
+Revises: b7d41c2e9a10
 Create Date: 2026-12-17 06:51:24.944308
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '140186025403'
-down_revision: Union[str, Sequence[str], None] = '37eb67ba7928'
+down_revision: Union[str, Sequence[str], None] = 'b7d41c2e9a10'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

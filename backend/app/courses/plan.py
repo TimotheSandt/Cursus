@@ -1,8 +1,61 @@
-"""Schéma du plan de cours produit par l'IA."""
+"""Schémas des plans produits par l'IA : découpage du cours en niveaux, puis plan d'un niveau."""
 
-from pydantic import BaseModel, model_validator
+from typing import ClassVar
 
-from app.courses.schemas import Level
+from pydantic import BaseModel, Field, model_validator
+
+from app.courses.schemas import LEVEL_ORDER, Level
+
+# Étapes intermédiaires possibles en plus d'une étape par niveau de base.
+MAX_EXTRA_STEPS = 3
+
+
+class LevelOutline(BaseModel):
+    """Une étape du cours : niveau de base, titre et notions qui lui sont propres."""
+
+    level: Level
+    title: str
+    description: str
+    notions: list[str] = Field(min_length=2)
+
+
+class CourseOutline(BaseModel):
+    """Découpage du cours en niveaux bien séparés, du plus simple au plus difficile."""
+
+    # Plage demandée, fixée par `for_range` (aucune contrainte sur la classe de base).
+    REQUIRED: ClassVar[tuple[str, ...]] = ()
+
+    title: str
+    description: str
+    levels: list[LevelOutline]
+
+    @model_validator(mode="after")
+    def _check(self) -> "CourseOutline":
+        if not self.levels:
+            raise ValueError("le cours doit contenir au moins un niveau")
+        ranks = [LEVEL_ORDER.index(lv.level) for lv in self.levels]
+        if ranks != sorted(ranks):
+            raise ValueError("les niveaux doivent aller du plus simple au plus difficile")
+        if self.REQUIRED:
+            found = {lv.level for lv in self.levels}
+            outside = found - set(self.REQUIRED)
+            if outside:
+                raise ValueError(f"niveaux hors de la plage demandée : {sorted(outside)}")
+            missing = [lv for lv in self.REQUIRED if lv not in found]
+            if missing:
+                raise ValueError(f"il manque une étape pour les niveaux : {missing}")
+            if len(self.levels) > len(self.REQUIRED) + MAX_EXTRA_STEPS:
+                raise ValueError(
+                    f"au plus {len(self.REQUIRED) + MAX_EXTRA_STEPS} étapes "
+                    f"({len(self.levels)} trouvées)"
+                )
+        return self
+
+    @classmethod
+    def for_range(cls, start: str, end: str) -> type["CourseOutline"]:
+        """Variante qui exige une étape par niveau de `start` à `end`, et rien en dehors."""
+        required = tuple(LEVEL_ORDER[LEVEL_ORDER.index(start) : LEVEL_ORDER.index(end) + 1])
+        return type("CourseOutline", (cls,), {"REQUIRED": required, "__module__": __name__})
 
 
 class LessonPlan(BaseModel):
@@ -12,21 +65,19 @@ class LessonPlan(BaseModel):
 
 class ModulePlan(BaseModel):
     title: str
-    # Niveau visé par le module, dans la plage demandée.
-    level: Level
     objectives: list[str]
     lessons: list[LessonPlan]
 
 
-class CoursePlan(BaseModel):
-    title: str
-    description: str
+class LevelPlan(BaseModel):
+    """Plan d'un niveau : ses modules et leçons (tests, résumé et examen ajoutés à part)."""
+
     modules: list[ModulePlan]
 
     @model_validator(mode="after")
-    def _check(self) -> "CoursePlan":
+    def _check(self) -> "LevelPlan":
         if not self.modules:
-            raise ValueError("le plan doit contenir au moins un module")
+            raise ValueError("le niveau doit contenir au moins un module")
         if any(not m.lessons for m in self.modules):
             raise ValueError("chaque module doit contenir au moins une leçon")
         return self

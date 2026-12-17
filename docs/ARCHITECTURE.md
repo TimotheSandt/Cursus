@@ -17,7 +17,8 @@ Navigateur ──► frontend/ (Next.js 16, React 19, Tailwind)
 | `db.py` | Connexion PostgreSQL |
 | `auth/` | Comptes : mots de passe (scrypt), sessions (cookie, empreinte du jeton en base), chiffrement des clés (Fernet), `current_user` |
 | `ai/` | Interface `Provider`, implémentations Claude (abonnement ou clé API), Gemini et services HTTP, fournisseurs disponibles par compte, IA par rôle (`roles.py` : principale, économique, revue), réglages `/api/settings` |
-| `courses/` | Génération des cours, leçons, tests et examen (en arrière-plan : `jobs.py`), relecture par l'IA de revue (`review.py`), progression par compte, partage, publication et catalogue (`sharing.py`) |
+| `courses/` | Génération des cours en arrière-plan (`jobs.py`) : découpage en niveaux (`CourseLevel`), puis par niveau résumé express, modules (leçons + test) et examen ; relecture par l'IA de revue (`review.py`) ; progression par compte, niveaux validés ; partage, publication et catalogue (`sharing.py`) |
+| `papers/` | Vrais papiers scientifiques : recherche (Semantic Scholar, repli arXiv, `client.py`), choix par l'IA parmi les résultats, sources des cours et lectures des leçons (`service.py`) |
 | `documents/` | Import (PDF, DOCX, TXT, MD), découpage en passages, recherche BM25 |
 | `chat/` | Tuteur : réponse appuyée sur la leçon et les passages des documents |
 

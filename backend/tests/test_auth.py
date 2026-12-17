@@ -145,11 +145,11 @@ def test_accounts_do_not_see_each_other(
     from tests.conftest import PLAN, FakeProvider
 
     assert isinstance(fake_provider, FakeProvider)
-    fake_provider.responses.append(PLAN)
+    fake_provider.responses.extend(PLAN)
     created = client.post("/api/courses", json={"topic": "électricité"}).json()
     course = client.get(f"/api/courses/{created['id']}").json()
     other = new_client("intrus@example.com")
-    url = path.format(id=course["id"], lesson=course["modules"][0]["lessons"][0]["id"])
+    url = path.format(id=course["id"], lesson=course["levels"][0]["modules"][1]["lessons"][0]["id"])
     assert client.get(url).status_code == 200
     assert other.get(url).status_code == 404
     assert other.get("/api/courses").json() == []

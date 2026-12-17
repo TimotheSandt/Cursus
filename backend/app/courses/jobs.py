@@ -21,7 +21,7 @@ from app.ai.base import AIError
 from app.ai.roles import AISet
 from app.ai.routes import log_ai_failure
 from app.courses import review, service
-from app.models import Course, Lesson
+from app.models import Course, CourseLevel, Lesson
 
 logger = logging.getLogger("cursus.ai")
 
@@ -57,6 +57,8 @@ class Jobs:
     def __init__(self) -> None:
         # Cours dont le plan ou la génération complète tourne (une seule à la fois : 409).
         self.courses: set[int] = set()
+        # Niveaux dont le plan ou le contenu est en cours de génération.
+        self.levels: set[int] = set()
         # Leçons en cours de génération : nombre de tâches qui la marquent (une génération
         # complète et une demande de l'élève peuvent viser la même leçon). Chaque tâche ne
         # retire que sa propre marque.
@@ -78,6 +80,7 @@ class Jobs:
 
     def clear(self) -> None:
         self.courses.clear()
+        self.levels.clear()
         self._lessons.clear()
         self.reviews.clear()
 
@@ -120,7 +123,7 @@ async def _generate_one(
         session.refresh(lesson)
         if lesson.blocks is not None and not force:
             return None
-        provider = ai.writer(lesson.kind, lesson.module.level or lesson.module.course.level)
+        provider = ai.writer(lesson.kind, service.lesson_level(lesson).level)
         feedback = review.as_feedback(lesson.review) if apply_review and lesson.review else None
         jobs.start_lesson(lesson.id)
         try:
@@ -144,27 +147,81 @@ async def _generate_one(
     return None
 
 
-async def _generate_remaining(session: Session, ai: AISet, course: Course, user_id: int) -> None:
-    """Génère, dans l'ordre, les leçons et tests pas encore écrits ; s'arrête à la 1re erreur."""
-    for lesson in service.ordered_lessons(course):
-        if lesson.blocks is not None:
+async def _plan_level(session: Session, ai: AISet, level: CourseLevel, user_id: int) -> bool:
+    """Plan détaillé d'un niveau ; en cas d'échec, le niveau passe « failed »."""
+    level.status, level.error = "planning", None
+    session.commit()
+    try:
+        await service.plan_level(session, ai.main, level)
+    except AIError as exc:
+        log_ai_failure(exc, ai.main, user_id, f"plan du niveau « {level.title} »")
+        session.rollback()
+        level.status, level.error = "failed", str(exc)
+        session.commit()
+        return False
+    except Exception:
+        logger.exception("Plan du niveau %s", level.id)
+        session.rollback()
+        level.status, level.error = "failed", INTERNAL_ERROR
+        session.commit()
+        return False
+    return True
+
+
+async def _plan_missing(session: Session, ai: AISet, course: Course, user_id: int) -> None:
+    """Plans des niveaux pas encore prêts, dans l'ordre ; un échec n'arrête pas les suivants."""
+    for level in list(course.levels):
+        if level.status == "ready":
             continue
-        error = await _generate_one(session, ai, lesson, user_id, force=False)
+        jobs.levels.add(level.id)
+        try:
+            await _plan_level(session, ai, level, user_id)
+        finally:
+            jobs.levels.discard(level.id)
+
+
+async def _fill_level(session: Session, ai: AISet, level: CourseLevel, user_id: int) -> str | None:
+    """Plan (s'il manque) puis contenu d'un niveau ; renvoie la 1re erreur rencontrée."""
+    jobs.levels.add(level.id)
+    try:
+        if level.status != "ready" and not await _plan_level(session, ai, level, user_id):
+            return f"{level.title} : {level.error}"
+        for lesson in service.level_lessons(level):
+            if lesson.blocks is not None:
+                continue
+            error = await _generate_one(session, ai, lesson, user_id, force=False)
+            if error:
+                return f"{lesson.title} : {error}"
+        return None
+    finally:
+        jobs.levels.discard(level.id)
+
+
+async def _generate_remaining(session: Session, ai: AISet, course: Course, user_id: int) -> None:
+    """Génère, niveau par niveau, tout ce qui manque ; s'arrête à la 1re erreur."""
+    for level in list(course.levels):
+        error = await _fill_level(session, ai, level, user_id)
         if error:
-            course.error = f"{lesson.title} : {error}"
+            course.error = error
+            # Les niveaux suivants pas encore planifiés le disent, sans faire croire à une panne.
+            for later in course.levels:
+                if later.status == "planning":
+                    later.status = "failed"
+                    later.error = f"Plan pas encore écrit : la génération s'est arrêtée ({error})."
             session.commit()
             return
 
 
 async def run_plan(factory: SessionFactory, ai: AISet, course_id: int, user_id: int) -> None:
-    """Plan du cours, puis tout le contenu si la génération complète est demandée."""
+    """Niveaux du cours et leurs plans, puis tout le contenu si la génération complète est
+    demandée."""
     try:
         with factory() as session:
             course = session.get(Course, course_id)
             if course is None:
                 return
             try:
-                # Le plan est toujours écrit par l'IA principale.
+                # Plans : toujours par l'IA principale.
                 await service.plan_course(session, ai.main, course)
             except AIError as exc:
                 log_ai_failure(exc, ai.main, user_id, "création de cours")
@@ -180,12 +237,14 @@ async def run_plan(factory: SessionFactory, ai: AISet, course_id: int, user_id: 
                 return
             if course.full_generation:
                 await _generate_remaining(session, ai, course, user_id)
+            else:
+                await _plan_missing(session, ai, course, user_id)
     finally:
         jobs.courses.discard(course_id)
 
 
 async def run_full(factory: SessionFactory, ai: AISet, course_id: int, user_id: int) -> None:
-    """Génère tout ce qui manque d'un cours déjà planifié (reprend après une erreur)."""
+    """Génère tout ce qui manque d'un cours déjà découpé en niveaux (reprend après une erreur)."""
     try:
         with factory() as session:
             course = session.get(Course, course_id)
@@ -193,6 +252,24 @@ async def run_full(factory: SessionFactory, ai: AISet, course_id: int, user_id: 
                 return
             await _generate_remaining(session, ai, course, user_id)
     finally:
+        jobs.courses.discard(course_id)
+
+
+async def run_level(
+    factory: SessionFactory, ai: AISet, course_id: int, level_id: int, user_id: int
+) -> None:
+    """Génère tout ce qui manque d'un niveau (plan compris s'il avait échoué)."""
+    try:
+        with factory() as session:
+            level = session.get(CourseLevel, level_id)
+            if level is None:
+                return
+            error = await _fill_level(session, ai, level, user_id)
+            if error:
+                level.course.error = error
+                session.commit()
+    finally:
+        jobs.levels.discard(level_id)  # marque posée par la route, même si le niveau a disparu
         jobs.courses.discard(course_id)
 
 

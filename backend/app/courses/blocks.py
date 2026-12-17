@@ -336,3 +336,15 @@ class ExamContent(TestContent):
     """Examen final : couvre tout le cours."""
 
     MIN_EXERCISES: ClassVar[int] = 10
+
+
+class RecapContent(TestContent):
+    """Résumé express d'un niveau : une fiche de rappel, puis un petit test qui le valide."""
+
+    MIN_EXERCISES: ClassVar[int] = 4
+
+    @model_validator(mode="after")
+    def _check_sheet(self) -> "RecapContent":
+        if not any(b.type == "text" for b in self.blocks):
+            raise ValueError("le résumé doit commencer par une fiche de rappel (bloc text)")
+        return self
