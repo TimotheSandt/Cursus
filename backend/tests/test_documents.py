@@ -121,7 +121,7 @@ def test_course_from_documents_uses_extracts_and_records_sources(
         "electricite.md",
         "La loi d'Ohm : U = R I.\n\nLe courant se mesure avec un ampèremètre.".encode(),
     )
-    fake_provider.responses.append(PLAN)
+    fake_provider.responses.extend(PLAN)
     created = client.post(
         "/api/courses", json={"topic": "mon cours", "document_ids": [doc["id"]]}
     ).json()
@@ -129,7 +129,7 @@ def test_course_from_documents_uses_extracts_and_records_sources(
     assert course["documents"] == [{"id": doc["id"], "filename": "electricite.md"}]
     assert "[S1] electricite.md" in fake_provider.prompts[0]
 
-    lesson_id = course["modules"][1]["lessons"][0]["id"]  # « U = RI »
+    lesson_id = course["levels"][0]["modules"][2]["lessons"][0]["id"]  # « U = RI »
     fake_provider.responses.append(LESSON)
     client.post(f"/api/lessons/{lesson_id}/generate")
     lesson = client.get(f"/api/lessons/{lesson_id}").json()
@@ -147,7 +147,7 @@ def test_deleting_a_document_keeps_the_course(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
     doc = _upload(client, "a.txt", b"Contenu du document.")
-    fake_provider.responses.append(PLAN)
+    fake_provider.responses.extend(PLAN)
     course = client.post("/api/courses", json={"topic": "x y", "document_ids": [doc["id"]]}).json()
     client.delete(f"/api/documents/{doc['id']}")
     assert client.get(f"/api/courses/{course['id']}").json()["documents"] == []

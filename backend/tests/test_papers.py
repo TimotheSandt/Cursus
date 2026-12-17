@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.papers import client as papers_client
-from tests.conftest import LESSON, PLAN, FakeProvider
+from tests.conftest import LESSON, LEVEL_PLAN, PLAN, FakeProvider, outline
 
 
 def s2_item(n: int, review: bool = False, abstract: str = "An abstract.") -> dict[str, Any]:
@@ -82,7 +82,7 @@ def picks(*numbers: int) -> dict[str, Any]:
 
 
 def _lesson_id(course: dict[str, Any]) -> int:
-    return course["modules"][0]["lessons"][0]["id"]  # type: ignore[no-any-return]
+    return course["levels"][0]["modules"][1]["lessons"][0]["id"]  # type: ignore[no-any-return]
 
 
 def test_search_falls_back_to_arxiv_and_cleans_entries(bases: FakeBases) -> None:
@@ -117,7 +117,9 @@ def test_course_based_on_papers_cites_them_in_lessons(
     client: TestClient, fake_provider: FakeProvider, bases: FakeBases
 ) -> None:
     cited = {"blocks": [*LESSON["blocks"], {"type": "text", "markdown": "Voir [P2] et [P9]."}]}
-    fake_provider.responses.extend([QUERY, picks(3, 1, 3, 42), PLAN, cited])
+    fake_provider.responses.extend(
+        [QUERY, picks(3, 1, 3, 42), outline("avance"), LEVEL_PLAN, cited]
+    )
     created = client.post(
         "/api/courses", json={"topic": "électricité", "level": "avance", "use_papers": True}
     ).json()
@@ -139,7 +141,7 @@ def test_course_is_planned_without_papers_when_bases_are_down(
     client: TestClient, fake_provider: FakeProvider, bases: FakeBases
 ) -> None:
     bases.s2, bases.arxiv = 503, 503
-    fake_provider.responses.extend([QUERY, PLAN])
+    fake_provider.responses.extend([QUERY, *PLAN])
     created = client.post("/api/courses", json={"topic": "électricité", "use_papers": True})
     course = client.get(f"/api/courses/{created.json()['id']}").json()
     assert course["status"] == "ready" and course["papers"] == []
@@ -151,7 +153,7 @@ def test_further_reading_for_a_lesson(
     bases: FakeBases,
     new_client: Callable[[str], TestClient],
 ) -> None:
-    fake_provider.responses.extend([PLAN, LESSON])
+    fake_provider.responses.extend([*PLAN, LESSON])
     created = client.post("/api/courses", json={"topic": "électricité"})
     course = client.get(f"/api/courses/{created.json()['id']}").json()
     lesson_id = _lesson_id(course)
