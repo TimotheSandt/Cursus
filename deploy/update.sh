@@ -111,7 +111,12 @@ bundle_update() {
       if command -v git >/dev/null; then
         sha="$(GIT_TERMINAL_PROMPT=0 git ls-remote "$source" "refs/heads/$version" 2>/dev/null | cut -c1-7)"
       else
-        sha="$(curl -fsS "https://api.github.com/repos/${source#https://github.com/}/commits/$version" \
+        # Sans git : API GitHub (dépôt public) ; autre hébergeur : donner le commit.
+        local repo="${source%/}"
+        repo="${repo%.git}"
+        repo="${repo#https://github.com/}"
+        [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] &&
+          sha="$(curl -fsS "https://api.github.com/repos/$repo/commits/$version" \
           2>/dev/null | sed -n 's/^  "sha": "\([0-9a-f]\{7\}\).*/\1/p' | head -n 1)"
       fi
     fi
