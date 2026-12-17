@@ -205,8 +205,11 @@ code_version() {
 echo
 echo "Images : la CI peut les construire et les publier sur ton registre ; ce serveur les"
 echo "télécharge alors au lieu de les construire. Laisser vide (ou « aucun ») pour construire ici."
+# Réponse vide enregistrée (« aucun » : construction ici) : c'est une réponse, gardée aussi.
+SAVED_REGISTRY=""
+if grep -q '^REGISTRY_IMAGES=' "$DEPLOY_ENV" 2>/dev/null; then SAVED_REGISTRY=1; fi
 ask REGISTRY_IMAGES "Dépôt des images (ex. docker.io/moi/cursus)" \
-  "$(get_kv "$DEPLOY_ENV" REGISTRY_IMAGES)"
+  "$(get_kv "$DEPLOY_ENV" REGISTRY_IMAGES)" "" "$SAVED_REGISTRY"
 case "$(printf '%s' "$REGISTRY_IMAGES" | tr '[:upper:]' '[:lower:]')" in
   aucun | non | none | -) REGISTRY_IMAGES="" ;;
 esac

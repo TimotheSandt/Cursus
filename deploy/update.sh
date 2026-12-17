@@ -120,6 +120,9 @@ bundle_update() {
     if [ -n "$sha" ]; then
       echo "Branche $version : dernier commit $sha"
       version="$sha"
+    else
+      echo "« $version » : ni branche lisible sur $source (réseau, dépôt privé, limite de" \
+        "l'API GitHub ?), ni version ou commit ; essai comme étiquette telle quelle." >&2
     fi
   fi
   # Commit complet : les images portent les 7 premiers caractères.
