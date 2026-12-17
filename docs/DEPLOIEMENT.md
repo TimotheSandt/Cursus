@@ -96,7 +96,7 @@ nginx pour libérer les ports 80 et 443.
 ./deploy/update.sh dev      # passe sur une autre branche (ex. dev) puis met à jour
 ./deploy/update.sh v0.2.0   # passe sur une version publiée (tag)
 ./deploy/update.sh 1a2b3c4  # passe sur un commit précis, pour le tester
-./deploy/update.sh --garder # pose seulement les questions qui n'ont pas encore de réponse
+./deploy/update.sh --keep # pose seulement les questions qui n'ont pas encore de réponse
 ```
 
 Le script reprend les réponses déjà enregistrées (`deploy/.env`, `backend/.env`, mot de passe
@@ -104,7 +104,7 @@ du site), récupère ou construit les images, redémarre les conteneurs et recha
 s'arrête si des fichiers du dépôt ont été modifiés à la main. Pour changer une réponse
 (domaine, certificats, ports, registre…), relancer `./deploy/install.sh`.
 
-Option `--garder` (`-y`), pour `install.sh` comme pour `update.sh` : toutes les réponses déjà
+Option `--keep` (`-y`), pour `install.sh` comme pour `update.sh` : toutes les réponses déjà
 enregistrées sont reprises sans les redemander, et seules celles qui manquent sont posées (par
 exemple une question ajoutée par une nouvelle version). Sans elle, `update.sh` ne pose aucune
 question et s'arrête s'il manque une réponse ; `install.sh` repose toutes les questions, avec
@@ -134,10 +134,14 @@ fichiers de déploiement y sont des étiquettes, `backend-v0.2.0`, `frontend-v0.
    poussé (`v0.2.0`) publie `backend-v0.2.0`, `frontend-v0.2.0` et `deploy-v0.2.0`, seulement si
    ce commit est sur `main`. Aucune étiquette qui bouge (ni `latest`, ni nom de branche) :
    chaque étiquette désigne une seule version. Sans la variable, cette étape est sautée.
-4. Sur le serveur, `./deploy/install.sh` demande le dépôt d'images (même valeur que
-   `REGISTRY_IMAGES`) et l'identifiant et le jeton pour s'y connecter. La connexion est gardée
-   par Docker (`docker login`), pas dans le dépôt. Répondre `aucun` pour reconstruire sur le
-   serveur.
+4. Sur le serveur, `./deploy/install.sh` demande le registre : `dockerhub` (par défaut),
+   `github` (ghcr.io), `gitlab` (registry.gitlab.com), `quay` (quay.io), `autre` ou `aucun`.
+   Pour un registre connu, il suffit de donner l'identifiant (compte ou organisation) et le nom
+   du dépôt d'images (`cursus` par défaut) : le script recrée l'adresse, par exemple
+   `docker.io/moi/cursus`, qui doit être la même que `REGISTRY_IMAGES` dans GitHub. Avec
+   `autre`, il demande l'adresse complète. Viennent ensuite l'identifiant et le jeton de
+   connexion, gardés par Docker (`docker login`), pas dans le dépôt. `aucun` construit les
+   images sur le serveur.
 
 Ensuite, `./deploy/update.sh v0.2.0` récupère les fichiers de déploiement de cette version et
 télécharge ses images, sans rien construire. La version des images suit le code : le tag de

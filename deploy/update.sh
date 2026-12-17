@@ -10,7 +10,7 @@
 #   ./deploy/update.sh v0.2.0     # passe sur la version publiée v0.2.0 (tag)
 #   ./deploy/update.sh 1a2b3c4    # passe sur un commit précis (pour tester)
 #   ./deploy/update.sh --no-pull  # sans téléchargement (fichiers déjà à jour)
-#   ./deploy/update.sh --garder   # réponses déjà enregistrées gardées sans question ; seules
+#   ./deploy/update.sh --keep   # réponses déjà enregistrées gardées sans question ; seules
 #                                 # celles qui manquent (nouvelle question d'une version) sont posées
 #
 # Sans dépôt git (fichiers de déploiement seuls, voir docs/DEPLOIEMENT.md) : les fichiers de
@@ -27,7 +27,7 @@ main() {
   for arg in "$@"; do
     case "$arg" in
       --no-pull) pull=0 ;;
-      --garder | -y) mode=--garder ;;
+      --keep | -y) mode=--keep ;;
       -h | --help)
         # En-tête du fichier, jusqu'à la première ligne qui n'est pas un commentaire.
         sed -n '2,/^[^#]/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
@@ -84,7 +84,7 @@ main() {
   unset CURSUS_VERSION
 
   # Réponses précédentes reprises par défaut ; mot de passe du site et de la base conservés.
-  # Sans --garder : aucune question (une réponse manquante arrête le script) ; avec : seules
+  # Sans --keep : aucune question (une réponse manquante arrête le script) ; avec : seules
   # les réponses manquantes sont demandées.
   exec "$root/deploy/install.sh" "$mode"
 }

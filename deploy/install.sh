@@ -5,7 +5,7 @@
 # Usage :
 #   ./deploy/install.sh                 # questions interactives, puis démarrage
 #   ./deploy/install.sh --no-start      # écrit la configuration sans lancer les conteneurs
-#   ./deploy/install.sh --garder        # garde sans les reposer les réponses déjà enregistrées ;
+#   ./deploy/install.sh --keep          # garde sans les reposer les réponses déjà enregistrées ;
 #                                       # seules les questions sans réponse sont posées
 #   ./deploy/install.sh --non-interactive
 #       (réponses lues dans les variables d'environnement : CURSUS_DOMAIN, SSL_CERT_PATH,
@@ -43,7 +43,7 @@ for arg in "$@"; do
   case "$arg" in
     --non-interactive) INTERACTIVE=0 ;;
     --no-start) START=0 ;;
-    --garder | -y) KEEP=1 ;;
+    --keep | -y) KEEP=1 ;;
     -h | --help)
       sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
@@ -61,7 +61,7 @@ fail() {
   exit 1
 }
 
-# Avec --garder, seulement pour une installation existante (deploy/.env présent).
+# Avec --keep, seulement pour une installation existante (deploy/.env présent).
 if [ "$KEEP" -eq 1 ] && [ ! -f "$DEPLOY_ENV" ]; then KEEP=0; fi
 
 # Valeur d'une clé dans un fichier KEY=valeur (guillemets simples retirés), vide sinon.
@@ -73,7 +73,7 @@ get_kv() {
 
 # ask VAR "Question" défaut [secret]
 # Ordre de priorité : variable d'environnement, réponse saisie, défaut.
-# ask VAR question [défaut] [secret] [vide_ok] : avec --garder, une réponse déjà connue
+# ask VAR question [défaut] [secret] [vide_ok] : avec --keep, une réponse déjà connue
 # (défaut non vide) est gardée sans question ; vide_ok : une réponse vide garde l'existant
 # (mot de passe, connexion au registre), donc rien à demander non plus.
 ask() {
@@ -204,12 +204,82 @@ code_version() {
 
 echo
 echo "Images : la CI peut les construire et les publier sur ton registre ; ce serveur les"
-echo "télécharge alors au lieu de les construire. Laisser vide (ou « aucun ») pour construire ici."
+echo "télécharge alors au lieu de les construire (ou « aucun » : construction ici)."
 # Réponse vide enregistrée (« aucun » : construction ici) : c'est une réponse, gardée aussi.
+SAVED_IMAGES="$(get_kv "$DEPLOY_ENV" REGISTRY_IMAGES)"
 SAVED_REGISTRY=""
 if grep -q '^REGISTRY_IMAGES=' "$DEPLOY_ENV" 2>/dev/null; then SAVED_REGISTRY=1; fi
-ask REGISTRY_IMAGES "Dépôt des images (ex. docker.io/moi/cursus)" \
-  "$(get_kv "$DEPLOY_ENV" REGISTRY_IMAGES)" "" "$SAVED_REGISTRY"
+
+# Registres connus : nom proposé → hôte. L'adresse du dépôt d'images est recréée à partir de
+# l'identifiant (compte ou organisation) et du nom du dépôt : <hôte>/<identifiant>/<dépôt>.
+registry_host() {
+  case "$1" in
+    dockerhub) echo docker.io ;;
+    github) echo ghcr.io ;;
+    gitlab) echo registry.gitlab.com ;;
+    quay) echo quay.io ;;
+  esac
+}
+registry_kind() {
+  case "${1%%/*}" in
+    docker.io | index.docker.io) echo dockerhub ;;
+    ghcr.io) echo github ;;
+    registry.gitlab.com) echo gitlab ;;
+    quay.io) echo quay ;;
+    *) echo autre ;;
+  esac
+}
+
+if [ -n "${REGISTRY_IMAGES:-}" ] || [ "$INTERACTIVE" -eq 0 ] ||
+  { [ "$KEEP" -eq 1 ] && [ -n "$SAVED_REGISTRY" ]; }; then
+  # Adresse complète donnée (variable, --non-interactive) ou réponse gardée (--keep).
+  ask REGISTRY_IMAGES "Dépôt des images (ex. docker.io/moi/cursus)" "$SAVED_IMAGES" "" \
+    "$SAVED_REGISTRY"
+else
+  if [ -n "$SAVED_IMAGES" ]; then
+    KIND_DEFAULT="$(registry_kind "$SAVED_IMAGES")"
+  elif [ -n "$SAVED_REGISTRY" ]; then
+    KIND_DEFAULT=aucun
+  else
+    KIND_DEFAULT=dockerhub
+  fi
+  echo "  dockerhub : Docker Hub (hub.docker.com)      github : GitHub (ghcr.io)"
+  echo "  gitlab    : GitLab (registry.gitlab.com)     quay   : Quay (quay.io)"
+  echo "  autre     : un autre registre (adresse complète)"
+  echo "  aucun     : pas de registre, images construites sur ce serveur"
+  ask REGISTRY_KIND "Registre des images" "$KIND_DEFAULT"
+  REGISTRY_KIND="$(printf '%s' "$REGISTRY_KIND" | tr '[:upper:]' '[:lower:]')"
+  case "$REGISTRY_KIND" in
+    docker | "docker hub" | hub) REGISTRY_KIND=dockerhub ;;
+    ghcr) REGISTRY_KIND=github ;;
+    non | none | -) REGISTRY_KIND=aucun ;;
+  esac
+  case "$REGISTRY_KIND" in
+    dockerhub | github | gitlab | quay)
+      HOST="$(registry_host "$REGISTRY_KIND")"
+      OWNER_DEFAULT="" REPO_DEFAULT=cursus
+      if [ "$(registry_kind "$SAVED_IMAGES")" = "$REGISTRY_KIND" ]; then
+        REST="${SAVED_IMAGES#*/}"
+        OWNER_DEFAULT="${REST%%/*}"
+        REPO_DEFAULT="${REST#*/}"
+      fi
+      ask REGISTRY_OWNER "Identifiant sur ce registre (compte ou organisation)" "$OWNER_DEFAULT"
+      [ -n "$REGISTRY_OWNER" ] || fail "Identifiant du registre manquant."
+      ask REGISTRY_REPO "Nom du dépôt d'images" "$REPO_DEFAULT"
+      REGISTRY_IMAGES="$HOST/$REGISTRY_OWNER/$REGISTRY_REPO"
+      REGISTRY_IMAGES="$(printf '%s' "$REGISTRY_IMAGES" | tr '[:upper:]' '[:lower:]')"
+      echo "  Dépôt d'images : $REGISTRY_IMAGES"
+      ;;
+    autre)
+      URL_DEFAULT=""
+      if [ "$(registry_kind "$SAVED_IMAGES")" = autre ]; then URL_DEFAULT="$SAVED_IMAGES"; fi
+      ask REGISTRY_IMAGES "Adresse complète du dépôt d'images (ex. registre.mondomaine.fr/cursus)" \
+        "$URL_DEFAULT"
+      ;;
+    aucun) REGISTRY_IMAGES="" ;;
+    *) fail "Registre inconnu : $REGISTRY_KIND (dockerhub, github, gitlab, quay, autre ou aucun)." ;;
+  esac
+fi
 case "$(printf '%s' "$REGISTRY_IMAGES" | tr '[:upper:]' '[:lower:]')" in
   aucun | non | none | -) REGISTRY_IMAGES="" ;;
 esac
