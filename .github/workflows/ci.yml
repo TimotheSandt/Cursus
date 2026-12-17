@@ -67,6 +67,38 @@ jobs:
         run: docker compose config -q
       - name: Script d'installation (shellcheck)
         run: shellcheck deploy/install.sh deploy/update.sh
+      - name: Choix du registre et option --keep (sans démarrage)
+        env:
+          CURSUS_DOMAIN: cursus.test
+          SSL_CERT_PATH: /tmp/choix/cert.pem
+          SSL_KEY_PATH: /tmp/choix/key.pem
+          CLOUDFLARE_ONLY: non
+          ADMIN_EMAIL: admin@cursus.test
+          ALLOW_REGISTRATION: oui
+          SITE_PASSWORD: non
+          # Réponses proposées par défaut ; Entrée les valide.
+          REGISTRY_KIND: github
+          REGISTRY_OWNER: Moi
+        run: |
+          G=/tmp/choix
+          mkdir -p "$G"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$G/key.pem" -out "$G/cert.pem" \
+            -days 2 -subj /CN=cursus.test 2>/dev/null
+          cp -r deploy compose.prod.yaml compose.host-nginx.yaml compose.build.yaml "$G/"
+          cd "$G"
+          # Registre connu : seulement identifiant et dépôt, l'adresse est recréée.
+          printf '\n%.0s' $(seq 30) | ./deploy/install.sh --no-start >/dev/null
+          grep -q '^REGISTRY_IMAGES=ghcr.io/moi/cursus$' deploy/.env
+          # --keep : aucune question lue (pas d'entrée), réponses reprises telles quelles.
+          cp deploy/.env /tmp/choix.env
+          env -u REGISTRY_KIND -u REGISTRY_OWNER ./deploy/install.sh --keep --no-start </dev/null |
+            tee /tmp/keep.log
+          grep -q 'Dépôt des images (ex. docker.io/moi/cursus) : ghcr.io/moi/cursus' /tmp/keep.log
+          cmp deploy/.env /tmp/choix.env
+          # « autre » sans adresse : refus, pas de repli silencieux sur « aucun ».
+          if printf '\n%.0s' $(seq 30) | REGISTRY_KIND=autre ./deploy/install.sh --no-start; then
+            exit 1
+          fi
       - name: Certificat de test (auto-signé, comme un certificat d'origine)
         run: |
           mkdir -p /tmp/certs

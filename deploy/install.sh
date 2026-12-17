@@ -275,6 +275,7 @@ else
       if [ "$(registry_kind "$SAVED_IMAGES")" = autre ]; then URL_DEFAULT="$SAVED_IMAGES"; fi
       ask REGISTRY_IMAGES "Adresse complète du dépôt d'images (ex. registre.mondomaine.fr/cursus)" \
         "$URL_DEFAULT"
+      [ -n "$REGISTRY_IMAGES" ] || fail "Adresse du dépôt d'images manquante (ou choisir « aucun »)."
       ;;
     aucun) REGISTRY_IMAGES="" ;;
     *) fail "Registre inconnu : $REGISTRY_KIND (dockerhub, github, gitlab, quay, autre ou aucun)." ;;
