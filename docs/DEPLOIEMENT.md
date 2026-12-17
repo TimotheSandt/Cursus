@@ -204,22 +204,25 @@ Une deuxième instance, par exemple pour essayer un commit de `dev` avant la pro
 côté de la prod sans y toucher : son propre dossier, son nom d'instance, sa base (volume
 `cursus-staging_db-data`), ses conteneurs (`cursus-staging-…`), ses ports locaux et son site
 dans le nginx du serveur (`/etc/nginx/sites-available/cursus-staging.conf`). Mode nginx
-`hote` obligatoire (la prod occupe déjà 80/443). Le certificat d'origine Cloudflare est le
-même.
+`hote` obligatoire (la prod occupe déjà 80/443).
 
-**Nom de domaine** : le certificat d'origine Cloudflare par défaut (`*.gasshog.fr`) et le
-certificat gratuit de Cloudflare côté visiteurs ne couvrent qu'**un** niveau sous le domaine.
-`cursus-staging.gasshog.fr` est couvert ; `staging.cursus.gasshog.fr` ne l'est pas (il faudrait
-un nouveau certificat d'origine avec ce nom, et un certificat payant côté Cloudflare). Chez
-Cloudflare : enregistrement DNS A `cursus-staging` vers le serveur, nuage orange.
+**Nom de domaine et certificats** : exemple `staging.cursus.gasshog.fr`.
+- Côté serveur : un certificat d'origine Cloudflare qui couvre ce nom (ex. `*.cursus.gasshog.fr`),
+  avec ses propres chemins (celui de la prod, `*.gasshog.fr`, ne couvre qu'un niveau).
+- Côté visiteurs : le certificat gratuit de Cloudflare (Universal SSL) ne couvre que
+  `gasshog.fr` et `*.gasshog.fr`. Pour `staging.cursus.gasshog.fr` en nuage orange, il faut
+  un certificat de bord qui couvre ce nom (Advanced Certificate Manager, payant), sinon le
+  navigateur affiche une erreur SSL. Alternative gratuite : un nom à un seul niveau, comme
+  `cursus-staging.gasshog.fr`, avec le certificat de la prod.
+- DNS chez Cloudflare : enregistrement A (`staging.cursus`) vers le serveur, nuage orange.
 
 ```bash
 sudo mkdir -p /opt/cursus-staging && sudo chown "$USER" /opt/cursus-staging && cd /opt/cursus-staging
 docker run --rm docker.io/moi/cursus:deploy-1a2b3c4 tar -C /bundle -c . | tar -x
 ./deploy/install.sh
 #   Nom de l'instance : cursus-staging
-#   Adresse du site : cursus-staging.gasshog.fr
-#   Certificat et clé : les mêmes chemins que la prod
+#   Adresse du site : staging.cursus.gasshog.fr
+#   Certificat et clé : ceux de *.cursus.gasshog.fr
 #   nginx : hote ; ports locaux proposés 8001 / 3001 (libres, la prod a 8000 / 3000)
 ```
 
