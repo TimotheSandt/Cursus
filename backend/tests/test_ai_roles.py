@@ -446,10 +446,14 @@ def test_account_ai_is_built_once_per_request(
 
 
 def test_broken_secondary_ai_does_not_block_main_ai(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    session_factory: sessionmaker[Session],
+    settings: Any,
 ) -> None:
     from app.ai import registry
     from app.ai.base import AIError as Error
+    from app.models import User
 
     main_id = add(client, "anthropic", model="m", secret="k1")
     review_id = add(client, "openai", model="o", secret="k2")
@@ -466,13 +470,10 @@ def test_broken_secondary_ai_does_not_block_main_ai(
 
     monkeypatch.setattr(ai_routes, "build_provider", build)
     app.dependency_overrides.pop(get_provider)
-    session, settings, user = _deps(client)
-    try:
+    with session_factory() as session:
+        user = session.query(User).one()
         ai = ai_routes._ai_set(session, settings, user)
-    finally:
-        # Session refermée : sinon sa transaction ouverte bloque le DROP TABLE de la fin du
-        # test sur PostgreSQL.
-        session.close()
+        session.rollback()  # pas de transaction laissée ouverte (PostgreSQL : drop_all bloqué)
     assert ai is not None and ai.review is None
     assert ai_routes.get_provider(ai) is ai.main
     # Réglages : la revue n'est pas affichée comme active, la cause est donnée.
@@ -481,11 +482,27 @@ def test_broken_secondary_ai_does_not_block_main_ai(
     assert data["errors"] == {"review": "OpenAI : configuration cassée"}
 
 
-def _deps(client: TestClient) -> tuple[Any, Any, Any]:
-    from app.config import get_settings
-    from app.db import get_session
-    from app.models import User
+def test_broken_main_ai_is_reported_not_replaced(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """IA principale choisie mais inutilisable : erreur claire, pas de repli silencieux sur
+    une autre IA que l'utilisateur n'a pas choisie."""
+    from app.ai.base import AIError as Error
 
-    session = next(app.dependency_overrides[get_session]())
-    user = session.query(User).one()
-    return session, app.dependency_overrides[get_settings](), user
+    add(client, "anthropic", model="m", secret="k1")
+    broken = add(client, "openai", model="o", secret="k2")
+    client.put("/api/settings/roles", json={"main": {"connection_id": broken}})
+
+    def build(conn: Any, is_admin: bool) -> Any:
+        if conn.kind == "openai":
+            raise Error("OpenAI : configuration cassée")
+        return FakeProvider()
+
+    monkeypatch.setattr(ai_routes, "build_provider", build)
+    app.dependency_overrides.pop(get_provider)
+    data = client.get("/api/settings").json()
+    assert "main" not in data["active"]
+    assert data["errors"] == {"main": "OpenAI : configuration cassée"}
+    response = client.post("/api/courses", json={"topic": "électricité"})
+    assert response.status_code == 503
+    assert response.json()["detail"] == "OpenAI : configuration cassée"
