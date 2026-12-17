@@ -169,7 +169,9 @@ bundle_update() {
       saved=1
     fi
     mkdir -p "$root/$(dirname "$file")"
-    cp "$tmp/$file" "$root/$file"
+    # Copie puis renommage : remplacement atomique (bash lit encore ce script pendant ce temps).
+    cp "$tmp/$file" "$root/$file.nouveau"
+    mv -f "$root/$file.nouveau" "$root/$file"
   done
   (cd "$tmp" && find . -type f | sed 's|^\./||' | sort | xargs sha256sum) >"$manifest"
   rm -rf "$tmp"
