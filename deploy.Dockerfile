@@ -5,4 +5,6 @@ COPY compose.prod.yaml compose.host-nginx.yaml compose.build.yaml /bundle/
 COPY deploy/install.sh deploy/update.sh /bundle/deploy/
 COPY deploy/nginx/cursus.conf.template deploy/nginx/cloudflare-ips.default /bundle/deploy/nginx/
 ARG VERSION=local
-RUN echo "$VERSION" >/bundle/deploy/VERSION
+# Dépôt du code : update.sh y trouve le dernier commit d'une branche (update.sh dev).
+ARG SOURCE=https://github.com/TimotheSandt/Cursus
+RUN echo "$VERSION" >/bundle/deploy/VERSION && echo "$SOURCE" >/bundle/deploy/SOURCE

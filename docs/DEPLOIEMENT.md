@@ -122,11 +122,11 @@ fichiers de déploiement y sont des étiquettes, `backend-v0.2.0`, `frontend-v0.
    - onglet *Secrets* : `REGISTRY_USERNAME` (l'identifiant Docker Hub) et `REGISTRY_TOKEN`
      (le jeton).
 3. À chaque push sur `main` ou `dev` (et `milestone/…`, `fix/…`), et seulement si tous les
-   tests passent, la CI publie les trois images, étiquetées avec le commit (7 premiers
-   caractères : `backend-1a2b3c4`) et le nom de la branche (`backend-dev` ; `backend-latest`
-   aussi pour `main`). Un tag de version poussé (`v0.2.0`) publie `backend-v0.2.0`,
-   `frontend-v0.2.0` et `deploy-v0.2.0`, seulement si ce commit est sur `main`. Sans la
-   variable, cette étape est sautée.
+   tests passent, la CI publie les trois images étiquetées avec le commit (7 premiers
+   caractères : `backend-1a2b3c4`, `frontend-1a2b3c4`, `deploy-1a2b3c4`). Un tag de version
+   poussé (`v0.2.0`) publie `backend-v0.2.0`, `frontend-v0.2.0` et `deploy-v0.2.0`, seulement si
+   ce commit est sur `main`. Aucune étiquette qui bouge (ni `latest`, ni nom de branche) :
+   chaque étiquette désigne une seule version. Sans la variable, cette étape est sautée.
 4. Sur le serveur, `./deploy/install.sh` demande le dépôt d'images (même valeur que
    `REGISTRY_IMAGES`) et l'identifiant et le jeton pour s'y connecter. La connexion est gardée
    par Docker (`docker login`), pas dans le dépôt. Répondre `aucun` pour reconstruire sur le
@@ -134,8 +134,8 @@ fichiers de déploiement y sont des étiquettes, `backend-v0.2.0`, `frontend-v0.
 
 Ensuite, `./deploy/update.sh v0.2.0` récupère les fichiers de déploiement de cette version et
 télécharge ses images, sans rien construire. La version des images suit le code : le tag de
-version quand le dépôt est dessus, sinon le commit. `./deploy/update.sh dev` prend donc les
-images du dernier commit de `dev`. Si les images d'une version
+version quand le dépôt est dessus, sinon le commit. `./deploy/update.sh dev` cherche le dernier
+commit de `dev` et prend les images de ce commit. Si les images d'une version
 n'existent pas (CI pas finie ou en échec), le script s'arrête avant d'écrire la configuration :
 rien n'est modifié, ni fichiers ni conteneurs.
 
@@ -156,8 +156,8 @@ docker run --rm docker.io/moi/cursus:deploy-v0.2.0 tar -C /bundle -c . | tar -x
 ./deploy/install.sh                            # dépôt d'images : docker.io/moi/cursus
 ```
 
-Mise à jour : `./deploy/update.sh v0.3.0` (ou un commit, ex. `1a2b3c4`, ou `dev` pour le
-dernier commit publié de `dev`) remplace les fichiers de déploiement par ceux de cette version,
+Mise à jour : `./deploy/update.sh v0.3.0` (ou un commit, ex. `1a2b3c4`, ou `dev` : le script
+lit sur GitHub le dernier commit de `dev` et prend ses images, si la CI les a publiées) remplace les fichiers de déploiement par ceux de cette version,
 puis relance l'installation avec les réponses gardées. Sans argument, il réapplique la version
 actuelle. Les réponses (`deploy/.env`, `backend/.env`, configuration nginx générée) ne sont
 pas dans l'image et restent en place.

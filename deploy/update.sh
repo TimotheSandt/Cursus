@@ -6,7 +6,7 @@
 #
 # Usage :
 #   ./deploy/update.sh            # version actuelle (branche : dernier état ; tag : inchangé)
-#   ./deploy/update.sh dev        # passe sur la branche « dev » puis met à jour
+#   ./deploy/update.sh dev        # dernier commit de la branche « dev » (son code et ses images)
 #   ./deploy/update.sh v0.2.0     # passe sur la version publiée v0.2.0 (tag)
 #   ./deploy/update.sh 1a2b3c4    # passe sur un commit précis (pour tester)
 #   ./deploy/update.sh --no-pull  # sans téléchargement (fichiers déjà à jour)
@@ -97,6 +97,28 @@ bundle_update() {
   if [ -z "$version" ]; then
     version="$(tr -d '[:space:]' <"$root/deploy/VERSION" 2>/dev/null || true)"
   fi
+  # Une branche (dev, main...) n'a pas d'image à elle : son dernier commit, lu sur le dépôt du
+  # code, donne la version exacte (les images n'ont que des étiquettes de version fixes).
+  if [ -n "$version" ] && ! [[ "$version" =~ ^v[0-9] || "$version" =~ ^[0-9a-f]{7,40}$ ]]; then
+    local source sha=""
+    source="$(cat "$root/deploy/SOURCE" 2>/dev/null || echo https://github.com/TimotheSandt/Cursus)"
+    if [[ "$version" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+      if command -v git >/dev/null; then
+        sha="$(git ls-remote "$source" "refs/heads/$version" 2>/dev/null | cut -c1-7)"
+      else
+        sha="$(curl -fsS "https://api.github.com/repos/${source#https://github.com/}/commits/$version" \
+          2>/dev/null | sed -n 's/^  "sha": "\([0-9a-f]\{7\}\).*/\1/p' | head -n 1)"
+      fi
+    fi
+    if [ -z "$sha" ]; then
+      echo "Branche « $version » introuvable sur $source." >&2
+      return 1
+    fi
+    echo "Branche $version : dernier commit $sha"
+    version="$sha"
+  fi
+  # Commit complet : les images portent les 7 premiers caractères.
+  if [[ "$version" =~ ^[0-9a-f]{8,40}$ ]]; then version="${version:0:7}"; fi
   if ! [[ "$version" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
     echo "Version invalide ou inconnue : « $version ». Usage : ./deploy/update.sh v0.2.0" >&2
     return 1

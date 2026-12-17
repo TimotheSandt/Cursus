@@ -253,8 +253,9 @@ jobs:
   # secrets REGISTRY_USERNAME et REGISTRY_TOKEN. Sans la variable, l'étape est sautée.
   # Un seul dépôt d'images (Docker Hub gratuit : un seul dépôt privé) ; chaque partie y est une
   # étiquette préfixée : backend-…, frontend-… et deploy-… (fichiers de déploiement seuls).
-  # Suffixes : la branche (« / » → « - »), le tag de version (v0.2.0, seulement s'il est sur
-  # main), le commit (7 premiers caractères, ex. 1a2b3c4), et latest pour main.
+  # Suffixes : seulement ce qui identifie une version précise, jamais d'étiquette qui bouge
+  # (ni latest, ni nom de branche) : le commit (7 premiers caractères, ex. backend-1a2b3c4) et,
+  # pour un tag poussé sur main, la version (backend-v0.2.0).
   images:
     needs: [backend, frontend, docker]
     if: github.event_name == 'push' && vars.REGISTRY_IMAGES != ''
@@ -309,10 +310,8 @@ jobs:
         with:
           images: ${{ steps.registry.outputs.images }}
           tags: |
-            type=ref,event=branch,prefix=${{ matrix.image }}-
             type=ref,event=tag,prefix=${{ matrix.image }}-
             type=sha,prefix=${{ matrix.image }}-,format=short
-            type=raw,value=${{ matrix.image }}-latest,enable=${{ github.ref == 'refs/heads/main' }}
           flavor: latest=false
       - uses: docker/build-push-action@v6
         with:
@@ -325,5 +324,6 @@ jobs:
           build-args: |
             NEXT_PUBLIC_API_URL=
             VERSION=${{ steps.registry.outputs.version }}
+            SOURCE=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
