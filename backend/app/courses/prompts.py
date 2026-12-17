@@ -64,7 +64,21 @@ DOCUMENTS_RULES = (
 )
 
 
-def plan_prompt(topic: str, level: str, level_end: str, extracts: str = "") -> str:
+PAPERS_RULES = """Papiers scientifiques réels (numérotés [P1], [P2]…, résumés seulement) :
+- Appuie-toi sur eux pour les notions qu'ils traitent ; cite le papier utilisé entre crochets,
+  ex. « … montre que… [P2] ». Ne cite jamais un papier absent de la liste et n'invente rien
+  qui ne soit pas dans son résumé.
+- Explique au niveau de l'élève : les papiers sont souvent en anglais et pointus, la leçon
+  reste en français et pédagogique."""
+
+
+def _papers_part(papers: str) -> str:
+    return f"\n\n{PAPERS_RULES}\n\nPapiers :\n{papers}" if papers else ""
+
+
+def plan_prompt(
+    topic: str, level: str, level_end: str, extracts: str = "", papers: str = ""
+) -> str:
     documents = (
         f"\n\n{DOCUMENTS_RULES}\nLe parcours doit couvrir le contenu de ces documents.\n\n"
         f"Extraits :\n{extracts}"
@@ -80,6 +94,12 @@ def plan_prompt(topic: str, level: str, level_end: str, extracts: str = "") -> s
         "chaque module, 2 à 4 objectifs concrets (« savoir… », « être capable de… »). Pour "
         "chaque leçon, un titre accrocheur et un résumé d'une phrase. Ne prévois pas de test "
         "ni d'examen : ils sont ajoutés automatiquement."
+        + (
+            " Le parcours doit faire une place aux apports de ces papiers, surtout dans les "
+            "modules avancés." + _papers_part(papers)
+            if papers
+            else ""
+        )
     )
 
 
@@ -92,6 +112,7 @@ def lesson_prompt(
     lesson_summary: str,
     previous_titles: list[str],
     extracts: str = "",
+    papers: str = "",
 ) -> str:
     previous = "\n".join(f"- {t}" for t in previous_titles) or "(aucune, c'est la première)"
     goals = "\n".join(f"- {o}" for o in objectives)
@@ -100,7 +121,7 @@ def lesson_prompt(
         f"{documents}Cours : {course_title}\nNiveau : {LEVELS[level]}\n"
         f"Module : {module_title}\nObjectifs du module :\n{goals}\n\n"
         f"Leçons déjà vues :\n{previous}\n\n"
-        f"Écris la leçon « {lesson_title} » : {lesson_summary}"
+        f"Écris la leçon « {lesson_title} » : {lesson_summary}" + _papers_part(papers)
     )
 
 

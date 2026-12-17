@@ -6,8 +6,8 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
-from app.ai.base import Provider
-from app.ai.routes import get_provider
+from app.ai.base import AIError, Provider
+from app.ai.routes import ai_failure, get_provider
 from app.auth.routes import UserDep
 from app.courses import jobs, service
 from app.courses.blocks import exercise_count
@@ -17,12 +17,16 @@ from app.courses.schemas import (
     CourseSummary,
     DocumentRef,
     LessonOut,
+    LessonPaperOut,
     LessonSummary,
     ModuleOut,
+    PaperOut,
     ProgressIn,
 )
 from app.db import get_session, get_session_factory
-from app.models import Course, Lesson, User
+from app.models import Course, Lesson, Paper, User
+from app.papers import service as papers
+from app.papers.client import PaperSearchError
 
 router = APIRouter(prefix="/api")
 
@@ -60,6 +64,7 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
         status=status,
         error=error if role == "owner" else None,
         full_generation=course.full_generation,
+        use_papers=course.use_papers,
         generating=status == "ready" and course.id in jobs.jobs.courses,
         lessons_total=len(lessons),
         lessons_generated=sum(1 for le in lessons if le.blocks is not None),
@@ -86,6 +91,22 @@ def _lesson_summary(lesson: Lesson, progress: service.Progress) -> LessonSummary
     )
 
 
+def paper_out(paper: Paper) -> PaperOut:
+    return PaperOut(
+        id=paper.id,
+        source=paper.source,
+        title=paper.title,
+        authors=paper.authors,
+        year=paper.year,
+        abstract=paper.abstract,
+        url=paper.url,
+        pdf_url=paper.pdf_url,
+        venue=paper.venue,
+        citations=paper.citations,
+        is_review=paper.is_review,
+    )
+
+
 def course_out(session: Session, course: Course, user: User) -> CourseOut:
     role = service.role(session, course, user.id)
     progress = service.progress_of(session, user.id, course)
@@ -93,6 +114,7 @@ def course_out(session: Session, course: Course, user: User) -> CourseOut:
         **_summary(course, role, progress).model_dump(),
         provider=course.provider,
         documents=[DocumentRef(id=d.id, filename=d.filename) for d in course.documents],
+        papers=[paper_out(cp.paper) for cp in course.papers],
         modules=[
             ModuleOut(
                 id=m.id,
@@ -132,6 +154,10 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         generation_error=lesson.generation_error,
         locked=locked,
         sources=lesson.sources or [],
+        papers=[
+            LessonPaperOut(**paper_out(lp.paper).model_dump(), reason=lp.reason, cited=lp.cited)
+            for lp in lesson.papers
+        ],
         completed=done is not None,
         score_correct=done.score_correct if done else None,
         score_total=done.score_total if done else None,
@@ -197,6 +223,7 @@ def create_course(
             body.level_end or body.level,
             body.document_ids,
             body.generate_all,
+            body.use_papers,
         )
     except LookupError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -293,6 +320,25 @@ def generate_lesson(
         session.commit()
         jobs.jobs.start_lesson(lesson.id)
         background.add_task(jobs.run_lesson, factory, provider, lesson.id, user.id, force)
+    return _lesson_out(session, lesson, user)
+
+
+@router.post("/lessons/{lesson_id}/papers", response_model=LessonOut)
+async def suggest_papers(
+    lesson: Annotated[Lesson, Depends(_writable_lesson)],
+    user: UserDep,
+    session: SessionDep,
+    provider: ProviderDep,
+) -> LessonOut:
+    """« Pour aller plus loin » : cherche de vrais papiers et en choisit quelques-uns."""
+    if lesson.blocks is None:
+        raise HTTPException(status_code=409, detail="La leçon n'a pas encore été générée")
+    try:
+        await papers.suggest_for_lesson(session, provider, lesson)
+    except PaperSearchError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except AIError as exc:
+        raise ai_failure(exc, provider, user, "choix de papiers") from exc
     return _lesson_out(session, lesson, user)
 
 

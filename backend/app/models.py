@@ -113,8 +113,13 @@ class Course(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Lien de partage (jeton aléatoire), None si désactivé.
     share_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    # Cours appuyé sur des papiers scientifiques (choisis avant le plan, cités dans les leçons).
+    use_papers: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     documents: Mapped[list["Document"]] = relationship(secondary=course_documents)
+    papers: Mapped[list["CoursePaper"]] = relationship(
+        order_by="CoursePaper.position", cascade="all, delete-orphan"
+    )
     modules: Mapped[list["Module"]] = relationship(
         back_populates="course",
         order_by="Module.position",
@@ -162,6 +167,9 @@ class Lesson(Base):
     sources: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
 
     module: Mapped[Module] = relationship(back_populates="lessons")
+    papers: Mapped[list["LessonPaper"]] = relationship(
+        order_by="LessonPaper.position", cascade="all, delete-orphan"
+    )
 
 
 class CourseReader(Base):
@@ -230,3 +238,60 @@ class Chunk(Base):
     text: Mapped[str] = mapped_column(Text)
 
     document: Mapped[Document] = relationship(back_populates="chunks")
+
+
+class Paper(Base):
+    """Papier scientifique réel, tel que renvoyé par Semantic Scholar ou arXiv (cache)."""
+
+    __tablename__ = "papers"
+    __table_args__ = (UniqueConstraint("source", "external_id", name="papers_source_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(20))
+    external_id: Mapped[str] = mapped_column(String(100))
+    title: Mapped[str] = mapped_column(Text)
+    authors: Mapped[list[str]] = mapped_column(JSON)
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    abstract: Mapped[str] = mapped_column(Text)
+    url: Mapped[str] = mapped_column(Text)
+    pdf_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    doi: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    venue: Mapped[str | None] = mapped_column(Text, nullable=True)
+    citations: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_review: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class CoursePaper(Base):
+    """Papier sur lequel s'appuie un cours ; numéroté [P1], [P2]… dans les leçons."""
+
+    __tablename__ = "course_papers"
+
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True
+    )
+    paper_id: Mapped[int] = mapped_column(
+        ForeignKey("papers.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+
+    paper: Mapped[Paper] = relationship(lazy="joined")
+
+
+class LessonPaper(Base):
+    """Lecture proposée à la fin d'une leçon (« Pour aller plus loin »), avec la raison."""
+
+    __tablename__ = "lesson_papers"
+
+    lesson_id: Mapped[int] = mapped_column(
+        ForeignKey("lessons.id", ondelete="CASCADE"), primary_key=True
+    )
+    paper_id: Mapped[int] = mapped_column(
+        ForeignKey("papers.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text)
+    # Cité dans le texte de la leçon (cours appuyé sur des papiers) ou simple lecture proposée.
+    cited: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+    paper: Mapped[Paper] = relationship(lazy="joined")

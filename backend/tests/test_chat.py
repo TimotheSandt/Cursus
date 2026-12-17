@@ -49,7 +49,7 @@ def test_chat_uses_lesson_and_documents_and_returns_cited_sources(
 def test_chat_without_context(client: TestClient, fake_provider: FakeProvider) -> None:
     fake_provider.responses.append({"answer": "42", "used_sources": []})
     response = client.post("/api/chat", json={"messages": [{"role": "user", "content": "?"}]})
-    assert response.json() == {"answer": "42", "sources": []}
+    assert response.json() == {"answer": "42", "sources": [], "papers": []}
 
 
 def test_chat_validation(client: TestClient) -> None:

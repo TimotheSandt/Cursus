@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     # Compte administrateur (propriétaire du serveur) ; vide : le premier compte créé.
     admin_email: str | None = None
 
+    # Recherche de papiers : clé Semantic Scholar facultative (quota propre ; sans elle, quota
+    # partagé). Ce n'est pas une clé d'IA.
+    semantic_scholar_api_key: str | None = None
+
     # Fournisseurs d'IA : configurés par chaque compte dans Réglages (table ai_connections),
     # jamais ici.
 
