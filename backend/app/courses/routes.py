@@ -23,6 +23,8 @@ from app.courses.schemas import (
 )
 from app.db import get_session, get_session_factory
 from app.models import Course, Lesson, User
+from app.profile import service as profile
+from app.profile.routes import adaptation_out
 
 router = APIRouter(prefix="/api")
 
@@ -138,6 +140,9 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         passed=service.passed(lesson, progress),
         previous_lesson_id=lessons[index - 1].id if index > 0 else None,
         next_lesson_id=lessons[index + 1].id if index + 1 < len(lessons) else None,
+        adaptation=None
+        if locked
+        else adaptation_out(user.id, profile.adaptation_of(session, user.id, lesson.id)),
     )
 
 
@@ -308,7 +313,12 @@ def record_progress(
         raise HTTPException(status_code=409, detail="Termine d'abord les leçons et les tests.")
     if lesson.blocks is None:
         raise HTTPException(status_code=409, detail="La leçon n'a pas encore été générée")
-    if body.total != exercise_count(lesson.blocks):
+    # Le compte a pu faire la version adaptée pour lui : ses exercices comptent aussi.
+    adapted = profile.adaptation_of(session, user.id, lesson.id)
+    totals = {exercise_count(lesson.blocks)}
+    if adapted is not None and adapted.blocks is not None:
+        totals.add(exercise_count(adapted.blocks))
+    if body.total not in totals:
         raise HTTPException(
             status_code=422, detail="total doit être le nombre d'exercices de la leçon"
         )

@@ -5,6 +5,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.profile.schemas import AdaptationOut
+
 Level = Literal["debutant", "intermediaire", "avance", "expert"]
 LEVEL_ORDER: list[str] = ["debutant", "intermediaire", "avance", "expert"]
 LessonKind = Literal["lesson", "test", "exam"]
@@ -119,6 +121,8 @@ class LessonOut(BaseModel):
     passed: bool | None
     previous_lesson_id: int | None
     next_lesson_id: int | None
+    # Version réécrite pour ce compte (« Adapter pour moi »), None s'il n'en a pas.
+    adaptation: AdaptationOut | None = None
 
 
 class ProgressIn(BaseModel):
