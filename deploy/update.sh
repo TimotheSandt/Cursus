@@ -176,7 +176,7 @@ bundle_update() {
     if ! { mkdir -p "$root/$(dirname "$file")" && cp "$tmp/$file" "$root/$file.nouveau" &&
       mv -f "$root/$file.nouveau" "$root/$file"; }; then
       rm -rf "$tmp"
-      echo "Impossible de remplacer $file : mise à jour arrêtée avant l'installation." >&2
+      echo "Impossible de remplacer $file : mise à jour arrêtée (fichiers précédents déjà remplacés ; corriger puis relancer update.sh)." >&2
       return 1
     fi
   done
