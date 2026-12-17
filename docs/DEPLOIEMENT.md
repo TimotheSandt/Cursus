@@ -1,0 +1,143 @@
+# Déployer Cursus sur un serveur
+
+Cursus tourne sur un serveur Linux (VPS, par exemple OVH) avec Docker. nginx reçoit tout le
+trafic HTTPS et le répartit : `/api/` vers l'API FastAPI, le reste vers le site Next.js.
+Cloudflare est devant (DNS proxifié) et chiffre jusqu'au serveur avec un certificat d'origine.
+La base PostgreSQL, l'API et le site ne sont pas exposés directement.
+
+```
+Navigateur ── HTTPS ──> Cloudflare ── HTTPS (certificat d'origine) ──> nginx :443
+                                                                     ├─ /api/ → backend :8000 → db
+                                                                     └─ /     → frontend :3000
+```
+
+## 1. Une fois, chez Cloudflare
+
+1. **DNS** : un enregistrement `A` (et `AAAA` si le serveur a une IPv6) pour ton sous-domaine,
+   pointant vers l'IP du serveur, **proxifié** (nuage orange).
+2. **SSL/TLS > Vue d'ensemble** : mode **Full (strict)**.
+3. **SSL/TLS > Serveur d'origine > Créer un certificat** : garder RSA, ajouter ton domaine,
+   valider. Copier le certificat et la clé privée dans deux fichiers sur le serveur, par exemple
+   `/etc/ssl/cloudflare/cursus.pem` et `/etc/ssl/cloudflare/cursus.key`
+   (`chmod 600` sur la clé). La clé n'est affichée qu'une fois.
+
+## 2. Sur le serveur
+
+Prérequis : Docker avec le plugin `docker compose`, `git`, `openssl`, ports 80 et 443 ouverts.
+Si le serveur a déjà un nginx qui sert d'autres sites, le script s'y intègre (voir plus bas) ;
+sinon il lance son propre nginx dans un conteneur.
+
+```bash
+git clone https://github.com/TimotheSandt/Cursus.git && cd Cursus
+./deploy/install.sh
+```
+
+Le script demande :
+
+| Question | Exemple | Ce qu'il en fait |
+|---|---|---|
+| Adresse du site | `cursus.mondomaine.fr` (une URL complète marche aussi) | remplace `__DOMAIN__` dans la config nginx, règle l'URL de l'API du site et le CORS |
+| Chemin du certificat | `/etc/ssl/cloudflare/cursus.pem` | vérifie qu'il est lisible, valide, et qu'il va avec la clé |
+| Chemin de la clé privée | `/etc/ssl/cloudflare/cursus.key` | monté en lecture seule dans nginx |
+| Réserver l'accès à Cloudflare | `oui` (défaut) | nginx coupe toute connexion qui ne vient pas d'une IP Cloudflare : impossible de contourner Cloudflare (pare-feu, limites) en visant l'IP du serveur |
+| nginx à utiliser | `hote` si nginx est déjà installé, sinon `conteneur` | `hote` : Cursus devient un site de plus du nginx du serveur ; `conteneur` : nginx dans Docker (ports 80 et 443 libres) |
+| Ports locaux de l'API et du site (`hote` seulement) | `8000` et `3000` | ports sur `127.0.0.1` où nginx joint les conteneurs ; à choisir libres |
+| E-mail de ton compte administrateur | `toi@exemple.fr` | ce compte (à créer ensuite sur le site) est le seul à pouvoir utiliser un abonnement Claude |
+| Inscriptions ouvertes à tous | `oui` (défaut) | `non` : plus personne ne peut créer de compte |
+| Mot de passe du site (nginx) | `non` (défaut) | barrière supplémentaire avant toute page ; inutile si le site est ouvert à tous |
+
+Puis il construit les images, démarre les conteneurs et vérifie que l'API répond, et, si l'accès
+est réservé à Cloudflare, qu'une requête directe au serveur est bien coupée. Le mot de passe de la base est généré une fois et gardé dans `deploy/.env` ; la clé de chiffrement
+des clés d'IA (`SECRET_KEY`) est générée une fois dans `backend/.env`. **Ne jamais la changer ni
+la perdre** : les clés enregistrées par les utilisateurs deviendraient illisibles (ils devraient
+les ressaisir). Sauvegarde `backend/.env` et `deploy/.env`.
+
+Ensuite, ouvre le site et **crée ton compte avec l'e-mail administrateur** donné au script.
+
+Fichiers générés (non versionnés) : `deploy/.env`, `backend/.env`, `deploy/nginx/cursus.conf`,
+`deploy/nginx/cloudflare-*.inc`, `deploy/nginx/htpasswd`, `deploy/nginx/basic-auth.inc`.
+
+### Sans questions (automatisation)
+
+```bash
+CURSUS_DOMAIN=cursus.mondomaine.fr \
+SSL_CERT_PATH=/etc/ssl/cloudflare/cursus.pem SSL_KEY_PATH=/etc/ssl/cloudflare/cursus.key \
+CLOUDFLARE_ONLY=oui ADMIN_EMAIL=toi@exemple.fr ALLOW_REGISTRATION=oui SITE_PASSWORD=non \
+./deploy/install.sh --non-interactive
+```
+
+Ajouter `NGINX_MODE=hote BACKEND_PORT=8000 FRONTEND_PORT=3000` pour le nginx du serveur.
+`--no-start` écrit seulement la configuration. `HTTP_PORT` et `HTTPS_PORT` changent les ports du serveur (80 et 443 par défaut).
+
+## Avec le nginx déjà installé sur le serveur
+
+Réponse `hote` à la question « nginx à utiliser ». Le script :
+
+- publie le frontend et l'API sur `127.0.0.1` seulement (ports choisis), sans conteneur nginx ;
+- écrit le site dans `/etc/nginx/sites-available/cursus.conf` (lien dans `sites-enabled` ;
+  `/etc/nginx/conf.d/cursus.conf` si ce dossier n'existe pas) et ses fichiers inclus dans
+  `/etc/nginx/cursus/` ; le certificat est lu à son emplacement ;
+- lance `nginx -t`, puis recharge nginx. Si `nginx -t` échoue, l'ancienne configuration de
+  Cursus est remise : les autres sites ne sont jamais coupés.
+
+Il a besoin de `sudo` (ou d'être lancé en root) pour écrire dans `/etc/nginx`. Les réglages
+qui s'appliquent à tout nginx portent un nom propre à Cursus (`$cursus_from_cloudflare`,
+zone `cursus`…) et la vraie IP Cloudflare n'est restaurée que dans le site de Cursus : rien ne
+change pour les autres sites. HTTP/2 est déclaré selon la version de nginx (avant ou après
+1.25.1).
+
+Passer de `conteneur` à `hote` : relancer le script et répondre `hote` ; il arrête le conteneur
+nginx pour libérer les ports 80 et 443.
+
+## Mettre à jour
+
+```bash
+./deploy/update.sh          # récupère le code de la branche actuelle, sans aucune question
+./deploy/update.sh dev      # passe sur une autre branche (ex. dev) puis met à jour
+```
+
+Le script reprend les réponses déjà enregistrées (`deploy/.env`, `backend/.env`, mot de passe
+du site), reconstruit les conteneurs et recharge nginx. Il s'arrête si des fichiers du dépôt
+ont été modifiés à la main. Pour changer une réponse (domaine, certificats, ports…), relancer
+`./deploy/install.sh`.
+
+Les migrations de la base sont appliquées au démarrage de l'API.
+
+## Commandes utiles
+
+```bash
+DC="docker compose --env-file deploy/.env -f compose.prod.yaml"
+$DC ps                 # état des conteneurs
+$DC logs -f backend    # journaux de l'API
+$DC exec backend .venv/bin/python -m scripts.seed_demo toi@exemple.fr  # cours de démo
+$DC down               # arrêt (les données restent dans le volume db-data)
+```
+
+## Comptes et clés d'IA
+
+- Aucune IA ne se configure sur le serveur. Chacun crée son compte sur le site (e-mail + mot de
+  passe de 10 caractères au moins), puis ajoute **ses propres fournisseurs** dans Réglages :
+  clé API Claude, Gemini, OpenAI, Mistral, OpenRouter, Ollama sur son ordinateur via un tunnel,
+  ou tout service compatible OpenAI. Le bouton « Tester » vérifie la connexion. Les clés sont
+  chiffrées en base (Fernet, avec `SECRET_KEY`), jamais renvoyées en clair, et ne servent qu'à
+  leur compte. Chaque compte ne voit que ses cours, ses documents et sa progression.
+- **Abonnement Claude** (token de `claude setup-token`) : proposé seulement au compte
+  administrateur. Les [conditions d'Anthropic](https://code.claude.com/docs/en/legal-and-compliance)
+  interdisent à une application de stocker les identifiants d'abonnement de ses utilisateurs ;
+  les autres comptes utilisent une clé API. L'usage par le SDK consomme le crédit « Agent SDK »
+  mensuel de l'abonnement.
+- **Ollama via un tunnel** : exposer Ollama en https, par exemple
+  `cloudflared tunnel --url http://localhost:11434 --http-host-header localhost:11434`, puis
+  coller l'adresse `https://…` dans Réglages. Pour un compte normal, l'adresse doit être en https
+  et publique ; l'administrateur peut aussi viser une adresse locale (`http://192.168.…`).
+- Les cours et documents créés avant l'arrivée des comptes reviennent à l'administrateur dès
+  la création de son compte.
+- Connexion : cookie de session `HttpOnly`, `Secure`, `SameSite=Lax` (30 jours) ; 10 échecs
+  de connexion par adresse IP bloquent les essais pendant 15 minutes.
+
+## Mot de passe du site (optionnel)
+
+Avec `SITE_PASSWORD=oui`, nginx demande en plus un identifiant et un mot de passe avant toute
+page (utile pour une instance privée). La limite de débit de nginx (20 requêtes/s par visiteur)
+ne remplace pas un mot de passe long et aléatoire (`openssl rand -base64 24`) ; Cloudflare
+Access ou une règle de limitation de débit Cloudflare sont des alternatives.

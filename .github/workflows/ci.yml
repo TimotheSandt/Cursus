@@ -1,0 +1,199 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev, "milestone/**"]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: cursus
+          POSTGRES_PASSWORD: cursus
+          POSTGRES_DB: cursus
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U cursus" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://cursus:cursus@localhost:5432/cursus
+      TEST_DATABASE_URL: postgresql+psycopg://cursus:cursus@localhost:5432/cursus
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy app tests
+      - run: uv run alembic upgrade head
+      - run: uv run alembic check
+      - run: uv run alembic downgrade base
+      - run: uv run pytest
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    env:
+      # nginx en conteneur pour les premières étapes (le nginx de l'hôte est testé ensuite).
+      NGINX_MODE: conteneur
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose de développement valide
+        run: docker compose config -q
+      - name: Script d'installation (shellcheck)
+        run: shellcheck deploy/install.sh deploy/update.sh
+      - name: Certificat de test (auto-signé, comme un certificat d'origine)
+        run: |
+          mkdir -p /tmp/certs
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=cursus.test" \
+            -addext "subjectAltName=DNS:cursus.test" \
+            -keyout /tmp/certs/key.pem -out /tmp/certs/cert.pem
+      - name: Installation complète derrière nginx
+        env:
+          CURSUS_DOMAIN: https://cursus.test/
+          SSL_CERT_PATH: /tmp/certs/cert.pem
+          SSL_KEY_PATH: /tmp/certs/key.pem
+          ADMIN_EMAIL: admin@cursus.test
+          SITE_PASSWORD: oui
+          CURSUS_USER: ci
+          CURSUS_PASSWORD: ci-password
+          CLOUDFLARE_ONLY: non
+          # Ports non standards : 80/443 peuvent déjà être pris sur l'exécuteur GitHub.
+          HTTP_PORT: "8080"
+          HTTPS_PORT: "8443"
+        run: ./deploy/install.sh --non-interactive
+      - name: Vérifications HTTP
+        run: |
+          R=(--resolve cursus.test:8443:127.0.0.1 --resolve cursus.test:8080:127.0.0.1)
+          test "$(curl -s -o /dev/null -w '%{http_code}' "${R[@]}" http://cursus.test:8080/)" = 301
+          test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" https://cursus.test:8443/)" = 401
+          curl -skf "${R[@]}" -u ci:ci-password https://cursus.test:8443/api/health | grep -q '"database":true'
+          curl -skf "${R[@]}" -u ci:ci-password https://cursus.test:8443/ | grep -q Cursus
+      - name: Mise à jour sans questions (réponses reprises)
+        run: |
+          ./deploy/update.sh --no-pull </dev/null
+          grep -q '^CURSUS_DOMAIN=cursus.test$' deploy/.env
+          grep -q '^HTTPS_PORT=8443$' deploy/.env
+          R=(--resolve cursus.test:8443:127.0.0.1)
+          # Mot de passe du site conservé.
+          test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" https://cursus.test:8443/)" = 401
+          curl -skf "${R[@]}" -u ci:ci-password https://cursus.test:8443/api/health | grep -q '"database":true'
+          # Pas encore installé : refus clair.
+          mkdir -p /tmp/vide/deploy && cp deploy/update.sh /tmp/vide/deploy/
+          if /tmp/vide/deploy/update.sh --no-pull; then exit 1; fi
+      - name: Comptes à travers nginx (sans mot de passe nginx)
+        env:
+          SITE_PASSWORD: non
+          CLOUDFLARE_ONLY: non
+        run: |
+          ./deploy/install.sh --non-interactive
+          R=(--resolve cursus.test:8443:127.0.0.1 -H "Origin: https://cursus.test")
+          J=(-H "Content-Type: application/json")
+          test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" https://cursus.test:8443/api/courses)" = 401
+          curl -skf "${R[@]}" "${J[@]}" -c /tmp/jar -d '{"email":"admin@cursus.test","password":"mot-de-passe-ci"}' \
+            https://cursus.test:8443/api/auth/register | grep -q '"is_admin":true'
+          grep -q cursus_session /tmp/jar
+          curl -skf "${R[@]}" -b /tmp/jar https://cursus.test:8443/api/settings | grep -q '"can_store_keys":true'
+          # Clé enregistrée chiffrée : jamais en clair en base.
+          curl -skf "${R[@]}" "${J[@]}" -b /tmp/jar -X PUT \
+            -d '{"model":"gemini-3.5-flash","secret":"AIza-ci-cle-secrete"}' \
+            https://cursus.test:8443/api/settings/connections/gemini | grep -q '"secret_hint":"rete"'
+          if docker compose --env-file deploy/.env -f compose.prod.yaml exec -T db \
+            psql -U cursus -tAc "select secret from ai_connections" | grep -q secrete; then exit 1; fi
+          # Rien d'autre que nginx n'est exposé.
+          if curl -s --max-time 3 http://127.0.0.1:8000/api/health; then exit 1; fi
+          if curl -s --max-time 3 http://127.0.0.1:3000/; then exit 1; fi
+          if (exec 3<>/dev/tcp/127.0.0.1/5432) 2>/dev/null; then exit 1; fi
+          # Limite de tentatives : un X-Forwarded-For inventé à chaque essai ne la contourne pas.
+          for i in $(seq 1 10); do
+            curl -sk -o /dev/null "${R[@]}" "${J[@]}" -H "X-Forwarded-For: 203.0.113.$i" \
+              -d '{"email":"admin@cursus.test","password":"mauvais-mot-de-passe"}' \
+              https://cursus.test:8443/api/auth/login
+          done
+          test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" "${J[@]}" \
+            -H "X-Forwarded-For: 198.51.100.7" \
+            -d '{"email":"admin@cursus.test","password":"mauvais-mot-de-passe"}' \
+            https://cursus.test:8443/api/auth/login)" = 429
+      - name: Accès réservé à Cloudflare (réinstallation, réponses gardées)
+        env:
+          CURSUS_PASSWORD: ci-password
+          CLOUDFLARE_ONLY: oui
+        run: |
+          ./deploy/install.sh --non-interactive
+          # Depuis une IP hors Cloudflare : nginx ferme la connexion après TLS (curl : 52
+          # « réponse vide » ou 56 « connexion réinitialisée » via le proxy de Docker) ; un
+          # nginx arrêté donnerait 7, un TLS cassé 35.
+          STATUS=0
+          TRACE="$(curl -skv --http1.1 -o /dev/null --resolve cursus.test:8443:127.0.0.1 \
+            -u ci:ci-password https://cursus.test:8443/api/health 2>&1)" || STATUS=$?
+          echo "curl : code $STATUS"
+          [[ "$STATUS" =~ ^(52|56)$ ]]
+          grep -Eq "SSL connection using|TLS handshake, Finished" <<<"$TRACE"
+      - name: nginx déjà installé sur le serveur (un autre site existant)
+        env:
+          NGINX_MODE: hote
+          CLOUDFLARE_ONLY: non
+          SITE_PASSWORD: non
+          BACKEND_PORT: "8100"
+          FRONTEND_PORT: "3100"
+        run: |
+          command -v nginx || { sudo apt-get update -q && sudo apt-get install -y -q nginx; }
+          sudo rm -f /etc/nginx/sites-enabled/default
+          printf 'server { listen 8081; location / { return 200 "autre site"; } }\n' |
+            sudo tee /etc/nginx/sites-available/autre >/dev/null
+          sudo ln -sf /etc/nginx/sites-available/autre /etc/nginx/sites-enabled/autre
+          sudo systemctl restart nginx
+          # Remplace le nginx en conteneur de l'étape précédente.
+          ./deploy/install.sh --non-interactive
+          test -z "$(docker ps -q --filter name=cursus-nginx)"
+          test "$(curl -s http://127.0.0.1:8081/)" = "autre site"
+          R=(--resolve cursus.test:8443:127.0.0.1 -H "Origin: https://cursus.test")
+          J=(-H "Content-Type: application/json")
+          curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
+          curl -skf "${R[@]}" https://cursus.test:8443/login | grep -q Cursus
+          # Les conteneurs ne sont publiés que sur 127.0.0.1.
+          docker ps --format '{{.Ports}}' | grep -q '127.0.0.1:8100->8000'
+          docker ps --format '{{.Ports}}' | grep -q '127.0.0.1:3100->3000'
+          if docker ps --format '{{.Ports}}' | grep -E '0\.0\.0\.0|:::'; then exit 1; fi
+          # Un site d'un autre service au même nom n'est jamais écrasé.
+          sudo cp /etc/nginx/sites-available/cursus.conf /tmp/cursus.conf.ok
+          echo 'server { listen 8082; return 200 "autre"; }' | sudo tee /etc/nginx/sites-available/cursus.conf >/dev/null
+          if ./deploy/install.sh --non-interactive; then exit 1; fi
+          grep -q 'listen 8082' /etc/nginx/sites-available/cursus.conf
+          sudo cp /tmp/cursus.conf.ok /etc/nginx/sites-available/cursus.conf
+          # La limite de tentatives tient aussi derrière ce nginx.
+          for i in $(seq 1 10); do
+            curl -sk -o /dev/null "${R[@]}" "${J[@]}" -H "X-Forwarded-For: 203.0.113.$i" \
+              -d '{"email":"admin@cursus.test","password":"mauvais-mot-de-passe"}' \
+              https://cursus.test:8443/api/auth/login
+          done
+          test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" "${J[@]}" \
+            -d '{"email":"admin@cursus.test","password":"mauvais-mot-de-passe"}' \
+            https://cursus.test:8443/api/auth/login)" = 429
+      - name: Journaux en cas d'échec
+        if: failure()
+        run: docker compose --env-file deploy/.env -f compose.prod.yaml logs --tail 100
