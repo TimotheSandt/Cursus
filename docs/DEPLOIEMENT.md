@@ -194,6 +194,52 @@ de la base) et l'ancien `backend/.env` (`SECRET_KEY`) dans le nouveau dossier *a
 `./deploy/install.sh`. Le volume porte le nom du projet (`cursus`), pas celui du dossier : la
 nouvelle installation retrouve donc la base. Sans l'ancien `deploy/.env`, un nouveau mot de
 passe serait généré et l'API ne pourrait plus se connecter à la base existante.
+Si l'ancienne installation tourne encore, le script le voit (« L'instance « cursus » tourne
+déjà depuis … ») et demande s'il faut la remplacer : répondre `oui` (sans questions :
+`REPLACE_INSTANCE=oui`). Les anciens conteneurs sont alors repris par le nouveau dossier.
+
+## Instance de staging (tests sur le même serveur)
+
+Une deuxième instance, par exemple pour essayer un commit de `dev` avant la prod, tourne à
+côté de la prod sans y toucher : son propre dossier, son nom d'instance, sa base (volume
+`cursus-staging_db-data`), ses conteneurs (`cursus-staging-…`), ses ports locaux et son site
+dans le nginx du serveur (`/etc/nginx/sites-available/cursus-staging.conf`). Mode nginx
+`hote` obligatoire (la prod occupe déjà 80/443). Le certificat d'origine Cloudflare est le
+même.
+
+**Nom de domaine** : le certificat d'origine Cloudflare par défaut (`*.gasshog.fr`) et le
+certificat gratuit de Cloudflare côté visiteurs ne couvrent qu'**un** niveau sous le domaine.
+`cursus-staging.gasshog.fr` est couvert ; `staging.cursus.gasshog.fr` ne l'est pas (il faudrait
+un nouveau certificat d'origine avec ce nom, et un certificat payant côté Cloudflare). Chez
+Cloudflare : enregistrement DNS A `cursus-staging` vers le serveur, nuage orange.
+
+```bash
+sudo mkdir -p /opt/cursus-staging && sudo chown "$USER" /opt/cursus-staging && cd /opt/cursus-staging
+docker run --rm docker.io/moi/cursus:deploy-1a2b3c4 tar -C /bundle -c . | tar -x
+./deploy/install.sh
+#   Nom de l'instance : cursus-staging
+#   Adresse du site : cursus-staging.gasshog.fr
+#   Certificat et clé : les mêmes chemins que la prod
+#   nginx : hote ; ports locaux proposés 8001 / 3001 (libres, la prod a 8000 / 3000)
+```
+
+Ensuite, pour passer la staging sur un autre commit ou sur le dernier état de `dev` :
+
+```bash
+cd /opt/cursus-staging && ./deploy/update.sh 5e6f7a8    # ou : ./deploy/update.sh dev
+```
+
+La prod (`/opt/cursus`) ne change pas. La base de staging est vide au départ (créer un compte
+dessus) ; pour y copier les données de la prod, utiliser la sauvegarde ci-dessus : `pg_dump`
+depuis `/opt/cursus`, puis `pg_restore` depuis `/opt/cursus-staging`. Les clés d'IA copiées
+ne seront lisibles que si `backend/.env` a la même `SECRET_KEY` (sinon, les ressaisir).
+Supprimer la staging : `docker compose --env-file deploy/.env -f compose.prod.yaml down -v`
+dans son dossier, puis retirer `cursus-staging.conf` de `sites-enabled` et
+`sites-available`, et `sudo systemctl reload nginx`.
+
+Le script refuse de prendre le nom d'une instance qui tourne depuis un autre dossier (sauf
+réponse `oui` à la question de remplacement) : une staging mal nommée ne peut pas écraser la
+prod.
 
 ## Commandes utiles
 

@@ -11,11 +11,15 @@
 #       (réponses lues dans les variables d'environnement : CURSUS_DOMAIN, SSL_CERT_PATH,
 #        SSL_KEY_PATH, CLOUDFLARE_ONLY (oui/non), ADMIN_EMAIL, ALLOW_REGISTRATION (oui/non),
 #        SITE_PASSWORD (oui/non), CURSUS_USER, CURSUS_PASSWORD, NGINX_MODE (hote/conteneur),
-#        BACKEND_PORT, FRONTEND_PORT)
+#        BACKEND_PORT, FRONTEND_PORT, CURSUS_INSTANCE, REPLACE_INSTANCE (oui/non))
 #       HTTP_PORT / HTTPS_PORT (80 / 443 par défaut) : ports du serveur, sans question.
 #       REGISTRY_IMAGES (dépôt d'images, ex. docker.io/moi/cursus, « aucun » pour construire ici),
 #       REGISTRY_USERNAME / REGISTRY_TOKEN (connexion au registre, gardée par Docker),
 #       CURSUS_VERSION (dev, main, v0.2.0... : version des images ; par défaut celle du code)
+#
+# Instance : nom des conteneurs, de la base et du site nginx (« cursus » par défaut). Une
+# deuxième instance (ex. « cursus-staging », dans un autre dossier) a sa propre base et ses
+# propres ports, sans toucher à la première. Voir docs/DEPLOIEMENT.md.
 #
 # Relancer le script est sans risque : les réponses précédentes sont proposées par défaut et
 # le mot de passe de la base est conservé.
@@ -26,15 +30,6 @@ DEPLOY_ENV="$ROOT/deploy/.env"
 BACKEND_ENV="$ROOT/backend/.env"
 NGINX_DIR="$ROOT/deploy/nginx"
 COMPOSE_BASE=(docker compose --env-file "$DEPLOY_ENV" -f "$ROOT/compose.prod.yaml")
-# nginx du serveur : vhost et fichiers inclus.
-HOST_INC=/etc/nginx/cursus
-if [ -d /etc/nginx/sites-available ]; then
-  HOST_SITE=/etc/nginx/sites-available/cursus.conf
-  HOST_LINK=/etc/nginx/sites-enabled/cursus.conf
-else
-  HOST_SITE=/etc/nginx/conf.d/cursus.conf
-  HOST_LINK=""
-fi
 
 INTERACTIVE=1
 START=1
@@ -45,7 +40,7 @@ for arg in "$@"; do
     --no-start) START=0 ;;
     --keep | -y) KEEP=1 ;;
     -h | --help)
-      sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,/^[^#]/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -112,6 +107,48 @@ say "Installation de Cursus"
 echo "Les réponses entre crochets sont les valeurs par défaut (Entrée pour les garder)."
 echo
 
+# --- Instance ------------------------------------------------------------------------------
+echo "Nom de l'instance : « cursus » pour le site principal ; un autre nom (ex. cursus-staging)"
+echo "pour une instance de test séparée sur le même serveur (sa base, ses conteneurs, son site)."
+INSTANCE_DEFAULT="$(get_kv "$DEPLOY_ENV" CURSUS_INSTANCE)"
+ask CURSUS_INSTANCE "Nom de l'instance" "${INSTANCE_DEFAULT:-cursus}"
+CURSUS_INSTANCE="$(printf '%s' "$CURSUS_INSTANCE" | tr '[:upper:]' '[:lower:]')"
+[[ "$CURSUS_INSTANCE" =~ ^[a-z][a-z0-9-]{0,29}$ ]] ||
+  fail "Nom d'instance : lettres minuscules, chiffres et tirets, 30 caractères au plus."
+# Identifiant pour nginx (zones, variables) : les tirets y sont interdits.
+NGINX_ID="${CURSUS_INSTANCE//-/_}"
+# nginx du serveur : vhost et fichiers inclus, propres à l'instance.
+HOST_INC="/etc/nginx/$CURSUS_INSTANCE"
+if [ -d /etc/nginx/sites-available ]; then
+  HOST_SITE="/etc/nginx/sites-available/$CURSUS_INSTANCE.conf"
+  HOST_LINK="/etc/nginx/sites-enabled/$CURSUS_INSTANCE.conf"
+else
+  HOST_SITE="/etc/nginx/conf.d/$CURSUS_INSTANCE.conf"
+  HOST_LINK=""
+fi
+# Jamais prendre sans le dire les conteneurs (et la base) d'une instance du même nom lancée
+# depuis un autre dossier. Cas normal : réinstallation de la même instance dans un nouveau
+# dossier, en gardant sa base.
+if command -v docker >/dev/null 2>&1; then
+  OTHER_DIR="$(docker ps -a --filter "label=com.docker.compose.project=$CURSUS_INSTANCE" \
+    --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null |
+    grep -vxF "$ROOT" | head -n 1 || true)"
+  if [ -n "$OTHER_DIR" ]; then
+    echo "L'instance « $CURSUS_INSTANCE » tourne déjà depuis $OTHER_DIR."
+    echo "« oui » : ce dossier la remplace (mêmes conteneurs, même base de données)."
+    echo "« non » : arrêt ; relance avec un autre nom d'instance pour une instance séparée."
+    KEEP_SAVED="$KEEP"
+    KEEP=0
+    ask REPLACE_INSTANCE "Remplacer l'instance de $OTHER_DIR (oui/non)" "non"
+    KEEP="$KEEP_SAVED"
+    case "$(printf '%s' "$REPLACE_INSTANCE" | tr '[:upper:]' '[:lower:]')" in
+      o | oui | y | yes) ;;
+      *) fail "instance « $CURSUS_INSTANCE » déjà utilisée par $OTHER_DIR : choisis un autre nom." ;;
+    esac
+  fi
+fi
+
+echo
 # --- Domaine -------------------------------------------------------------------------------
 ask CURSUS_DOMAIN "Adresse du site (ex. cursus.mondomaine.fr)" "$(get_kv "$DEPLOY_ENV" CURSUS_DOMAIN)"
 # Accepte aussi une URL complète : on garde seulement le nom d'hôte.
@@ -178,10 +215,12 @@ esac
 if [ "$NGINX_MODE" = hote ]; then
   [ "$HOST_NGINX" -eq 1 ] || fail "nginx n'est pas installé sur ce serveur : choisir conteneur."
   echo "Ports locaux (127.0.0.1) des conteneurs, à choisir libres sur ce serveur."
-  ask BACKEND_PORT "Port local de l'API" "$(get_kv "$DEPLOY_ENV" BACKEND_PORT)"
-  ask FRONTEND_PORT "Port local du site" "$(get_kv "$DEPLOY_ENV" FRONTEND_PORT)"
-  BACKEND_PORT="${BACKEND_PORT:-8000}"
-  FRONTEND_PORT="${FRONTEND_PORT:-3000}"
+  # Autre instance : ports suivants par défaut, ceux de l'instance principale étant pris.
+  if [ "$CURSUS_INSTANCE" = cursus ]; then PORTS=(8000 3000); else PORTS=(8001 3001); fi
+  SAVED_PORT="$(get_kv "$DEPLOY_ENV" BACKEND_PORT)"
+  ask BACKEND_PORT "Port local de l'API" "${SAVED_PORT:-${PORTS[0]}}"
+  SAVED_PORT="$(get_kv "$DEPLOY_ENV" FRONTEND_PORT)"
+  ask FRONTEND_PORT "Port local du site" "${SAVED_PORT:-${PORTS[1]}}"
   [[ "$BACKEND_PORT$FRONTEND_PORT" =~ ^[0-9]+$ ]] || fail "Les ports doivent être des nombres."
   [ "$BACKEND_PORT" != "$FRONTEND_PORT" ] || fail "L'API et le site ont besoin de deux ports."
   if [ "$(id -u)" -eq 0 ]; then SUDO=(); else SUDO=(sudo); fi
@@ -393,6 +432,7 @@ POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(openssl rand -hex 24)}"
 
 cat >"$DEPLOY_ENV" <<ENV
 # Généré par deploy/install.sh ; relancer le script pour modifier.
+CURSUS_INSTANCE=$CURSUS_INSTANCE
 CURSUS_DOMAIN=$CURSUS_DOMAIN
 SSL_CERT_PATH='$SSL_CERT_PATH'
 SSL_KEY_PATH='$SSL_KEY_PATH'
@@ -469,8 +509,9 @@ sed -e "s|__DOMAIN__|$CURSUS_DOMAIN|g" -e "s|__INC__|$INC|g" \
   -e "s|__SSL_CERT__|$CERT|g" -e "s|__SSL_KEY__|$KEY|g" \
   -e "s|__LISTEN_HTTP__|$LISTEN_HTTP|g" -e "s|__LISTEN_HTTPS__|$LISTEN_HTTPS|g" \
   -e "s|__HTTP2_LISTEN__|$HTTP2_LISTEN|g" -e "s|__HTTP2_ON__|$HTTP2_ON|g" \
+  -e "s|__ID__|$NGINX_ID|g" \
   "$NGINX_DIR/cursus.conf.template" >"$NGINX_DIR/cursus.conf"
-echo "  deploy/nginx/cursus.conf (domaine : $CURSUS_DOMAIN, nginx : $NGINX_MODE)"
+echo "  deploy/nginx/cursus.conf (instance : $CURSUS_INSTANCE, domaine : $CURSUS_DOMAIN, nginx : $NGINX_MODE)"
 
 # Plages Cloudflare à jour si possible, sinon la liste fournie.
 IPS="$(
@@ -487,8 +528,7 @@ printf '%s\n' "$IPS" | sed 's/.*/set_real_ip_from &;/' >"$NGINX_DIR/cloudflare-i
 printf '%s\n' "$IPS" | sed 's/.*/& 1;/' >"$NGINX_DIR/cloudflare-geo.inc"
 if [ "$CLOUDFLARE_ONLY" = oui ]; then
   # 444 : nginx ferme la connexion sans rien répondre.
-  # shellcheck disable=SC2016 # variable nginx, pas shell
-  echo 'if ($cursus_from_cloudflare = 0) { return 444; }' >"$NGINX_DIR/cloudflare-only.inc"
+  echo "if (\$${NGINX_ID}_from_cloudflare = 0) { return 444; }" >"$NGINX_DIR/cloudflare-only.inc"
 else
   echo '# Accès direct autorisé (CLOUDFLARE_ONLY=non).' >"$NGINX_DIR/cloudflare-only.inc"
 fi

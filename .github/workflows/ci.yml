@@ -290,6 +290,38 @@ jobs:
           curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
           # Sans registre ni code source : refus clair.
           if (cd "$S" && REGISTRY_IMAGES=aucun ./deploy/install.sh --non-interactive); then exit 1; fi
+      - name: Instance de staging à côté (même serveur, même certificat, base séparée)
+        env:
+          SITE_PASSWORD: non
+          CLOUDFLARE_ONLY: non
+          NGINX_MODE: hote
+          CURSUS_DOMAIN: staging.cursus.test
+          SSL_CERT_PATH: /tmp/certs/cert.pem
+          SSL_KEY_PATH: /tmp/certs/key.pem
+          ADMIN_EMAIL: admin@cursus.test
+          ALLOW_REGISTRATION: oui
+          REGISTRY_IMAGES: localhost:5000/cursus
+          CURSUS_VERSION: ci
+          HTTP_PORT: "8080"
+          HTTPS_PORT: "8443"
+        run: |
+          P=/tmp/staging
+          mkdir -p "$P"
+          docker run --rm localhost:5000/cursus:deploy-ci tar -C /bundle -c . | tar -x -C "$P"
+          cd "$P"
+          # Même nom que l'instance principale (lancée depuis un autre dossier) : refus.
+          if CURSUS_INSTANCE=cursus ./deploy/install.sh --non-interactive; then exit 1; fi
+          CURSUS_INSTANCE=cursus-staging ./deploy/install.sh --non-interactive
+          grep -q '^CURSUS_INSTANCE=cursus-staging$' deploy/.env
+          grep -q '^BACKEND_PORT=8001$' deploy/.env
+          test -f /etc/nginx/sites-available/cursus-staging.conf
+          docker volume inspect cursus-staging_db-data >/dev/null
+          R=(--resolve cursus.test:8443:127.0.0.1 --resolve staging.cursus.test:8443:127.0.0.1)
+          curl -skf "${R[@]}" https://staging.cursus.test:8443/api/health | grep -q '"database":true'
+          # L'instance principale tourne toujours, inchangée.
+          curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
+          docker ps --format '{{.Names}}' | grep -q '^cursus-backend-1$'
+          docker ps --format '{{.Names}}' | grep -q '^cursus-staging-backend-1$'
 
   # Images publiées sur le registre de Timothe, seulement quand tout est vert, sur un push (pas
   # sur une PR). Réglages du dépôt : variable REGISTRY_IMAGES (un dépôt d'images, ex. docker.io/moi/cursus),
