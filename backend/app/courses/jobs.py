@@ -238,6 +238,7 @@ async def run_level(
                 level.course.error = error
                 session.commit()
     finally:
+        jobs.levels.discard(level_id)  # marque posée par la route, même si le niveau a disparu
         jobs.courses.discard(course_id)
 
 
