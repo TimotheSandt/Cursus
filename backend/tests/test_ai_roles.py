@@ -466,7 +466,13 @@ def test_broken_secondary_ai_does_not_block_main_ai(
 
     monkeypatch.setattr(ai_routes, "build_provider", build)
     app.dependency_overrides.pop(get_provider)
-    ai = ai_routes._ai_set(*_deps(client))
+    session, settings, user = _deps(client)
+    try:
+        ai = ai_routes._ai_set(session, settings, user)
+    finally:
+        # Session refermée : sinon sa transaction ouverte bloque le DROP TABLE de la fin du
+        # test sur PostgreSQL.
+        session.close()
     assert ai is not None and ai.review is None
     assert ai_routes.get_provider(ai) is ai.main
     # Réglages : la revue n'est pas affichée comme active, la cause est donnée.
