@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useState } from "react";
-import { api } from "@/lib/api";
+import { api, type Lesson } from "@/lib/api";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
 import { LessonPlayer } from "./LessonPlayer";
+import { ReviewPanel } from "./ReviewPanel";
 import { SourcesList } from "./SourcesList";
 import { TutorPanel } from "./TutorPanel";
 
@@ -28,7 +29,7 @@ export function LessonView() {
     return api.generateLesson(lesson.id);
   }, [id]);
   const { data: lesson, error: loadError, reload, setData } = useResource(fetcher);
-  usePolling(Boolean(lesson?.generating), reload);
+  usePolling(Boolean(lesson?.generating || lesson?.reviewing), reload);
   const error = loadError ?? actionError;
 
   const start = async (force: boolean) => {
@@ -41,6 +42,12 @@ export function LessonView() {
     } catch (e) {
       setActionError(e instanceof Error ? e.message : String(e));
     }
+  };
+
+  // Une réécriture relance la génération : le lecteur de leçon repart de zéro.
+  const afterReviewAction = (next: Lesson) => {
+    setData(next);
+    if (next.generating) setAttempt((a) => a + 1);
   };
 
   if (!lesson)
@@ -128,6 +135,7 @@ export function LessonView() {
               </div>
             </details>
           )}
+          {lesson.generated_by && <p className="text-xs text-zinc-500">Écrit par {lesson.generated_by}</p>}
           <footer className="flex flex-wrap items-center gap-4 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800">
             {lesson.previous_lesson_id && (
               <Link
@@ -150,6 +158,7 @@ export function LessonView() {
               </Link>
             )}
           </footer>
+          {lesson.role === "owner" && <ReviewPanel lesson={lesson} onChange={afterReviewAction} />}
           {lesson.kind === "lesson" && <TutorPanel lessonId={lesson.id} />}
         </>
       )}

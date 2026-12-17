@@ -25,3 +25,5 @@ Configurés par chaque compte dans Réglages (`app/ai/routes.py`, routes `/api/s
 - **Claude** : abonnement (token `claude setup-token`, administrateur seulement) ou clé API, via le Claude Agent SDK (`app/ai/claude.py`).
 - **Gemini** : SDK google-genai (`app/ai/gemini.py`).
 - **OpenAI, Mistral, OpenRouter, service compatible OpenAI, Ollama** : HTTP (`app/ai/http.py`).
+
+Un compte peut avoir plusieurs connexions chez un même fournisseur et choisir, pour chaque rôle, une connexion et un modèle (`app/ai/roles.py`, table `ai_roles`) : IA principale (plan, examen, tuteur, publication), IA économique facultative (leçons et tests des modules simples), IA de revue facultative (`app/courses/review.py`). Les routes de génération reçoivent toutes ces IA par `get_ai` ; les autres reçoivent l'IA principale par `get_provider`.

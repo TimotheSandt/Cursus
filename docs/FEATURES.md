@@ -83,6 +83,14 @@
 | AIP-05 | Adresses saisies par les utilisateurs limitées au https public (pas d'accès au réseau du serveur) | 6 | ✅ |
 | AIP-06 | Bouton « Tester » : vraie petite requête au fournisseur | 6 | ✅ |
 
+## IA par rôle (jalon 13)
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| AIP-07 | Plusieurs connexions chez un même fournisseur (nom libre), plusieurs modèles avec la même clé | 13 | ✅ |
+| AIP-08 | IA par rôle : principale (plan, examen, tuteur, toujours), économique facultative (leçons et tests des modules simples, seuil de niveau réglable) ; modèle choisi par rôle ; IA qui a écrit chaque leçon affichée | 13 | ✅ |
+| AIP-09 | IA de revue facultative : relit chaque leçon (automatiquement ou à la demande), signale les problèmes par bloc, fait des suggestions et propose des idées d'exercices ; réécriture de la leçon qui en tient compte ; visible par l'auteur seulement | 13 | ✅ |
+
 ## Niveaux, tests et génération complète (jalon 7)
 
 | ID | Fonctionnalité | Jalon | État |
