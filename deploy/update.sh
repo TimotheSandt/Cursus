@@ -26,7 +26,8 @@ main() {
     case "$arg" in
       --no-pull) pull=0 ;;
       -h | --help)
-        sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+        # En-tête du fichier, jusqu'à la première ligne qui n'est pas un commentaire.
+        sed -n '2,/^[^#]/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
         return 0
         ;;
       -*)
@@ -107,7 +108,14 @@ bundle_update() {
   }
   tmp="$(mktemp -d)"
   id="$(docker create "$images/deploy:$version" true)"
-  docker cp "$id:/bundle/." "$tmp" >/dev/null && docker rm -f "$id" >/dev/null
+  # Conteneur temporaire supprimé même si la copie échoue.
+  if ! docker cp "$id:/bundle/." "$tmp" >/dev/null; then
+    docker rm -f "$id" >/dev/null
+    rm -rf "$tmp"
+    echo "Copie des fichiers de déploiement impossible." >&2
+    return 1
+  fi
+  docker rm -f "$id" >/dev/null
   # Version d'images réelle (commit ou tag) notée par la CI dans le paquet.
   echo "Code : $(cat "$tmp/deploy/VERSION")"
   cp -R "$tmp/." "$root/"
