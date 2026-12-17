@@ -5,6 +5,7 @@ Ne sert qu'aux tests manuels ou automatisés de l'interface, sans clé d'IA.
 """
 
 import asyncio
+import copy
 import os
 from typing import Any
 
@@ -28,11 +29,29 @@ class ScriptedProvider:
             return {"allowed": not personal, "reason": reason}
         if "modules" in properties:
             return PLAN
+        if "verdict" in properties:  # relecture d'une suggestion
+            wrong = "ampère" in prompt.lower()
+            return {
+                "verdict": "rejected" if wrong else "accepted",
+                "domain": "électricité",
+                "reason": "La tension se mesure en volts." if wrong else "Bonne remarque, merci !",
+                "note": "" if wrong else "Préciser le symbole Ω de l'ohm.",
+                "general": True,
+            }
+        if "remember" in properties:  # assistant global
+            return {
+                "answer": "**Bilan** : tu as commencé les circuits électriques. Continue !",
+                "remember": [{"kind": "preference", "text": "Aime les bilans courts"}],
+            }
         if "blocks" in properties:
             if "examen final" in prompt:
                 return EXAM
             if "test de fin de module" in prompt:
                 return TEST
+            if "version adaptée" in prompt:  # leçon adaptée : texte d'accueil changé
+                adapted = copy.deepcopy(LESSON)
+                adapted["blocks"][0]["markdown"] = "Version adaptée : imagine un tuyau d'eau…"
+                return adapted
             return LESSON
         cited = [1] if "[S1]" in prompt else []
         return {
