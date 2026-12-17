@@ -19,7 +19,14 @@ from app.ai.base import Provider, generate
 from app.chat.service import blocks_text
 from app.courses import service as courses
 from app.courses.blocks import LessonContent
-from app.models import Course, Lesson, LessonAdaptation, MemoryNote, Suggestion
+from app.models import (
+    Course,
+    Lesson,
+    LessonAdaptation,
+    LessonProgress,
+    MemoryNote,
+    Suggestion,
+)
 from app.profile import prompts
 from app.profile.memory import notes, words
 
@@ -257,8 +264,10 @@ class CourseStats:
 def course_stats(session: Session, user_id: int) -> list[CourseStats]:
     """Progression du compte sur chacun de ses cours (les siens et ceux qu'il suit)."""
     found: list[CourseStats] = []
+    # Toute la progression du compte en une requête (pas une par cours).
+    stmt = select(LessonProgress).where(LessonProgress.user_id == user_id)
+    progress = {p.lesson_id: p for p in session.scalars(stmt)}
     for course in courses.list_courses(session, user_id):
-        progress = courses.progress_of(session, user_id, course)
         lessons = courses.ordered_lessons(course)
         tests = [
             TestResult(
