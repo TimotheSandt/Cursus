@@ -128,12 +128,18 @@ fichiers de déploiement y sont des étiquettes, `backend-v0.2.0`, `frontend-v0.
      `docker.io/moi/cursus` (Docker Hub) ou `registre.mondomaine.fr/cursus` ;
    - onglet *Secrets* : `REGISTRY_USERNAME` (l'identifiant Docker Hub) et `REGISTRY_TOKEN`
      (le jeton).
-3. À chaque push sur `main` ou `dev` (et `milestone/…`, `fix/…`), et seulement si tous les
-   tests passent, la CI publie les trois images étiquetées avec le commit (7 premiers
-   caractères : `backend-1a2b3c4`, `frontend-1a2b3c4`, `deploy-1a2b3c4`). Un tag de version
+3. À chaque push sur `main` ou `dev`, et seulement si tous les tests passent, la CI publie
+   les trois images du **dernier commit du push**, étiquetées avec ce commit (7 premiers
+   caractères : `backend-1a2b3c4`, `frontend-1a2b3c4`, `deploy-1a2b3c4`). Les autres
+   branches (`milestone/…`, `fix/…`) et les PR ne publient rien. Un tag de version
    poussé (`v0.2.0`) publie `backend-v0.2.0`, `frontend-v0.2.0` et `deploy-v0.2.0`, seulement si
    ce commit est sur `main`. Aucune étiquette qui bouge (ni `latest`, ni nom de branche) :
    chaque étiquette désigne une seule version. Sans la variable, cette étape est sautée.
+   **Images d'un commit précis, à la demande** (par exemple pour essayer une branche `fix/…`
+   sur la staging) : GitHub, *Actions → CI → Run workflow*, champ *Commit* (un commit ou un
+   nom de branche), ou en ligne de commande :
+   `gh workflow run CI --ref dev -f commit=1a2b3c4`. La CI teste ce commit puis publie
+   `backend-1a2b3c4`, `frontend-1a2b3c4` et `deploy-1a2b3c4`.
 4. Sur le serveur, `./deploy/install.sh` demande le registre : `dockerhub` (par défaut),
    `github` (ghcr.io), `gitlab` (registry.gitlab.com), `quay` (quay.io), `autre` ou `aucun`.
    Pour un registre connu, il suffit de donner l'identifiant (compte ou organisation) et le nom

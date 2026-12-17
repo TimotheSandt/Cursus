@@ -5,6 +5,13 @@ on:
   push:
     branches: [main, dev, "milestone/**", "fix/**"]
     tags: ["v*"]
+  # Images d'un commit précis, à la demande (Actions > CI > Run workflow, ou
+  # gh workflow run CI --ref dev -f commit=1a2b3c4) : tests sur ce commit, puis publication.
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit (ou branche) dont publier les images"
+        required: true
 
 jobs:
   backend:
@@ -27,6 +34,8 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen
       - run: uv run ruff check .
@@ -44,6 +53,8 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -63,6 +74,8 @@ jobs:
       NGINX_MODE: conteneur
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
       - name: Compose de développement valide
         run: docker compose config -q
       - name: Script d'installation (shellcheck)
@@ -333,7 +346,12 @@ jobs:
   # pour un tag poussé sur main, la version (backend-v0.2.0).
   images:
     needs: [backend, frontend, docker]
-    if: github.event_name == 'push' && vars.REGISTRY_IMAGES != ''
+    # Seulement le dernier commit d'un push sur dev ou main, un tag de version, ou un commit
+    # demandé à la main (workflow_dispatch) : pas d'images pour les autres branches.
+    if: >-
+      vars.REGISTRY_IMAGES != '' && (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/dev' ||
+      github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))))
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -352,9 +370,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.commit }}
           fetch-depth: 0
       - name: Un tag de version doit être sur main
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         run: |
           git fetch -q origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
@@ -363,6 +382,7 @@ jobs:
         id: registry
         env:
           IMAGES: ${{ vars.REGISTRY_IMAGES }}
+          IMAGE: ${{ matrix.image }}
         run: |
           IMAGES="${IMAGES#https://}"
           IMAGES="${IMAGES%/}"
@@ -371,30 +391,30 @@ jobs:
           # moi/cursus (sans nom de serveur) : Docker Hub.
           if [[ "$HOST" != *.* && "$HOST" != *:* && "$HOST" != localhost ]]; then HOST=docker.io; fi
           echo "host=$HOST" >>"$GITHUB_OUTPUT"
-          # Version notée dans l'image « deploy » : le tag, sinon le commit (comme les images).
-          if [ "$GITHUB_REF_TYPE" = tag ]; then V="$GITHUB_REF_NAME"; else V="${GITHUB_SHA::7}"; fi
+          # Étiquettes : le commit réellement construit (7 caractères) et, pour un tag, la
+          # version. Version notée dans l'image « deploy » : le tag, sinon le commit.
+          SHA="$(git rev-parse --short=7 HEAD)"
+          TAGS="$IMAGES:$IMAGE-$SHA"
+          V="$SHA"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            V="$GITHUB_REF_NAME"
+            TAGS="$TAGS,$IMAGES:$IMAGE-$V"
+          fi
           echo "version=$V" >>"$GITHUB_OUTPUT"
+          echo "tags=$TAGS" >>"$GITHUB_OUTPUT"
+          echo "Étiquettes : $TAGS"
       - uses: docker/login-action@v3
         with:
           registry: ${{ steps.registry.outputs.host }}
           username: ${{ secrets.REGISTRY_USERNAME }}
           password: ${{ secrets.REGISTRY_TOKEN }}
       - uses: docker/setup-buildx-action@v3
-      - id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ steps.registry.outputs.images }}
-          tags: |
-            type=ref,event=tag,prefix=${{ matrix.image }}-
-            type=sha,prefix=${{ matrix.image }}-,format=short
-          flavor: latest=false
       - uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.registry.outputs.tags }}
           # Frontend : API sur la même origine que la page (nginx), image valable partout.
           build-args: |
             NEXT_PUBLIC_API_URL=
