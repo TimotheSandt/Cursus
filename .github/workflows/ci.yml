@@ -212,9 +212,10 @@ jobs:
         run: |
           docker run -d -p 5000:5000 --name registre registry:2
           C=(docker compose --env-file deploy/.env -f compose.prod.yaml)
-          "${C[@]}" build backend frontend
-          "${C[@]}" push backend frontend
-          docker image rm localhost:5000/cursus/backend:ci localhost:5000/cursus/frontend:ci
+          # compose ne pousse que les services qu'il sait construire : fichier de build inclus.
+          "${C[@]}" -f compose.build.yaml build backend frontend
+          "${C[@]}" -f compose.build.yaml push backend frontend
+          docker image rm localhost:5000/cursus:backend-ci localhost:5000/cursus:frontend-ci
           # Version absente du registre : refus clair, configuration et site inchangés.
           cp deploy/.env /tmp/env.avant
           if CURSUS_VERSION=absente ./deploy/install.sh --non-interactive; then exit 1; fi
@@ -223,27 +224,65 @@ jobs:
           grep -q 'Téléchargement des images localhost:5000/cursus (version ci)' /tmp/install.log
           grep -q '^REGISTRY_IMAGES=localhost:5000/cursus$' deploy/.env
           grep -q '^CURSUS_VERSION=ci$' deploy/.env
-          docker image inspect localhost:5000/cursus/backend:ci >/dev/null
+          docker image inspect localhost:5000/cursus:backend-ci >/dev/null
           # Frontend : l'API est appelée sur la même origine (pas d'adresse figée dans l'image).
           "${C[@]}" exec -T frontend sh -c 'test -d .next/static && ! grep -rq localhost:8000 .next/static'
           R=(--resolve cursus.test:8443:127.0.0.1)
           curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
           curl -skf "${R[@]}" https://cursus.test:8443/ | grep -q Cursus
+          # Serveur sans le dépôt : seuls les fichiers de déploiement, tirés de l'image « deploy ».
+          docker build -q -f deploy.Dockerfile --build-arg VERSION=ci -t localhost:5000/cursus:deploy-ci .
+          docker push -q localhost:5000/cursus:deploy-ci
+          S=/tmp/sans-depot
+          mkdir -p "$S/backend"
+          docker run --rm localhost:5000/cursus:deploy-ci tar -C /bundle -c . | tar -x -C "$S"
+          test ! -e "$S/backend/app" && test ! -e "$S/.git"
+          cp deploy/.env "$S/deploy/.env"
+          cp backend/.env "$S/backend/.env"
+          sed -i "s#$PWD/deploy/nginx#$S/deploy/nginx#g" "$S/deploy/.env"
+          "${C[@]}" down
+          (cd "$S" && ./deploy/update.sh ci | tee /tmp/sans-depot.log)
+          grep -q 'Fichiers de déploiement : localhost:5000/cursus:deploy-ci' /tmp/sans-depot.log
+          grep -q '^CURSUS_VERSION=ci$' "$S/deploy/.env"
+          curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
+          # Sans registre ni code source : refus clair.
+          if (cd "$S" && REGISTRY_IMAGES=aucun ./deploy/install.sh --non-interactive); then exit 1; fi
 
   # Images publiées sur le registre de Timothe, seulement quand tout est vert, sur un push (pas
-  # sur une PR). Réglages du dépôt : variable REGISTRY_IMAGES (ex. registre.exemple.fr/cursus),
+  # sur une PR). Réglages du dépôt : variable REGISTRY_IMAGES (un dépôt d'images, ex. docker.io/moi/cursus),
   # secrets REGISTRY_USERNAME et REGISTRY_TOKEN. Sans la variable, l'étape est sautée.
-  # Noms : <REGISTRY_IMAGES>/backend et /frontend ; étiquettes : la branche (« / » → « - »),
-  # le tag (v0.2.0), sha-<commit>, et latest pour main.
+  # Un seul dépôt d'images (Docker Hub gratuit : un seul dépôt privé) ; chaque partie y est une
+  # étiquette préfixée : backend-…, frontend-… et deploy-… (fichiers de déploiement seuls).
+  # Suffixes : la branche (« / » → « - »), le tag de version (v0.2.0, seulement s'il est sur
+  # main), le commit (7 premiers caractères, ex. 1a2b3c4), et latest pour main.
   images:
     needs: [backend, frontend, docker]
     if: github.event_name == 'push' && vars.REGISTRY_IMAGES != ''
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        image: [backend, frontend]
+        include:
+          - image: backend
+            context: backend
+            file: backend/Dockerfile
+          - image: frontend
+            context: frontend
+            file: frontend/Dockerfile
+          # Fichiers de déploiement seuls (compose, scripts, modèle nginx), pour un serveur sans
+          # le dépôt : voir docs/DEPLOIEMENT.md.
+          - image: deploy
+            context: .
+            file: deploy.Dockerfile
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Un tag de version doit être sur main
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          git fetch -q origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            { echo "::error::Le tag $GITHUB_REF_NAME n'est pas sur main : images non publiées."; exit 1; }
       - name: Registre
         id: registry
         env:
@@ -252,7 +291,13 @@ jobs:
           IMAGES="${IMAGES#https://}"
           IMAGES="${IMAGES%/}"
           echo "images=$IMAGES" >>"$GITHUB_OUTPUT"
-          echo "host=${IMAGES%%/*}" >>"$GITHUB_OUTPUT"
+          HOST="${IMAGES%%/*}"
+          # moi/cursus (sans nom de serveur) : Docker Hub.
+          if [[ "$HOST" != *.* && "$HOST" != *:* && "$HOST" != localhost ]]; then HOST=docker.io; fi
+          echo "host=$HOST" >>"$GITHUB_OUTPUT"
+          # Version notée dans l'image « deploy » : le tag, sinon le commit (comme les images).
+          if [ "$GITHUB_REF_TYPE" = tag ]; then V="$GITHUB_REF_NAME"; else V="${GITHUB_SHA::7}"; fi
+          echo "version=$V" >>"$GITHUB_OUTPUT"
       - uses: docker/login-action@v3
         with:
           registry: ${{ steps.registry.outputs.host }}
@@ -262,20 +307,23 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ steps.registry.outputs.images }}/${{ matrix.image }}
+          images: ${{ steps.registry.outputs.images }}
           tags: |
-            type=ref,event=branch
-            type=ref,event=tag
-            type=sha,prefix=sha-
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=ref,event=branch,prefix=${{ matrix.image }}-
+            type=ref,event=tag,prefix=${{ matrix.image }}-
+            type=sha,prefix=${{ matrix.image }}-,format=short
+            type=raw,value=${{ matrix.image }}-latest,enable=${{ github.ref == 'refs/heads/main' }}
+          flavor: latest=false
       - uses: docker/build-push-action@v6
         with:
-          context: ${{ matrix.image }}
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # Frontend : API sur la même origine que la page (nginx), image valable partout.
           build-args: |
             NEXT_PUBLIC_API_URL=
+            VERSION=${{ steps.registry.outputs.version }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
