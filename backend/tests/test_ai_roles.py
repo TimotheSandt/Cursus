@@ -443,3 +443,39 @@ def test_account_ai_is_built_once_per_request(
     # IA principale et IA par rôle résolues (puis 409 : leçon pas encore écrite).
     assert client.post(f"/api/lessons/{lesson_id}/review").status_code == 409
     assert len(calls) == 1
+
+
+def test_broken_secondary_ai_does_not_block_main_ai(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.ai import registry
+    from app.ai.base import AIError as Error
+
+    main_id = add(client, "anthropic", model="m", secret="k1")
+    review_id = add(client, "openai", model="o", secret="k2")
+    client.put(
+        "/api/settings/roles",
+        json={"main": {"connection_id": main_id}, "review": {"connection_id": review_id}},
+    )
+    real = registry.build_provider
+
+    def build(conn: Any, is_admin: bool) -> Any:
+        if conn.kind == "openai":
+            raise Error("OpenAI : configuration cassée")
+        return real(conn, is_admin)
+
+    monkeypatch.setattr(ai_routes, "build_provider", build)
+    app.dependency_overrides.pop(get_provider)
+    ai = ai_routes._ai_set(*_deps(client))
+    assert ai is not None and ai.review is None
+    assert ai_routes.get_provider(ai) is ai.main
+
+
+def _deps(client: TestClient) -> tuple[Any, Any, Any]:
+    from app.config import get_settings
+    from app.db import get_session
+    from app.models import User
+
+    session = next(app.dependency_overrides[get_session]())
+    user = session.query(User).one()
+    return session, app.dependency_overrides[get_settings](), user
