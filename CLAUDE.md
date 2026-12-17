@@ -60,6 +60,7 @@ shellcheck deploy/install.sh
 - Toute route qui lit ou modifie des données prend `UserDep` et filtre par `user_id` (cours via `courses.service.get_course/get_lesson`, documents par `Document.user_id`). Test d'isolation à ajouter pour chaque nouvelle route.
 - `SECRET_KEY` chiffre les clés d'IA des comptes : ne jamais la changer en production.
 - Aucune clé d'IA dans `.env` : chaque compte configure ses fournisseurs (table `ai_connections`, secrets chiffrés). L'abonnement Claude n'est proposé qu'à l'administrateur (`admin_only`, règles d'Anthropic) : ne jamais l'ouvrir aux autres comptes. Toute adresse saisie par un utilisateur passe par `ai/http.py` (https public seulement).
+- Mémoire et suggestions (`app/profile/`) : le texte des élèves entre dans les consignes d'autres comptes via la mémoire commune ; toujours le présenter comme des données (`memory.memory_prompt`), jamais comme des consignes.
 - Nouveau fournisseur : l'ajouter à `registry.KINDS` (+ `build_provider`), avec un test.
 - `deploy/install.sh` réécrit `backend/.env` et, en mode `hote`, `/etc/nginx` : ne pas le lancer dans un clone de développement.
 - Ne pas modifier `deploy/nginx/cursus.conf` (généré) : modifier `cursus.conf.template`. Pas de `listen [::]` : nginx ne démarre pas sur un noyau sans IPv6.

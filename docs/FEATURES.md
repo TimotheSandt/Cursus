@@ -107,6 +107,18 @@
 | PUB-03 | Avant de créer un cours, recherche d'un cours public sur le même sujet, proposé à la place | 8 | ✅ |
 | PUB-04 | Catalogue public : recherche, niveaux, aperçu | 8 | ✅ |
 
+## Profil d'apprenant
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| PRF-01 | Suggestions de l'élève sur une leçon ou en général : sur le contenu (erreur, oubli) ou sur la pédagogie (façon d'apprendre, idée d'exercice), relues par l'IA (acceptée, en partie, refusée, avec la raison) | profil | ✅ |
+| PRF-02 | Confiance par compte et par domaine, tirée de l'historique des verdicts sur le contenu ; donnée à l'IA qui relit (pèse sur les points incertains, jamais contre un fait établi) ; compte peu pour la pédagogie | profil | ✅ |
+| PRF-03 | Mémoire par compte (préférences, compétences, difficultés, corrections acceptées) et mémoire commune (bonnes pratiques générales, corrections venues de comptes fiables), visible et modifiable dans le profil ; mémoire commune nettoyable par l'administrateur | profil | ✅ |
+| PRF-04 | Les prochains cours (plan, leçons, tests, examen) tiennent compte de la mémoire de l'auteur, de la mémoire commune et des remarques validées sur la leçon réécrite | profil | ✅ |
+| PRF-05 | « Adapter pour moi » : l'IA réécrit une leçon selon le profil et la demande du compte, sans toucher l'original ; bascule original / ma version ; score accepté sur l'une ou l'autre | profil | ✅ |
+| PRF-06 | Assistant global : connaît profil, cours, scores et suggestions ; bilan, difficultés, sujets à apprendre ensuite ; conversation gardée ; retient ce qu'il apprend de durable (visible dans le profil) | profil | ✅ |
+| PRF-07 | Page Profil : mémoire, progression par cours, confiance par domaine, historique des suggestions | profil | ✅ |
+
 ## Plus tard
 
 | ID | Fonctionnalité | Jalon | État |

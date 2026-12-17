@@ -13,6 +13,8 @@
 | 8. Partage et publication | `milestone/partage-publication` | Partage par lien ou compte, catalogue public (cours complets seulement, sujets personnels refusés), recherche d'un cours existant avant création | SHR-*, PUB-* |
 | 9. Images publiées | `milestone/images-registre` | La CI publie les images sur le registre ; le serveur télécharge la version voulue (`update.sh v0.2.0`) | DEP-07 |
 
+| Profil d'apprenant | `milestone/profil-apprenant` | Suggestions relues par l'IA avec confiance par domaine, mémoire globale et par compte reprise dans les générations, leçon adaptée à soi, assistant global, page Profil | PRF-* |
+
 Ensuite, à planifier : aide à la révision et planning (REV-*), paiement (PAY-01), gamification (XP, séries, badges), modes Explorer et S'informer, réinitialisation du mot de passe par e-mail.
 
 À la fin de chaque jalon : notes de version, PR `dev` → `main` préparée ; Timothe fusionne (merge commit) et pose le tag.

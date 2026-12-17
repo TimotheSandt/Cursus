@@ -1,6 +1,6 @@
 # État prouvé
 
-Mis à jour le 2026-12-11 (jalon 1 : cours interactifs).
+Mis à jour le 2026-12-17 (profil d'apprenant).
 
 | ID | Preuve |
 |---|---|
@@ -55,3 +55,10 @@ Mis à jour le 2026-12-11 (jalon 1 : cours interactifs).
 | AIP-05 | `http.check_url_format`, `resolve_public` (connexion à l'IP vérifiée, Host et SNI d'origine : `test_user_requests_go_to_the_checked_ip`), `test_private_resolutions_are_refused` (IP privée, `::1`, `::ffff:127.0.0.1`, `fe80::1%eth0`, mélange public/privé), `test_user_errors_hide_response_bodies` (corps jamais renvoyé, redirection non suivie) ; `test_user_urls_must_be_public_https` (http refusé, identifiants refusés, https vers 127.0.0.1 refusé au test, admin autorisé sur son réseau) ; Chromium : message « L'adresse doit être en https:// » |
 | AIP-06 | `POST /api/settings/connections/{kind}/test` (60 s au plus, un test toutes les 5 s par compte : `test_connection_tests_are_rate_limited`), `SettingsView.tsx` ; tests ci-dessus ; capture `ia-admin.png` (8 fournisseurs pour l'admin, 7 pour un compte normal) |
 | ACC-05 | `components/AuthProvider.tsx`, `LoginView.tsx`, `SettingsView.tsx` ; `api.test.ts` (cookie envoyé, `safeNext` refuse les redirections externes) |
+| PRF-01 | `app/profile/service.py:review`, `jobs.run_review`, `POST /api/suggestions` (202, relecture en arrière-plan), `SuggestPanel.tsx` ; `test_content_suggestion_is_reviewed_and_trust_grows_per_domain`, `test_failed_review_can_be_retried` ; Chromium (IA scriptée) : deux remarques sur une leçon → « ✅ acceptée » et « ❌ non retenue » avec la raison |
+| PRF-02 | `service.trust`, `trust_by_domain`, `prompts.review_prompt` (confiance dans la consigne) ; même test (0,667 après 1 acceptée, 5/7 après 4 sur 5), `test_general_but_untrusted_or_partial_corrections_stay_personal` ; Chromium : page Profil « électricité : 50 % (1/2 acceptée) » |
+| PRF-03 | Tables `memory_notes`, `suggestions` (migration `02575a20b1c0`, upgrade / downgrade / upgrade et `alembic check` sur PostgreSQL 16) ; `GET/POST/DELETE /api/profile/notes`, `GET/DELETE /api/memory/global` (admin) ; `test_pedagogy_suggestions_feed_personal_and_global_memory`, `test_profile_data_is_private` |
+| PRF-04 | `app/profile/memory.py:memory_prompt`, `courses/service.py:_with_memory` ; `test_pedagogy_suggestions_feed_personal_and_global_memory` (préférence dans le plan de l'auteur, pas dans celui d'un autre compte), `test_lesson_regeneration_uses_accepted_remarks_and_topic_corrections` |
+| PRF-05 | Table `lesson_adaptations`, `POST/DELETE /api/lessons/{id}/adapt`, `LessonOut.adaptation`, `LessonView.tsx:AdaptPanel`, `lib/profile.ts:displayedLesson` ; `test_lesson_adapted_for_a_reader_only`, `test_only_written_lessons_can_be_adapted`, `profile.test.ts` ; Chromium : « L'IA adapte cette leçon pour toi… » puis version adaptée, « Voir l'original » / « Voir ma version » |
+| PRF-06 | `app/assistant/`, table `assistant_messages`, page `/assistant` ; `test_assistant_knows_profile_and_remembers`, `test_assistant_errors_and_privacy` ; Chromium : bouton « Fais le bilan de mes capacités » → réponse + « 📝 Retenu … », conversation retrouvée après rechargement |
+| PRF-07 | `GET /api/profile`, `ProfileView.tsx` (page `/profil`) ; `test_profile_notes_and_course_stats` ; Chromium : note ajoutée, progression, confiance, suggestions, mémoire commune (admin) |
