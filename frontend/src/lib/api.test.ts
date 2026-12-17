@@ -63,3 +63,10 @@ describe("safeNext", () => {
     expect(safeNext("/login")).toBe("/");
   });
 });
+
+describe("shareUrl", () => {
+  it("construit le lien de partage sur le site", async () => {
+    const { shareUrl } = await import("./api");
+    expect(shareUrl("a-b_c", "https://cursus.test")).toBe("https://cursus.test/partage/a-b_c");
+  });
+});

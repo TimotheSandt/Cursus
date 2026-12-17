@@ -22,6 +22,10 @@ class ScriptedProvider:
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         await asyncio.sleep(DELAY)
         properties = schema.get("properties", {})
+        if "allowed" in properties:  # vérification avant publication
+            personal = "tante" in prompt.lower()
+            reason = "Ce cours porte sur une personne privée." if personal else "Sujet général."
+            return {"allowed": not personal, "reason": reason}
         if "modules" in properties:
             return PLAN
         if "blocks" in properties:

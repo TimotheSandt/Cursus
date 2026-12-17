@@ -40,12 +40,17 @@ def _status(course: Course) -> tuple[str, str | None]:
     return course.status, course.error
 
 
-def _summary(course: Course) -> CourseSummary:
+def _summary(course: Course, role: str, progress: service.Progress) -> CourseSummary:
     lessons = service.ordered_lessons(course)
-    next_lesson = next((le for le in lessons if le.completed_at is None), None)
+    next_lesson = next(
+        (le for le in lessons if le.id not in progress and not service.is_locked(le, progress)),
+        None,
+    )
     status, error = _status(course)
     return CourseSummary(
         id=course.id,
+        role=role,
+        visibility=course.visibility,
         title=course.title,
         topic=course.topic,
         level=course.level,
@@ -53,17 +58,18 @@ def _summary(course: Course) -> CourseSummary:
         description=course.description,
         created_at=course.created_at,
         status=status,
-        error=error,
+        error=error if role == "owner" else None,
         full_generation=course.full_generation,
         generating=status == "ready" and course.id in jobs.jobs.courses,
         lessons_total=len(lessons),
         lessons_generated=sum(1 for le in lessons if le.blocks is not None),
-        lessons_completed=sum(1 for le in lessons if le.completed_at is not None),
+        lessons_completed=sum(1 for le in lessons if le.id in progress),
         next_lesson_id=next_lesson.id if next_lesson else None,
     )
 
 
-def _lesson_summary(lesson: Lesson) -> LessonSummary:
+def _lesson_summary(lesson: Lesson, progress: service.Progress) -> LessonSummary:
+    done = progress.get(lesson.id)
     return LessonSummary(
         id=lesson.id,
         kind=lesson.kind,
@@ -72,17 +78,19 @@ def _lesson_summary(lesson: Lesson) -> LessonSummary:
         generated=lesson.blocks is not None,
         generating=jobs.jobs.lesson_running(lesson.id),
         generation_error=lesson.generation_error,
-        completed=lesson.completed_at is not None,
-        locked=service.is_locked(lesson),
-        score_correct=lesson.score_correct,
-        score_total=lesson.score_total,
-        passed=service.passed(lesson),
+        completed=done is not None,
+        locked=service.is_locked(lesson, progress),
+        score_correct=done.score_correct if done else None,
+        score_total=done.score_total if done else None,
+        passed=service.passed(lesson, progress),
     )
 
 
-def _course_out(course: Course) -> CourseOut:
+def course_out(session: Session, course: Course, user: User) -> CourseOut:
+    role = service.role(session, course, user.id)
+    progress = service.progress_of(session, user.id, course)
     return CourseOut(
-        **_summary(course).model_dump(),
+        **_summary(course, role, progress).model_dump(),
         provider=course.provider,
         documents=[DocumentRef(id=d.id, filename=d.filename) for d in course.documents],
         modules=[
@@ -91,20 +99,28 @@ def _course_out(course: Course) -> CourseOut:
                 title=m.title,
                 level=m.level,
                 objectives=m.objectives,
-                lessons=[_lesson_summary(le) for le in m.lessons],
+                lessons=[_lesson_summary(le, progress) for le in m.lessons],
             )
             for m in course.modules
         ],
     )
 
 
-def _lesson_out(lesson: Lesson) -> LessonOut:
+def summary(session: Session, course: Course, user: User) -> CourseSummary:
+    role = service.role(session, course, user.id)
+    return _summary(course, role, service.progress_of(session, user.id, course))
+
+
+def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
     course = lesson.module.course
+    progress = service.progress_of(session, user.id, course)
+    done = progress.get(lesson.id)
     lessons = service.ordered_lessons(course)
     index = [le.id for le in lessons].index(lesson.id)
-    locked = service.is_locked(lesson)
+    locked = service.is_locked(lesson, progress)
     return LessonOut(
         id=lesson.id,
+        role=service.role(session, course, user.id),
         course_id=course.id,
         course_title=course.title,
         module_title=lesson.module.title,
@@ -116,20 +132,37 @@ def _lesson_out(lesson: Lesson) -> LessonOut:
         generation_error=lesson.generation_error,
         locked=locked,
         sources=lesson.sources or [],
-        completed=lesson.completed_at is not None,
-        score_correct=lesson.score_correct,
-        score_total=lesson.score_total,
-        passed=service.passed(lesson),
+        completed=done is not None,
+        score_correct=done.score_correct if done else None,
+        score_total=done.score_total if done else None,
+        passed=service.passed(lesson, progress),
         previous_lesson_id=lessons[index - 1].id if index > 0 else None,
         next_lesson_id=lessons[index + 1].id if index + 1 < len(lessons) else None,
     )
 
 
-def _get_course_or_404(session: Session, user: User, course_id: int) -> Course:
+def get_course_or_404(session: Session, user: User, course_id: int) -> Course:
     course = service.get_course(session, user.id, course_id)
     if course is None:
         raise HTTPException(status_code=404, detail="Cours introuvable")
     return course
+
+
+def owned_course_or_404(session: Session, user: User, course_id: int) -> Course:
+    """Cours de l'auteur ; un lecteur reçoit 403 (il voit le cours, sans le modifier)."""
+    course = get_course_or_404(session, user, course_id)
+    if course.user_id != user.id:
+        raise HTTPException(status_code=403, detail="Seul l'auteur du cours peut faire ça.")
+    return course
+
+
+def _owned_course(course_id: int, user: UserDep, session: SessionDep) -> Course:
+    return owned_course_or_404(session, user, course_id)
+
+
+# À placer AVANT ProviderDep : le 403 d'un lecteur passe avant la recherche de son IA (sinon
+# un lecteur sans IA recevrait « Aucun fournisseur configuré » au lieu du vrai refus).
+OwnedCourseDep = Annotated[Course, Depends(_owned_course)]
 
 
 def _get_lesson_or_404(session: Session, user: User, lesson_id: int) -> Lesson:
@@ -141,7 +174,7 @@ def _get_lesson_or_404(session: Session, user: User, lesson_id: int) -> Lesson:
 
 @router.get("/courses", response_model=list[CourseSummary])
 def list_courses(user: UserDep, session: SessionDep) -> list[CourseSummary]:
-    return [_summary(c) for c in service.list_courses(session, user.id)]
+    return [summary(session, c, user) for c in service.list_courses(session, user.id)]
 
 
 @router.post("/courses", response_model=CourseOut, status_code=201)
@@ -169,12 +202,12 @@ def create_course(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     jobs.jobs.courses.add(course.id)
     background.add_task(jobs.run_plan, factory, provider, course.id, user.id)
-    return _course_out(course)
+    return course_out(session, course, user)
 
 
 @router.post("/courses/{course_id}/generate", response_model=CourseOut, status_code=202)
 def generate_course(
-    course_id: int,
+    course: OwnedCourseDep,
     user: UserDep,
     session: SessionDep,
     provider: ProviderDep,
@@ -182,7 +215,6 @@ def generate_course(
     background: BackgroundTasks,
 ) -> CourseOut:
     """Génère tout ce qui manque ; reprend après une erreur. Plan raté : relance le plan."""
-    course = _get_course_or_404(session, user, course_id)
     if course.id in jobs.jobs.courses:
         raise HTTPException(status_code=409, detail="Une génération est déjà en cours.")
     course.error = None
@@ -197,29 +229,42 @@ def generate_course(
         session.commit()
         jobs.jobs.courses.add(course.id)
         background.add_task(jobs.run_full, factory, provider, course.id, user.id)
-    return _course_out(course)
+    return course_out(session, course, user)
 
 
 @router.get("/courses/{course_id}", response_model=CourseOut)
 def get_course(course_id: int, user: UserDep, session: SessionDep) -> CourseOut:
-    return _course_out(_get_course_or_404(session, user, course_id))
+    return course_out(session, get_course_or_404(session, user, course_id), user)
 
 
 @router.delete("/courses/{course_id}", status_code=204)
 def delete_course(course_id: int, user: UserDep, session: SessionDep) -> Response:
-    session.delete(_get_course_or_404(session, user, course_id))
+    session.delete(owned_course_or_404(session, user, course_id))
     session.commit()
     return Response(status_code=204)
 
 
 @router.get("/lessons/{lesson_id}", response_model=LessonOut)
 def get_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> LessonOut:
-    return _lesson_out(_get_lesson_or_404(session, user, lesson_id))
+    return _lesson_out(session, _get_lesson_or_404(session, user, lesson_id), user)
+
+
+def _writable_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> Lesson:
+    """Leçon que le compte peut faire écrire (vérifié avant de chercher son IA)."""
+    lesson = _get_lesson_or_404(session, user, lesson_id)
+    course = lesson.module.course
+    if course.user_id != user.id:
+        raise HTTPException(
+            status_code=403, detail="Seul l'auteur du cours peut faire écrire ses leçons."
+        )
+    if service.is_locked(lesson, service.progress_of(session, user.id, course)):
+        raise HTTPException(status_code=409, detail="Termine d'abord les leçons et les tests.")
+    return lesson
 
 
 @router.post("/lessons/{lesson_id}/generate", response_model=LessonOut)
 def generate_lesson(
-    lesson_id: int,
+    lesson: Annotated[Lesson, Depends(_writable_lesson)],
     user: UserDep,
     session: SessionDep,
     provider: ProviderDep,
@@ -233,18 +278,22 @@ def generate_lesson(
     Une leçon déjà générée est renvoyée telle quelle (200), sauf avec `force=true`. Une
     génération déjà en cours n'est pas relancée (double clic, deux onglets).
     """
-    lesson = _get_lesson_or_404(session, user, lesson_id)
-    if service.is_locked(lesson):
-        raise HTTPException(status_code=409, detail="Termine d'abord les leçons et les tests.")
     if lesson.blocks is not None and not force:
-        return _lesson_out(lesson)
+        return _lesson_out(session, lesson, user)
+    if lesson.module.course.visibility == "public":
+        # Le contenu public a été vérifié avant publication : le réécrire le contournerait.
+        raise HTTPException(
+            status_code=409,
+            detail="Ce cours est dans le catalogue public : retire-le du catalogue pour "
+            "réécrire une leçon.",
+        )
     response.status_code = 202
     if not jobs.jobs.lesson_running(lesson.id):
         lesson.generation_error = None
         session.commit()
         jobs.jobs.start_lesson(lesson.id)
         background.add_task(jobs.run_lesson, factory, provider, lesson.id, user.id, force)
-    return _lesson_out(lesson)
+    return _lesson_out(session, lesson, user)
 
 
 @router.post("/lessons/{lesson_id}/progress", response_model=LessonOut)
@@ -254,7 +303,8 @@ def record_progress(
     if body.correct > body.total:
         raise HTTPException(status_code=422, detail="correct ne peut pas dépasser total")
     lesson = _get_lesson_or_404(session, user, lesson_id)
-    if service.is_locked(lesson):
+    progress = service.progress_of(session, user.id, lesson.module.course)
+    if service.is_locked(lesson, progress):
         raise HTTPException(status_code=409, detail="Termine d'abord les leçons et les tests.")
     if lesson.blocks is None:
         raise HTTPException(status_code=409, detail="La leçon n'a pas encore été générée")
@@ -262,5 +312,5 @@ def record_progress(
         raise HTTPException(
             status_code=422, detail="total doit être le nombre d'exercices de la leçon"
         )
-    service.record_progress(session, lesson, body.correct, body.total)
-    return _lesson_out(lesson)
+    service.record_progress(session, user.id, lesson, body.correct, body.total)
+    return _lesson_out(session, lesson, user)

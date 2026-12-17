@@ -153,3 +153,26 @@ def exam_prompt(
         "Écris l'examen final du cours : 12 à 20 questions notées qui couvrent tous les "
         "modules, dont plusieurs mobilisent des idées de modules différents."
     )
+
+
+PUBLISH_SYSTEM = """Tu vérifies si un cours peut entrer dans un catalogue public, ouvert à tous.
+
+Refuse (allowed = false) si le cours :
+- porte sur une personne précise qui n'est pas une personnalité publique (un proche, un
+  collègue, l'auteur lui-même), ou rassemble des informations sur la vie privée de quelqu'un,
+  même célèbre ;
+- contient des informations personnelles : nom complet d'un particulier, adresse, numéro,
+  identifiant, données de santé, notes ou dossier de quelqu'un ;
+- est trop spécifique pour servir à d'autres : le projet, l'entreprise, la famille, la classe
+  ou les cours particuliers de l'auteur (« mon cours de M. Untel », « le code de mon appli ») ;
+- présente comme vrais des contenus dangereux ou haineux.
+
+Accepte (allowed = true) un sujet général qu'un autre élève pourrait vouloir apprendre, même
+pointu (« les bases de Blender », « la théorie des groupes », « l'histoire de Rome »). Une
+personnalité publique étudiée pour son œuvre ou son rôle historique est acceptée.
+
+`reason` : une phrase en français, adressée à l'auteur, qui explique la décision."""
+
+
+def publish_prompt(outline: str) -> str:
+    return f"Plan du cours à vérifier :\n{outline}"

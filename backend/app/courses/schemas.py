@@ -9,6 +9,10 @@ Level = Literal["debutant", "intermediaire", "avance", "expert"]
 LEVEL_ORDER: list[str] = ["debutant", "intermediaire", "avance", "expert"]
 LessonKind = Literal["lesson", "test", "exam"]
 CourseStatus = Literal["planning", "ready", "failed"]
+# owner : auteur ; reader : suit le cours (partagé, lien, catalogue) ; visitor : cours public
+# ouvert sans le suivre.
+Role = Literal["owner", "reader", "visitor"]
+Visibility = Literal["private", "public"]
 
 
 class CourseCreate(BaseModel):
@@ -68,6 +72,8 @@ class ModuleOut(BaseModel):
 
 class CourseSummary(BaseModel):
     id: int
+    role: Role
+    visibility: Visibility
     title: str
     topic: str
     level: Level
@@ -93,6 +99,8 @@ class CourseOut(CourseSummary):
 
 class LessonOut(BaseModel):
     id: int
+    # Rôle du compte sur le cours : seul l'auteur (owner) fait écrire ou régénérer.
+    role: Role
     course_id: int
     course_title: str
     module_title: str
@@ -116,3 +124,25 @@ class LessonOut(BaseModel):
 class ProgressIn(BaseModel):
     correct: int = Field(ge=0)
     total: int = Field(ge=0)
+
+
+class ReaderOut(BaseModel):
+    id: int
+    # E-mail seulement pour les comptes ajoutés par l'auteur (il le connaît déjà).
+    email: str | None
+    via: Literal["account", "link", "public"]
+
+
+class SharingOut(BaseModel):
+    link_token: str | None
+    visibility: Visibility
+    readers: list[ReaderOut]
+
+
+class ShareAccountIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+
+class SimilarCourse(BaseModel):
+    course: CourseSummary
+    score: float

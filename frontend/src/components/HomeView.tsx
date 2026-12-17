@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
-import { api, type Level, LEVEL_LABELS, levelRange } from "@/lib/api";
+import { useCallback, useEffect, useState } from "react";
+import { api, type CourseSummary, type Level, LEVEL_LABELS, levelRange } from "@/lib/api";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
@@ -14,6 +14,27 @@ const SUGGESTIONS = [
   "Les bases de Blender",
   "La mécanique newtonienne",
 ];
+
+/** Cours publics proches du sujet tapé (après une courte pause de frappe). */
+function useSimilar(topic: string): CourseSummary[] {
+  const [found, setFound] = useState<{ topic: string; courses: CourseSummary[] }>({ topic: "", courses: [] });
+  const wanted = topic.trim();
+  useEffect(() => {
+    if (wanted.length < 3) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api.similar(wanted).then(
+        (list) => !cancelled && setFound({ topic: wanted, courses: list.map((s) => s.course) }),
+        () => !cancelled && setFound({ topic: wanted, courses: [] }),
+      );
+    }, 500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [wanted]);
+  return found.topic === wanted && wanted.length >= 3 ? found.courses.filter((c) => c.role !== "owner") : [];
+}
 
 export function HomeView() {
   const router = useRouter();
@@ -30,6 +51,7 @@ export function HomeView() {
   const [levelEnd, setLevelEnd] = useState<Level>("avance");
   const [generateAll, setGenerateAll] = useState(false);
   const levels = Object.keys(LEVEL_LABELS) as Level[];
+  const similar = useSimilar(topic);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -81,6 +103,26 @@ export function HomeView() {
               </button>
             ))}
           </div>
+          {similar.length > 0 && (
+            <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm dark:border-emerald-800 dark:bg-emerald-950">
+              <p className="font-medium">Un cours public existe déjà sur ce sujet :</p>
+              <ul className="mt-1 grid gap-1">
+                {similar.map((c) => (
+                  <li key={c.id}>
+                    <Link href={`/courses/${c.id}`} className="text-indigo-600 hover:underline">
+                      {c.title}
+                    </Link>{" "}
+                    <span className="text-zinc-500">
+                      ({levelRange(c.level, c.level_end)}, {c.lessons_total} étapes)
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 text-zinc-600 dark:text-zinc-400">
+                Tu peux le suivre, ou créer quand même le tien.
+              </p>
+            </div>
+          )}
           {documents && documents.length > 0 && (
             <fieldset className="grid gap-1 text-sm">
               <legend className="mb-1 text-zinc-600 dark:text-zinc-400">
@@ -184,6 +226,8 @@ export function HomeView() {
                       ? "⚠️ création échouée"
                       : `${c.lessons_completed}/${c.lessons_total} étapes`}
                   {c.generating && ` · ✨ génération ${c.lessons_generated}/${c.lessons_total}`}
+                  {c.visibility === "public" && " · 🌍 public"}
+                  {c.role === "reader" && " · partagé avec toi"}
                 </p>
                 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
                   <div className="h-full bg-indigo-600" style={{ width: `${pct}%` }} />
