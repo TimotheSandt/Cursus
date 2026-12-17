@@ -99,7 +99,7 @@ bundle_update() {
   fi
   # Une branche (dev, main...) n'a pas d'image à elle : son dernier commit, lu sur le dépôt du
   # code, donne la version exacte (les images n'ont que des étiquettes de version fixes).
-  if [ -n "$version" ] && ! [[ "$version" =~ ^v[0-9] || "$version" =~ ^[0-9a-f]{7,40}$ ]]; then
+  if [ -n "$version" ] && ! [[ "$version" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?([-+][A-Za-z0-9.]+)?$ || "$version" =~ ^[0-9a-f]{7,40}$ ]]; then
     local source sha=""
     source="$(cat "$root/deploy/SOURCE" 2>/dev/null || echo https://github.com/TimotheSandt/Cursus)"
     if [[ "$version" =~ ^[A-Za-z0-9._/-]+$ ]]; then
