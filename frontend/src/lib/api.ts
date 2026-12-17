@@ -1,32 +1,66 @@
 import type { Block } from "./blocks";
 
 export type Health = { status: string; database: boolean };
-export type Level = "debutant" | "intermediaire" | "avance";
+export type Level = "debutant" | "intermediaire" | "avance" | "expert";
 
 export const LEVEL_LABELS: Record<Level, string> = {
   debutant: "Débutant",
   intermediaire: "Intermédiaire",
   avance: "Avancé",
+  expert: "Expert",
 };
+
+/** « Débutant », ou « Débutant → Avancé » pour une plage. */
+export function levelRange(start: Level, end: Level): string {
+  return start === end ? LEVEL_LABELS[start] : `${LEVEL_LABELS[start]} → ${LEVEL_LABELS[end]}`;
+}
+
+export type LessonKind = "lesson" | "test" | "exam";
+export type CourseStatus = "planning" | "ready" | "failed";
 
 export type CourseSummary = {
   id: number;
   title: string;
   topic: string;
   level: Level;
+  level_end: Level;
   description: string;
   created_at: string;
+  /** planning : l'IA prépare le plan ; failed : voir error. */
+  status: CourseStatus;
+  error: string | null;
+  full_generation: boolean;
+  /** Génération complète en cours. */
+  generating: boolean;
   lessons_total: number;
+  lessons_generated: number;
   lessons_completed: number;
   next_lesson_id: number | null;
 };
 
 export type LessonSummary = {
   id: number;
+  kind: LessonKind;
   title: string;
   summary: string;
   generated: boolean;
+  generating: boolean;
+  generation_error: string | null;
   completed: boolean;
+  /** Examen final fermé tant que le reste n'est pas fait. */
+  locked: boolean;
+  score_correct: number | null;
+  score_total: number | null;
+  /** Tests et examen : réussi (≥ 70 %), raté, ou null si pas encore fait. */
+  passed: boolean | null;
+};
+
+export type CourseInput = {
+  topic: string;
+  level: Level;
+  levelEnd: Level;
+  documentIds?: number[];
+  generateAll?: boolean;
 };
 
 export type DocumentRef = { id: number; filename: string };
@@ -47,7 +81,13 @@ export type ChatReply = { answer: string; sources: (Source & { ref: number })[] 
 export type Course = CourseSummary & {
   provider: string;
   documents: DocumentRef[];
-  modules: { id: number; title: string; objectives: string[]; lessons: LessonSummary[] }[];
+  modules: {
+    id: number;
+    title: string;
+    level: Level | null;
+    objectives: string[];
+    lessons: LessonSummary[];
+  }[];
 };
 
 export type Lesson = {
@@ -55,13 +95,19 @@ export type Lesson = {
   course_id: number;
   course_title: string;
   module_title: string;
+  kind: LessonKind;
   title: string;
   summary: string;
+  /** null tant que la leçon n'est pas générée, ou tant que l'examen est fermé. */
   blocks: Block[] | null;
+  generating: boolean;
+  generation_error: string | null;
+  locked: boolean;
   sources: Source[];
   completed: boolean;
   score_correct: number | null;
   score_total: number | null;
+  passed: boolean | null;
   previous_lesson_id: number | null;
   next_lesson_id: number | null;
 };
@@ -151,14 +197,24 @@ async function request<T>(
 
 export const api = {
   listCourses: () => request<CourseSummary[]>("/api/courses"),
-  createCourse: (topic: string, level: Level, documentIds: number[] = []) =>
+  /** Crée le cours ; le plan est écrit en arrière-plan (suivre `status`). */
+  createCourse: ({ topic, level, levelEnd, documentIds = [], generateAll = false }: CourseInput) =>
     request<Course>("/api/courses", {
       method: "POST",
-      body: JSON.stringify({ topic, level, document_ids: documentIds }),
+      body: JSON.stringify({
+        topic,
+        level,
+        level_end: levelEnd,
+        document_ids: documentIds,
+        generate_all: generateAll,
+      }),
     }),
+  /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
+  generateCourse: (id: number) => request<Course>(`/api/courses/${id}/generate`, { method: "POST" }),
   getCourse: (id: number) => request<Course>(`/api/courses/${id}`),
   deleteCourse: (id: number) => request<void>(`/api/courses/${id}`, { method: "DELETE" }),
   getLesson: (id: number) => request<Lesson>(`/api/lessons/${id}`),
+  /** Lance la génération en arrière-plan ; renvoie la leçon (generating: true) ou son contenu. */
   generateLesson: (id: number, force = false) =>
     request<Lesson>(`/api/lessons/${id}/generate${force ? "?force=true" : ""}`, { method: "POST" }),
   recordProgress: (id: number, correct: number, total: number) =>

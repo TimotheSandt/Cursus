@@ -122,15 +122,17 @@ def test_course_from_documents_uses_extracts_and_records_sources(
         "La loi d'Ohm : U = R I.\n\nLe courant se mesure avec un ampèremètre.".encode(),
     )
     fake_provider.responses.append(PLAN)
-    course = client.post(
+    created = client.post(
         "/api/courses", json={"topic": "mon cours", "document_ids": [doc["id"]]}
     ).json()
+    course = client.get(f"/api/courses/{created['id']}").json()
     assert course["documents"] == [{"id": doc["id"], "filename": "electricite.md"}]
     assert "[S1] electricite.md" in fake_provider.prompts[0]
 
     lesson_id = course["modules"][1]["lessons"][0]["id"]  # « U = RI »
     fake_provider.responses.append(LESSON)
-    lesson = client.post(f"/api/lessons/{lesson_id}/generate").json()
+    client.post(f"/api/lessons/{lesson_id}/generate")
+    lesson = client.get(f"/api/lessons/{lesson_id}").json()
     assert "loi d'Ohm" in fake_provider.prompts[1]
     assert lesson["sources"][0]["filename"] == "electricite.md"
 

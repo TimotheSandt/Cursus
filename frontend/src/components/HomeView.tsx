@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
-import { api, type Level, LEVEL_LABELS } from "@/lib/api";
-import { useResource } from "@/lib/useResource";
+import { api, type Level, LEVEL_LABELS, levelRange } from "@/lib/api";
+import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
 
@@ -22,10 +22,14 @@ export function HomeView() {
     error: loadError,
     reload: load,
   } = useResource(useCallback(() => api.listCourses(), []));
+  usePolling(Boolean(courses?.some((c) => c.status === "planning" || c.generating)), load, 4000);
   const { data: documents } = useResource(useCallback(() => api.listDocuments(), []));
   const [selected, setSelected] = useState<number[]>([]);
   const [topic, setTopic] = useState("");
   const [level, setLevel] = useState<Level>("debutant");
+  const [levelEnd, setLevelEnd] = useState<Level>("avance");
+  const [generateAll, setGenerateAll] = useState(false);
+  const levels = Object.keys(LEVEL_LABELS) as Level[];
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -34,7 +38,13 @@ export function HomeView() {
     setCreating(true);
     setCreateError(null);
     try {
-      const course = await api.createCourse(topic.trim(), level, selected);
+      const course = await api.createCourse({
+        topic: topic.trim(),
+        level,
+        levelEnd,
+        documentIds: selected,
+        generateAll,
+      });
       router.push(`/courses/${course.id}`);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : String(err));
@@ -92,25 +102,61 @@ export function HomeView() {
               ))}
             </fieldset>
           )}
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              aria-label="Niveau"
-              value={level}
-              onChange={(e) => setLevel(e.target.value as Level)}
-              disabled={creating}
-              className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
-            >
-              {Object.entries(LEVEL_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <button type="submit" className={buttonClass} disabled={creating || topic.trim().length < 2}>
-              {creating ? "L'IA prépare ton parcours…" : "Créer le cours"}
-            </button>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <label className="flex items-center gap-2">
+              De
+              <select
+                aria-label="Niveau de départ"
+                value={level}
+                onChange={(e) => {
+                  const start = e.target.value as Level;
+                  setLevel(start);
+                  if (levels.indexOf(levelEnd) < levels.indexOf(start)) setLevelEnd(start);
+                }}
+                disabled={creating}
+                className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+              >
+                {levels.map((value) => (
+                  <option key={value} value={value}>
+                    {LEVEL_LABELS[value]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2">
+              à
+              <select
+                aria-label="Niveau d'arrivée"
+                value={levelEnd}
+                onChange={(e) => setLevelEnd(e.target.value as Level)}
+                disabled={creating}
+                className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+              >
+                {levels.map((value) => (
+                  <option key={value} value={value} disabled={levels.indexOf(value) < levels.indexOf(level)}>
+                    {LEVEL_LABELS[value]}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
-          {creating && <p className="text-sm text-zinc-500">Ça peut prendre une minute.</p>}
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={generateAll}
+              disabled={creating}
+              onChange={(e) => setGenerateAll(e.target.checked)}
+              className="accent-indigo-600"
+            />
+            Générer tout le cours maintenant (leçons, tests et examen), sans attendre de l&apos;ouvrir
+          </label>
+          <button
+            type="submit"
+            className={`${buttonClass} w-fit`}
+            disabled={creating || topic.trim().length < 2}
+          >
+            {creating ? "Création…" : "Créer le cours"}
+          </button>
           {createError && <ErrorBox message={createError} />}
         </form>
       </section>
@@ -131,7 +177,13 @@ export function HomeView() {
                   {c.title}
                 </Link>
                 <p className="text-sm text-zinc-500">
-                  {LEVEL_LABELS[c.level]} · {c.lessons_completed}/{c.lessons_total} leçons
+                  {levelRange(c.level, c.level_end)} ·{" "}
+                  {c.status === "planning"
+                    ? "✨ l'IA prépare le plan…"
+                    : c.status === "failed"
+                      ? "⚠️ création échouée"
+                      : `${c.lessons_completed}/${c.lessons_total} étapes`}
+                  {c.generating && ` · ✨ génération ${c.lessons_generated}/${c.lessons_total}`}
                 </p>
                 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
                   <div className="h-full bg-indigo-600" style={{ width: `${pct}%` }} />
