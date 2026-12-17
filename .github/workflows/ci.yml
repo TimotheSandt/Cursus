@@ -212,8 +212,9 @@ jobs:
         run: |
           docker run -d -p 5000:5000 --name registre registry:2
           C=(docker compose --env-file deploy/.env -f compose.prod.yaml)
+          # compose ne pousse que les services qu'il sait construire : fichier de build inclus.
           "${C[@]}" -f compose.build.yaml build backend frontend
-          "${C[@]}" push backend frontend
+          "${C[@]}" -f compose.build.yaml push backend frontend
           docker image rm localhost:5000/cursus/backend:ci localhost:5000/cursus/frontend:ci
           # Version absente du registre : refus clair, configuration et site inchangés.
           cp deploy/.env /tmp/env.avant
