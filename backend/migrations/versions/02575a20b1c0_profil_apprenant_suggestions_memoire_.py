@@ -1,7 +1,7 @@
 """profil apprenant : suggestions, memoire, adaptations, assistant
 
 Revision ID: 02575a20b1c0
-Revises: 37eb67ba7928
+Revises: 140186025403
 Create Date: 2026-12-17 06:51:37.088647
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '02575a20b1c0'
-down_revision: Union[str, Sequence[str], None] = '37eb67ba7928'
+down_revision: Union[str, Sequence[str], None] = '140186025403'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

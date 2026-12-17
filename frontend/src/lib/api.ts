@@ -15,7 +15,8 @@ export function levelRange(start: Level, end: Level): string {
   return start === end ? LEVEL_LABELS[start] : `${LEVEL_LABELS[start]} → ${LEVEL_LABELS[end]}`;
 }
 
-export type LessonKind = "lesson" | "test" | "exam";
+/** recap : résumé express d'un niveau (fiche + petit test) ; exam : examen du niveau. */
+export type LessonKind = "lesson" | "test" | "exam" | "recap";
 export type CourseStatus = "planning" | "ready" | "failed";
 /** owner : auteur ; reader : suit le cours ; visitor : cours public ouvert sans le suivre. */
 export type Role = "owner" | "reader" | "visitor";
@@ -38,11 +39,17 @@ export type CourseSummary = {
   status: CourseStatus;
   error: string | null;
   full_generation: boolean;
+  /** Cours appuyé sur de vrais papiers scientifiques. */
+  use_papers: boolean;
   /** Génération complète en cours. */
   generating: boolean;
   lessons_total: number;
   lessons_generated: number;
   lessons_completed: number;
+  /** Niveaux (étapes) du parcours, et combien sont validés (examen ou résumé express réussi). */
+  levels_total: number;
+  levels_validated: number;
+  /** Prochaine étape à faire, en sautant les niveaux validés et les résumés express. */
   next_lesson_id: number | null;
 };
 
@@ -55,12 +62,51 @@ export type LessonSummary = {
   generating: boolean;
   generation_error: string | null;
   completed: boolean;
-  /** Examen final fermé tant que le reste n'est pas fait. */
+  /** Examen du niveau fermé tant que les leçons et tests du niveau ne sont pas faits. */
   locked: boolean;
   score_correct: number | null;
   score_total: number | null;
-  /** Tests et examen : réussi (≥ 70 %), raté, ou null si pas encore fait. */
+  /** Tests, résumés express et examens : réussi (≥ 70 %), raté, ou null si pas encore fait. */
   passed: boolean | null;
+};
+
+/** planning : l'IA prépare le plan du niveau ; failed : voir error. */
+export type LevelStatus = "planning" | "ready" | "failed";
+/** recap : le résumé express ; module : un module de leçons ; exam : l'examen du niveau. */
+export type ModuleKind = "module" | "recap" | "exam";
+export type CourseModule = {
+  id: number;
+  kind: ModuleKind;
+  title: string;
+  level: Level | null;
+  objectives: string[];
+  lessons: LessonSummary[];
+};
+/** Un niveau (étape) du parcours : un cours complet, validé par son examen ou son résumé express. */
+export type CourseLevel = {
+  id: number;
+  position: number;
+  /** Niveau de base (plusieurs étapes peuvent partager le même). */
+  level: Level;
+  title: string;
+  description: string;
+  /** Notions clés couvertes par ce niveau. */
+  notions: string[];
+  status: LevelStatus;
+  /** null pour un non-auteur. */
+  error: string | null;
+  /** Génération de contenu en cours dans ce niveau. */
+  generating: boolean;
+  lessons_total: number;
+  lessons_generated: number;
+  lessons_completed: number;
+  validated: boolean;
+  validated_by: "exam" | "recap" | null;
+  recap_lesson_id: number | null;
+  exam_lesson_id: number | null;
+  next_lesson_id: number | null;
+  /** Dans l'ordre : le résumé express, les modules de leçons, l'examen. */
+  modules: CourseModule[];
 };
 
 export type CourseInput = {
@@ -69,7 +115,25 @@ export type CourseInput = {
   levelEnd: Level;
   documentIds?: number[];
   generateAll?: boolean;
+  usePapers?: boolean;
 };
+
+/** Papier scientifique réel (Semantic Scholar ou arXiv), jamais inventé par l'IA. */
+export type Paper = {
+  id: number | null;
+  source: "semantic_scholar" | "arxiv";
+  title: string;
+  authors: string[];
+  year: number | null;
+  abstract: string;
+  url: string;
+  pdf_url: string | null;
+  venue: string | null;
+  citations: number | null;
+  is_review: boolean;
+};
+/** Lecture d'une leçon : citée dans le texte, ou proposée « pour aller plus loin ». */
+export type LessonPaper = Paper & { reason: string; cited: boolean };
 
 export type DocumentRef = { id: number; filename: string };
 export type Source = { document_id: number; filename: string; page: number | null; excerpt: string };
@@ -84,18 +148,19 @@ export type DocumentInfo = {
   created_at: string;
 };
 export type ChatMessage = { role: "user" | "assistant"; content: string };
-export type ChatReply = { answer: string; sources: (Source & { ref: number })[] };
+export type ChatReply = {
+  answer: string;
+  sources: (Source & { ref: number })[];
+  papers: Paper[];
+};
 
 export type Course = CourseSummary & {
   provider: string;
   documents: DocumentRef[];
-  modules: {
-    id: number;
-    title: string;
-    level: Level | null;
-    objectives: string[];
-    lessons: LessonSummary[];
-  }[];
+  /** Papiers sur lesquels s'appuie le cours ([P1], [P2]… dans les leçons). */
+  papers: Paper[];
+  /** Niveaux du parcours, dans l'ordre (débutant → expert par défaut). */
+  levels: CourseLevel[];
 };
 
 export type Lesson = {
@@ -103,6 +168,9 @@ export type Lesson = {
   role: Role;
   course_id: number;
   course_title: string;
+  level_id: number;
+  level_title: string;
+  level: Level;
   module_title: string;
   kind: LessonKind;
   title: string;
@@ -113,10 +181,19 @@ export type Lesson = {
   generation_error: string | null;
   locked: boolean;
   sources: Source[];
+  /** IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »). */
+  generated_by: string | null;
+  /** Relecture par l'IA de revue : visible par l'auteur seulement. */
+  review: LessonReview | null;
+  reviewed_by: string | null;
+  review_error: string | null;
+  reviewing: boolean;
+  papers: LessonPaper[];
   completed: boolean;
   score_correct: number | null;
   score_total: number | null;
   passed: boolean | null;
+  /** Pour un résumé express : null, et la suivante est la première leçon du niveau suivant. */
   previous_lesson_id: number | null;
   next_lesson_id: number | null;
   /** Version réécrite pour ce compte (« Adapter pour moi »), null s'il n'en a pas. */
@@ -188,6 +265,21 @@ export type AssistantMessage = {
 };
 export type AssistantReply = { message: AssistantMessage; remembered: MemoryNote[] };
 
+export type ReviewIssue = {
+  severity: "grave" | "moyen" | "mineur";
+  /** Numéro du bloc concerné (à partir de 1), ou null pour toute la leçon. */
+  block: number | null;
+  problem: string;
+  fix: string;
+};
+export type LessonReview = {
+  verdict: "bon" | "a_ameliorer" | "a_reecrire";
+  summary: string;
+  issues: ReviewIssue[];
+  suggestions: string[];
+  exercise_ideas: { title: string; description: string; block_type: string }[];
+};
+
 /** Type de fournisseur d'IA qu'un compte peut configurer. */
 export type ProviderKind = {
   name: string;
@@ -204,7 +296,11 @@ export type ProviderKind = {
   hint: string;
 };
 export type AIConnection = {
+  id: number;
   kind: string;
+  /** Nom choisi par l'utilisateur ("" : nom du fournisseur). */
+  label: string;
+  /** Modèle par défaut ; un rôle peut en choisir un autre avec la même clé. */
   model: string;
   base_url: string | null;
   /** 4 derniers caractères du secret enregistré. */
@@ -212,12 +308,28 @@ export type AIConnection = {
   complete: boolean;
 };
 /** Secret absent : inchangé ; chaîne vide : supprimé. */
-export type ConnectionInput = { model: string; base_url?: string | null; secret?: string };
+export type ConnectionInput = {
+  label?: string;
+  model: string;
+  base_url?: string | null;
+  secret?: string;
+};
+/** Rôles : main (plan, examen, tuteur), light (leçons simples), review (relecture). */
+export type AIRoleName = "main" | "light" | "review";
+export type AIRoleChoice = { connection_id: number; model: string | null };
 export type AppSettings = {
-  provider: string | null;
   kinds: ProviderKind[];
   connections: AIConnection[];
+  roles: Partial<Record<AIRoleName, AIRoleChoice>>;
+  /** IA réellement utilisée par rôle : « Connexion · modèle ». */
+  active: Partial<Record<AIRoleName, string>>;
+  light_max_level: Level;
+  review_auto: boolean;
   can_store_keys: boolean;
+};
+export type RolesInput = Partial<Record<AIRoleName, AIRoleChoice | null>> & {
+  light_max_level: Level;
+  review_auto: boolean;
 };
 export type ConnectionTest = { ok: boolean; message: string };
 export type User = { id: number; email: string; is_admin: boolean };
@@ -274,7 +386,14 @@ async function request<T>(
 export const api = {
   listCourses: () => request<CourseSummary[]>("/api/courses"),
   /** Crée le cours ; le plan est écrit en arrière-plan (suivre `status`). */
-  createCourse: ({ topic, level, levelEnd, documentIds = [], generateAll = false }: CourseInput) =>
+  createCourse: ({
+    topic,
+    level,
+    levelEnd,
+    documentIds = [],
+    generateAll = false,
+    usePapers = false,
+  }: CourseInput) =>
     request<Course>("/api/courses", {
       method: "POST",
       body: JSON.stringify({
@@ -283,16 +402,27 @@ export const api = {
         level_end: levelEnd,
         document_ids: documentIds,
         generate_all: generateAll,
+        use_papers: usePapers,
       }),
     }),
   /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
   generateCourse: (id: number) => request<Course>(`/api/courses/${id}/generate`, { method: "POST" }),
+  /** Génère tout ce qui manque dans un niveau (ou relance son plan raté), en arrière-plan. */
+  generateLevel: (courseId: number, levelId: number) =>
+    request<Course>(`/api/courses/${courseId}/levels/${levelId}/generate`, { method: "POST" }),
   getCourse: (id: number) => request<Course>(`/api/courses/${id}`),
   deleteCourse: (id: number) => request<void>(`/api/courses/${id}`, { method: "DELETE" }),
   getLesson: (id: number) => request<Lesson>(`/api/lessons/${id}`),
   /** Lance la génération en arrière-plan ; renvoie la leçon (generating: true) ou son contenu. */
   generateLesson: (id: number, force = false) =>
     request<Lesson>(`/api/lessons/${id}/generate${force ? "?force=true" : ""}`, { method: "POST" }),
+  /** Réécrit la leçon en tenant compte de sa dernière relecture. */
+  rewriteWithReview: (id: number) =>
+    request<Lesson>(`/api/lessons/${id}/generate?apply_review=true`, { method: "POST" }),
+  /** Lance la relecture par l'IA de revue (en arrière-plan : suivre `reviewing`). */
+  reviewLesson: (id: number) => request<Lesson>(`/api/lessons/${id}/review`, { method: "POST" }),
+  /** Cherche de vrais papiers pour la leçon (« pour aller plus loin »). */
+  suggestPapers: (id: number) => request<Lesson>(`/api/lessons/${id}/papers`, { method: "POST" }),
   recordProgress: (id: number, correct: number, total: number) =>
     request<Lesson>(`/api/lessons/${id}/progress`, {
       method: "POST",
@@ -312,21 +442,26 @@ export const api = {
       body: JSON.stringify({ messages, lesson_id: context.lessonId, course_id: context.courseId }),
     }),
   getSettings: () => request<AppSettings>("/api/settings"),
-  updateSettings: (provider: string) =>
-    request<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify({ provider }) }),
-  saveConnection: (kind: string, input: ConnectionInput) =>
-    request<AppSettings>(`/api/settings/connections/${encodeURIComponent(kind)}`, {
+  updateRoles: (roles: RolesInput) =>
+    request<AppSettings>("/api/settings/roles", { method: "PUT", body: JSON.stringify(roles) }),
+  createConnection: (kind: string, input: ConnectionInput) =>
+    request<AppSettings>("/api/settings/connections", {
+      method: "POST",
+      body: JSON.stringify({ kind, ...input }),
+    }),
+  saveConnection: (id: number, input: ConnectionInput) =>
+    request<AppSettings>(`/api/settings/connections/${id}`, {
       method: "PUT",
       body: JSON.stringify(input),
     }),
-  deleteConnection: (kind: string) =>
-    request<AppSettings>(`/api/settings/connections/${encodeURIComponent(kind)}`, {
-      method: "DELETE",
-    }),
-  testConnection: (kind: string) =>
-    request<ConnectionTest>(`/api/settings/connections/${encodeURIComponent(kind)}/test`, {
-      method: "POST",
-    }),
+  deleteConnection: (id: number) =>
+    request<AppSettings>(`/api/settings/connections/${id}`, { method: "DELETE" }),
+  /** `model` : tester un autre modèle avec la même clé. */
+  testConnection: (id: number, model?: string) =>
+    request<ConnectionTest>(
+      `/api/settings/connections/${id}/test${model ? `?model=${encodeURIComponent(model)}` : ""}`,
+      { method: "POST" },
+    ),
   getSharing: (id: number) => request<Sharing>(`/api/courses/${id}/sharing`),
   enableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "POST" }),
   disableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "DELETE" }),

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { safeNext } from "@/components/LoginView";
 import { _requestForTests, fetchHealth } from "./api";
 
@@ -68,5 +68,23 @@ describe("shareUrl", () => {
   it("construit le lien de partage sur le site", async () => {
     const { shareUrl } = await import("./api");
     expect(shareUrl("a-b_c", "https://cursus.test")).toBe("https://cursus.test/partage/a-b_c");
+  });
+});
+
+describe("generateLevel", () => {
+  it("lance la génération d'un niveau en POST", async () => {
+    const { api } = await import("./api");
+    let seen: { url: string; method?: string } | undefined;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      seen = { url, method: init?.method };
+      return new Response(JSON.stringify({ id: 3 }), { status: 202 });
+    });
+    try {
+      await api.generateLevel(3, 7);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(seen?.method).toBe("POST");
+    expect(seen?.url).toMatch(/\/api\/courses\/3\/levels\/7\/generate$/);
   });
 });

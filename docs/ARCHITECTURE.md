@@ -16,8 +16,9 @@ Navigateur ──► frontend/ (Next.js 16, React 19, Tailwind)
 | `config.py` | Réglages lus depuis l'environnement |
 | `db.py` | Connexion PostgreSQL |
 | `auth/` | Comptes : mots de passe (scrypt), sessions (cookie, empreinte du jeton en base), chiffrement des clés (Fernet), `current_user` |
-| `ai/` | Interface `Provider`, implémentations Claude (abonnement ou clé API) et Gemini, fournisseurs disponibles par compte, réglages `/api/settings` |
-| `courses/` | Génération des cours, leçons, tests et examen (en arrière-plan : `jobs.py`), progression par compte, partage, publication et catalogue (`sharing.py`) |
+| `ai/` | Interface `Provider`, implémentations Claude (abonnement ou clé API), Gemini et services HTTP, fournisseurs disponibles par compte, IA par rôle (`roles.py` : principale, économique, revue), réglages `/api/settings` |
+| `courses/` | Génération des cours en arrière-plan (`jobs.py`) : découpage en niveaux (`CourseLevel`), puis par niveau résumé express, modules (leçons + test) et examen ; relecture par l'IA de revue (`review.py`) ; progression par compte, niveaux validés ; partage, publication et catalogue (`sharing.py`) |
+| `papers/` | Vrais papiers scientifiques : recherche (Semantic Scholar, repli arXiv, `client.py`), choix par l'IA parmi les résultats, sources des cours et lectures des leçons (`service.py`) |
 | `documents/` | Import (PDF, DOCX, TXT, MD), découpage en passages, recherche BM25 |
 | `chat/` | Tuteur : réponse appuyée sur la leçon et les passages des documents |
 | `profile/` | Suggestions relues par l'IA (`jobs.py`, en arrière-plan), confiance par domaine, mémoire (`memory.py`, seule partie utilisée par `courses/`), bilan de progression, leçons adaptées à un compte |
@@ -47,7 +48,7 @@ Blocs du jalon 2 :
 
 ## Profil d'apprenant
 - **Mémoire** (`memory_notes`) : `user_id` vide = commune à tous ; sinon propre à un compte. Types : `preference`, `skill`, `difficulty` (le compte, l'assistant ou une suggestion pédagogique acceptée), `content` (correction acceptée, avec son domaine), `pedagogy` (bonne pratique commune).
-- **Suggestions** (`suggestions`) : relues par l'IA du compte qui les envoie. Verdict, domaine (l'IA réutilise les domaines connus), raison, note à retenir, « générale ou personnelle ».
+- **Suggestions** (`suggestions`) : relues par l'IA de revue du compte qui les envoie (sinon son IA principale). Verdict, domaine (l'IA réutilise les domaines connus), raison, note à retenir, « générale ou personnelle ».
 - **Confiance** : (points + 1) / (relues + 2) par domaine, sur les seules suggestions de contenu (acceptée 1, en partie 0,5, refusée 0). Inconnu : 0,5.
 - **Vers la mémoire commune** : bonne pratique pédagogique jugée générale ; correction de contenu acceptée, générale, venant d'un compte avec au moins 3 suggestions relues et une confiance ≥ 0,7 dans ce domaine.
 - **Dans les générations** : `memory.memory_prompt` ajoute à la consigne les bonnes pratiques communes, la mémoire de l'auteur du cours, les corrections dont le domaine partage un mot avec le sujet, et les remarques acceptées sur la leçon réécrite. Le tout est présenté à l'IA comme des données.

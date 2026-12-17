@@ -84,14 +84,22 @@
 | AIP-05 | Adresses saisies par les utilisateurs limitées au https public (pas d'accès au réseau du serveur) | 6 | ✅ |
 | AIP-06 | Bouton « Tester » : vraie petite requête au fournisseur | 6 | ✅ |
 
+## IA par rôle (jalon 13)
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| AIP-07 | Plusieurs connexions chez un même fournisseur (nom libre), plusieurs modèles avec la même clé | 13 | ✅ |
+| AIP-08 | IA par rôle : principale (plan, examen, tuteur, toujours), économique facultative (leçons et tests des modules simples, seuil de niveau réglable) ; modèle choisi par rôle ; IA qui a écrit chaque leçon affichée | 13 | ✅ |
+| AIP-09 | IA de revue facultative : relit chaque leçon (automatiquement ou à la demande), signale les problèmes par bloc, fait des suggestions et propose des idées d'exercices ; réécriture de la leçon qui en tient compte ; visible par l'auteur seulement | 13 | ✅ |
+
 ## Niveaux, tests et génération complète (jalon 7)
 
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
-| LVL-01 | Plage de niveaux à la création : de (débutant, intermédiaire, avancé, expert) à (idem), ex. « débutant → avancé » | 7 | ✅ |
+| LVL-01 | Plage de niveaux à la création : de (débutant, intermédiaire, avancé, expert) à (idem), ex. « débutant → avancé » ; depuis le jalon 11, débutant → expert par défaut, une étape par niveau (NIV-01) | 7 | ✅ |
 | LVL-02 | Niveau expert (contenu, exigences et exercices adaptés) | 7 | ✅ |
 | TST-01 | Test de fin de module (questions notées, score, corrigé expliqué) | 7 | ✅ |
-| TST-02 | Examen final du cours, déblocable une fois les modules faits | 7 | ✅ |
+| TST-02 | Examen déblocable une fois les modules faits ; depuis le jalon 11, un examen par niveau (NIV-01) au lieu d'un examen final du cours | 7 | ✅ |
 | GEN-01 | Option « générer le cours en entier » : toutes les leçons et tests en arrière-plan | 7 | ✅ |
 | GEN-02 | Suivi de la génération (avancement, reprise après erreur) sans requête longue (évite la coupure Cloudflare à 100 s) | 7 | ✅ |
 
@@ -106,6 +114,33 @@
 | PUB-02 | Refus de publication pour un sujet trop spécifique, sur une personne ou avec des infos personnelles (vérification par l'IA + règles simples) ; le partage par lien reste possible | 8 | ✅ |
 | PUB-03 | Avant de créer un cours, recherche d'un cours public sur le même sujet, proposé à la place | 8 | ✅ |
 | PUB-04 | Catalogue public : recherche, niveaux, aperçu | 8 | ✅ |
+
+## Papiers scientifiques (jalon 10)
+Demande de Timothe (2026-12-17) : sources scientifiques, lectures proposées, tuteur qui suggère des papiers, cours appuyés sur des papiers surtout à partir du niveau avancé.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| PAP-01 | Recherche de vrais papiers (Semantic Scholar, repli arXiv) : titre, auteurs, année, résumé, lien, PDF libre ; jamais inventés par l'IA | 10 | ✅ |
+| PAP-02 | « Pour aller plus loin » : 2 à 3 papiers choisis pour une leçon, adaptés au niveau (synthèses pour débuter, recherche primaire ensuite), avec la raison | 10 | ✅ |
+| PAP-03 | Tuteur : propose des papiers quand l'élève en demande ou quand un papier aide vraiment | 10 | ✅ |
+| PAP-04 | Cours appuyé sur des papiers (option à la création, cochée par défaut dès « avancé ») : plan et leçons s'appuient sur leurs résumés et les citent | 10 | ✅ |
+
+## Niveaux séparés (jalon 11)
+Demande de Timothe (2026-12-17) : chaque cours va de débutant à expert par défaut, niveaux bien séparés, génération par niveau, résumé rapide d'un niveau. Remplace la plage de niveaux du jalon 7 (LVL-01).
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| NIV-01 | Cours en parties séparées par niveau (débutant → expert par défaut), chacune complète : modules, tests, examen de niveau ; étapes intermédiaires si le sujet le demande | 11 | ✅ |
+| NIV-02 | Génération par niveau (« Générer tout ce niveau ») et bouton pour générer le cours entier | 11 | ✅ |
+| NIV-03 | Résumé express d'un niveau (fiche de rappel + petit test) ; réussi, il valide le niveau | 11 | ✅ |
+
+## Cadrage du cours (jalon 12)
+Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un sujet large.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| CAD-01 | Discussion facultative avec l'IA avant de créer un cours : questions sur le but, ce que l'élève sait déjà, ce qu'il veut (ou pas) voir | 12 | ⬜ |
+| CAD-02 | Résumé du cadrage, modifiable, transmis au plan et aux leçons | 12 | ⬜ |
 
 ## Profil d'apprenant
 

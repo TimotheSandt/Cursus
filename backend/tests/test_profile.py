@@ -11,14 +11,14 @@ from tests.conftest import LESSON, PLAN, FakeProvider
 
 
 def _course(client: TestClient, fake: FakeProvider, topic: str = "électricité") -> dict:  # type: ignore[type-arg]
-    fake.responses.append(PLAN)
+    fake.responses.extend(PLAN)
     created = client.post("/api/courses", json={"topic": topic}).json()
     return client.get(f"/api/courses/{created['id']}").json()  # type: ignore[no-any-return]
 
 
 def _lesson(client: TestClient, fake: FakeProvider, topic: str = "électricité") -> int:
     course = _course(client, fake, topic)
-    lesson_id: int = course["modules"][0]["lessons"][0]["id"]
+    lesson_id: int = course["levels"][0]["modules"][1]["lessons"][0]["id"]
     fake.responses.append(LESSON)
     client.post(f"/api/lessons/{lesson_id}/generate")
     return lesson_id
@@ -125,7 +125,7 @@ def test_pedagogy_suggestions_feed_personal_and_global_memory(
     assert "- Commencer chaque leçon par une énigme." in plan_prompt
     # … un autre compte n'a que la bonne pratique commune.
     other = new_client("ami@example.com")
-    fake_provider.responses.append(PLAN)
+    fake_provider.responses.extend(PLAN)
     other.post("/api/courses", json={"topic": "chimie"})
     assert "Commencer chaque leçon par une énigme." in fake_provider.prompts[-1]
     assert "J'apprends mieux" not in fake_provider.prompts[-1]
@@ -263,7 +263,7 @@ def test_only_written_lessons_can_be_adapted(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
     course = _course(client, fake_provider)
-    lessons = course["modules"][0]["lessons"]
+    lessons = course["levels"][0]["modules"][1]["lessons"]
     assert client.post(f"/api/lessons/{lessons[0]['id']}/adapt", json={}).status_code == 409
     test_id = next(le["id"] for le in lessons if le["kind"] == "test")
     assert client.post(f"/api/lessons/{test_id}/adapt", json={}).status_code == 422

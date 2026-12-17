@@ -8,7 +8,7 @@ def _course_with_doc(client: TestClient, fake: FakeProvider) -> dict:  # type: i
         "/api/documents",
         files={"file": ("ohm.txt", "La résistance se mesure en ohms avec un ohmmètre.".encode())},
     ).json()
-    fake.responses.append(PLAN)
+    fake.responses.extend(PLAN)
     created = client.post(
         "/api/courses", json={"topic": "électricité", "document_ids": [doc["id"]]}
     ).json()
@@ -19,7 +19,7 @@ def test_chat_uses_lesson_and_documents_and_returns_cited_sources(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
     course = _course_with_doc(client, fake_provider)
-    lesson_id = course["modules"][0]["lessons"][0]["id"]
+    lesson_id = course["levels"][0]["modules"][1]["lessons"][0]["id"]
     fake_provider.responses.append(LESSON)
     client.post(f"/api/lessons/{lesson_id}/generate")
 
@@ -49,7 +49,7 @@ def test_chat_uses_lesson_and_documents_and_returns_cited_sources(
 def test_chat_without_context(client: TestClient, fake_provider: FakeProvider) -> None:
     fake_provider.responses.append({"answer": "42", "used_sources": []})
     response = client.post("/api/chat", json={"messages": [{"role": "user", "content": "?"}]})
-    assert response.json() == {"answer": "42", "sources": []}
+    assert response.json() == {"answer": "42", "sources": [], "papers": []}
 
 
 def test_chat_validation(client: TestClient) -> None:

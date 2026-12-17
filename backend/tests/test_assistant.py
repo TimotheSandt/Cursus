@@ -10,9 +10,11 @@ from tests.conftest import LESSON, PLAN, FakeProvider
 def test_assistant_knows_profile_and_remembers(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
-    fake_provider.responses.append(PLAN)
+    fake_provider.responses.extend(PLAN)
     course_id = client.post("/api/courses", json={"topic": "électricité"}).json()["id"]
-    lesson_id = client.get(f"/api/courses/{course_id}").json()["modules"][0]["lessons"][0]["id"]
+    lesson_id = client.get(f"/api/courses/{course_id}").json()["levels"][0]["modules"][1][
+        "lessons"
+    ][0]["id"]
     fake_provider.responses.append(LESSON)
     client.post(f"/api/lessons/{lesson_id}/generate")
     client.post(f"/api/lessons/{lesson_id}/progress", json={"correct": 0, "total": 1})

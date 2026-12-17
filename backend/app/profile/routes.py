@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.ai.base import Provider
-from app.ai.routes import get_provider
+from app.ai.roles import AISet
+from app.ai.routes import get_ai, get_provider
 from app.auth.routes import UserDep
 from app.courses import service as courses
 from app.db import get_session, get_session_factory
@@ -22,6 +23,14 @@ router = APIRouter(prefix="/api")
 
 SessionDep = Annotated[Session, Depends(get_session)]
 ProviderDep = Annotated[Provider, Depends(get_provider)]
+AIDep = Annotated[AISet, Depends(get_ai)]
+
+
+def _reviewer(ai: AISet) -> Provider:
+    """IA qui relit les suggestions : l'IA de revue du compte, sinon son IA principale."""
+    return ai.review or ai.main
+
+
 FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]
 
 INTERRUPTED = "Interrompu (redémarrage du serveur) : relance."
@@ -245,7 +254,7 @@ def create_suggestion(
     body: Annotated[SuggestionIn, Depends(_checked_suggestion)],
     user: UserDep,
     session: SessionDep,
-    provider: ProviderDep,
+    ai: AIDep,
     factory: FactoryDep,
     background: BackgroundTasks,
 ) -> SuggestionOut:
@@ -260,7 +269,7 @@ def create_suggestion(
     )
     suggestion = service.new_suggestion(session, user.id, body.kind, body.text, lesson, course)
     jobs.reviews.add(suggestion.id)
-    background.add_task(run_review, factory, provider, suggestion.id, user.id)
+    background.add_task(run_review, factory, _reviewer(ai), suggestion.id, user.id)
     return suggestion_out(suggestion)
 
 
@@ -283,7 +292,7 @@ def retry_review(
     suggestion: Annotated[Suggestion, Depends(_own_suggestion)],
     user: UserDep,
     session: SessionDep,
-    provider: ProviderDep,
+    ai: AIDep,
     factory: FactoryDep,
     background: BackgroundTasks,
 ) -> SuggestionOut:
@@ -295,7 +304,7 @@ def retry_review(
     suggestion.status, suggestion.reason = "pending", None
     session.commit()
     jobs.reviews.add(suggestion.id)
-    background.add_task(run_review, factory, provider, suggestion.id, user.id)
+    background.add_task(run_review, factory, _reviewer(ai), suggestion.id, user.id)
     return suggestion_out(suggestion)
 
 

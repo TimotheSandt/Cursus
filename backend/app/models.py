@@ -15,6 +15,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -52,30 +53,55 @@ class AuthSession(Base):
 
 
 class UserSettings(Base):
-    """Fournisseur d'IA choisi par un compte (un des types de ses connexions)."""
+    """Options d'IA d'un compte (les IA choisies par rôle sont dans ai_roles)."""
 
     __tablename__ = "user_settings"
 
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
-    provider: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    # L'IA économique écrit les leçons et tests des modules jusqu'à ce niveau (compris).
+    light_max_level: Mapped[str] = mapped_column(
+        String(20), default="debutant", server_default="debutant"
+    )
+    # L'IA de revue relit chaque leçon dès qu'elle est écrite (sinon : à la demande).
+    review_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
 
 class AIConnection(Base):
     """Fournisseur d'IA configuré par un compte : modèle, adresse éventuelle et secret
-    (clé API ou token) chiffré (voir app/auth/crypto.py). Une connexion par type et par compte."""
+    (clé API ou token) chiffré (voir app/auth/crypto.py). Un compte peut avoir plusieurs
+    connexions du même type (deux clés, deux tunnels…) ; `model` est le modèle par défaut, un
+    rôle (ai_roles) peut en choisir un autre avec la même clé."""
 
     __tablename__ = "ai_connections"
-    __table_args__ = (UniqueConstraint("user_id", "kind"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(30))
+    # Nom choisi par l'utilisateur pour reconnaître la connexion (« Gemini perso »).
+    label: Mapped[str] = mapped_column(String(100), default="", server_default="")
     model: Mapped[str] = mapped_column(String(200))
     base_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     secret: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AIRole(Base):
+    """IA choisie par un compte pour un rôle : « main » (plan, leçons, tuteur…), « light »
+    (leçons simples, facultative), « review » (relecture, facultative)."""
+
+    __tablename__ = "ai_roles"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    role: Mapped[str] = mapped_column(String(10), primary_key=True)
+    connection_id: Mapped[int] = mapped_column(
+        ForeignKey("ai_connections.id", ondelete="CASCADE"), index=True
+    )
+    # Modèle à utiliser avec cette connexion ; None : le modèle par défaut de la connexion.
+    model: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
 
 course_documents = Table(
@@ -113,12 +139,51 @@ class Course(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Lien de partage (jeton aléatoire), None si désactivé.
     share_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    # Cours appuyé sur des papiers scientifiques (choisis avant le plan, cités dans les leçons).
+    use_papers: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     documents: Mapped[list["Document"]] = relationship(secondary=course_documents)
+    papers: Mapped[list["CoursePaper"]] = relationship(
+        order_by="CoursePaper.position", cascade="all, delete-orphan"
+    )
     modules: Mapped[list["Module"]] = relationship(
         back_populates="course",
         order_by="Module.position",
         cascade="all, delete-orphan",
+    )
+    # Niveaux (étapes) du cours, chacun complet : résumé express, modules, examen du niveau.
+    levels: Mapped[list["CourseLevel"]] = relationship(
+        back_populates="course",
+        order_by="CourseLevel.position",
+        cascade="all, delete-orphan",
+    )
+
+
+class CourseLevel(Base):
+    """Niveau (étape) d'un cours : une partie complète, planifiée et générée à part.
+
+    Plusieurs étapes peuvent avoir le même niveau de base (ex. deux étapes « intermédiaire »).
+    """
+
+    __tablename__ = "course_levels"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    # Niveau de base : debutant, intermediaire, avance ou expert.
+    level: Mapped[str] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str] = mapped_column(Text, default="")
+    # Notions propres à ce niveau (les autres niveaux ne les reprennent pas).
+    notions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # « planning » : plan du niveau en cours ; « ready » ; « failed » (voir error).
+    status: Mapped[str] = mapped_column(String(20), default="planning", server_default="planning")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    course: Mapped[Course] = relationship(back_populates="levels")
+    modules: Mapped[list["Module"]] = relationship(
+        back_populates="course_level",
+        order_by="Module.position",
     )
 
 
@@ -132,8 +197,15 @@ class Module(Base):
     objectives: Mapped[list[str]] = mapped_column(JSON, default=list)
     # Niveau visé par le module, dans la plage du cours (None pour les anciens cours).
     level: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Niveau (étape) du cours auquel appartient le module.
+    level_id: Mapped[int | None] = mapped_column(
+        ForeignKey("course_levels.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    # « module » (leçons + test), « recap » (résumé express du niveau) ou « exam ».
+    kind: Mapped[str] = mapped_column(String(10), default="module", server_default="module")
 
     course: Mapped[Course] = relationship(back_populates="modules")
+    course_level: Mapped[CourseLevel | None] = relationship(back_populates="modules")
     lessons: Mapped[list["Lesson"]] = relationship(
         back_populates="module",
         order_by="Lesson.position",
@@ -147,7 +219,8 @@ class Lesson(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
     position: Mapped[int] = mapped_column(Integer)
-    # « lesson », « test » (fin de module) ou « exam » (examen final du cours).
+    # « lesson », « test » (fin de module), « exam » (examen du niveau) ou « recap » (résumé
+    # express du niveau : fiche de rappel + petit test, qui valide le niveau s'il est réussi).
     kind: Mapped[str] = mapped_column(String(10), default="lesson", server_default="lesson")
     title: Mapped[str] = mapped_column(String(300))
     summary: Mapped[str] = mapped_column(Text)
@@ -160,8 +233,18 @@ class Lesson(Base):
     # Extraits de documents utilisés pour écrire la leçon :
     # [{document_id, filename, page, excerpt}].
     sources: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    # IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »).
+    generated_by: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+    # Relecture par l'IA de revue (voir app/courses/review.py), vidée quand la leçon change.
+    review: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    review_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     module: Mapped[Module] = relationship(back_populates="lessons")
+    papers: Mapped[list["LessonPaper"]] = relationship(
+        order_by="LessonPaper.position", cascade="all, delete-orphan"
+    )
 
 
 class CourseReader(Base):
@@ -230,6 +313,63 @@ class Chunk(Base):
     text: Mapped[str] = mapped_column(Text)
 
     document: Mapped[Document] = relationship(back_populates="chunks")
+
+
+class Paper(Base):
+    """Papier scientifique réel, tel que renvoyé par Semantic Scholar ou arXiv (cache)."""
+
+    __tablename__ = "papers"
+    __table_args__ = (UniqueConstraint("source", "external_id", name="papers_source_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(20))
+    external_id: Mapped[str] = mapped_column(String(100))
+    title: Mapped[str] = mapped_column(Text)
+    authors: Mapped[list[str]] = mapped_column(JSON)
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    abstract: Mapped[str] = mapped_column(Text)
+    url: Mapped[str] = mapped_column(Text)
+    pdf_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    doi: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    venue: Mapped[str | None] = mapped_column(Text, nullable=True)
+    citations: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_review: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class CoursePaper(Base):
+    """Papier sur lequel s'appuie un cours ; numéroté [P1], [P2]… dans les leçons."""
+
+    __tablename__ = "course_papers"
+
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True
+    )
+    paper_id: Mapped[int] = mapped_column(
+        ForeignKey("papers.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+
+    paper: Mapped[Paper] = relationship(lazy="joined")
+
+
+class LessonPaper(Base):
+    """Lecture proposée à la fin d'une leçon (« Pour aller plus loin »), avec la raison."""
+
+    __tablename__ = "lesson_papers"
+
+    lesson_id: Mapped[int] = mapped_column(
+        ForeignKey("lessons.id", ondelete="CASCADE"), primary_key=True
+    )
+    paper_id: Mapped[int] = mapped_column(
+        ForeignKey("papers.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text)
+    # Cité dans le texte de la leçon (cours appuyé sur des papiers) ou simple lecture proposée.
+    cited: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+    paper: Mapped[Paper] = relationship(lazy="joined")
 
 
 # --- Profil d'apprenant : suggestions, mémoire, adaptations, assistant -----------------------

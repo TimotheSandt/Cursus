@@ -4,16 +4,25 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api, type Lesson } from "@/lib/api";
+
+import { KIND_LABELS } from "@/lib/levels";
 import { displayedLesson } from "@/lib/profile";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
 import { LessonPlayer } from "./LessonPlayer";
+import { ReviewPanel } from "./ReviewPanel";
+import { LessonReading } from "./LessonReading";
 import { SourcesList } from "./SourcesList";
 import { SuggestPanel } from "./SuggestPanel";
 import { TutorPanel } from "./TutorPanel";
 
-const KIND_LABELS = { lesson: null, test: "📝 Test de module", exam: "🎓 Examen final" } as const;
+const NOUNS = {
+  lesson: "ta leçon",
+  test: "ton test",
+  exam: "ton examen",
+  recap: "ton résumé express",
+} as const;
 
 export function LessonView() {
   const { id } = useParams<{ id: string }>();
@@ -30,7 +39,10 @@ export function LessonView() {
     return api.generateLesson(lesson.id);
   }, [id]);
   const { data: lesson, error: loadError, reload, setData } = useResource(fetcher);
-  usePolling(Boolean(lesson?.generating || lesson?.adaptation?.status === "running"), reload);
+  usePolling(
+    Boolean(lesson?.generating || lesson?.reviewing || lesson?.adaptation?.status === "running"),
+    reload,
+  );
   // Version affichée quand une adaptation est prête : la sienne (par défaut) ou l'originale.
   const [showAdapted, setShowAdapted] = useState(true);
   const error = loadError ?? actionError;
@@ -47,6 +59,12 @@ export function LessonView() {
     }
   };
 
+  // Une réécriture relance la génération : le lecteur de leçon repart de zéro.
+  const afterReviewAction = (next: Lesson) => {
+    setData(next);
+    if (next.generating) setAttempt((a) => a + 1);
+  };
+
   if (!lesson)
     return error ? (
       <ErrorBox message={error} onRetry={reload} />
@@ -55,14 +73,23 @@ export function LessonView() {
     );
 
   const kindLabel = KIND_LABELS[lesson.kind];
-  const noun = lesson.kind === "lesson" ? "ta leçon" : lesson.kind === "test" ? "ton test" : "ton examen";
+  const noun = NOUNS[lesson.kind];
+  const levelHref = `/courses/${lesson.course_id}/niveaux/${lesson.level_id}`;
 
   return (
     <>
       <header className="grid gap-1">
-        <Link href={`/courses/${lesson.course_id}`} className="text-sm text-indigo-600 hover:underline">
-          ← {lesson.course_title}
-        </Link>
+        <nav aria-label="Fil d'Ariane" className="flex flex-wrap items-center gap-1 text-sm">
+          <Link href={`/courses/${lesson.course_id}`} className="text-indigo-600 hover:underline">
+            ← {lesson.course_title}
+          </Link>
+          <span aria-hidden className="text-zinc-400">
+            /
+          </span>
+          <Link href={levelHref} className="text-indigo-600 hover:underline">
+            {lesson.level_title}
+          </Link>
+        </nav>
         <p className="text-sm text-zinc-500">{kindLabel ?? lesson.module_title}</p>
         <h1 className="text-3xl font-bold tracking-tight">
           {lesson.title} {lesson.completed && <span title="Déjà terminé">✅</span>}
@@ -70,7 +97,11 @@ export function LessonView() {
         {lesson.kind !== "lesson" && lesson.completed && (
           <p className="text-sm">
             Dernier score : {lesson.score_correct}/{lesson.score_total} ·{" "}
-            {lesson.passed ? "réussi ✅" : "à retenter (70 % requis)"}
+            {lesson.passed
+              ? lesson.kind === "recap" || lesson.kind === "exam"
+                ? "réussi ✅ · niveau validé"
+                : "réussi ✅"
+              : "à retenter (70 % requis)"}
           </p>
         )}
       </header>
@@ -78,9 +109,13 @@ export function LessonView() {
       {lesson.locked && (
         <div className="rounded-xl border border-zinc-200 p-6 text-center dark:border-zinc-800">
           <p className="text-lg">
-            🔒 L&apos;examen final s&apos;ouvre quand toutes les leçons et tous les tests sont faits.
+            🔒 L&apos;examen du niveau s&apos;ouvre quand toutes les leçons et tous les tests du niveau sont
+            faits.
           </p>
-          <Link href={`/courses/${lesson.course_id}`} className={`${buttonClass} mt-3 inline-block`}>
+          <p className="mt-1 text-sm text-zinc-500">
+            Tu connais déjà ce niveau ? Le résumé express le valide aussi.
+          </p>
+          <Link href={levelHref} className={`${buttonClass} mt-3 inline-block`}>
             Voir ce qu&apos;il reste
           </Link>
         </div>
@@ -151,6 +186,8 @@ export function LessonView() {
               </div>
             </details>
           )}
+          {lesson.generated_by && <p className="text-xs text-zinc-500">Écrit par {lesson.generated_by}</p>}
+          {lesson.kind === "lesson" && <LessonReading lesson={lesson} onChange={setData} />}
           <footer className="flex flex-wrap items-center gap-4 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800">
             {lesson.previous_lesson_id && (
               <Link
@@ -160,19 +197,28 @@ export function LessonView() {
                 ← Précédent
               </Link>
             )}
-            <button
-              type="button"
-              className="ml-auto text-zinc-500 hover:underline"
-              onClick={() => start(true)}
-            >
-              {lesson.kind === "lesson" ? "Régénérer la leçon" : "Nouvelles questions"}
-            </button>
+            {lesson.role === "owner" ? (
+              <button
+                type="button"
+                className="ml-auto text-zinc-500 hover:underline"
+                onClick={() => start(true)}
+              >
+                {lesson.kind === "lesson"
+                  ? "Régénérer la leçon"
+                  : lesson.kind === "recap"
+                    ? "Régénérer le résumé express"
+                    : "Nouvelles questions"}
+              </button>
+            ) : (
+              <span className="ml-auto" />
+            )}
             {lesson.next_lesson_id && (
               <Link href={`/lessons/${lesson.next_lesson_id}`} className={buttonClass}>
                 Suivant →
               </Link>
             )}
           </footer>
+          {lesson.role === "owner" && <ReviewPanel lesson={lesson} onChange={afterReviewAction} />}
           <SuggestPanel key={lesson.id} lessonId={lesson.id} compact />
           {lesson.kind === "lesson" && <TutorPanel lessonId={lesson.id} />}
         </>

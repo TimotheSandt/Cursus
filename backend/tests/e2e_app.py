@@ -7,11 +7,17 @@ Ne sert qu'aux tests manuels ou automatisés de l'interface, sans clé d'IA.
 import asyncio
 import copy
 import os
+import re
 from typing import Any
 
-from app.ai.routes import get_provider
+import httpx2
+
+from app.ai.roles import AISet
+from app.ai.routes import get_ai, get_provider
+from app.courses.schemas import LEVEL_ORDER
 from app.main import app
-from tests.conftest import EXAM, LESSON, PLAN, TEST
+from app.papers import client as papers_client
+from tests.conftest import EXAM, LESSON, LEVEL_PLAN, RECAP, TEST
 
 # Délai simulé de chaque réponse (s), pour voir le suivi de génération dans l'interface.
 DELAY = float(os.environ.get("E2E_DELAY", "0"))
@@ -23,12 +29,59 @@ class ScriptedProvider:
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         await asyncio.sleep(DELAY)
         properties = schema.get("properties", {})
+        if "issues" in properties:  # relecture d'une leçon
+            return {
+                "verdict": "a_ameliorer",
+                "summary": "Leçon claire ; le quiz final peut être plus exigeant.",
+                "issues": [
+                    {
+                        "severity": "moyen",
+                        "block": 3,
+                        "problem": "Les distracteurs du quiz sont trop faciles.",
+                        "fix": "Proposer « Watt » et « Coulomb ».",
+                    }
+                ],
+                "suggestions": ["Ouvrir sur une ampoule qui grille : pourquoi ?"],
+                "exercise_ideas": [
+                    {
+                        "title": "Le circuit mystère",
+                        "description": "Retrouver la résistance cachée à partir de mesures.",
+                        "block_type": "sandbox",
+                    }
+                ],
+            }
         if "allowed" in properties:  # vérification avant publication
             personal = "tante" in prompt.lower()
             reason = "Ce cours porte sur une personne privée." if personal else "Sujet général."
             return {"allowed": not personal, "reason": reason}
+        if "query" in properties:  # requête de papiers
+            return {"query": "electric circuits"}
+        if "picks" in properties:  # choix de papiers
+            return {
+                "picks": [
+                    {"number": 2, "reason": "Une synthèse claire."},
+                    {"number": 1, "reason": "Le papier fondateur."},
+                ]
+            }
+        if "levels" in properties:  # découpage en niveaux : une étape par niveau demandé
+            found = re.search(r"de « (\w+) » à « (\w+) »", prompt)
+            start, end = found.groups() if found else ("debutant", "debutant")
+            levels = LEVEL_ORDER[LEVEL_ORDER.index(start) : LEVEL_ORDER.index(end) + 1]
+            return {
+                "title": "Les circuits électriques",
+                "description": "Comprendre tension, courant et résistance.",
+                "levels": [
+                    {
+                        "level": lv,
+                        "title": f"Circuits, niveau {lv}",
+                        "description": f"Ce qu'il faut savoir au niveau {lv}.",
+                        "notions": ["courant", "tension", "loi d'Ohm"],
+                    }
+                    for lv in levels
+                ],
+            }
         if "modules" in properties:
-            return PLAN
+            return LEVEL_PLAN
         if "verdict" in properties:  # relecture d'une suggestion
             wrong = "ampère" in prompt.lower()
             return {
@@ -44,7 +97,9 @@ class ScriptedProvider:
                 "remember": [{"kind": "preference", "text": "Aime les bilans courts"}],
             }
         if "blocks" in properties:
-            if "examen final" in prompt:
+            if "résumé express" in prompt:
+                return RECAP
+            if "examen de ce niveau" in prompt:
                 return EXAM
             if "test de fin de module" in prompt:
                 return TEST
@@ -52,12 +107,51 @@ class ScriptedProvider:
                 blocks: list[dict[str, Any]] = copy.deepcopy(LESSON["blocks"])  # type: ignore[arg-type]
                 blocks[0]["markdown"] = "Version adaptée : imagine un tuyau d'eau…"
                 return {"blocks": blocks}
+            if "[P1]" in prompt:  # cours appuyé sur des papiers : la leçon en cite un
+                return {
+                    "blocks": [
+                        *LESSON["blocks"],
+                        {"type": "text", "markdown": "D'après [P1], le courant…"},
+                    ]
+                }
             return LESSON
         cited = [1] if "[S1]" in prompt else []
+        wants_papers = "papier" in prompt.lower().rsplit("question :", 1)[-1]
         return {
             "answer": "Réponse du tuteur de test" + (" (voir [S1])." if cited else "."),
             "used_sources": cited,
+            "paper_query": "electric circuits" if wants_papers else None,
         }
 
 
+def _papers(request: httpx2.Request) -> httpx2.Response:
+    """Semantic Scholar simulé : trois vrais-faux papiers, sans réseau."""
+    data = [
+        {
+            "paperId": f"e2e-{n}",
+            "title": title,
+            "authors": [{"name": "Ada Lovelace"}, {"name": "Alan Turing"}],
+            "year": 2018 + n,
+            "abstract": f"Abstract of {title}.",
+            "externalIds": {"DOI": f"10.5555/e2e.{n}"},
+            "url": f"https://www.semanticscholar.org/paper/e2e-{n}",
+            "openAccessPdf": {"url": f"https://example.org/e2e-{n}.pdf"},
+            "citationCount": 100 * n,
+            "venue": "Physics Today",
+            "publicationTypes": ["Review"] if n == 2 else ["JournalArticle"],
+        }
+        for n, title in enumerate(
+            ["Ohm's law revisited", "A review of circuit theory", "Kirchhoff in practice"], 1
+        )
+    ]
+    return httpx2.Response(200, json={"data": data})
+
+
+papers_client.client_factory = lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(_papers))
+
+
 app.dependency_overrides[get_provider] = lambda: ScriptedProvider()
+# IA de revue scriptée, relecture à la demande (bouton « Faire relire »).
+app.dependency_overrides[get_ai] = lambda: AISet(
+    main=ScriptedProvider(), review=ScriptedProvider(), review_auto=False
+)

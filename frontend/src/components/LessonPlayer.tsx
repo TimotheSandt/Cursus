@@ -5,10 +5,31 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Lesson } from "@/lib/api";
 import { isExercise } from "@/lib/blocks";
 import { BlockView } from "./blocks/BlockView";
-
-/** Part de bonnes réponses pour réussir un test ou l'examen (comme l'API). */
-const PASS_RATIO = 0.7;
 import { buttonClass } from "./blocks/Feedback";
+
+/** Part de bonnes réponses pour réussir un test, un résumé express ou un examen (comme l'API). */
+const PASS_RATIO = 0.7;
+
+const FINISHED_LABELS: Record<Exclude<Lesson["kind"], "lesson">, string> = {
+  test: "Test terminé",
+  exam: "Examen du niveau terminé",
+  recap: "Résumé express terminé",
+};
+
+/** Message après un test noté, selon son type et sa réussite. */
+function resultMessage(kind: Exclude<Lesson["kind"], "lesson">, passed: boolean): string {
+  if (kind === "recap")
+    return passed
+      ? "Niveau validé ! ✅ Tu peux passer au niveau suivant."
+      : "Pas encore : 70 % de bonnes réponses sont demandés. Suis les leçons du niveau, ou retente le résumé.";
+  if (kind === "exam")
+    return passed
+      ? "Réussi ✅ Niveau validé !"
+      : "Pas encore : 70 % de bonnes réponses sont demandés. Revois les leçons du niveau, puis retente.";
+  return passed
+    ? "Réussi ✅"
+    : "Pas encore : 70 % de bonnes réponses sont demandés. Revois les leçons du module, puis retente.";
+}
 
 /**
  * Lecteur de leçon : les blocs apparaissent un par un. Un exercice doit être vérifié
@@ -83,13 +104,11 @@ export function LessonPlayer({ lesson, onCompleted }: { lesson: Lesson; onComple
             ) : (
               <>
                 <p className="font-semibold">
-                  {lesson.kind === "exam" ? "Examen terminé" : "Test terminé"} : {correct} / {total} (
+                  {FINISHED_LABELS[lesson.kind]} : {correct} / {total} (
                   {total ? Math.round((correct / total) * 100) : 0} %)
                 </p>
                 <p className="text-sm">
-                  {total && correct / total >= PASS_RATIO
-                    ? "Réussi ✅"
-                    : "Pas encore : 70 % de bonnes réponses sont demandés. Revois les leçons du module, puis retente."}
+                  {resultMessage(lesson.kind, total > 0 && correct / total >= PASS_RATIO)}
                 </p>
               </>
             )}
@@ -104,7 +123,12 @@ export function LessonPlayer({ lesson, onCompleted }: { lesson: Lesson; onComple
           </div>
         )}
         {saved && (
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {saved.passed && (saved.kind === "recap" || saved.kind === "exam") && (
+              <p className="w-full font-semibold text-emerald-700 dark:text-emerald-400">
+                Niveau validé ! 🎉 « {saved.level_title} » est acquis.
+              </p>
+            )}
             {saved.next_lesson_id ? (
               <Link href={`/lessons/${saved.next_lesson_id}`} className={buttonClass}>
                 Suivant →
@@ -113,10 +137,16 @@ export function LessonPlayer({ lesson, onCompleted }: { lesson: Lesson; onComple
               <p className="font-semibold">Tu as fini le cours ! 🏆</p>
             )}
             <Link
+              href={`/courses/${saved.course_id}/niveaux/${saved.level_id}`}
+              className="rounded-lg px-4 py-2 font-medium text-indigo-600 hover:underline"
+            >
+              Retour au niveau
+            </Link>
+            <Link
               href={`/courses/${saved.course_id}`}
               className="rounded-lg px-4 py-2 font-medium text-indigo-600 hover:underline"
             >
-              Retour au plan du cours
+              Plan du cours
             </Link>
           </div>
         )}

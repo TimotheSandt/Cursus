@@ -64,22 +64,82 @@ DOCUMENTS_RULES = (
 )
 
 
-def plan_prompt(topic: str, level: str, level_end: str, extracts: str = "") -> str:
+PAPERS_RULES = """Papiers scientifiques réels (numérotés [P1], [P2]…, résumés seulement) :
+- Appuie-toi sur eux pour les notions qu'ils traitent ; cite le papier utilisé entre crochets,
+  ex. « … montre que… [P2] ». Ne cite jamais un papier absent de la liste et n'invente rien
+  qui ne soit pas dans son résumé.
+- Explique au niveau de l'élève : les papiers sont souvent en anglais et pointus, la leçon
+  reste en français et pédagogique."""
+
+
+def _papers_part(papers: str) -> str:
+    return f"\n\n{PAPERS_RULES}\n\nPapiers :\n{papers}" if papers else ""
+
+
+LEVEL_SEPARATION = (
+    "Les niveaux sont bien séparés : chaque niveau est un cours complet en soi, avec ses "
+    "propres notions. Un niveau ne refait pas ce qu'un niveau précédent a enseigné (il peut "
+    "le rappeler en une phrase) et n'anticipe pas les notions des niveaux suivants."
+)
+
+
+def outline_prompt(
+    topic: str, level: str, level_end: str, extracts: str = "", papers: str = ""
+) -> str:
+    """Découpage du cours en niveaux (étapes), avant le plan détaillé de chacun."""
     documents = (
         f"\n\n{DOCUMENTS_RULES}\nLe parcours doit couvrir le contenu de ces documents.\n\n"
         f"Extraits :\n{extracts}"
         if extracts
         else ""
     )
+    bases = level_range(level, level_end)
     return (
-        f"Sujet : {topic}\nNiveaux du parcours : {level_range(level, level_end)}{documents}\n\n"
-        "Propose un parcours de 3 à 8 modules (plus la plage de niveaux est large, plus il y a "
-        "de modules), chacun avec 2 à 5 leçons, du plus simple au plus avancé. Chaque module a "
-        f"un niveau (`level`) entre « {level} » et « {level_end} », dans l'ordre croissant : "
-        "le premier module est au niveau de départ, le dernier au niveau d'arrivée. Pour "
-        "chaque module, 2 à 4 objectifs concrets (« savoir… », « être capable de… »). Pour "
-        "chaque leçon, un titre accrocheur et un résumé d'une phrase. Ne prévois pas de test "
-        "ni d'examen : ils sont ajoutés automatiquement."
+        f"Sujet : {topic}\nNiveaux du parcours : {bases}{documents}\n\n"
+        "Découpe le cours en niveaux successifs, du plus simple au plus difficile : au moins "
+        f"une étape pour chaque niveau de base de « {level} » à « {level_end} » (champ "
+        "`level`). Si le sujet le demande, ajoute des étapes intermédiaires (au plus 3 de plus), "
+        "par exemple deux étapes « intermediaire » quand l'écart est grand. "
+        f"{LEVEL_SEPARATION} Pour chaque étape : un titre court et parlant, une description "
+        "de 1 à 2 phrases (ce qu'on sait faire à la fin), et 3 à 8 notions clés propres à "
+        "cette étape."
+        + (
+            " Les étapes avancées doivent faire une place aux apports de ces papiers."
+            + _papers_part(papers)
+            if papers
+            else ""
+        )
+    )
+
+
+def level_plan_prompt(
+    topic: str,
+    course_title: str,
+    steps: list[tuple[str, str, list[str]]],
+    index: int,
+    extracts: str = "",
+    papers: str = "",
+) -> str:
+    """Plan détaillé d'une étape ; `steps` : (niveau, titre, notions) de toutes les étapes."""
+    level, title, notions = steps[index]
+    others = "\n".join(
+        f"- Étape {i + 1} ({lv}) « {t} » : " + "; ".join(n)
+        for i, (lv, t, n) in enumerate(steps)
+        if i != index
+    )
+    documents = f"\n\n{DOCUMENTS_RULES}\n\nExtraits :\n{extracts}" if extracts else ""
+    own = "\n".join(f"- {n}" for n in notions)
+    return (
+        f"Sujet : {topic}\nCours : {course_title}\n"
+        f"Étape à planifier : {index + 1} sur {len(steps)}, « {title} », niveau : "
+        f"{LEVELS[level]}\nNotions de cette étape :\n{own}\n\n"
+        f"Autres étapes du cours (à ne pas traiter ici) :\n{others or '(aucune)'}\n\n"
+        f"{LEVEL_SEPARATION}{documents}\n\n"
+        "Propose le plan de cette étape : 2 à 6 modules, chacun avec 2 à 5 leçons, dans un "
+        "ordre progressif, qui couvrent toutes ses notions. Pour chaque module, 2 à 4 "
+        "objectifs concrets (« savoir… », « être capable de… »). Pour chaque leçon, un titre "
+        "accrocheur et un résumé d'une phrase. Ne prévois ni test, ni résumé, ni examen : ils "
+        "sont ajoutés automatiquement." + _papers_part(papers)
     )
 
 
@@ -92,6 +152,7 @@ def lesson_prompt(
     lesson_summary: str,
     previous_titles: list[str],
     extracts: str = "",
+    papers: str = "",
 ) -> str:
     previous = "\n".join(f"- {t}" for t in previous_titles) or "(aucune, c'est la première)"
     goals = "\n".join(f"- {o}" for o in objectives)
@@ -100,7 +161,7 @@ def lesson_prompt(
         f"{documents}Cours : {course_title}\nNiveau : {LEVELS[level]}\n"
         f"Module : {module_title}\nObjectifs du module :\n{goals}\n\n"
         f"Leçons déjà vues :\n{previous}\n\n"
-        f"Écris la leçon « {lesson_title} » : {lesson_summary}"
+        f"Écris la leçon « {lesson_title} » : {lesson_summary}" + _papers_part(papers)
     )
 
 
@@ -141,17 +202,52 @@ def test_prompt(
 def exam_prompt(
     course_title: str,
     level: str,
-    level_end: str,
+    level_title: str,
     modules: list[tuple[str, list[str]]],
     extracts: str = "",
 ) -> str:
     parts = "\n".join(f"- {title} : " + "; ".join(objectives) for title, objectives in modules)
     documents = f"{DOCUMENTS_RULES}\n\nExtraits :\n{extracts}\n\n" if extracts else ""
     return (
-        f"{documents}Cours : {course_title}\nNiveaux : {level_range(level, level_end)}\n\n"
-        f"Modules et objectifs :\n{parts}\n\n"
-        "Écris l'examen final du cours : 12 à 20 questions notées qui couvrent tous les "
-        "modules, dont plusieurs mobilisent des idées de modules différents."
+        f"{documents}Cours : {course_title}\nÉtape : « {level_title} », niveau : "
+        f"{LEVELS[level]}\n\nModules et objectifs de l'étape :\n{parts}\n\n"
+        "Écris l'examen de ce niveau : 12 à 20 questions notées qui couvrent tous les "
+        "modules de l'étape (et seulement eux), dont plusieurs mobilisent des idées de "
+        "modules différents."
+    )
+
+
+RECAP_SYSTEM = """Tu écris le « résumé express » d'un niveau de cours, en français : il sert à
+l'élève qui connaît déjà ce niveau à se rafraîchir la mémoire en quelques minutes, puis à
+prouver qu'il le maîtrise pour passer au suivant.
+
+Règles :
+- D'abord la fiche de rappel : 1 à 3 blocs `text` (Markdown) denses et clairs, avec les
+  définitions, règles, formules (entre $...$) et pièges à retenir, sous forme de listes.
+  Un bloc `math` ou `diagram` est permis s'il résume mieux qu'un texte.
+- Ensuite le petit test : 5 à 8 questions notées (`quiz`, `numeric`, `fill_blank`,
+  `ordering`), qui couvrent toutes les notions du niveau, dont au moins deux d'application.
+- Chaque question a une explication qui corrige l'erreur fréquente.
+- Pas de graphique interactif, de 3D, de simulation ni de mini-jeu.
+- Sois exact. Si un fait est incertain, ne l'écris pas."""
+
+
+def recap_prompt(
+    course_title: str,
+    level: str,
+    level_title: str,
+    notions: list[str],
+    modules: list[tuple[str, list[str]]],
+    extracts: str = "",
+) -> str:
+    own = "\n".join(f"- {n}" for n in notions)
+    parts = "\n".join(f"- {title} : " + "; ".join(objectives) for title, objectives in modules)
+    documents = f"{DOCUMENTS_RULES}\n\nExtraits :\n{extracts}\n\n" if extracts else ""
+    return (
+        f"{documents}Cours : {course_title}\nÉtape : « {level_title} », niveau : "
+        f"{LEVELS[level]}\nNotions :\n{own}\n\nModules et objectifs :\n"
+        f"{parts or '(plan pas encore détaillé : appuie-toi sur les notions)'}\n\n"
+        "Écris le résumé express de ce niveau : fiche de rappel puis petit test."
     )
 
 
@@ -176,3 +272,43 @@ personnalité publique étudiée pour son œuvre ou son rôle historique est acc
 
 def publish_prompt(outline: str) -> str:
     return f"Plan du cours à vérifier :\n{outline}"
+
+
+REVIEW_SYSTEM = """Tu es un relecteur pédagogique exigeant et bienveillant. Tu relis une leçon
+interactive (une liste de blocs JSON numérotés) écrite par une autre IA, en français.
+
+Tu cherches :
+- les erreurs : fait faux, calcul faux, bonne réponse mal indiquée, explication qui contredit
+  la réponse, formule ou expression de graphique incorrecte, curseurs mal bornés ;
+- ce qui gêne l'apprentissage : notion utilisée avant d'être expliquée, saut de difficulté,
+  texte trop long, niveau inadapté, exercice ambigu ou trop facile, distracteurs absurdes ;
+- ce qui rendrait la leçon plus vivante et plus agréable : situation concrète, défi, jeu,
+  manipulation, surprise, lien avec la vie réelle.
+
+Règles :
+- Sois précis : cite le numéro du bloc concerné et propose une correction concrète.
+- Classe chaque problème : « grave » (faux ou bloquant), « moyen » (gêne réelle),
+  « mineur » (amélioration de forme).
+- Ne signale pas de problème inventé : une leçon correcte peut n'avoir aucun problème.
+- Propose 1 à 3 idées d'exercices sympas et faisables avec les blocs de l'application
+  (quiz, ordering, numeric, fill_blank, function_plot, scene3d, simulation, sandbox…).
+- Verdict : « bon » (rien de grave), « a_ameliorer » (problèmes moyens), « a_reecrire »
+  (au moins un problème grave ou leçon inadaptée)."""
+
+
+def review_prompt(
+    course_title: str, level: str, module_title: str, kind: str, title: str, numbered: str
+) -> str:
+    what = {"lesson": "la leçon", "test": "le test de fin de module", "exam": "l'examen final"}
+    return (
+        f"Cours : {course_title}\nNiveau visé : {LEVELS[level]}\nModule : {module_title}\n\n"
+        f"Relis {what.get(kind, 'la leçon')} « {title} ». Blocs :\n{numbered}"
+    )
+
+
+def with_review(prompt: str, review: str) -> str:
+    """Ajoute à une consigne de génération les remarques de l'IA de revue à corriger."""
+    return (
+        f"{prompt}\n\nUne version précédente a été relue. Tiens compte de ces remarques "
+        f"(corrige les problèmes, reprends les bonnes idées d'exercices) :\n{review}"
+    )
