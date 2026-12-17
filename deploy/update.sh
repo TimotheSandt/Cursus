@@ -156,29 +156,38 @@ bundle_update() {
   # Seuls les fichiers de déploiement connus sont remplacés (jamais .env, htpasswd ni la
   # configuration générée). Un fichier modifié à la main depuis la dernière extraction
   # (empreintes dans deploy/.paquet.sha256) est d'abord sauvegardé.
-  local file backup manifest="$root/deploy/.paquet.sha256" saved=0
+  # Deux temps : tout est copié à côté (.nouveau) ; si une copie échoue, rien n'est remplacé.
+  # Puis des renommages (atomiques : bash lit encore ce script pendant ce temps).
+  # (set -e ne s'applique pas ici : appel suivi de « || return 1 », d'où les tests.)
+  local file f backup manifest="$root/deploy/.paquet.sha256" saved=0 files=()
   backup="$root/deploy/ancien-$(date +%Y%m%d-%H%M%S)"
   for file in compose.prod.yaml compose.host-nginx.yaml compose.build.yaml deploy/install.sh \
     deploy/update.sh deploy/nginx/cursus.conf.template deploy/nginx/cloudflare-ips.default \
     deploy/VERSION deploy/SOURCE; do
     [ -f "$tmp/$file" ] || continue
-    if [ -f "$root/$file" ] && [ -f "$manifest" ] &&
-      ! (cd "$root" && awk -v f="$file" '$2 == f' "$manifest" | sha256sum -c --status 2>/dev/null); then
-      if ! { mkdir -p "$backup/$(dirname "$file")" && cp -p "$root/$file" "$backup/$file"; }; then
-        rm -rf "$tmp"
-        echo "Sauvegarde de $file impossible : mise à jour arrêtée." >&2
-        return 1
-      fi
-      saved=1
-    fi
-    # Copie puis renommage : remplacement atomique (bash lit encore ce script pendant ce temps).
-    # (set -e ne s'applique pas ici : appel suivi de « || return 1 », d'où les tests.)
-    if ! { mkdir -p "$root/$(dirname "$file")" && cp "$tmp/$file" "$root/$file.nouveau" &&
-      mv -f "$root/$file.nouveau" "$root/$file"; }; then
+    files+=("$file")
+    if ! { mkdir -p "$root/$(dirname "$file")" && cp -T "$tmp/$file" "$root/$file.nouveau"; }; then
+      for f in "${files[@]}"; do rm -f "$root/$f.nouveau"; done
       rm -rf "$tmp"
-      echo "Impossible de remplacer $file : mise à jour arrêtée (fichiers précédents déjà remplacés ; corriger puis relancer update.sh)." >&2
+      echo "Copie de $file impossible : mise à jour arrêtée, aucun fichier remplacé." >&2
       return 1
     fi
+  done
+  for file in "${files[@]}"; do
+    if [ -f "$root/$file" ] && [ -f "$manifest" ] &&
+      ! (cd "$root" && awk -v f="$file" '$2 == f' "$manifest" | sha256sum -c --status 2>/dev/null); then
+      if mkdir -p "$backup/$(dirname "$file")" && cp -p "$root/$file" "$backup/$file"; then
+        saved=1
+      else
+        echo "Attention : sauvegarde de $file (modifié à la main) impossible." >&2
+      fi
+    fi
+    mv -fT "$root/$file.nouveau" "$root/$file" || {
+      for f in "${files[@]}"; do rm -f "$root/$f.nouveau"; done
+      rm -rf "$tmp"
+      echo "Remplacement de $file impossible : relancer update.sh." >&2
+      return 1
+    }
   done
   (cd "$tmp" && find . -type f | sed 's|^\./||' | sort | xargs sha256sum) >"$manifest"
   rm -rf "$tmp"
