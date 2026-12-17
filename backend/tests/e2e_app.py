@@ -6,17 +6,24 @@ Ne sert qu'aux tests manuels ou automatisés de l'interface, sans clé d'IA.
 
 import asyncio
 import copy
+import json
 import os
 import re
-from typing import Any
+from collections.abc import Callable
+from typing import Annotated, Any
 
 import httpx2
+from fastapi import Depends
+from sqlalchemy.orm import Session
 
-from app.ai.roles import AISet
+from app.ai.roles import AISet, LabeledProvider
 from app.ai.routes import get_ai, get_provider
+from app.auth.routes import UserDep
 from app.courses.schemas import LEVEL_ORDER
+from app.db import get_session_factory
 from app.main import app
 from app.papers import client as papers_client
+from app.usage import meter
 from tests.conftest import EXAM, LESSON, LEVEL_PLAN, RECAP, TEST
 
 # Délai simulé de chaque réponse (s), pour voir le suivi de génération dans l'interface.
@@ -27,6 +34,12 @@ class ScriptedProvider:
     name = "e2e"
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        result = await self._answer(system, prompt, schema)
+        # Jetons approximatifs (4 caractères par jeton), pour remplir la page Coûts.
+        meter.report(len(system + prompt) // 4, len(json.dumps(result)) // 4)
+        return result
+
+    async def _answer(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         await asyncio.sleep(DELAY)
         properties = schema.get("properties", {})
         if "ready" in properties:  # discussion de cadrage : deux questions puis le résumé
@@ -164,8 +177,29 @@ def _papers(request: httpx2.Request) -> httpx2.Response:
 papers_client.client_factory = lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(_papers))
 
 
-app.dependency_overrides[get_provider] = lambda: ScriptedProvider()
-# IA de revue scriptée, relecture à la demande (bouton « Faire relire »).
-app.dependency_overrides[get_ai] = lambda: AISet(
-    main=ScriptedProvider(), review=ScriptedProvider(), review_auto=False
-)
+FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]
+
+
+def _scripted(
+    user: UserDep, factory: Callable[[], Session], model: str, connection: str
+) -> LabeledProvider:
+    """IA scriptée qui enregistre son usage comme une vraie (page Coûts), au tarif de Gemini."""
+    usage = meter.Meter(factory, user.id, "gemini", connection, model)
+    return LabeledProvider(ScriptedProvider(), f"{connection} · {model}", usage)
+
+
+def _provider(user: UserDep, factory: FactoryDep) -> LabeledProvider:
+    return _scripted(user, factory, "gemini-3.5-flash", "IA de test")
+
+
+def _ai(user: UserDep, factory: FactoryDep) -> AISet:
+    # IA de revue scriptée, relecture à la demande (bouton « Faire relire »).
+    return AISet(
+        main=_scripted(user, factory, "gemini-3.5-flash", "IA de test"),
+        review=_scripted(user, factory, "gemini-3.1-flash-lite", "Relecture de test"),
+        review_auto=False,
+    )
+
+
+app.dependency_overrides[get_provider] = _provider
+app.dependency_overrides[get_ai] = _ai

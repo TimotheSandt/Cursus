@@ -1,5 +1,6 @@
 """Coûts des IA du compte : synthèse (page Coûts), estimation avant création, tarifs saisis."""
 
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -82,6 +83,8 @@ class SummaryOut(BaseModel):
     currency: Literal["USD"] = "USD"
     prices_date: str
     days: int | None
+    # Date du jour (UTC) : fin du graphique par jour.
+    today: str
     total: TotalsOut
     outside_courses: TotalsOut
     providers: list[ProviderOut]
@@ -112,6 +115,7 @@ def read_summary(
     return SummaryOut(
         prices_date=PRICES_DATE,
         days=days,
+        today=datetime.now(UTC).date().isoformat(),
         total=_totals(s.total),
         outside_courses=_totals(s.outside_courses),
         providers=[
