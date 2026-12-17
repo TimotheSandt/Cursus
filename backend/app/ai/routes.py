@@ -126,23 +126,34 @@ def _build(
     return LabeledProvider(build_provider(conn, is_admin), f"{name} · {choice.model}")
 
 
+def _build_roles(
+    chosen: dict[str, _Choice],
+    connections: dict[int, Connection],
+    labels: dict[int, str],
+    user: User,
+) -> tuple[dict[str, Provider], dict[str, str]]:
+    """IA construites par rôle, et erreur des rôles inutilisables. Une IA secondaire
+    inutilisable est ignorée : elle ne bloque pas l'IA principale (tuteur, publication…)."""
+    built: dict[str, Provider] = {}
+    errors: dict[str, str] = {}
+    for role, choice in chosen.items():
+        try:
+            built[role] = _build(choice, connections, labels, user.is_admin)
+        except AIError as exc:
+            errors[role] = str(exc)
+            logger.warning("IA « %s » inutilisable (compte %s) : %s", role, user.id, exc)
+    return built, errors
+
+
 def _ai_set(session: Session, settings: Settings, user: User) -> AISet | None:
     connections = _connections(session, settings, user)
     chosen = _resolve(_roles(session, user), connections, user.is_admin)
     if "main" not in chosen:
         return None
-    labels = _labels(session, user)
     stored = _user_settings(session, user)
-    built = {"main": _build(chosen["main"], connections, labels, user.is_admin)}
-    for role, choice in chosen.items():
-        if role == "main":
-            continue
-        # Une IA secondaire inutilisable ne bloque pas l'IA principale (tuteur, publication…) :
-        # le rôle est simplement ignoré.
-        try:
-            built[role] = _build(choice, connections, labels, user.is_admin)
-        except AIError as exc:
-            logger.warning("IA « %s » ignorée (compte %s) : %s", role, user.id, exc)
+    built, errors = _build_roles(chosen, connections, _labels(session, user), user)
+    if "main" in errors:
+        raise AIError(errors["main"])
     limit = LEVELS.index(stored.light_max_level) if stored.light_max_level in LEVELS else 0
     return AISet(
         main=built["main"],
@@ -225,6 +236,8 @@ class SettingsOut(BaseModel):
     roles: dict[str, RoleOut]
     # IA réellement utilisées : « Connexion · modèle » par rôle (absent : rôle inactif).
     active: dict[str, str]
+    # Rôles choisis mais inutilisables, avec la cause (absents de `active`).
+    errors: dict[str, str]
     light_max_level: str
     review_auto: bool
     can_store_keys: bool
@@ -268,6 +281,7 @@ def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
     roles = _roles(session, user)
     stored = _user_settings(session, user)
     chosen = _resolve(roles, connections, user.is_admin)
+    _, errors = _build_roles(chosen, connections, labels, user)
     kinds = {k.name: k for k in kinds_for(user.is_admin)}
     return SettingsOut(
         kinds=[_kind_out(k) for k in kinds.values()],
@@ -292,7 +306,9 @@ def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
             role: f"{labels.get(c.connection_id) or kinds[connections[c.connection_id].kind].label}"
             f" · {c.model}"
             for role, c in chosen.items()
+            if role not in errors
         },
+        errors=errors,
         light_max_level=stored.light_max_level,
         review_auto=stored.review_auto,
         can_store_keys=bool(settings.secret_key),

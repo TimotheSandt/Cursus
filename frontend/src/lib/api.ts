@@ -338,6 +338,8 @@ export type AppSettings = {
   roles: Partial<Record<AIRoleName, AIRoleChoice>>;
   /** IA réellement utilisée par rôle : « Connexion · modèle ». */
   active: Partial<Record<AIRoleName, string>>;
+  /** Rôles choisis mais inutilisables, avec la cause. */
+  errors: Partial<Record<AIRoleName, string>>;
   light_max_level: Level;
   review_auto: boolean;
   can_store_keys: boolean;
