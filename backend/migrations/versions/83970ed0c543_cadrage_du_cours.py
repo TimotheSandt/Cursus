@@ -1,7 +1,7 @@
 """cadrage du cours
 
 Revision ID: 83970ed0c543
-Revises: b7d41c2e9a10
+Revises: 02575a20b1c0
 Create Date: 2026-12-17 06:54:24.256346
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '83970ed0c543'
-down_revision: Union[str, Sequence[str], None] = 'b7d41c2e9a10'
+down_revision: Union[str, Sequence[str], None] = '02575a20b1c0'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

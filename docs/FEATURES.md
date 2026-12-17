@@ -84,6 +84,14 @@
 | AIP-05 | Adresses saisies par les utilisateurs limitées au https public (pas d'accès au réseau du serveur) | 6 | ✅ |
 | AIP-06 | Bouton « Tester » : vraie petite requête au fournisseur | 6 | ✅ |
 
+## IA par rôle (jalon 13)
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| AIP-07 | Plusieurs connexions chez un même fournisseur (nom libre), plusieurs modèles avec la même clé | 13 | ✅ |
+| AIP-08 | IA par rôle : principale (plan, examen, tuteur, toujours), économique facultative (leçons et tests des modules simples, seuil de niveau réglable) ; modèle choisi par rôle ; IA qui a écrit chaque leçon affichée | 13 | ✅ |
+| AIP-09 | IA de revue facultative : relit chaque leçon (automatiquement ou à la demande), signale les problèmes par bloc, fait des suggestions et propose des idées d'exercices ; réécriture de la leçon qui en tient compte ; visible par l'auteur seulement | 13 | ✅ |
+
 ## Niveaux, tests et génération complète (jalon 7)
 
 | ID | Fonctionnalité | Jalon | État |
@@ -133,6 +141,18 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 |---|---|---|---|
 | CAD-01 | Discussion facultative avec l'IA avant de créer un cours : questions sur le but, ce que l'élève sait déjà, ce qu'il veut (ou pas) voir | 12 | ✅ |
 | CAD-02 | Résumé du cadrage, modifiable, transmis au plan et aux leçons | 12 | ✅ |
+
+## Profil d'apprenant
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| PRF-01 | Suggestions de l'élève sur une leçon ou en général : sur le contenu (erreur, oubli) ou sur la pédagogie (façon d'apprendre, idée d'exercice), relues par l'IA (acceptée, en partie, refusée, avec la raison) | profil | ✅ |
+| PRF-02 | Confiance par compte et par domaine, tirée de l'historique des verdicts sur le contenu ; donnée à l'IA qui relit (pèse sur les points incertains, jamais contre un fait établi) ; compte peu pour la pédagogie | profil | ✅ |
+| PRF-03 | Mémoire par compte (préférences, compétences, difficultés, corrections acceptées) et mémoire commune (bonnes pratiques générales, corrections venues de comptes fiables), visible et modifiable dans le profil ; mémoire commune nettoyable par l'administrateur | profil | ✅ |
+| PRF-04 | Les prochains cours (plan, leçons, tests, examen) tiennent compte de la mémoire de l'auteur, de la mémoire commune et des remarques validées sur la leçon réécrite | profil | ✅ |
+| PRF-05 | « Adapter pour moi » : l'IA réécrit une leçon selon le profil et la demande du compte, sans toucher l'original ; bascule original / ma version ; score accepté sur l'une ou l'autre | profil | ✅ |
+| PRF-06 | Assistant global : connaît profil, cours, scores et suggestions ; bilan, difficultés, sujets à apprendre ensuite ; conversation gardée ; retient ce qu'il apprend de durable (visible dans le profil) | profil | ✅ |
+| PRF-07 | Page Profil : mémoire, progression par cours, confiance par domaine, historique des suggestions | profil | ✅ |
 
 ## Plus tard
 

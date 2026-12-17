@@ -120,9 +120,9 @@ jobs:
           grep -q cursus_session /tmp/jar
           curl -skf "${R[@]}" -b /tmp/jar https://cursus.test:8443/api/settings | grep -q '"can_store_keys":true'
           # Clé enregistrée chiffrée : jamais en clair en base.
-          curl -skf "${R[@]}" "${J[@]}" -b /tmp/jar -X PUT \
-            -d '{"model":"gemini-3.5-flash","secret":"AIza-ci-cle-secrete"}' \
-            https://cursus.test:8443/api/settings/connections/gemini | grep -q '"secret_hint":"rete"'
+          curl -skf "${R[@]}" "${J[@]}" -b /tmp/jar -X POST \
+            -d '{"kind":"gemini","model":"gemini-3.5-flash","secret":"AIza-ci-cle-secrete"}' \
+            https://cursus.test:8443/api/settings/connections | grep -q '"secret_hint":"rete"'
           if docker compose --env-file deploy/.env -f compose.prod.yaml exec -T db \
             psql -U cursus -tAc "select secret from ai_connections" | grep -q secrete; then exit 1; fi
           # Rien d'autre que nginx n'est exposé.

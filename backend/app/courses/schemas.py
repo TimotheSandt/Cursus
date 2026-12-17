@@ -5,6 +5,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.profile.schemas import AdaptationOut
+
 Level = Literal["debutant", "intermediaire", "avance", "expert"]
 LEVEL_ORDER: list[str] = ["debutant", "intermediaire", "avance", "expert"]
 LessonKind = Literal["lesson", "test", "exam", "recap"]
@@ -175,6 +177,13 @@ class LessonOut(BaseModel):
     generation_error: str | None
     locked: bool
     sources: list[Source]
+    # IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »).
+    generated_by: str | None
+    # Relecture par l'IA de revue (voir app/courses/review.py) : auteur seulement.
+    review: dict[str, Any] | None
+    reviewed_by: str | None
+    review_error: str | None
+    reviewing: bool
     # Lectures : papiers cités dans la leçon, puis « pour aller plus loin ».
     papers: list[LessonPaperOut]
     completed: bool
@@ -183,6 +192,8 @@ class LessonOut(BaseModel):
     passed: bool | None
     previous_lesson_id: int | None
     next_lesson_id: int | None
+    # Version réécrite pour ce compte (« Adapter pour moi »), None s'il n'en a pas.
+    adaptation: AdaptationOut | None = None
 
 
 class ProgressIn(BaseModel):
