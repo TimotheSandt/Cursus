@@ -48,12 +48,17 @@ class FakeBases:
         self.s2: list[dict[str, Any]] | int = [s2_item(n) for n in range(1, 6)]
         self.arxiv: str | int = ARXIV
         self.requests: list[httpx2.Request] = []
+        # Codes d'erreur renvoyés par Semantic Scholar à partir du 2e appel (quota).
+        self.s2_later: int | None = None
 
     def handler(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         if request.url.host == "api.semanticscholar.org":
             if isinstance(self.s2, int):
                 return httpx2.Response(self.s2)
+            s2_calls = sum(r.url.host == "api.semanticscholar.org" for r in self.requests)
+            if self.s2_later and s2_calls > 1:
+                return httpx2.Response(self.s2_later)
             items = self.s2
             if request.url.params.get("publicationTypes") == "Review":
                 items = [i for i in items if "Review" in i["publicationTypes"]]
@@ -206,3 +211,24 @@ def test_tutor_suggests_real_papers(
         "/api/chat", json={"messages": [{"role": "user", "content": "Salut"}]}
     ).json()
     assert response["papers"] == [] and len(bases.requests) == calls
+
+
+def test_reviews_kept_when_the_wider_search_hits_the_quota(bases: FakeBases) -> None:
+    import asyncio
+
+    bases.s2 = [s2_item(1, review=True), s2_item(2)]
+    bases.s2_later = 429
+    found = asyncio.run(papers_client.search("circuits", reviews=True))
+    assert [p.external_id for p in found] == ["s2-1"]
+    assert all(r.url.host == "api.semanticscholar.org" for r in bases.requests)  # pas d'arXiv
+
+
+def test_course_is_planned_without_papers_when_the_ai_fails_on_them(
+    client: TestClient, fake_provider: FakeProvider, bases: FakeBases
+) -> None:
+    # Choix des papiers invalide (numéro manquant) : l'étape est sautée, le plan se fait.
+    bad = {"picks": [{"reason": "x"}]}
+    fake_provider.responses.extend([QUERY, bad, bad, PLAN])  # 2 essais ratés, puis le plan
+    created = client.post("/api/courses", json={"topic": "électricité", "use_papers": True})
+    course = client.get(f"/api/courses/{created.json()['id']}").json()
+    assert course["status"] == "ready" and course["papers"] == []
