@@ -14,6 +14,7 @@ from app.courses import prompts
 from app.courses.schemas import LEVEL_ORDER
 from app.courses.service import COURSE_LOAD, add_reader, ordered_lessons
 from app.models import Course, CourseReader, User
+from app.usage import meter
 
 
 class PublishRefused(Exception):
@@ -133,9 +134,10 @@ async def publish(session: Session, provider: Provider, course: Course) -> None:
     texts = [outline] + [_texts(le.blocks) for le in ordered_lessons(course)]
     if any(_EMAIL.search(t) or _PHONE.search(t) for t in texts):
         raise PublishRefused("Le cours contient une adresse e-mail ou un numéro de téléphone.")
-    verdict = await generate(
-        provider, prompts.PUBLISH_SYSTEM, prompts.publish_prompt(outline), PublishCheck
-    )
+    with meter.context(purpose="publication", **meter.of(course)):
+        verdict = await generate(
+            provider, prompts.PUBLISH_SYSTEM, prompts.publish_prompt(outline), PublishCheck
+        )
     if not verdict.allowed:
         raise PublishRefused(verdict.reason or "Sujet trop personnel pour être public.")
     course.visibility = "public"

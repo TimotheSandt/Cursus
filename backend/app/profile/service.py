@@ -29,6 +29,7 @@ from app.models import (
 )
 from app.profile import prompts
 from app.profile.memory import notes, words
+from app.usage import meter
 
 POINTS = {"accepted": 1.0, "partial": 0.5, "rejected": 0.0}
 # Une correction de contenu n'entre dans la mémoire globale que venant d'un compte fiable
@@ -189,20 +190,21 @@ async def review(session: Session, provider: Provider, suggestion: Suggestion) -
         )
         guess = session.scalars(stmt).first()
     before = trust(session, user_id, guess) if guess else None
-    result = await generate(
-        provider,
-        prompts.REVIEW_SYSTEM,
-        prompts.review_prompt(
-            suggestion.kind,
-            suggestion.text,
-            _context(session, suggestion),
-            known_domains(session, user_id),
-            before.score if before and before.reviewed else None,
-            overall.score,
-            overall.reviewed,
-        ),
-        SuggestionReview,
-    )
+    with meter.context(purpose="suggestion", **(meter.of(course) if course else {})):
+        result = await generate(
+            provider,
+            prompts.REVIEW_SYSTEM,
+            prompts.review_prompt(
+                suggestion.kind,
+                suggestion.text,
+                _context(session, suggestion),
+                known_domains(session, user_id),
+                before.score if before and before.reviewed else None,
+                overall.score,
+                overall.reviewed,
+            ),
+            SuggestionReview,
+        )
     domain_trust = trust(session, user_id, result.domain)  # avant ce verdict
     suggestion.status = result.verdict
     suggestion.domain = result.domain.strip()
@@ -366,18 +368,19 @@ async def adapt(
     if lesson is None or lesson.blocks is None:
         raise LookupError("Leçon introuvable ou pas encore écrite")
     course = lesson.module.course
-    content = await generate(
-        provider,
-        prompts.ADAPT_SYSTEM,
-        prompts.adapt_prompt(
-            course.title,
-            lesson.title,
-            json.dumps(lesson.blocks, ensure_ascii=False),
-            profile_text(session, adaptation.user_id),
-            adaptation.request,
-        ),
-        LessonContent,
-    )
+    with meter.context(purpose="adaptation", **meter.of(course, lesson.module.course_level)):
+        content = await generate(
+            provider,
+            prompts.ADAPT_SYSTEM,
+            prompts.adapt_prompt(
+                course.title,
+                lesson.title,
+                json.dumps(lesson.blocks, ensure_ascii=False),
+                profile_text(session, adaptation.user_id),
+                adaptation.request,
+            ),
+            LessonContent,
+        )
     adaptation.blocks = [b.model_dump(mode="json") for b in content.blocks]
     adaptation.generated_at = datetime.now(UTC)
     adaptation.error = None

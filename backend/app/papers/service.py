@@ -17,6 +17,7 @@ from app.config import get_settings
 from app.models import Course, CoursePaper, Lesson, LessonPaper, Paper
 from app.papers import client
 from app.papers.client import FoundPaper
+from app.usage import meter
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +64,8 @@ def _listing(found: list[FoundPaper]) -> str:
 
 
 async def search_query(provider: Provider, subject: str) -> str:
-    result = await generate(provider, QUERY_SYSTEM, f"Sujet :\n{subject}", PaperQuery)
+    with meter.context(purpose="papers"):
+        result = await generate(provider, QUERY_SYSTEM, f"Sujet :\n{subject}", PaperQuery)
     return result.query
 
 
@@ -81,13 +83,14 @@ async def pick(
     """Les `k` meilleurs papiers de `found` pour ce sujet et ce niveau, avec la raison."""
     if not found:
         return []
-    result = await generate(
-        provider,
-        PICK_SYSTEM,
-        f"Sujet : {subject}\nNiveau de l'élève : {level}\nNombre voulu : {k} au plus\n\n"
-        f"Papiers :\n{_listing(found)}",
-        PaperPicks,
-    )
+    with meter.context(purpose="papers"):
+        result = await generate(
+            provider,
+            PICK_SYSTEM,
+            f"Sujet : {subject}\nNiveau de l'élève : {level}\nNombre voulu : {k} au plus\n\n"
+            f"Papiers :\n{_listing(found)}",
+            PaperPicks,
+        )
     chosen: list[tuple[FoundPaper, str]] = []
     seen: set[int] = set()
     for p in result.picks:

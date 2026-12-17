@@ -6,6 +6,7 @@ import asyncio
 import logging
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Annotated
 
@@ -21,8 +22,9 @@ from app.ai.roles import LEVELS, ROLES, AISet, LabeledProvider, LevelName
 from app.auth import crypto
 from app.auth.routes import UserDep
 from app.config import Settings, get_settings
-from app.db import get_session
+from app.db import get_session, get_session_factory
 from app.models import AIConnection, AIRole, User, UserSettings
+from app.usage.meter import Meter
 
 router = APIRouter(prefix="/api/settings")
 
@@ -50,6 +52,7 @@ def ai_failure(exc: AIError, provider: Provider, user: User, action: str) -> HTT
 
 SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
+FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]
 
 
 def _user_settings(session: Session, user: User) -> UserSettings:
@@ -118,12 +121,17 @@ def _resolve(
 
 
 def _build(
-    choice: _Choice, connections: dict[int, Connection], labels: dict[int, str], is_admin: bool
+    choice: _Choice,
+    connections: dict[int, Connection],
+    labels: dict[int, str],
+    user: User,
+    factory: Callable[[], Session] | None = None,
 ) -> Provider:
     conn = replace(connections[choice.connection_id], model=choice.model)
-    kind = get_kind(conn.kind, is_admin)
+    kind = get_kind(conn.kind, user.is_admin)
     name = labels.get(choice.connection_id) or (kind.label if kind else conn.kind)
-    return LabeledProvider(build_provider(conn, is_admin), f"{name} · {choice.model}")
+    usage = Meter(factory, user.id, conn.kind, name, choice.model) if factory else None
+    return LabeledProvider(build_provider(conn, user.is_admin), f"{name} · {choice.model}", usage)
 
 
 def _build_roles(
@@ -131,6 +139,7 @@ def _build_roles(
     connections: dict[int, Connection],
     labels: dict[int, str],
     user: User,
+    factory: Callable[[], Session] | None = None,
 ) -> tuple[dict[str, Provider], dict[str, str]]:
     """IA construites par rôle, et erreur des rôles inutilisables. Une IA secondaire
     inutilisable est ignorée : elle ne bloque pas l'IA principale (tuteur, publication…)."""
@@ -138,20 +147,25 @@ def _build_roles(
     errors: dict[str, str] = {}
     for role, choice in chosen.items():
         try:
-            built[role] = _build(choice, connections, labels, user.is_admin)
+            built[role] = _build(choice, connections, labels, user, factory)
         except AIError as exc:
             errors[role] = str(exc)
             logger.warning("IA « %s » inutilisable (compte %s) : %s", role, user.id, exc)
     return built, errors
 
 
-def _ai_set(session: Session, settings: Settings, user: User) -> AISet | None:
+def _ai_set(
+    session: Session,
+    settings: Settings,
+    user: User,
+    factory: Callable[[], Session] | None = None,
+) -> AISet | None:
     connections = _connections(session, settings, user)
     chosen = _resolve(_roles(session, user), connections, user.is_admin)
     if "main" not in chosen:
         return None
     stored = _user_settings(session, user)
-    built, errors = _build_roles(chosen, connections, _labels(session, user), user)
+    built, errors = _build_roles(chosen, connections, _labels(session, user), user, factory)
     if "main" in errors:
         raise AIError(errors["main"])
     limit = LEVELS.index(stored.light_max_level) if stored.light_max_level in LEVELS else 0
@@ -171,11 +185,14 @@ def _no_ai() -> HTTPException:
     )
 
 
-def _account_ai(user: UserDep, session: SessionDep, settings: SettingsDep) -> AISet | None:
-    """IA du compte par rôle (None : aucune connexion prête). Calculé une fois par requête :
-    FastAPI garde le résultat d'une dépendance pour toute la requête."""
+def _account_ai(
+    user: UserDep, session: SessionDep, settings: SettingsDep, factory: FactoryDep
+) -> AISet | None:
+    """IA du compte par rôle (None : aucune connexion prête), qui enregistrent leur usage
+    (page Coûts). Calculé une fois par requête : FastAPI garde le résultat d'une dépendance
+    pour toute la requête."""
     try:
-        return _ai_set(session, settings, user)
+        return _ai_set(session, settings, user, factory)
     except AIError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 

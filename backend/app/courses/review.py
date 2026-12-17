@@ -14,6 +14,7 @@ from app.ai.base import Provider, generate
 from app.ai.roles import label_of
 from app.courses import prompts
 from app.models import Lesson
+from app.usage import meter
 
 # Taille maximale des blocs envoyés au relecteur (une leçon fait d'habitude 5 à 15 ko).
 MAX_LESSON_CHARS = 40_000
@@ -56,19 +57,20 @@ async def review_lesson(session: Session, provider: Provider, lesson: Lesson) ->
         raise ValueError("leçon pas encore générée")
     module = lesson.module
     course = module.course
-    review = await generate(
-        provider,
-        prompts.REVIEW_SYSTEM,
-        prompts.review_prompt(
-            course.title,
-            module.level or course.level,
-            module.title,
-            lesson.kind,
-            lesson.title,
-            numbered_blocks(lesson.blocks),
-        ),
-        LessonReview,
-    )
+    with meter.context(purpose="review", **meter.of(course, module.course_level)):
+        review = await generate(
+            provider,
+            prompts.REVIEW_SYSTEM,
+            prompts.review_prompt(
+                course.title,
+                module.level or course.level,
+                module.title,
+                lesson.kind,
+                lesson.title,
+                numbered_blocks(lesson.blocks),
+            ),
+            LessonReview,
+        )
     count = len(lesson.blocks)
     for issue in review.issues:
         if issue.block is not None and not 1 <= issue.block <= count:

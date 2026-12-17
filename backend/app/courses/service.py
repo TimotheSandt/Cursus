@@ -27,6 +27,7 @@ from app.models import (
 from app.papers import service as papers
 from app.papers.client import PaperSearchError
 from app.profile.memory import memory_prompt
+from app.usage import meter
 
 logger = logging.getLogger(__name__)
 
@@ -89,20 +90,21 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
             # Étape facultative : sans papiers, le cours se fait quand même. Une IA en panne
             # (quota, clé) fera de toute façon échouer le plan juste après, avec son message.
             logger.warning("Papiers du cours %s : %s", course.id, exc)
-    outline = await generate(
-        provider,
-        prompts.PLAN_SYSTEM,
-        _with_memory(
-            prompts.with_brief(
-                prompts.outline_prompt(
-                    course.topic, start, end, extracts, papers.format_for_prompt(course)
+    with meter.context(purpose="plan", **meter.of(course)):
+        outline = await generate(
+            provider,
+            prompts.PLAN_SYSTEM,
+            _with_memory(
+                prompts.with_brief(
+                    prompts.outline_prompt(
+                        course.topic, start, end, extracts, papers.format_for_prompt(course)
+                    ),
+                    course.brief,
                 ),
-                course.brief,
+                memory_prompt(session, course.user_id, course.topic),
             ),
-            memory_prompt(session, course.user_id, course.topic),
-        ),
-        CourseOutline.for_range(start, end),
-    )
+            CourseOutline.for_range(start, end),
+        )
     for module in list(course.modules):
         session.delete(module)
     course.levels = [
@@ -135,25 +137,26 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
             session, [d.id for d in course.documents], f"{level.title} {' '.join(level.notions)}"
         )
     )
-    plan = await generate(
-        provider,
-        prompts.PLAN_SYSTEM,
-        _with_memory(
-            prompts.with_brief(
-                prompts.level_plan_prompt(
-                    course.topic,
-                    course.title,
-                    _steps(course),
-                    course.levels.index(level),
-                    extracts,
-                    papers.format_for_prompt(course),
+    with meter.context(purpose="plan", **meter.of(course, level)):
+        plan = await generate(
+            provider,
+            prompts.PLAN_SYSTEM,
+            _with_memory(
+                prompts.with_brief(
+                    prompts.level_plan_prompt(
+                        course.topic,
+                        course.title,
+                        _steps(course),
+                        course.levels.index(level),
+                        extracts,
+                        papers.format_for_prompt(course),
+                    ),
+                    course.brief,
                 ),
-                course.brief,
+                memory_prompt(session, course.user_id, course.topic),
             ),
-            memory_prompt(session, course.user_id, course.topic),
-        ),
-        LevelPlan,
-    )
+            LevelPlan,
+        )
     for module in list(level.modules):
         session.delete(module)
     session.flush()
@@ -360,13 +363,18 @@ async def generate_lesson(
     # Mémoire du compte qui fait écrire le cours (l'auteur) et remarques validées.
     memory = memory_prompt(session, course.user_id, course.topic, lesson.id)
 
+    step = lesson_level(lesson)
+
     async def write[T: BaseModel](system: str, prompt: str, model: type[T]) -> T:
         prompt = _with_memory(prompt, memory)
-        return await generate(
-            provider, system, prompts.with_review(prompt, feedback) if feedback else prompt, model
-        )
+        with meter.context(purpose=lesson.kind, **meter.of(course, step)):
+            return await generate(
+                provider,
+                system,
+                prompts.with_review(prompt, feedback) if feedback else prompt,
+                model,
+            )
 
-    step = lesson_level(lesson)
     doc_ids = [d.id for d in course.documents]
     level = step.level
     regular = [(m.title, m.objectives) for m in step.modules if m.kind == "module"]

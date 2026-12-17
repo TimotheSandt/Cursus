@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.ai.base import Provider, generate
 from app.models import AssistantMessage, MemoryNote
 from app.profile import service as profile
+from app.usage import meter
 
 HISTORY = 20
 
@@ -92,7 +93,8 @@ async def ask(
         )
         if part
     )
-    result = await generate(provider, SYSTEM, prompt, AssistantAnswer)
+    with meter.context(purpose="assistant"):
+        result = await generate(provider, SYSTEM, prompt, AssistantAnswer)
 
     session.add(AssistantMessage(user_id=user_id, role="user", content=question))
     reply = AssistantMessage(user_id=user_id, role="assistant", content=result.answer.strip())

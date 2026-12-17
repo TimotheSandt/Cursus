@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 import httpx2
 
 from app.ai.base import AIError
+from app.usage import meter
 
 # La génération d'une leçon peut prendre plusieurs minutes (modèle local, notamment).
 _TIMEOUT = httpx2.Timeout(600.0, connect=15.0)
@@ -167,10 +168,29 @@ class OpenAICompatibleProvider(_HttpProvider):
         if response.status_code != 200:
             raise self._fail(response)
         try:
-            content = response.json()["choices"][0]["message"]["content"]
+            body = response.json()
+            _report_openai(body)
+            content = body["choices"][0]["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise AIError(f"{self._label} : réponse inattendue") from exc
         return _parse_json(self._label, content)
+
+
+def _int(value: Any) -> int:
+    return value if isinstance(value, int) else 0
+
+
+def _report_openai(body: Any) -> None:
+    """Jetons de la réponse (champ « usage ») ; OpenRouter y ajoute le coût réel (« cost »)."""
+    usage = body.get("usage") if isinstance(body, dict) else None
+    if not isinstance(usage, dict):
+        return
+    cost = usage.get("cost")
+    meter.report(
+        _int(usage.get("prompt_tokens")),
+        _int(usage.get("completion_tokens")),
+        float(cost) if isinstance(cost, int | float) and not isinstance(cost, bool) else None,
+    )
 
 
 class OllamaProvider(_HttpProvider):
@@ -199,7 +219,10 @@ class OllamaProvider(_HttpProvider):
         if response.status_code != 200:
             raise self._fail(response)
         try:
-            content = response.json()["message"]["content"]
+            body = response.json()
+            if isinstance(body, dict):
+                meter.report(_int(body.get("prompt_eval_count")), _int(body.get("eval_count")))
+            content = body["message"]["content"]
         except (ValueError, KeyError, TypeError) as exc:
             raise AIError("Ollama : réponse inattendue") from exc
         return _parse_json("Ollama", content)

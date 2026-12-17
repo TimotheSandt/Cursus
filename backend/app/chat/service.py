@@ -11,6 +11,7 @@ from app.documents import service as documents
 from app.models import Course, Lesson, Paper
 from app.papers import service as papers
 from app.papers.client import PaperSearchError
+from app.usage import meter
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +103,11 @@ async def answer(
         ]
     ).strip()
 
-    result = await generate(provider, SYSTEM, prompt, ChatAnswer)
+    with meter.context(
+        purpose="tutor",
+        **(meter.of(course, lesson.module.course_level if lesson else None) if course else {}),
+    ):
+        result = await generate(provider, SYSTEM, prompt, ChatAnswer)
     used = sorted({i for i in result.used_sources if 1 <= i <= len(passages)})
     sources = [{"ref": i, **passages[i - 1].source()} for i in used]
     found: list[Paper] = []

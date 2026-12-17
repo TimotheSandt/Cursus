@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from app.ai.base import Provider
+from app.usage import meter
 
 ROLES: tuple[str, ...] = ("main", "light", "review")
 
@@ -22,15 +23,24 @@ LEVELS: tuple[str, ...] = ("debutant", "intermediaire", "avance", "expert")
 
 
 class LabeledProvider:
-    """Fournisseur avec un nom lisible (« Gemini · gemini-3.5-flash »), gardé avec la leçon."""
+    """Fournisseur avec un nom lisible (« Gemini · gemini-3.5-flash »), gardé avec la leçon.
+    Avec un compteur (`usage`), chaque appel enregistre ses jetons et son coût."""
 
-    def __init__(self, inner: Provider, label: str) -> None:
+    def __init__(self, inner: Provider, label: str, usage: meter.Meter | None = None) -> None:
         self.inner = inner
         self.name = inner.name
         self.label = label
+        self.usage = usage
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
-        return await self.inner.complete_json(system, prompt, schema)
+        if self.usage is None:
+            return await self.inner.complete_json(system, prompt, schema)
+        with meter.collect() as reports:
+            try:
+                return await self.inner.complete_json(system, prompt, schema)
+            finally:
+                # Même en cas d'échec : les jetons d'une réponse invalide sont payés.
+                self.usage.save(reports)
 
 
 def label_of(provider: Provider) -> str:

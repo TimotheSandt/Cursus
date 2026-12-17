@@ -8,6 +8,7 @@ from sqlalchemy import (
     Boolean,
     Column,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -460,3 +461,47 @@ class AssistantMessage(Base):
     role: Mapped[str] = mapped_column(String(10))
     content: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AIUsage(Base):
+    """Un appel à une IA : jetons consommés et coût, pour le suivi des coûts (page Coûts).
+
+    Le cours et le niveau sont gardés sans clé étrangère, avec leur titre : le coût d'un
+    cours supprimé reste compté (il a bien été payé)."""
+
+    __tablename__ = "ai_usage"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    # Type de fournisseur (registry.KINDS), nom de la connexion et modèle utilisé.
+    provider_kind: Mapped[str] = mapped_column(String(30))
+    connection: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    model: Mapped[str] = mapped_column(String(200))
+    # Usage : plan, lesson, test, exam, recap, review, framing, tutor, assistant…
+    purpose: Mapped[str] = mapped_column(String(30), default="other", server_default="other")
+    course_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    course_title: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    level_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    level_title: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    level: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    # Coût en dollars : donné par le fournisseur, ou calculé avec le tarif connu au moment de
+    # l'appel ; None : tarif inconnu (calculé à l'affichage si un tarif est saisi depuis).
+    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cost_source: Mapped[str] = mapped_column(String(10), default="none", server_default="none")
+
+
+class AIPrice(Base):
+    """Tarif d'un modèle saisi par un compte (prioritaire sur les tarifs intégrés)."""
+
+    __tablename__ = "ai_prices"
+    __table_args__ = (UniqueConstraint("user_id", "model"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    model: Mapped[str] = mapped_column(String(200))
+    # Dollars par million de jetons.
+    input_per_mtok: Mapped[float] = mapped_column(Float)
+    output_per_mtok: Mapped[float] = mapped_column(Float)
