@@ -167,12 +167,18 @@ async def search(
     async with client_factory() as http:
         try:
             papers = await _semantic_scholar(http, query, limit, reviews, api_key)
-            if reviews and len(papers) < 3:
-                papers += await _semantic_scholar(http, query, limit, False, api_key)
-            if papers:
-                return _unique(papers)[:limit]
         except (httpx2.HTTPError, ValueError) as exc:
             logger.warning("Semantic Scholar indisponible (%s) : repli sur arXiv", exc)
+            papers = []
+        else:
+            if reviews and len(papers) < 3:
+                try:
+                    papers += await _semantic_scholar(http, query, limit, False, api_key)
+                except (httpx2.HTTPError, ValueError) as exc:
+                    # Élargissement raté (quota) : les synthèses déjà trouvées restent.
+                    logger.warning("Semantic Scholar, recherche élargie : %s", exc)
+        if papers:
+            return _unique(papers)[:limit]
         try:
             return _unique(await _arxiv(http, query, limit))[:limit]
         except (httpx2.HTTPError, ET.ParseError) as exc:

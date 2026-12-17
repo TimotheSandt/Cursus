@@ -7,7 +7,7 @@ from sqlalchemy import ColumnElement, delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app.ai.base import Provider, generate
+from app.ai.base import AIError, Provider, generate
 from app.courses import prompts
 from app.courses.blocks import ExamContent, LessonContent, RecapContent, TestContent
 from app.courses.plan import CourseOutline, LevelPlan
@@ -74,8 +74,9 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
     if course.use_papers:
         try:
             await papers.attach_to_course(session, provider, course)
-        except PaperSearchError as exc:
-            # Bases injoignables : le cours se fait quand même, sans papiers.
+        except (PaperSearchError, AIError) as exc:
+            # Étape facultative : sans papiers, le cours se fait quand même. Une IA en panne
+            # (quota, clé) fera de toute façon échouer le plan juste après, avec son message.
             logger.warning("Papiers du cours %s : %s", course.id, exc)
     outline = await generate(
         provider,
