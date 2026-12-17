@@ -234,7 +234,8 @@ jobs:
   # sur une PR). Réglages du dépôt : variable REGISTRY_IMAGES (ex. registre.exemple.fr/cursus),
   # secrets REGISTRY_USERNAME et REGISTRY_TOKEN. Sans la variable, l'étape est sautée.
   # Noms : <REGISTRY_IMAGES>/backend et /frontend ; étiquettes : la branche (« / » → « - »),
-  # le tag (v0.2.0), sha-<commit>, et latest pour main.
+  # le tag de version (v0.2.0, seulement s'il est sur main), le commit (7 premiers caractères,
+  # ex. 1a2b3c4), et latest pour main.
   images:
     needs: [backend, frontend, docker]
     if: github.event_name == 'push' && vars.REGISTRY_IMAGES != ''
@@ -244,6 +245,14 @@ jobs:
         image: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Un tag de version doit être sur main
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          git fetch -q origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            { echo "::error::Le tag $GITHUB_REF_NAME n'est pas sur main : images non publiées."; exit 1; }
       - name: Registre
         id: registry
         env:
@@ -266,7 +275,7 @@ jobs:
           tags: |
             type=ref,event=branch
             type=ref,event=tag
-            type=sha,prefix=sha-
+            type=sha,prefix=,format=short
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
       - uses: docker/build-push-action@v6
         with:

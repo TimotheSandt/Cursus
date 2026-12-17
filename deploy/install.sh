@@ -172,14 +172,13 @@ if [ "$NGINX_MODE" = hote ]; then
 fi
 
 # --- Images ---------------------------------------------------------------------------------
-# Version des images : celle du code présent ici (tag exact, sinon branche). Les « / » d'une
-# branche deviennent « - », comme dans les noms d'images publiés par la CI.
+# Version des images : celle du code présent ici, comme la CI les nomme : le tag de version
+# s'il y en a un sur ce commit, sinon le commit (7 premiers caractères).
 code_version() {
   local ref
-  ref="$(git -C "$ROOT" describe --tags --exact-match 2>/dev/null ||
-    git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-  if [ -z "$ref" ] || [ "$ref" = HEAD ]; then ref=local; fi
-  printf '%s' "${ref//\//-}"
+  ref="$(git -C "$ROOT" describe --tags --exact-match --match 'v*' 2>/dev/null ||
+    git -C "$ROOT" rev-parse HEAD 2>/dev/null | cut -c1-7 || true)"
+  printf '%s' "${ref:-local}"
 }
 
 echo

@@ -95,6 +95,7 @@ nginx pour libérer les ports 80 et 443.
 ./deploy/update.sh          # version actuelle : dernier état de la branche, sans question
 ./deploy/update.sh dev      # passe sur une autre branche (ex. dev) puis met à jour
 ./deploy/update.sh v0.2.0   # passe sur une version publiée (tag)
+./deploy/update.sh 1a2b3c4  # passe sur un commit précis, pour le tester
 ```
 
 Le script reprend les réponses déjà enregistrées (`deploy/.env`, `backend/.env`, mot de passe
@@ -114,19 +115,21 @@ Docker ; le serveur les télécharge alors pour la version voulue.
      `registre.mondomaine.fr/cursus` ;
    - secrets `REGISTRY_USERNAME` et `REGISTRY_TOKEN` : l'identifiant et le mot de passe (ou
      jeton) qui peuvent publier sur ce registre.
-2. À chaque push sur `main`, `dev`, `milestone/…`, `fix/…` ou d'un tag `v…`, et seulement
-   si tous les tests passent, la CI publie `<REGISTRY_IMAGES>/backend` et
-   `<REGISTRY_IMAGES>/frontend` avec ces étiquettes : le nom de la branche (`/` remplacé par
-   `-`), le tag (`v0.2.0`), `sha-<commit>`, et `latest` pour `main`. Sans la variable, cette
-   étape est sautée.
+2. À chaque push sur `main` ou `dev` (et `milestone/…`, `fix/…`), et seulement si tous les
+   tests passent, la CI publie `<REGISTRY_IMAGES>/backend` et `<REGISTRY_IMAGES>/frontend`
+   étiquetées avec le commit (7 premiers caractères, ex. `1a2b3c4`) et le nom de la branche
+   (`latest` aussi pour `main`). Un tag de version poussé (`v0.2.0`) publie les images
+   étiquetées `v0.2.0`, seulement si ce commit est sur `main`. Sans la variable, cette étape
+   est sautée.
 3. Sur le serveur, `./deploy/install.sh` demande le registre (même valeur que
    `REGISTRY_IMAGES`) et l'identifiant et le jeton pour s'y connecter. La connexion est gardée
    par Docker (`docker login`), pas dans le dépôt. Répondre `aucun` pour reconstruire sur le
    serveur.
 
 Ensuite, `./deploy/update.sh v0.2.0` récupère les fichiers de déploiement de cette version et
-télécharge ses images, sans rien construire. La version des images suit le code : le tag
-quand le dépôt est sur un tag, sinon le nom de la branche. Si les images d'une version
+télécharge ses images, sans rien construire. La version des images suit le code : le tag de
+version quand le dépôt est dessus, sinon le commit. `./deploy/update.sh dev` prend donc les
+images du dernier commit de `dev`. Si les images d'une version
 n'existent pas (CI pas finie ou en échec), le script s'arrête avant d'écrire la configuration :
 rien n'est modifié, ni fichiers ni conteneurs.
 

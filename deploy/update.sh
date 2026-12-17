@@ -8,6 +8,7 @@
 #   ./deploy/update.sh            # version actuelle (branche : dernier état ; tag : inchangé)
 #   ./deploy/update.sh dev        # passe sur la branche « dev » puis met à jour
 #   ./deploy/update.sh v0.2.0     # passe sur la version publiée v0.2.0 (tag)
+#   ./deploy/update.sh 1a2b3c4    # passe sur un commit précis (pour tester)
 #   ./deploy/update.sh --no-pull  # sans git (code déjà à jour)
 #
 # Pour changer une réponse (domaine, certificats, ports...) : ./deploy/install.sh
@@ -22,7 +23,7 @@ main() {
     case "$arg" in
       --no-pull) pull=0 ;;
       -h | --help)
-        sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+        sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
         return 0
         ;;
       -*)
@@ -50,6 +51,11 @@ main() {
       # Version publiée : le code (compose, nginx) et les images de ce tag.
       echo "Passage à la version $branch"
       git checkout -q "refs/tags/$branch"
+    elif [[ "$branch" =~ ^[0-9a-f]{7,40}$ ]] &&
+      git rev-parse -q --verify "$branch^{commit}" >/dev/null; then
+      # Un commit précis (pour tester) : son code et ses images.
+      echo "Passage au commit $branch"
+      git checkout -q "$branch^{commit}"
     else
       if [ -n "$branch" ]; then
         git fetch origin "$branch"
@@ -57,7 +63,7 @@ main() {
       fi
       branch="$(git rev-parse --abbrev-ref HEAD)"
       if [ "$branch" = HEAD ]; then
-        echo "Version figée (tag) : rien à récupérer. Pour changer : ./deploy/update.sh <version>"
+        echo "Version figée (tag ou commit) : rien à récupérer. Pour changer : ./deploy/update.sh <version>"
       else
         echo "Mise à jour de la branche $branch"
         git pull --ff-only origin "$branch"
