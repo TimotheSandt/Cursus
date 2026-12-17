@@ -156,7 +156,8 @@ export function FramingChat({
             </button>
             <button
               type="button"
-              disabled={disabled}
+              disabled={disabled || !messages.some((m) => m.role === "user")}
+              title="Réponds d'abord à au moins une question"
               onClick={() => void ask(messages, true)}
               className="rounded-lg border border-zinc-300 px-3 py-2 hover:border-indigo-400 dark:border-zinc-700"
             >

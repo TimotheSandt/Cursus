@@ -71,8 +71,13 @@ def test_finish_now_and_question_limit(client: TestClient, fake_provider: FakePr
     ask = {"role": "assistant", "content": "Question ?"}
     answer = {"role": "user", "content": "Réponse"}
 
+    # Terminer sans aucune réponse de l'élève : refusé (résumé sans information).
+    for messages in ([], [ask]):
+        body = {"topic": "électricité", "messages": messages, "finish": True}
+        assert client.post(URL, json=body).status_code == 422
+
     fake_provider.responses.append({"reply": "Résumé.", "ready": True, "brief": BRIEF})
-    client.post(URL, json={"topic": "électricité", "messages": [ask], "finish": True})
+    client.post(URL, json={"topic": "électricité", "messages": [ask, answer, ask], "finish": True})
     assert "Termine maintenant" in fake_provider.prompts[-1]
 
     # Au-delà du nombre de questions prévu, l'IA doit conclure.
