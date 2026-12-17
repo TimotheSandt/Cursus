@@ -5,7 +5,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from app.courses.framing import MAX_QUESTIONS
-from tests.conftest import LESSON, PLAN, FakeProvider
+from tests.conftest import LESSON, PLAN, TEST, FakeProvider
 
 URL = "/api/courses/framing"
 
@@ -107,6 +107,20 @@ def test_brief_is_kept_and_guides_the_plan_and_lessons(
     )
     fake_provider.responses.append(LESSON)
     client.post(f"/api/lessons/{lesson['id']}/generate")
+    assert "Arduino" in fake_provider.prompts[-1]
+    # Le résumé est délimité comme une donnée.
+    assert f"<attentes>\n{BRIEF}\n</attentes>" in fake_provider.prompts[-1]
+
+    # Les tests de module suivent aussi le cadrage.
+    test = next(
+        le
+        for lv in course["levels"]
+        for m in lv["modules"]
+        for le in m["lessons"]
+        if le["kind"] == "test"
+    )
+    fake_provider.responses.append(TEST)
+    client.post(f"/api/lessons/{test['id']}/generate")
     assert "Arduino" in fake_provider.prompts[-1]
 
     # Sans cadrage : rien d'ajouté.

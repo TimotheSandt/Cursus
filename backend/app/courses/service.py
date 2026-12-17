@@ -350,8 +350,15 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
             content = await generate(
                 provider,
                 prompts.TEST_SYSTEM,
-                prompts.exam_prompt(
-                    course.title, level, step.title, regular, documents.format_passages(passages)
+                prompts.with_brief(
+                    prompts.exam_prompt(
+                        course.title,
+                        level,
+                        step.title,
+                        regular,
+                        documents.format_passages(passages),
+                    ),
+                    course.brief,
                 ),
                 ExamContent,
             )
@@ -359,13 +366,16 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
             content = await generate(
                 provider,
                 prompts.RECAP_SYSTEM,
-                prompts.recap_prompt(
-                    course.title,
-                    level,
-                    step.title,
-                    step.notions,
-                    regular,
-                    documents.format_passages(passages),
+                prompts.with_brief(
+                    prompts.recap_prompt(
+                        course.title,
+                        level,
+                        step.title,
+                        step.notions,
+                        regular,
+                        documents.format_passages(passages),
+                    ),
+                    course.brief,
                 ),
                 RecapContent,
             )
@@ -376,13 +386,16 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
         content = await generate(
             provider,
             prompts.TEST_SYSTEM,
-            prompts.test_prompt(
-                course.title,
-                level,
-                module.title,
-                module.objectives,
-                [le.title for le in module.lessons if le.kind == "lesson"],
-                documents.format_passages(passages),
+            prompts.with_brief(
+                prompts.test_prompt(
+                    course.title,
+                    level,
+                    module.title,
+                    module.objectives,
+                    [le.title for le in module.lessons if le.kind == "lesson"],
+                    documents.format_passages(passages),
+                ),
+                course.brief,
             ),
             TestContent,
         )

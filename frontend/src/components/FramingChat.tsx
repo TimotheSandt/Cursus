@@ -75,8 +75,8 @@ export function FramingChat({
       {!started && (
         <div className="grid gap-2">
           <p className="text-zinc-600 dark:text-zinc-400">
-            Quelques questions rapides (5 au plus) pour que le cours parte dans la bonne direction,
-            surtout si le sujet est large. Tu pourras modifier le résumé avant de créer le cours.
+            Quelques questions rapides (5 au plus) pour que le cours parte dans la bonne direction, surtout si
+            le sujet est large. Tu pourras modifier le résumé avant de créer le cours.
           </p>
           <button
             type="button"
@@ -107,7 +107,10 @@ export function FramingChat({
       )}
       {busy && <p className="text-zinc-500">✨ L&apos;IA réfléchit…</p>}
       {error && (
-        <ErrorBox message={error} onRetry={retry ? () => void ask(retry.messages, retry.finish) : undefined} />
+        <ErrorBox
+          message={error}
+          onRetry={retry ? () => void ask(retry.messages, retry.finish) : undefined}
+        />
       )}
       {started && !done && !busy && !error && (
         <>
