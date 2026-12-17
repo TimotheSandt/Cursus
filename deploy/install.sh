@@ -209,6 +209,22 @@ CURSUS_VERSION="${CURSUS_VERSION:-$(code_version)}"
 [[ "$CURSUS_VERSION" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] ||
   fail "Version d'image invalide : $CURSUS_VERSION"
 
+# Images téléchargées AVANT d'écrire la moindre configuration : une version absente arrête le
+# script sans rien changer (ni fichiers, ni conteneurs).
+if [ -n "$REGISTRY_IMAGES" ] && [ "$START" -eq 1 ]; then
+  if [ -n "${REGISTRY_USERNAME:-}" ]; then
+    say "Connexion au registre $REGISTRY_HOST"
+    printf '%s' "$REGISTRY_TOKEN" |
+      docker login "$REGISTRY_HOST" --username "$REGISTRY_USERNAME" --password-stdin >/dev/null ||
+      fail "connexion au registre $REGISTRY_HOST refusée (identifiant ou jeton)."
+  fi
+  say "Téléchargement des images $REGISTRY_IMAGES (version $CURSUS_VERSION)"
+  for image in backend frontend; do
+    docker pull -q "$REGISTRY_IMAGES/$image:$CURSUS_VERSION" >/dev/null ||
+      fail "image $REGISTRY_IMAGES/$image:$CURSUS_VERSION introuvable : la CI l'a-t-elle publiée (onglet Actions) ? Connexion : relance ./deploy/install.sh. Pour construire ici : REGISTRY_IMAGES=aucun ./deploy/install.sh. Rien n'a été modifié."
+  done
+fi
+
 # oui_non VAR : normalise une réponse oui/non (fail sinon).
 oui_non() {
   local var="$1" value
@@ -463,16 +479,7 @@ install_host_site() {
 # --- Démarrage -----------------------------------------------------------------------------
 echo
 if [ -n "$REGISTRY_IMAGES" ]; then
-  if [ -n "${REGISTRY_USERNAME:-}" ]; then
-    say "Connexion au registre $REGISTRY_HOST"
-    printf '%s' "$REGISTRY_TOKEN" |
-      docker login "$REGISTRY_HOST" --username "$REGISTRY_USERNAME" --password-stdin >/dev/null ||
-      fail "connexion au registre $REGISTRY_HOST refusée (identifiant ou jeton)."
-  fi
-  say "Téléchargement des images $REGISTRY_IMAGES (version $CURSUS_VERSION)"
-  "${COMPOSE[@]}" pull backend frontend ||
-    fail "images introuvables pour la version $CURSUS_VERSION : la CI les a-t-elle publiées (onglet Actions) ? Connexion : relance ./deploy/install.sh. Pour construire ici : REGISTRY_IMAGES=aucun ./deploy/install.sh"
-  BUILD=(--no-build)
+  BUILD=(--no-build) # images déjà téléchargées avant l'écriture de la configuration
 else
   say "Construction des images (quelques minutes la première fois)"
   BUILD=(--build)

@@ -127,8 +127,8 @@ Docker ; le serveur les télécharge alors pour la version voulue.
 Ensuite, `./deploy/update.sh v0.2.0` récupère les fichiers de déploiement de cette version et
 télécharge ses images, sans rien construire. La version des images suit le code : le tag
 quand le dépôt est sur un tag, sinon le nom de la branche. Si les images d'une version
-n'existent pas (CI pas finie ou en échec), le script s'arrête avant de toucher au site en
-place.
+n'existent pas (CI pas finie ou en échec), le script s'arrête avant d'écrire la configuration :
+rien n'est modifié, ni fichiers ni conteneurs.
 
 L'image du frontend ne dépend pas du domaine : elle appelle l'API sur la même adresse que la
 page, et nginx envoie `/api/` vers le backend.

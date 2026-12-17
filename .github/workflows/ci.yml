@@ -211,15 +211,17 @@ jobs:
           "${C[@]}" build backend frontend
           "${C[@]}" push backend frontend
           docker image rm localhost:5000/cursus/backend:ci localhost:5000/cursus/frontend:ci
-          # Version absente du registre : refus clair, le site en place continue de tourner.
+          # Version absente du registre : refus clair, configuration et site inchangés.
+          cp deploy/.env /tmp/env.avant
           if CURSUS_VERSION=absente ./deploy/install.sh --non-interactive; then exit 1; fi
+          cmp deploy/.env /tmp/env.avant
           ./deploy/install.sh --non-interactive | tee /tmp/install.log
           grep -q 'Téléchargement des images localhost:5000/cursus (version ci)' /tmp/install.log
           grep -q '^REGISTRY_IMAGES=localhost:5000/cursus$' deploy/.env
           grep -q '^CURSUS_VERSION=ci$' deploy/.env
           docker image inspect localhost:5000/cursus/backend:ci >/dev/null
           # Frontend : l'API est appelée sur la même origine (pas d'adresse figée dans l'image).
-          if "${C[@]}" exec -T frontend grep -rqs localhost:8000 .next/static; then exit 1; fi
+          "${C[@]}" exec -T frontend sh -c 'test -d .next/static && ! grep -rq localhost:8000 .next/static'
           R=(--resolve cursus.test:8443:127.0.0.1)
           curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
           curl -skf "${R[@]}" https://cursus.test:8443/ | grep -q Cursus
