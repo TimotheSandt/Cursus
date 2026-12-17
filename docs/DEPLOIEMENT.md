@@ -140,6 +140,7 @@ fichiers de déploiement y sont des étiquettes, `backend-v0.2.0`, `frontend-v0.
    nom de branche), ou en ligne de commande :
    `gh workflow run CI --ref dev -f commit=1a2b3c4`. La CI teste ce commit puis publie
    `backend-1a2b3c4`, `frontend-1a2b3c4` et `deploy-1a2b3c4`.
+   (GitHub n'offre ce bouton qu'une fois ce fichier de CI arrivé sur `main`.)
 4. Sur le serveur, `./deploy/install.sh` demande le registre : `dockerhub` (par défaut),
    `github` (ghcr.io), `gitlab` (registry.gitlab.com), `quay` (quay.io), `autre` ou `aucun`.
    Pour un registre connu, il suffit de donner l'identifiant (compte ou organisation) et le nom
