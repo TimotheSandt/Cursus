@@ -12,7 +12,7 @@
 #   ./deploy/update.sh --no-pull  # sans téléchargement (fichiers déjà à jour)
 #
 # Sans dépôt git (fichiers de déploiement seuls, voir docs/DEPLOIEMENT.md) : les fichiers de
-# déploiement de la version sont tirés de l'image <REGISTRY_IMAGES>/deploy:<version>.
+# déploiement de la version sont tirés de l'image <REGISTRY_IMAGES>:deploy-<version>.
 #
 # Pour changer une réponse (domaine, certificats, ports...) : ./deploy/install.sh
 set -euo pipefail
@@ -101,13 +101,13 @@ bundle_update() {
     echo "Version invalide ou inconnue : « $version ». Usage : ./deploy/update.sh v0.2.0" >&2
     return 1
   fi
-  echo "Fichiers de déploiement : $images/deploy:$version"
-  docker pull -q "$images/deploy:$version" >/dev/null || {
+  echo "Fichiers de déploiement : $images:deploy-$version"
+  docker pull -q "$images:deploy-$version" >/dev/null || {
     echo "Version $version introuvable sur le registre (docker login fait ?)." >&2
     return 1
   }
   tmp="$(mktemp -d)"
-  id="$(docker create "$images/deploy:$version" true)"
+  id="$(docker create "$images:deploy-$version" true)"
   # Conteneur temporaire supprimé même si la copie échoue.
   if ! docker cp "$id:/bundle/." "$tmp" >/dev/null; then
     docker rm -f "$id" >/dev/null

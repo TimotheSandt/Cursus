@@ -11,7 +11,7 @@
 #        SITE_PASSWORD (oui/non), CURSUS_USER, CURSUS_PASSWORD, NGINX_MODE (hote/conteneur),
 #        BACKEND_PORT, FRONTEND_PORT)
 #       HTTP_PORT / HTTPS_PORT (80 / 443 par défaut) : ports du serveur, sans question.
-#       REGISTRY_IMAGES (ex. registre.exemple.fr/cursus, « aucun » pour construire ici),
+#       REGISTRY_IMAGES (dépôt d'images, ex. docker.io/moi/cursus, « aucun » pour construire ici),
 #       REGISTRY_USERNAME / REGISTRY_TOKEN (connexion au registre, gardée par Docker),
 #       CURSUS_VERSION (dev, main, v0.2.0... : version des images ; par défaut celle du code)
 #
@@ -189,7 +189,7 @@ code_version() {
 echo
 echo "Images : la CI peut les construire et les publier sur ton registre ; ce serveur les"
 echo "télécharge alors au lieu de les construire. Laisser vide (ou « aucun ») pour construire ici."
-ask REGISTRY_IMAGES "Registre des images (ex. registre.exemple.fr/cursus)" \
+ask REGISTRY_IMAGES "Dépôt des images (ex. docker.io/moi/cursus)" \
   "$(get_kv "$DEPLOY_ENV" REGISTRY_IMAGES)"
 case "$(printf '%s' "$REGISTRY_IMAGES" | tr '[:upper:]' '[:lower:]')" in
   aucun | non | none | -) REGISTRY_IMAGES="" ;;
@@ -198,8 +198,13 @@ REGISTRY_IMAGES="${REGISTRY_IMAGES#https://}"
 REGISTRY_IMAGES="${REGISTRY_IMAGES%/}"
 if [ -n "$REGISTRY_IMAGES" ]; then
   [[ "$REGISTRY_IMAGES" =~ ^[a-z0-9.:-]+(/[a-z0-9._-]+)+$ ]] ||
-    fail "Registre invalide (forme attendue : registre.exemple.fr/cursus) : $REGISTRY_IMAGES"
+    fail "Dépôt d'images invalide (forme attendue : docker.io/moi/cursus) : $REGISTRY_IMAGES"
+  # Un seul dépôt : backend, frontend et deploy y sont des étiquettes (backend-v0.2.0...).
+  # Hôte : la première partie si c'est un nom de serveur, sinon Docker Hub (moi/cursus).
   REGISTRY_HOST="${REGISTRY_IMAGES%%/*}"
+  if [[ "$REGISTRY_HOST" != *.* && "$REGISTRY_HOST" != *:* && "$REGISTRY_HOST" != localhost ]]; then
+    REGISTRY_HOST=docker.io
+  fi
   if [ "$INTERACTIVE" -eq 1 ] && [ -z "${REGISTRY_USERNAME:-}" ]; then
     echo "Connexion au registre (gardée par Docker sur ce serveur ; vide pour garder l'actuelle)."
   fi
@@ -227,8 +232,8 @@ if [ -n "$REGISTRY_IMAGES" ] && [ "$START" -eq 1 ]; then
   fi
   say "Téléchargement des images $REGISTRY_IMAGES (version $CURSUS_VERSION)"
   for image in backend frontend; do
-    docker pull -q "$REGISTRY_IMAGES/$image:$CURSUS_VERSION" >/dev/null ||
-      fail "image $REGISTRY_IMAGES/$image:$CURSUS_VERSION introuvable : la CI l'a-t-elle publiée (onglet Actions) ? Connexion : relance ./deploy/install.sh. Pour construire ici : REGISTRY_IMAGES=aucun ./deploy/install.sh. Rien n'a été modifié."
+    docker pull -q "$REGISTRY_IMAGES:$image-$CURSUS_VERSION" >/dev/null ||
+      fail "image $REGISTRY_IMAGES:$image-$CURSUS_VERSION introuvable : la CI l'a-t-elle publiée (onglet Actions) ? Connexion : relance ./deploy/install.sh. Pour construire ici : REGISTRY_IMAGES=aucun ./deploy/install.sh. Rien n'a été modifié."
   done
 fi
 

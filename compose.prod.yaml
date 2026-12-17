@@ -4,7 +4,7 @@
 #   docker compose --env-file deploy/.env -f compose.prod.yaml --profile nginx up -d --build
 # (ou, avec le nginx du serveur : -f compose.prod.yaml -f compose.host-nginx.yaml, sans profil).
 #
-# Images : avec REGISTRY_IMAGES (ex. registre.exemple.fr/cursus), deploy/install.sh télécharge
+# Images : avec REGISTRY_IMAGES (un dépôt d'images, ex. docker.io/moi/cursus), deploy/install.sh télécharge
 # les images publiées par la CI pour la version CURSUS_VERSION (v0.2.0, commit...). Sans
 # registre, il les construit ici avec compose.build.yaml (dépôt complet nécessaire).
 name: cursus
@@ -25,7 +25,7 @@ services:
       retries: 10
 
   backend:
-    image: ${REGISTRY_IMAGES:-cursus}/backend:${CURSUS_VERSION:-local}
+    image: ${REGISTRY_IMAGES:-cursus}:backend-${CURSUS_VERSION:-local}
     restart: unless-stopped
     env_file:
       - ./backend/.env
@@ -47,7 +47,7 @@ services:
         condition: service_healthy
 
   frontend:
-    image: ${REGISTRY_IMAGES:-cursus}/frontend:${CURSUS_VERSION:-local}
+    image: ${REGISTRY_IMAGES:-cursus}:frontend-${CURSUS_VERSION:-local}
     restart: unless-stopped
     depends_on:
       - backend

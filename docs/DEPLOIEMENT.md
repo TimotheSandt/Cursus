@@ -108,20 +108,26 @@ Les migrations de la base sont appliquées au démarrage de l'API.
 ## Images publiées par la CI (registre)
 
 Au lieu de construire les images sur le serveur, la CI peut les publier sur un registre
-Docker ; le serveur les télécharge alors pour la version voulue.
+Docker ; le serveur les télécharge alors pour la version voulue. Tout tient dans **un seul
+dépôt d'images** (Docker Hub gratuit n'en permet qu'un privé) : le backend, le frontend et les
+fichiers de déploiement y sont des étiquettes, `backend-v0.2.0`, `frontend-v0.2.0`,
+`deploy-v0.2.0`.
 
-1. Dans GitHub, *Settings → Secrets and variables → Actions* :
-   - variable `REGISTRY_IMAGES` : le registre et le dossier des images, par exemple
-     `registre.mondomaine.fr/cursus` ;
-   - secrets `REGISTRY_USERNAME` et `REGISTRY_TOKEN` : l'identifiant et le mot de passe (ou
-     jeton) qui peuvent publier sur ce registre.
-2. À chaque push sur `main` ou `dev` (et `milestone/…`, `fix/…`), et seulement si tous les
-   tests passent, la CI publie `<REGISTRY_IMAGES>/backend`, `<REGISTRY_IMAGES>/frontend` et
-   `<REGISTRY_IMAGES>/deploy` (les fichiers de déploiement seuls, voir plus bas) étiquetées avec le commit (7 premiers caractères, ex. `1a2b3c4`) et le nom de la branche
-   (`latest` aussi pour `main`). Un tag de version poussé (`v0.2.0`) publie les images
-   étiquetées `v0.2.0`, seulement si ce commit est sur `main`. Sans la variable, cette étape
-   est sautée.
-3. Sur le serveur, `./deploy/install.sh` demande le registre (même valeur que
+1. Créer le dépôt d'images, par exemple sur Docker Hub : *Repositories → Create repository*,
+   nom `cursus`, visibilité *Private*. Puis un jeton : *Account settings → Personal access
+   tokens → Generate new token*, droits *Read & Write*.
+2. Dans GitHub, *Settings → Secrets and variables → Actions* :
+   - onglet *Variables* : `REGISTRY_IMAGES` = le dépôt d'images, par exemple
+     `docker.io/moi/cursus` (Docker Hub) ou `registre.mondomaine.fr/cursus` ;
+   - onglet *Secrets* : `REGISTRY_USERNAME` (l'identifiant Docker Hub) et `REGISTRY_TOKEN`
+     (le jeton).
+3. À chaque push sur `main` ou `dev` (et `milestone/…`, `fix/…`), et seulement si tous les
+   tests passent, la CI publie les trois images, étiquetées avec le commit (7 premiers
+   caractères : `backend-1a2b3c4`) et le nom de la branche (`backend-dev` ; `backend-latest`
+   aussi pour `main`). Un tag de version poussé (`v0.2.0`) publie `backend-v0.2.0`,
+   `frontend-v0.2.0` et `deploy-v0.2.0`, seulement si ce commit est sur `main`. Sans la
+   variable, cette étape est sautée.
+4. Sur le serveur, `./deploy/install.sh` demande le dépôt d'images (même valeur que
    `REGISTRY_IMAGES`) et l'identifiant et le jeton pour s'y connecter. La connexion est gardée
    par Docker (`docker login`), pas dans le dépôt. Répondre `aucun` pour reconstruire sur le
    serveur.
@@ -138,16 +144,16 @@ page, et nginx envoie `/api/` vers le backend.
 
 ### Serveur sans le dépôt (fichiers de déploiement seuls)
 
-Avec un registre, le serveur n'a pas besoin du code : l'image `<REGISTRY_IMAGES>/deploy`
+Avec un registre, le serveur n'a pas besoin du code : l'image `<REGISTRY_IMAGES>:deploy-<version>`
 contient seulement `compose.prod.yaml`, `compose.host-nginx.yaml`, `compose.build.yaml`,
 `deploy/install.sh`, `deploy/update.sh`, le modèle nginx et `deploy/VERSION` (la version des
 images à utiliser). Installation de zéro :
 
 ```bash
 sudo mkdir -p /opt/cursus && sudo chown "$USER" /opt/cursus && cd /opt/cursus
-docker login registre.mondomaine.fr            # hôte de REGISTRY_IMAGES
-docker run --rm registre.mondomaine.fr/cursus/deploy:v0.2.0 tar -C /bundle -c . | tar -x
-./deploy/install.sh                            # répondre au registre : registre.mondomaine.fr/cursus
+docker login -u moi                            # Docker Hub (jeton comme mot de passe)
+docker run --rm docker.io/moi/cursus:deploy-v0.2.0 tar -C /bundle -c . | tar -x
+./deploy/install.sh                            # dépôt d'images : docker.io/moi/cursus
 ```
 
 Mise à jour : `./deploy/update.sh v0.3.0` (ou un commit, ex. `1a2b3c4`, ou `dev` pour le
