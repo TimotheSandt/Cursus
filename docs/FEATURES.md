@@ -116,6 +116,14 @@ Demande de Timothe (2026-12-17) : sources scientifiques, lectures proposées, tu
 | PAP-03 | Tuteur : propose des papiers quand l'élève en demande ou quand un papier aide vraiment | 10 | ⬜ |
 | PAP-04 | Cours appuyé sur des papiers (option à la création, cochée par défaut dès « avancé ») : plan et leçons s'appuient sur leurs résumés et les citent | 10 | ⬜ |
 
+## Cadrage du cours (jalon 11)
+Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un sujet large.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| CAD-01 | Discussion facultative avec l'IA avant de créer un cours : questions sur le but, ce que l'élève sait déjà, ce qu'il veut (ou pas) voir | 11 | ⬜ |
+| CAD-02 | Résumé du cadrage, modifiable, transmis au plan et aux leçons | 11 | ⬜ |
+
 ## Plus tard
 
 | ID | Fonctionnalité | Jalon | État |
