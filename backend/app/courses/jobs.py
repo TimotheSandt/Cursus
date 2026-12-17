@@ -174,6 +174,11 @@ async def _generate_remaining(
         error = await _fill_level(session, provider, level, user_id)
         if error:
             course.error = error
+            # Les niveaux suivants pas encore planifiés le disent, sans faire croire à une panne.
+            for later in course.levels:
+                if later.status == "planning":
+                    later.status = "failed"
+                    later.error = f"Plan pas encore écrit : la génération s'est arrêtée ({error})."
             session.commit()
             return
 
