@@ -153,18 +153,23 @@ bundle_update() {
   docker rm -f "$id" >/dev/null
   # Version d'images réelle (commit ou tag) notée par la CI dans le paquet.
   echo "Code : $(cat "$tmp/deploy/VERSION")"
-  # Seuls les fichiers de déploiement connus sont remplacés (jamais .env, htpasswd ni la
-  # configuration générée). Un fichier modifié à la main depuis la dernière extraction
+  # Seuls les fichiers du paquet sont remplacés (jamais .env, htpasswd ni la configuration
+  # générée). Un fichier modifié à la main depuis la dernière extraction
   # (empreintes dans deploy/.paquet.sha256) est d'abord sauvegardé.
   # Deux temps : tout est copié à côté (.nouveau) ; si une copie échoue, rien n'est remplacé.
   # Puis des renommages (atomiques : bash lit encore ce script pendant ce temps).
   # (set -e ne s'applique pas ici : appel suivi de « || return 1 », d'où les tests.)
   local file f backup manifest="$root/deploy/.paquet.sha256" saved=0 files=()
   backup="$root/deploy/ancien-$(date +%Y%m%d-%H%M%S)"
-  for file in compose.prod.yaml compose.host-nginx.yaml compose.build.yaml deploy/install.sh \
-    deploy/update.sh deploy/nginx/cursus.conf.template deploy/nginx/cloudflare-ips.default \
-    deploy/VERSION deploy/SOURCE; do
-    [ -f "$tmp/$file" ] || continue
+  # Fichiers du paquet (ce que deploy.Dockerfile y met), sauf ceux propres à ce serveur.
+  while IFS= read -r file; do
+    case "$file" in
+      *.env | deploy/nginx/htpasswd | deploy/nginx/cursus.conf | deploy/nginx/*.inc | \
+        deploy/.paquet.sha256 | */..* | ..* | /*)
+        echo "Fichier ignoré dans le paquet : $file" >&2
+        continue
+        ;;
+    esac
     files+=("$file")
     if ! { mkdir -p "$root/$(dirname "$file")" && cp -T "$tmp/$file" "$root/$file.nouveau"; }; then
       for f in "${files[@]}"; do rm -f "$root/$f.nouveau"; done
@@ -172,7 +177,7 @@ bundle_update() {
       echo "Copie de $file impossible : mise à jour arrêtée, aucun fichier remplacé." >&2
       return 1
     fi
-  done
+  done < <(cd "$tmp" && find . -type f | sed 's|^\./||' | sort)
   for file in "${files[@]}"; do
     if [ -f "$root/$file" ] && [ -f "$manifest" ] &&
       ! (cd "$root" && awk -v f="$file" '$2 == f' "$manifest" | sha256sum -c --status 2>/dev/null); then
