@@ -2,7 +2,7 @@
 
 from typing import ClassVar
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.courses.classify import Domain
 from app.courses.schemas import LEVEL_ORDER, Level
@@ -88,6 +88,14 @@ class ModulePlan(BaseModel):
         description="null pour un module du tronc commun ; sinon le nom court de la "
         "spécialisation (branche) à laquelle il appartient.",
     )
+
+    @field_validator("branch")
+    @classmethod
+    def _clean_branch(cls, value: str | None) -> str | None:
+        """« Énergie  » → « Énergie » ; vide ou espaces → tronc commun (None)."""
+        text = " ".join((value or "").split())[:100]
+        return text or None
+
     simple: bool = Field(
         default=False,
         description="true si ce module est assez simple pour être bien écrit par une IA moins "

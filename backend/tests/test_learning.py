@@ -269,9 +269,10 @@ def test_passing_the_module_test_masters_its_notions(
         _generate(client, fake_provider, lesson_id, LESSON)
         client.post(f"/api/lessons/{lesson_id}/progress", json={"correct": 1, "total": 1})
     _generate(client, fake_provider, test, TEST)
-    reward = client.post(f"/api/lessons/{test}/progress", json={"correct": 5, "total": 5}).json()[
-        "reward"
-    ]
+    answers = [{"index": i, "correct": True} for i in range(1, 6)]
+    reward = client.post(
+        f"/api/lessons/{test}/progress", json={"correct": 5, "total": 5, "answers": answers}
+    ).json()["reward"]
     assert {g["reason"] for g in reward["gains"]} >= {"passed", "perfect"}
     assert reward["notions"] == [
         {"notion": "courant", "mastery": "maitrise"},
@@ -354,3 +355,16 @@ def test_lessons_without_notions_are_matched_by_their_words(
     by_title = {le["title"]: le["notions"] for le in lessons}
     assert by_title["Le courant"] == ["courant"]
     assert by_title["U = RI"] == ["courant", "tension"]  # « Relier tension et courant. »
+
+
+def test_score_without_answers_gives_no_exercise_xp(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _create(client, fake_provider)
+    first = course["levels"][0]["modules"][1]["lessons"][0]["id"]
+    _generate(client, fake_provider, first, LESSON)
+    # Ancien client : score sans le détail des réponses, accepté mais pas recoupé.
+    reward = client.post(f"/api/lessons/{first}/progress", json={"correct": 1, "total": 1}).json()[
+        "reward"
+    ]
+    assert {g["reason"] for g in reward["gains"]} == {"lesson"}

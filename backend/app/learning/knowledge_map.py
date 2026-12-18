@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.courses import service as courses
 from app.courses.classify import DOMAINS
+from app.learning import rules
 from app.learning.schemas import KnowledgeMap, MapCourse, MapDiscipline, MapDomain, NotionState
 from app.learning.service import course_mastery
 from app.models import Course, CourseReader
@@ -27,7 +28,11 @@ def _map_course(session: Session, user_id: int, course: Course) -> MapCourse:
     seen: dict[str, NotionState] = {}
     for states in course_mastery(session, user_id, course, progress).values():
         for s in states:
-            seen.setdefault(s.notion, s)
+            # Même notion dans plusieurs niveaux : on garde le meilleur état.
+            best = seen.get(s.notion)
+            order = rules.MASTERY_ORDER
+            if best is None or order.index(s.mastery) > order.index(best.mastery):
+                seen[s.notion] = s
     return MapCourse(
         id=course.id,
         title=course.title or course.topic,
@@ -59,11 +64,11 @@ def knowledge_map(session: Session, user_id: int) -> KnowledgeMap:
     mine = courses.list_courses(session, user_id)
     publics = _public_counts(session, user_id)
     grouped: dict[str, dict[str, list[Course]]] = {}
-    names: dict[str, str] = {}
+    names: dict[tuple[str, str], str] = {}
     for course in mine:
         domain = course.domain if course.domain in DOMAINS else UNSORTED
         key = _key(course.discipline)
-        names.setdefault(key, course.discipline or NO_DISCIPLINE)
+        names.setdefault((domain, key), course.discipline or NO_DISCIPLINE)
         grouped.setdefault(domain, {}).setdefault(key, []).append(course)
     for domain, key in publics:
         grouped.setdefault(domain, {}).setdefault(key, [])
@@ -75,7 +80,7 @@ def knowledge_map(session: Session, user_id: int) -> KnowledgeMap:
             continue
         items = [
             MapDiscipline(
-                name=names.get(key) or _public_name(session, domain, key),
+                name=names.get((domain, key)) or _public_name(session, domain, key),
                 courses=[_map_course(session, user_id, c) for c in found],
                 public_courses=publics.get((domain, key), 0),
             )

@@ -194,7 +194,7 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
     for i, m in enumerate(plan.modules, 1):
         regular = make_module(i, "module", m.title, m.objectives)
         regular.simple = m.simple
-        regular.branch = " ".join(m.branch.split())[:100] or None if m.branch else None
+        regular.branch = m.branch  # déjà nettoyée par ModulePlan
         regular.lessons = [
             *(
                 Lesson(

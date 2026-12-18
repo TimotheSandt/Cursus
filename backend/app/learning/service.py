@@ -560,6 +560,10 @@ def _replayed_today(session: Session, user_id: int, lesson_id: int, today: date)
     ) > 0
 
 
+# Gains qui dépendent du score : seulement quand les réponses le justifient.
+UNCHECKED_GAINS = {"exercises", "perfect", "improved"}
+
+
 def after_step(
     session: Session,
     user_id: int,
@@ -586,6 +590,10 @@ def after_step(
         previously_passed=before.passed,
         replayed_today=before.done and _replayed_today(session, user_id, lesson.id, today),
     )
+    if total and not answers:
+        # Score sans le détail des réponses (ancien client) : il n'est pas recoupé, donc
+        # pas d'XP liés aux exercices justes.
+        gains = [g for g in gains if g[0] not in UNCHECKED_GAINS]
     if not before.level_validated and courses.validated_by(level, progress):
         gains.append(("level", rules.XP_LEVEL))
     new, fixed, review_gains = _record_answers(

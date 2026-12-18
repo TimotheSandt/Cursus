@@ -173,3 +173,66 @@ def test_public_courses_are_counted_on_others_maps(
     # L'auteur ne compte pas son propre cours comme « public à découvrir ».
     mine = client.get("/api/map").json()["domains"][0]["disciplines"][0]
     assert mine["public_courses"] == 0 and len(mine["courses"]) == 1
+
+
+def test_blank_branch_names_are_trunk_modules() -> None:
+    plan = LevelPlan.model_validate(
+        {"modules": [_module("A", "  "), _module("B", " x "), _module("C", "y")]}
+    )
+    assert [m.branch for m in plan.modules] == [None, "x", "y"]
+    with pytest.raises(ValidationError):  # « tronc » au milieu des branches : refusé
+        LevelPlan.model_validate(
+            {"modules": [_module("A"), _module("B", "x"), _module("C", " "), _module("D", "y")]}
+        )
+
+
+def test_same_discipline_name_in_two_domains_keeps_each_spelling(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    first = _create(client, fake_provider, OUTLINE, LEVEL_PLAN)
+    second = _create(client, fake_provider, OUTLINE, LEVEL_PLAN)
+    client.put(
+        f"/api/courses/{first['id']}/classification",
+        json={"domain": "langues", "discipline": "Anglais"},
+    )
+    client.put(
+        f"/api/courses/{second['id']}/classification",
+        json={"domain": "autre", "discipline": "anglais technique"},
+    )
+    client.put(
+        f"/api/courses/{second['id']}/classification",
+        json={"domain": "autre", "discipline": "anglais"},
+    )
+    domains = {d["key"]: d for d in client.get("/api/map").json()["domains"]}
+    assert domains["langues"]["disciplines"][0]["name"] == "Anglais"
+    assert domains["autre"]["disciplines"][0]["name"] == "Anglais"  # sa propre graphie
+    assert len(domains["autre"]["disciplines"]) == 1
+
+
+def test_same_notion_in_two_levels_shows_the_best_state(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    from tests.conftest import outline
+
+    two = outline("debutant", "intermediaire")  # notions « a » et « b » aux deux niveaux
+    fake_provider.responses.extend([two, LEVEL_PLAN, LEVEL_PLAN])
+    created = client.post(
+        "/api/courses", json={"topic": "xy", "level": "debutant", "level_end": "intermediaire"}
+    ).json()
+    course = client.get(f"/api/courses/{created['id']}").json()
+    second = course["levels"][1]
+    # Le résumé express du 2e niveau, réussi, le valide : ses notions sont maîtrisées.
+    from tests.conftest import RECAP
+
+    fake_provider.responses.append(RECAP)
+    recap = second["recap_lesson_id"]
+    client.post(f"/api/lessons/{recap}/generate")
+    answers = [{"index": i, "correct": True} for i in range(1, 5)]
+    client.post(
+        f"/api/lessons/{recap}/progress", json={"correct": 4, "total": 4, "answers": answers}
+    )
+    mapped = client.get("/api/map").json()["domains"][-1]["disciplines"][0]["courses"][0]
+    assert {n["notion"]: n["mastery"] for n in mapped["notions"]} == {
+        "a": "maitrise",
+        "b": "maitrise",
+    }
