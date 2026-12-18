@@ -95,8 +95,10 @@ KINDS: tuple[Kind, ...] = (
         "Clé API",
         None,
         "https://api.mistral.ai/v1",
-        "mistral-medium-latest",
+        # mistral-medium-latest est marqué obsolète dans la doc de Mistral (2026-12).
+        "mistral-large-latest",
         "https://console.mistral.ai/api-keys",
+        models=("mistral-large-latest", "mistral-small-latest"),
     ),
     Kind(
         "openrouter",
