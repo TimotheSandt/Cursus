@@ -7,6 +7,7 @@ import { api, LEVEL_LABELS, levelRange } from "@/lib/api";
 import { courseBusy, currentLevel, levelNodeState, levelsProgress, validatedLabel } from "@/lib/levels";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
+import { CourseSources } from "./CourseSources";
 import { ErrorBox } from "./ErrorBox";
 import { PaperCard } from "./PaperCard";
 import { type PathNode, PathView } from "./PathView";
@@ -200,6 +201,8 @@ export function CourseView() {
             </div>
           )}
         </section>
+        {/* Relue quand de nouvelles leçons sont écrites (elles citent ou proposent des sources). */}
+        <CourseSources key={course.lessons_generated} courseId={course.id} owner={owner} />
         {deleteLink}
       </div>
 
