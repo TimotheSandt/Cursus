@@ -13,6 +13,7 @@ import {
 import { connectionName, LEVEL_ORDER, ROLE_NAMES, type CourseAIDraft, type RoleDraft } from "@/lib/aiRoles";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
+import { ModelPicker } from "./ModelPicker";
 
 const field = "rounded-lg border-2 border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700";
 
@@ -90,13 +91,15 @@ function AdvancedFields({ draft, onChange, disabled }: Props) {
           {draft[name].connection !== "" && draft[name].connection !== "off" && (
             <label className="grid gap-1" htmlFor={`course-ai-${name}-model`}>
               Modèle (vide : celui de la connexion)
-              <input
+              <ModelPicker
+                key={draft[name].connection}
                 id={`course-ai-${name}-model`}
-                spellCheck={false}
+                known={knownModels(settings, draft[name].connection)}
+                connectionId={Number(draft[name].connection)}
                 disabled={disabled}
                 placeholder={modelOf(settings, draft[name].connection)}
                 value={draft[name].model}
-                onChange={(e) => setRole(name, { model: e.target.value })}
+                onChange={(model) => setRole(name, { model })}
                 className={`${field} font-mono`}
               />
             </label>
@@ -208,6 +211,11 @@ function AdvancedFields({ draft, onChange, disabled }: Props) {
       )}
     </div>
   );
+}
+
+function knownModels(settings: AppSettings, connection: string): string[] {
+  const kind = settings.connections.find((c) => String(c.id) === connection)?.kind;
+  return settings.kinds.find((k) => k.name === kind)?.models ?? [];
 }
 
 function modelOf(settings: AppSettings, connection: string): string {

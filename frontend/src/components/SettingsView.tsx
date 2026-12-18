@@ -29,6 +29,7 @@ import { useResource } from "@/lib/useResource";
 import { ApiStatus } from "./ApiStatus";
 import { useAuth } from "./AuthProvider";
 import { ErrorBox } from "./ErrorBox";
+import { ModelPicker } from "./ModelPicker";
 
 const input =
   "min-w-0 rounded-lg border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900";
@@ -259,12 +260,14 @@ function RolesForm({
                 <>
                   <label className="grid gap-1 text-sm" htmlFor={`role-${name}-model`}>
                     Modèle (vide : celui de la connexion)
-                    <input
+                    <ModelPicker
+                      key={conn.id}
                       id={`role-${name}-model`}
-                      spellCheck={false}
+                      known={settings.kinds.find((k) => k.name === conn.kind)?.models ?? []}
+                      connectionId={conn.id}
                       placeholder={conn.model}
                       value={role.model}
-                      onChange={(e) => setRole(name, { model: e.target.value })}
+                      onChange={(model) => setRole(name, { model })}
                       className={`${input} font-mono`}
                     />
                   </label>
@@ -502,13 +505,14 @@ function ConnectionForm({
         </label>
         <label className="grid gap-1 text-sm" htmlFor={`${id}-model`}>
           Modèle par défaut
-          <input
+          <ModelPicker
             id={`${id}-model`}
-            spellCheck={false}
+            known={kind.models}
+            connectionId={connection?.id}
             placeholder={kind.name === "ollama" ? "ex. qwen3" : "nom du modèle"}
             value={model}
             disabled={disabled}
-            onChange={(e) => setModel(e.target.value)}
+            onChange={setModel}
             className={`${input} font-mono`}
           />
         </label>

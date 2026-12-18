@@ -27,6 +27,9 @@ class Kind:
     help_url: str | None
     admin_only: bool = False
     hint: str = ""
+    # Modèles connus, proposés à la saisie (vérifiés le 2026-12-18 dans la doc de chaque
+    # fournisseur). La liste à jour se demande au fournisseur (routes : …/models).
+    models: tuple[str, ...] = ()
 
 
 KINDS: tuple[Kind, ...] = (
@@ -40,6 +43,7 @@ KINDS: tuple[Kind, ...] = (
         "claude-sonnet-5-5",
         "https://code.claude.com/docs/en/authentication",
         admin_only=True,
+        models=("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"),
         hint="Sortie de « claude setup-token ». Réservé au propriétaire du serveur (règles "
         "d'Anthropic) ; consomme le crédit Agent SDK mensuel de l'abonnement.",
     ),
@@ -52,6 +56,7 @@ KINDS: tuple[Kind, ...] = (
         None,
         "claude-sonnet-5-5",
         "https://platform.claude.com/settings/keys",
+        models=("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"),
     ),
     Kind(
         "gemini",
@@ -63,6 +68,14 @@ KINDS: tuple[Kind, ...] = (
         "gemini-3.5-flash",
         "https://aistudio.google.com/apikey",
         hint="Offre gratuite possible (quota limité).",
+        models=(
+            "gemini-4-argon",
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-3.1-pro-preview",
+        ),
     ),
     Kind(
         "openai",
@@ -73,6 +86,7 @@ KINDS: tuple[Kind, ...] = (
         "https://api.openai.com/v1",
         "gpt-6.2-sol",
         "https://platform.openai.com/api-keys",
+        models=("gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"),
     ),
     Kind(
         "mistral",
@@ -81,8 +95,10 @@ KINDS: tuple[Kind, ...] = (
         "Clé API",
         None,
         "https://api.mistral.ai/v1",
-        "mistral-medium-latest",
+        # mistral-medium-latest est marqué obsolète dans la doc de Mistral (2026-12).
+        "mistral-large-latest",
         "https://console.mistral.ai/api-keys",
+        models=("mistral-large-latest", "mistral-small-latest"),
     ),
     Kind(
         "openrouter",
@@ -94,6 +110,7 @@ KINDS: tuple[Kind, ...] = (
         "openrouter/auto",
         "https://openrouter.ai/settings/keys",
         hint="Donne accès à de nombreux modèles avec une seule clé.",
+        models=("openrouter/auto",),
     ),
     Kind(
         "ollama",
@@ -182,3 +199,14 @@ def build_provider(conn: Connection, is_admin: bool) -> Provider:
     return OpenAICompatibleProvider(
         kind.label, url, conn.model, conn.secret, public_only=public_only
     )
+
+
+async def list_models(conn: Connection, is_admin: bool) -> list[str]:
+    """Modèles proposés par le fournisseur de cette connexion (appel réel) ; AIError si le
+    fournisseur ne donne pas de liste ou refuse la clé."""
+    provider = build_provider(conn, is_admin)
+    lister = getattr(provider, "list_models", None)
+    if lister is None:
+        raise AIError("Ce fournisseur ne donne pas la liste de ses modèles.")
+    names: list[str] = await lister()
+    return names

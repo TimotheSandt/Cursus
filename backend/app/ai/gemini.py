@@ -17,6 +17,21 @@ class GeminiProvider:
         self._client = genai.Client(api_key=api_key)
         self._model = model
 
+    async def list_models(self) -> list[str]:
+        """Modèles Gemini qui savent générer du texte, pour cette clé."""
+        from app.ai.http import model_names
+
+        try:
+            pager = await self._client.aio.models.list()
+            found = [
+                {"name": (m.name or "").removeprefix("models/")}
+                async for m in pager
+                if "generateContent" in (m.supported_actions or [])
+            ]
+        except Exception as exc:  # réseau, clé invalide…
+            raise AIError(f"Gemini : liste des modèles indisponible ({exc})") from exc
+        return model_names(found, "name")
+
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         config = types.GenerateContentConfig(
             system_instruction=system,
