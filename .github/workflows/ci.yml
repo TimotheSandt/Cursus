@@ -293,7 +293,7 @@ jobs:
           # (dépôt de test à un commit : la copie de la CI est partielle et ne se pousse pas.)
           git init -q -b essai /tmp/source
           git -C /tmp/source -c user.name=ci -c user.email=ci@cursus.test commit -q --allow-empty -m essai
-          SHA="$(git -C /tmp/source rev-parse --short=7 HEAD)"
+          SHA="$(git -C /tmp/source rev-parse HEAD | cut -c1-7)"
           docker tag localhost:5000/cursus:deploy-ci "localhost:5000/cursus:deploy-$SHA"
           docker push -q "localhost:5000/cursus:deploy-$SHA"
           echo /tmp/source >"$S/deploy/SOURCE"
@@ -394,7 +394,7 @@ jobs:
           echo "host=$HOST" >>"$GITHUB_OUTPUT"
           # Étiquettes : le commit réellement construit (7 caractères) et, pour un tag, la
           # version. Version notée dans l'image « deploy » : le tag, sinon le commit.
-          SHA="$(git rev-parse --short=7 HEAD)"
+          SHA="$(git rev-parse HEAD | cut -c1-7)"
           TAGS="$IMAGES:$IMAGE-$SHA"
           V="$SHA"
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
