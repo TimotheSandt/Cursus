@@ -60,12 +60,21 @@ class UserSettings(Base):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
-    # L'IA économique écrit les leçons et tests des modules jusqu'à ce niveau (compris).
+    # L'IA économique écrit les leçons et tests des niveaux de `light_min_level` à
+    # `light_max_level` (compris).
+    light_min_level: Mapped[str] = mapped_column(
+        String(20), default="debutant", server_default="debutant"
+    )
     light_max_level: Mapped[str] = mapped_column(
         String(20), default="debutant", server_default="debutant"
     )
+    # L'IA principale peut confier à l'IA économique des modules simples hors de la plage
+    # (jamais au niveau expert).
+    light_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # L'IA de revue relit chaque leçon dès qu'elle est écrite (sinon : à la demande).
     review_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Tours « relecture → réécriture par l'IA qui a écrit la leçon » (0 : relecture seule).
+    review_iterations: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
 
 
 class AIConnection(Base):
@@ -134,6 +143,9 @@ class Course(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Génération complète demandée : toutes les leçons et tous les tests.
     full_generation: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Paramètres avancés d'IA choisis à la création (voir ai.options.CourseAIOptions) ; None :
+    # réglages du compte.
+    ai_options: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # « private » ou « public » (catalogue). Public : seulement un cours complet, vérifié.
     visibility: Mapped[str] = mapped_column(String(10), default="private", server_default="private")
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -203,6 +215,8 @@ class Module(Base):
     )
     # « module » (leçons + test), « recap » (résumé express du niveau) ou « exam ».
     kind: Mapped[str] = mapped_column(String(10), default="module", server_default="module")
+    # L'IA principale a jugé le module assez simple pour l'IA économique (voir ai/roles.py).
+    simple: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     course: Mapped[Course] = relationship(back_populates="modules")
     course_level: Mapped[CourseLevel | None] = relationship(back_populates="modules")
@@ -239,6 +253,8 @@ class Lesson(Base):
     # Relecture par l'IA de revue (voir app/courses/review.py), vidée quand la leçon change.
     review: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     reviewed_by: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # Réécritures faites par l'IA qui a écrit la leçon après une relecture.
+    review_rewrites: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     review_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     module: Mapped[Module] = relationship(back_populates="lessons")

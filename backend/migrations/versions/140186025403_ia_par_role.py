@@ -37,8 +37,14 @@ def upgrade() -> None:
     op.add_column('lessons', sa.Column('review', sa.JSON(), nullable=True))
     op.add_column('lessons', sa.Column('reviewed_by', sa.String(length=300), nullable=True))
     op.add_column('lessons', sa.Column('review_error', sa.Text(), nullable=True))
+    op.add_column('lessons', sa.Column('review_rewrites', sa.Integer(), server_default='0', nullable=False))
+    op.add_column('modules', sa.Column('simple', sa.Boolean(), server_default=sa.text('false'), nullable=False))
+    op.add_column('courses', sa.Column('ai_options', sa.JSON(), nullable=True))
+    op.add_column('user_settings', sa.Column('light_min_level', sa.String(length=20), server_default='debutant', nullable=False))
     op.add_column('user_settings', sa.Column('light_max_level', sa.String(length=20), server_default='debutant', nullable=False))
+    op.add_column('user_settings', sa.Column('light_auto', sa.Boolean(), server_default=sa.text('true'), nullable=False))
     op.add_column('user_settings', sa.Column('review_auto', sa.Boolean(), server_default=sa.text('true'), nullable=False))
+    op.add_column('user_settings', sa.Column('review_iterations', sa.Integer(), server_default='1', nullable=False))
     # Le fournisseur choisi devient le rôle « main » (une seule connexion par type jusqu'ici).
     op.execute(
         "INSERT INTO ai_roles (user_id, role, connection_id) "
@@ -58,8 +64,14 @@ def downgrade() -> None:
         "JOIN ai_connections c ON c.id = r.connection_id "
         "WHERE r.user_id = user_settings.user_id AND r.role = 'main')"
     )
+    op.drop_column('user_settings', 'review_iterations')
     op.drop_column('user_settings', 'review_auto')
+    op.drop_column('user_settings', 'light_auto')
     op.drop_column('user_settings', 'light_max_level')
+    op.drop_column('user_settings', 'light_min_level')
+    op.drop_column('courses', 'ai_options')
+    op.drop_column('modules', 'simple')
+    op.drop_column('lessons', 'review_rewrites')
     op.drop_column('lessons', 'review_error')
     op.drop_column('lessons', 'reviewed_by')
     op.drop_column('lessons', 'review')

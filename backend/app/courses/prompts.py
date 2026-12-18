@@ -139,7 +139,8 @@ def level_plan_prompt(
         "ordre progressif, qui couvrent toutes ses notions. Pour chaque module, 2 à 4 "
         "objectifs concrets (« savoir… », « être capable de… »). Pour chaque leçon, un titre "
         "accrocheur et un résumé d'une phrase. Ne prévois ni test, ni résumé, ni examen : ils "
-        "sont ajoutés automatiquement." + _papers_part(papers)
+        "sont ajoutés automatiquement. Pour chaque module, indique `simple` : true s'il est "
+        "assez simple pour être bien écrit par une IA moins puissante." + _papers_part(papers)
     )
 
 
@@ -309,6 +310,8 @@ def review_prompt(
 def with_review(prompt: str, review: str) -> str:
     """Ajoute à une consigne de génération les remarques de l'IA de revue à corriger."""
     return (
-        f"{prompt}\n\nUne version précédente a été relue. Tiens compte de ces remarques "
-        f"(corrige les problèmes, reprends les bonnes idées d'exercices) :\n{review}"
+        f"{prompt}\n\nTu as déjà écrit une version, et un relecteur l'a relue. Voici son "
+        f"rapport. Applique les remarques que tu juges justes (corrige les vrais problèmes, "
+        f"reprends les bonnes idées d'exercices) et ignore celles qui te semblent fausses ; "
+        f"réécris la leçon complète :\n{review}"
     )

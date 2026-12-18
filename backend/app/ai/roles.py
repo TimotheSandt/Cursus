@@ -38,21 +38,41 @@ def label_of(provider: Provider) -> str:
     return label if isinstance(label, str) and label else provider.name
 
 
+# Nombre maximal de tours « relecture → réécriture » par leçon.
+MAX_REVIEW_ITERATIONS = 5
+
+
+def level_range(start: str, end: str) -> frozenset[str]:
+    """Niveaux de `start` à `end` compris (vide si la plage est à l'envers)."""
+    low, high = LEVELS.index(start), LEVELS.index(end)
+    return frozenset(LEVELS[low : high + 1])
+
+
 @dataclass(frozen=True)
 class AISet:
-    """IA d'un compte pour une génération."""
+    """IA d'un compte (ou d'un cours) pour une génération."""
 
     main: Provider
     light: Provider | None = None
     review: Provider | None = None
-    # Niveaux de module confiés à l'IA économique.
+    # Niveaux confiés d'office à l'IA économique (plage « de … à … »).
     light_levels: frozenset[str] = field(default_factory=frozenset)
+    # L'IA principale peut aussi confier à l'IA économique les modules qu'elle juge simples,
+    # hors de la plage, sauf au niveau expert.
+    light_auto: bool = False
     # Relire chaque leçon dès qu'elle est écrite.
     review_auto: bool = False
+    # Tours « relecture → réécriture par l'IA qui a écrit » (0 : relecture seule).
+    review_iterations: int = 0
 
-    def writer(self, kind: str, level: str) -> Provider:
-        """IA qui écrit une leçon (« lesson », « test » ou « exam ») d'un module de ce niveau.
-        L'examen final reprend tout le cours : toujours l'IA principale."""
-        if self.light is not None and kind != "exam" and level in self.light_levels:
+    def writer(self, kind: str, level: str, simple: bool = False) -> Provider:
+        """IA qui écrit une leçon (« lesson », « test », « recap » ou « exam ») d'un module de
+        ce niveau. `simple` : l'IA principale a jugé le module assez simple pour l'IA
+        économique. L'examen reprend tout le niveau : toujours l'IA principale."""
+        if self.light is None or kind == "exam":
+            return self.main
+        if level in self.light_levels:
+            return self.light
+        if self.light_auto and simple and level != "expert":
             return self.light
         return self.main
