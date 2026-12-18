@@ -29,7 +29,7 @@ export function NumericBlockView({ block, onAnswered }: ExerciseProps<NumericBlo
           value={value}
           disabled={checked}
           onChange={(e) => setValue(e.target.value)}
-          className="w-40 rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+          className="w-40 input"
         />
         {block.unit && <span>{block.unit}</span>}
         {!checked && (

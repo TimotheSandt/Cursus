@@ -1,27 +1,27 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Caveat, Fraunces, JetBrains_Mono, Newsreader, Plus_Jakarta_Sans } from "next/font/google";
 import { Suspense } from "react";
 import { AuthProvider } from "@/components/AuthProvider";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+// Style « Carnet lumineux » (maquette M00) : titres, lecture, interface, notes en marge, code.
+const display = Fraunces({ variable: "--font-fraunces", subsets: ["latin"] });
+const reading = Newsreader({ variable: "--font-newsreader", subsets: ["latin"] });
+const ui = Plus_Jakarta_Sans({ variable: "--font-jakarta", subsets: ["latin"] });
+const hand = Caveat({ variable: "--font-caveat", subsets: ["latin"] });
+const mono = JetBrains_Mono({ variable: "--font-jetbrains", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Cursus",
-  description: "Cours interactifs générés par IA",
+  description: "Ton carnet d'explorateur : des cours interactifs générés par IA",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="fr" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+    <html
+      lang="fr"
+      className={`${display.variable} ${reading.variable} ${ui.variable} ${hand.variable} ${mono.variable} h-full antialiased`}
+    >
       <body className="flex min-h-full flex-col">
         <Suspense fallback={null}>
           <AuthProvider>{children}</AuthProvider>

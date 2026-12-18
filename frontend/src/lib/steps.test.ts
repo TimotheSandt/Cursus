@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LessonSummary } from "./api";
-import { stepStatus } from "./steps";
+import { stepGlyph, stepNodeState, stepStatus } from "./steps";
 
 const base: LessonSummary = {
   id: 1,
@@ -63,5 +63,31 @@ describe("stepStatus", () => {
       icon: "⚪",
       note: "pas encore écrite par l'auteur",
     });
+  });
+});
+
+describe("stepNodeState et stepGlyph", () => {
+  it("leçon faite, en cours, ouverte", () => {
+    expect(stepNodeState({ ...base, completed: true }, 9)).toBe("done");
+    expect(stepNodeState({ ...base, id: 9 }, 9)).toBe("now");
+    expect(stepNodeState(base, 9)).toBe("open");
+  });
+  it("examen fermé ou étape pas écrite : fermée", () => {
+    expect(stepNodeState({ ...base, kind: "exam", locked: true }, null)).toBe("lock");
+    expect(stepNodeState({ ...base, generated: false }, null)).toBe("lock");
+    expect(stepNodeState({ ...base, generated: false, generating: true }, null)).toBe("open");
+  });
+  it("test raté : pas fait, à retenter", () => {
+    const failed = { ...base, kind: "test" as const, completed: true, passed: false };
+    expect(stepNodeState(failed, null)).toBe("open");
+    expect(stepGlyph(failed, "open", 3)).toBe("↻");
+    expect(stepNodeState({ ...failed, passed: true }, null)).toBe("done");
+  });
+  it("signes", () => {
+    expect(stepGlyph(base, "done", 2)).toBe("✓");
+    expect(stepGlyph(base, "now", 2)).toBe("▶");
+    expect(stepGlyph(base, "open", 2)).toBe("2");
+    expect(stepGlyph({ ...base, kind: "test" }, "lock", 2)).toBe("T");
+    expect(stepGlyph({ ...base, kind: "exam" }, "lock", 2)).toBe("E");
   });
 });

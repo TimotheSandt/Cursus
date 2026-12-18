@@ -1,7 +1,7 @@
 """documents : adresse de la page web d'origine
 
 Revision ID: d5e8a1f3b207
-Revises: c3a91f0d7b21
+Revises: 6f81246ac966
 Create Date: 2026-12-18 05:30:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'd5e8a1f3b207'
-down_revision: Union[str, Sequence[str], None] = 'c3a91f0d7b21'
+down_revision: Union[str, Sequence[str], None] = '6f81246ac966'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

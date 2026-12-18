@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { api, type Lesson } from "@/lib/api";
 
 import { KIND_LABELS } from "@/lib/levels";
@@ -66,10 +66,10 @@ export function LessonView() {
   };
 
   if (!lesson)
-    return error ? (
-      <ErrorBox message={error} onRetry={reload} />
-    ) : (
-      <p className="text-zinc-500">Chargement…</p>
+    return (
+      <LessonFrame>
+        {error ? <ErrorBox message={error} onRetry={reload} /> : <p className="text-zinc-500">Chargement…</p>}
+      </LessonFrame>
     );
 
   const kindLabel = KIND_LABELS[lesson.kind];
@@ -77,25 +77,42 @@ export function LessonView() {
   const levelHref = `/courses/${lesson.course_id}/niveaux/${lesson.level_id}`;
 
   return (
-    <>
+    <LessonFrame
+      bar={
+        <>
+          <Link
+            href={levelHref}
+            aria-label="Quitter la leçon"
+            title="Retour au niveau"
+            className="text-2xl leading-none text-zinc-500"
+          >
+            ×
+          </Link>
+          <nav
+            aria-label="Fil d'Ariane"
+            className="min-w-0 flex-1 truncate text-sm font-bold text-indigo-600"
+          >
+            <Link href={`/courses/${lesson.course_id}`}>{lesson.course_title}</Link>
+            <span aria-hidden className="text-zinc-400">
+              {" · "}
+            </span>
+            <Link href={levelHref}>{lesson.level_title}</Link>
+          </nav>
+        </>
+      }
+    >
       <header className="grid gap-1">
-        <nav aria-label="Fil d'Ariane" className="flex flex-wrap items-center gap-1 text-sm">
-          <Link href={`/courses/${lesson.course_id}`} className="text-indigo-600 hover:underline">
-            ← {lesson.course_title}
-          </Link>
-          <span aria-hidden className="text-zinc-400">
-            /
-          </span>
-          <Link href={levelHref} className="text-indigo-600 hover:underline">
-            {lesson.level_title}
-          </Link>
-        </nav>
-        <p className="text-sm text-zinc-500">{kindLabel ?? lesson.module_title}</p>
-        <h1 className="text-3xl font-bold tracking-tight">
-          {lesson.title} {lesson.completed && <span title="Déjà terminé">✅</span>}
+        <p className="eyebrow">{kindLabel ?? lesson.module_title}</p>
+        <h1 className="text-4xl leading-tight font-bold">
+          {lesson.title}{" "}
+          {lesson.completed && (
+            <span className="stamp ml-2 align-middle text-sm" title="Déjà terminé">
+              Fait
+            </span>
+          )}
         </h1>
         {lesson.completed && lesson.updated && (
-          <p className="rounded-lg border border-sky-300 bg-sky-50 p-2 text-sm dark:border-sky-800 dark:bg-sky-950">
+          <p className="rounded-xl border-[1.5px] border-teal-200 bg-teal-100 p-3 text-sm dark:border-teal-700 dark:bg-teal-700/20">
             🆕 Cette leçon a été bien modifiée depuis ton passage. Ton score est gardé ; refais-la pour voir
             la nouvelle version.
           </p>
@@ -229,6 +246,16 @@ export function LessonView() {
           {lesson.kind === "lesson" && <TutorPanel lessonId={lesson.id} />}
         </>
       )}
+    </LessonFrame>
+  );
+}
+
+/** Mise en page d'une leçon (M07) : barre de leçon en haut, colonne de lecture centrée. */
+function LessonFrame({ bar, children }: { bar?: ReactNode; children: ReactNode }) {
+  return (
+    <>
+      <header className="topbar sticky top-0 z-10">{bar}</header>
+      <div className="mx-auto grid w-full max-w-3xl gap-8 px-6 py-8">{children}</div>
     </>
   );
 }
@@ -262,7 +289,7 @@ function AdaptPanel({
   };
 
   return (
-    <div className="grid gap-2 rounded-xl bg-indigo-50 p-3 text-sm dark:bg-indigo-950/40">
+    <div className="card grid gap-2 text-sm">
       <div className="flex flex-wrap items-center gap-3">
         {adaptation?.status === "running" ? (
           <span role="status">✨ L&apos;IA adapte cette leçon pour toi…</span>
@@ -317,7 +344,7 @@ function AdaptPanel({
               onChange={(e) => setWish(e.target.value)}
               maxLength={1000}
               placeholder="Ex. : plus simple, avec des exemples de cuisine"
-              className="rounded-lg border-2 border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+              className="input"
             />
           </label>
           <button type="submit" className={`${buttonClass} w-fit`}>
