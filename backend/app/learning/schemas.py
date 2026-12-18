@@ -128,3 +128,43 @@ class MistakeReviewOut(BaseModel):
     # Révision d'une erreur pas encore à revoir : entraînement libre, sans effet.
     practice: bool
     reward: Reward | None
+
+
+class MapCourse(BaseModel):
+    id: int
+    title: str
+    role: str
+    level: str
+    level_end: str
+    lessons_completed: int
+    lessons_total: int
+    next_lesson_id: int | None
+    # Notions de tous les niveaux du cours, avec leur maîtrise.
+    notions: list[NotionState]
+
+
+class MapDiscipline(BaseModel):
+    name: str
+    courses: list[MapCourse]
+    # Cours publics de cette discipline que le compte ne suit pas encore.
+    public_courses: int
+
+
+class MapDomain(BaseModel):
+    key: str
+    label: str
+    courses: int
+    disciplines: list[MapDiscipline]
+
+
+class KnowledgeMap(BaseModel):
+    """Carte du savoir (M03) : domaine › discipline › cours › notions."""
+
+    domains: list[MapDomain]
+
+
+class ClassificationIn(BaseModel):
+    domain: Literal[
+        "sciences", "ingenierie", "programmation", "arts", "langues", "sciences_humaines", "autre"
+    ]
+    discipline: str = Field(min_length=1, max_length=100)

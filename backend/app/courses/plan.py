@@ -4,10 +4,13 @@ from typing import ClassVar
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.courses.classify import Domain
 from app.courses.schemas import LEVEL_ORDER, Level
 
 # Étapes intermédiaires possibles en plus d'une étape par niveau de base.
 MAX_EXTRA_STEPS = 3
+# Spécialisations possibles à la fin d'un niveau, après le tronc commun.
+MAX_BRANCHES = 3
 
 
 class LevelOutline(BaseModel):
@@ -27,6 +30,13 @@ class CourseOutline(BaseModel):
 
     title: str
     description: str
+    # Place du cours sur la carte du savoir.
+    domain: Domain = Field(default="autre", description="Grand domaine du sujet (liste fixe).")
+    discipline: str = Field(
+        default="",
+        description="Discipline du sujet dans ce domaine, en un ou deux mots "
+        "(« Mathématiques », « Physique », « Python », « Anglais », « Histoire »…).",
+    )
     levels: list[LevelOutline]
 
     @model_validator(mode="after")
@@ -73,6 +83,11 @@ class ModulePlan(BaseModel):
     objectives: list[str]
     lessons: list[LessonPlan]
     # Assez simple pour être écrit par une IA moins puissante (voir ai/roles.py).
+    branch: str | None = Field(
+        default=None,
+        description="null pour un module du tronc commun ; sinon le nom court de la "
+        "spécialisation (branche) à laquelle il appartient.",
+    )
     simple: bool = Field(
         default=False,
         description="true si ce module est assez simple pour être bien écrit par une IA moins "
@@ -91,4 +106,22 @@ class LevelPlan(BaseModel):
             raise ValueError("le niveau doit contenir au moins un module")
         if any(not m.lessons for m in self.modules):
             raise ValueError("chaque module doit contenir au moins une leçon")
+        branches = [m.branch for m in self.modules]
+        trunk = [b is None for b in branches]
+        if not trunk[0]:
+            raise ValueError("le niveau commence par au moins un module du tronc commun")
+        if any(trunk[i] and not trunk[i - 1] for i in range(1, len(trunk))):
+            raise ValueError("les branches viennent après tout le tronc commun")
+        names = list(dict.fromkeys(b for b in branches if b is not None))
+        if len(names) == 1:
+            raise ValueError("une seule branche : mets ses modules dans le tronc commun")
+        if len(names) > MAX_BRANCHES:
+            raise ValueError(f"au plus {MAX_BRANCHES} branches ({len(names)} trouvées)")
+        # Modules d'une même branche groupés à la suite.
+        seen: list[str] = []
+        for b in branches:
+            if b is not None and (not seen or seen[-1] != b):
+                if b in seen:
+                    raise ValueError(f"les modules de la branche « {b} » doivent se suivre")
+                seen.append(b)
         return self

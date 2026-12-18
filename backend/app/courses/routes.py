@@ -80,6 +80,8 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
         level=course.level,
         level_end=service.level_end(course),
         description=course.description,
+        domain=course.domain,
+        discipline=course.discipline,
         created_at=course.created_at,
         status=status,
         error=error if role == "owner" else None,
@@ -180,10 +182,12 @@ def _level_out(
         exam_lesson_id=first("exam"),
         next_lesson_id=following.id if following else None,
         mastery=mastery,
+        chosen_branch=service.chosen_branch(level, progress),
         modules=[
             ModuleOut(
                 id=m.id,
                 kind=m.kind,
+                branch=m.branch,
                 title=m.title,
                 level=m.level,
                 objectives=m.objectives,

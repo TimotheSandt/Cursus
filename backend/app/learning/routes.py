@@ -6,9 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.auth.routes import UserDep
+from app.courses import service as courses
+from app.courses.classify import clean_discipline
 from app.db import get_session
-from app.learning import service
+from app.learning import knowledge_map, service
 from app.learning.schemas import (
+    ClassificationIn,
+    KnowledgeMap,
     LearnerSettingsIO,
     LearningStats,
     MistakeBook,
@@ -59,3 +63,27 @@ def review_mistake(
     return MistakeReviewOut(
         mistake=service.mistake_out(mistake, today), practice=practice, reward=reward
     )
+
+
+@router.get("/map", response_model=KnowledgeMap)
+def get_map(user: UserDep, session: SessionDep) -> KnowledgeMap:
+    return knowledge_map.knowledge_map(session, user.id)
+
+
+@router.put("/courses/{course_id}/classification", response_model=ClassificationIn)
+def classify_course(
+    course_id: int, body: ClassificationIn, user: UserDep, session: SessionDep
+) -> ClassificationIn:
+    """L'auteur range son cours sur la carte du savoir (domaine et discipline)."""
+    course = courses.get_course(session, user.id, course_id)
+    if course is None:
+        raise HTTPException(status_code=404, detail="Cours introuvable")
+    if course.user_id != user.id:
+        raise HTTPException(status_code=403, detail="Seul l'auteur du cours peut faire ça.")
+    discipline = clean_discipline(body.discipline)
+    if discipline is None:
+        raise HTTPException(status_code=422, detail="Discipline vide")
+    course.domain = body.domain
+    course.discipline = discipline
+    session.commit()
+    return ClassificationIn(domain=body.domain, discipline=discipline)

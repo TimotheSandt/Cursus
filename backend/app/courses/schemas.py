@@ -104,6 +104,8 @@ class LessonSummary(BaseModel):
 class ModuleOut(BaseModel):
     id: int
     kind: ModuleKind
+    # Branche du chemin (None : tronc commun).
+    branch: str | None = None
     title: str
     level: Level | None
     objectives: list[str]
@@ -119,6 +121,9 @@ class CourseSummary(BaseModel):
     level: Level
     level_end: Level
     description: str
+    # Carte du savoir (None : pas encore classé).
+    domain: str | None = None
+    discipline: str | None = None
     created_at: datetime
     status: CourseStatus
     error: str | None
@@ -157,6 +162,8 @@ class LevelOut(BaseModel):
     next_lesson_id: int | None
     # Maîtrise de chaque notion du niveau pour ce compte.
     mastery: list[NotionState] = []
+    # Branche commencée par ce compte (None : aucune, ou niveau sans branche).
+    chosen_branch: str | None = None
     # Dans l'ordre : résumé express, modules, examen du niveau.
     modules: list[ModuleOut]
 

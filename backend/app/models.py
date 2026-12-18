@@ -156,6 +156,10 @@ class Course(Base):
     use_papers: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Attentes de l'élève, résumées après la discussion de cadrage (facultative).
     brief: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Carte du savoir : grand domaine (liste fixe, voir courses/classify.py) et discipline
+    # (texte libre, choisi par l'IA au découpage ; modifiable par l'auteur). None : non classé.
+    domain: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    discipline: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     documents: Mapped[list["Document"]] = relationship(secondary=course_documents)
     papers: Mapped[list["CoursePaper"]] = relationship(
@@ -220,6 +224,8 @@ class Module(Base):
     kind: Mapped[str] = mapped_column(String(10), default="module", server_default="module")
     # L'IA principale a jugé le module assez simple pour l'IA économique (voir ai/roles.py).
     simple: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Branche du chemin : None pour le tronc commun, sinon le nom de la spécialisation.
+    branch: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     course: Mapped[Course] = relationship(back_populates="modules")
     course_level: Mapped[CourseLevel | None] = relationship(back_populates="modules")

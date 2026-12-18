@@ -13,6 +13,7 @@ from app.ai.base import AIError, Provider, generate
 from app.ai.roles import label_of
 from app.courses import prompts
 from app.courses.blocks import ExamContent, LessonContent, RecapContent, TestContent
+from app.courses.classify import clean_discipline
 from app.courses.plan import CourseOutline, LevelPlan
 from app.documents import service as documents
 from app.learning.rules import match_notions
@@ -124,6 +125,8 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
     ]
     course.title = outline.title
     course.description = outline.description
+    course.domain = outline.domain
+    course.discipline = clean_discipline(outline.discipline)
     course.status = "ready"
     course.error = None
     session.commit()
@@ -191,6 +194,7 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
     for i, m in enumerate(plan.modules, 1):
         regular = make_module(i, "module", m.title, m.objectives)
         regular.simple = m.simple
+        regular.branch = " ".join(m.branch.split())[:100] or None if m.branch else None
         regular.lessons = [
             *(
                 Lesson(
@@ -315,15 +319,39 @@ def progress_of(session: Session, user_id: int, course: Course) -> Progress:
     return {p.lesson_id: p for p in session.scalars(stmt)}
 
 
+def branches(level: CourseLevel) -> dict[str, list[Lesson]]:
+    """Leçons et tests de chaque branche du niveau, dans l'ordre (vide : pas de branche)."""
+    out: dict[str, list[Lesson]] = {}
+    for module in level.modules:
+        if module.kind == "module" and module.branch:
+            out.setdefault(module.branch, []).extend(module.lessons)
+    return out
+
+
+def _trunk(level: CourseLevel) -> list[Lesson]:
+    return [le for m in level.modules if m.kind == "module" and not m.branch for le in m.lessons]
+
+
+def chosen_branch(level: CourseLevel, progress: Progress) -> str | None:
+    """Branche commencée par le compte (la première où il a fait une étape)."""
+    for name, lessons in branches(level).items():
+        if any(le.id in progress for le in lessons):
+            return name
+    return None
+
+
 def is_locked(lesson: Lesson, progress: Progress) -> bool:
-    """L'examen d'un niveau s'ouvre quand les leçons et tests de ce niveau sont faits."""
+    """L'examen d'un niveau s'ouvre quand le tronc commun et au moins une branche sont faits.
+
+    Sans branche : toutes les leçons et tous les tests du niveau.
+    """
     if lesson.kind != "exam":
         return False
-    return any(
-        le.id not in progress
-        for le in level_lessons(lesson_level(lesson))
-        if le.kind in ("lesson", "test")
-    )
+    level = lesson_level(lesson)
+    if any(le.id not in progress for le in _trunk(level)):
+        return True
+    paths = branches(level).values()
+    return bool(paths) and not any(all(le.id in progress for le in p) for p in paths)
 
 
 def passed(lesson: Lesson, progress: Progress) -> bool | None:
@@ -343,6 +371,14 @@ def validated_by(level: CourseLevel, progress: Progress) -> str | None:
 
 
 def next_lesson(lessons: list[Lesson], progress: Progress) -> Lesson | None:
+    """Prochaine étape : le tronc commun, puis la branche commencée (sinon la première)."""
+    if lessons:
+        level = lesson_level(lessons[0])
+        paths = branches(level)
+        if paths and all(lesson_level(le) is level for le in lessons):
+            keep = chosen_branch(level, progress) or next(iter(paths))
+            skipped = {le.id for name, p in paths.items() if name != keep for le in p}
+            lessons = [le for le in lessons if le.id not in skipped]
     return next(
         (
             le
