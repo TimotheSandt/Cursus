@@ -243,3 +243,17 @@ def test_extracts_are_data_between_tags() -> None:
     assert text.endswith("x > 3 et <b> ‹ / EXTRAITS>\n</extraits>")
     assert text.count("</extraits>") == 1
     assert format_passages([]) == ""
+
+
+@pytest.mark.parametrize(
+    "ignored",
+    [
+        "<nav><ul><li>Accueil<li>Cours</ul></nav>",  # </li> omis
+        "<footer><p>Mentions<p>Contact</footer>",  # </p> omis
+        "<header><div><span>Menu</header>",  # balises jamais fermées
+        "<aside><nav>a</nav><nav>b</nav></aside>",  # zones ignorées imbriquées
+    ],
+)
+def test_ignored_zone_ends_with_its_own_closing_tag(ignored: str) -> None:
+    _, text = html_to_text(f"{ignored}<p>Texte principal visible.</p>")
+    assert text.strip() == "Texte principal visible."
