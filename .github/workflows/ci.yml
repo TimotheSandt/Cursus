@@ -14,7 +14,45 @@ on:
         required: true
 
 jobs:
+  # Commit à tester et publier. Sur workflow_dispatch : celui demandé, résolu une fois pour
+  # toutes (une branche qui avance pendant la CI ne change pas ce qui est testé puis publié) et
+  # refusé s'il n'est sur aucune branche du dépôt (fork, PR externe). Sinon vide : le commit de
+  # l'événement.
+  commit:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          fetch-depth: 0
+      - name: Commit demandé, sur une branche du dépôt
+        id: sha
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          if [[ ! "$COMMIT" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
+            echo "::error::Commit ou branche invalide : $COMMIT"; exit 1
+          fi
+          SHA="$(git rev-parse --verify --quiet "origin/$COMMIT^{commit}" ||
+            git rev-parse --verify --quiet "$COMMIT^{commit}")" ||
+            { echo "::error::Commit ou branche introuvable : $COMMIT"; exit 1; }
+          # Sur une branche de ce dépôt (dev, main, milestone/…, fix/…), jamais un commit venu
+          # d'un fork ou d'une PR externe.
+          BRANCH="$(git for-each-ref --contains "$SHA" --format='%(refname)' refs/remotes/origin |
+            { grep -v '^refs/remotes/origin/HEAD$' || true; } | head -n 1)"
+          BRANCH="${BRANCH#refs/remotes/origin/}"
+          if [ -z "$BRANCH" ]; then
+            echo "::error::$COMMIT ($SHA) n'est sur aucune branche du dépôt : images non publiées."
+            exit 1
+          fi
+          echo "Commit $SHA, présent sur $BRANCH."
+          echo "sha=$SHA" >>"$GITHUB_OUTPUT"
+
   backend:
+    needs: commit
     runs-on: ubuntu-latest
     services:
       db:
@@ -35,7 +73,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.commit }}
+          ref: ${{ needs.commit.outputs.sha }}
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen
       - run: uv run ruff check .
@@ -47,6 +85,7 @@ jobs:
       - run: uv run pytest
 
   frontend:
+    needs: commit
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -54,7 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.commit }}
+          ref: ${{ needs.commit.outputs.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -68,6 +107,7 @@ jobs:
       - run: npm run build
 
   docker:
+    needs: commit
     runs-on: ubuntu-latest
     env:
       # nginx en conteneur pour les premières étapes (le nginx de l'hôte est testé ensuite).
@@ -75,7 +115,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.commit }}
+          ref: ${{ needs.commit.outputs.sha }}
       - name: Compose de développement valide
         run: docker compose config -q
       - name: Script d'installation (shellcheck)
@@ -366,6 +406,10 @@ jobs:
           ./deploy/copie-prod.sh /tmp/sans-depot -y --sans-cles
           D=(docker compose --env-file deploy/.env -f compose.prod.yaml)
           test -z "$("${D[@]}" exec -T db psql -U cursus -tAc 'select secret from ai_connections where secret is not null')"
+          # Bascule : ancienne base gardée en filet, aucune base temporaire restante.
+          test "$("${D[@]}" exec -T db psql -U cursus -d postgres -tAc \
+            "select string_agg(datname, ',' order by datname) from pg_database where datname like 'cursus%'")" = \
+            "cursus,cursus_avant_copie"
 
   # Images publiées sur le registre de Timothe, seulement quand tout est vert, sur un push (pas
   # sur une PR). Réglages du dépôt : variable REGISTRY_IMAGES (un dépôt d'images, ex. docker.io/moi/cursus),
@@ -376,7 +420,7 @@ jobs:
   # (ni latest, ni nom de branche) : le commit (7 premiers caractères, ex. backend-1a2b3c4) et,
   # pour un tag poussé sur main, la version (backend-v0.2.0).
   images:
-    needs: [backend, frontend, docker]
+    needs: [commit, backend, frontend, docker]
     # Seulement le dernier commit d'un push sur dev, main ou milestone/…, un tag de version, ou
     # un commit demandé à la main (workflow_dispatch) : pas d'images pour fix/… ni les PR.
     if: >-
@@ -402,7 +446,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.commit }}
+          ref: ${{ needs.commit.outputs.sha }}
           fetch-depth: 0
       - name: Un tag de version doit être sur main
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
