@@ -51,6 +51,7 @@
 | DOC-04 | Chatbot contextuel avec sources citées | 3 | ✅ |
 | DOC-05 | Recherche par le sens (embeddings / pgvector) | plus tard | ⬜ |
 | DOC-06 | PDF scannés (reconnaissance de texte) | plus tard | ⬜ |
+| DOC-07 | Document depuis l'adresse d'une page web (ou d'un PDF en ligne), utilisable pour un cours et le tuteur | 3 | ✅ |
 
 ## DEP : déploiement
 | ID | Fonctionnalité | Jalon | État |
