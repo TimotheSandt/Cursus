@@ -1,0 +1,221 @@
+"""Lecture d'une page web (adresse donnée par l'élève) pour en faire un document.
+
+L'adresse est saisie par un utilisateur : elle pourrait viser le réseau interne du serveur.
+Comme pour les fournisseurs d'IA (`app.ai.http`), on n'accepte que https, chaque nom doit
+résoudre vers des IP publiques et la connexion se fait à l'IP vérifiée. Les redirections sont
+suivies à la main (5 au plus), chacune revérifiée, et la taille lue est plafonnée.
+"""
+
+import re
+from dataclasses import dataclass
+from html.parser import HTMLParser
+from typing import Any
+from urllib.parse import urljoin, urlsplit, urlunsplit
+
+import httpx2
+
+from app.ai.base import AIError
+from app.ai.http import resolve_public as resolve_public  # remplaçable (tests, e2e)
+from app.documents.extract import ExtractionError, Page, extract_pages
+
+MAX_BYTES = 5 * 1024 * 1024
+MAX_REDIRECTS = 5
+_TIMEOUT = httpx2.Timeout(20.0, connect=10.0)
+_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (compatible; Cursus/0.1; lecture de page pour un cours)",
+    "Accept": "text/html,application/xhtml+xml,text/plain,text/markdown,application/pdf;q=0.9",
+    "Accept-Language": "fr,en;q=0.8",
+}
+
+
+class WebError(ExtractionError):
+    """Page inaccessible, refusée ou sans texte exploitable."""
+
+
+@dataclass(frozen=True)
+class WebPage:
+    url: str  # adresse finale, après les redirections
+    title: str
+    kind: str  # « web » (HTML ou texte) ou « pdf »
+    size: int
+    pages: list[Page]
+
+
+def check_page_url(url: str) -> str:
+    """Adresse nettoyée (sans ancre) ; WebError si elle est inutilisable."""
+    url = url.strip()
+    if "://" not in url:
+        url = "https://" + url
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname:
+        raise WebError("Adresse invalide : elle doit commencer par https://")
+    if parts.username or parts.password:
+        raise WebError("L'adresse ne doit pas contenir d'identifiants")
+    return urlunsplit((parts.scheme, parts.netloc, parts.path or "/", parts.query, ""))
+
+
+class Fetcher:
+    # Remplaçable dans les tests (httpx2.MockTransport).
+    transport: httpx2.AsyncBaseTransport | None = None
+
+    @classmethod
+    async def get(cls, url: str) -> tuple[str, httpx2.Response, bytes]:
+        """Adresse finale, réponse et corps (MAX_BYTES au plus)."""
+        for _ in range(MAX_REDIRECTS + 1):
+            url = check_page_url(url)
+            try:
+                ip = await resolve_public(url)
+            except AIError as exc:
+                raise WebError(str(exc)) from exc
+            target = httpx2.URL(url)
+            # Connexion à l'IP vérifiée ; Host et SNI (certificat) gardent le nom d'origine.
+            headers = {**_HEADERS, "Host": target.netloc.decode("ascii")}
+            extensions: dict[str, Any] = {"sni_hostname": target.host}
+            try:
+                async with httpx2.AsyncClient(
+                    timeout=_TIMEOUT, follow_redirects=False, transport=cls.transport
+                ) as client:
+                    request = client.build_request(
+                        "GET", target.copy_with(host=ip), headers=headers, extensions=extensions
+                    )
+                    response = await client.send(request, stream=True)
+                    try:
+                        if response.is_redirect:
+                            location = response.headers.get("location", "")
+                            if not location:
+                                raise WebError("La page redirige sans indiquer où")
+                            url = urljoin(url, location)
+                            continue
+                        if response.status_code != 200:
+                            raise WebError(f"La page répond par une erreur {response.status_code}")
+                        body = bytearray()
+                        async for piece in response.aiter_bytes():
+                            body += piece
+                            if len(body) > MAX_BYTES:
+                                raise WebError("Page trop volumineuse (5 Mo au plus)")
+                        return url, response, bytes(body)
+                    finally:
+                        await response.aclose()
+            except httpx2.HTTPError as exc:
+                raise WebError(f"Page inaccessible ({type(exc).__name__})") from exc
+        raise WebError("Trop de redirections")
+
+
+async def fetch_page(url: str) -> WebPage:
+    final_url, response, body = await Fetcher.get(url)
+    content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
+    host = urlsplit(final_url).hostname or final_url
+    if content_type == "application/pdf" or (
+        not content_type and urlsplit(final_url).path.lower().endswith(".pdf")
+    ):
+        name = urlsplit(final_url).path.rsplit("/", 1)[-1] or host
+        return WebPage(final_url, name, "pdf", len(body), extract_pages("page.pdf", body))
+    text = body.decode(response.charset_encoding or _meta_charset(body) or "utf-8", "replace")
+    if content_type in ("text/html", "application/xhtml+xml", ""):
+        title, content = html_to_text(text)
+    elif content_type in ("text/plain", "text/markdown", "text/x-markdown"):
+        title, content = "", text
+    else:
+        raise WebError(f"Type de contenu non pris en charge : {content_type}")
+    if len(content.strip()) < 200:
+        raise WebError(
+            "Presque aucun texte sur cette page (contenu affiché en JavaScript, ou accès "
+            "réservé ?). Essaie une autre adresse ou importe le contenu en fichier."
+        )
+    pages = extract_pages("page.txt", content.encode())  # nettoyage commun aux documents
+    return WebPage(final_url, (title or host)[:300], "web", len(body), pages)
+
+
+def _meta_charset(body: bytes) -> str | None:
+    match = re.search(rb"<meta[^>]+charset=[\"']?([\w-]+)", body[:4096], re.IGNORECASE)
+    return match.group(1).decode("ascii") if match else None
+
+
+# Balises dont le contenu n'est pas du texte à lire (menus, scripts, formulaires…).
+_SKIP = {
+    "script", "style", "noscript", "svg", "template", "iframe", "nav", "header", "footer",
+    "aside", "form", "button", "select", "textarea", "head",
+}  # fmt: skip
+_VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source",
+         "track", "wbr"}  # fmt: skip
+_BLOCKS = {
+    "p", "div", "section", "article", "main", "ul", "ol", "table", "tr", "pre", "blockquote",
+    "dl", "dt", "dd", "figure", "figcaption", "details", "summary", "hr",
+}  # fmt: skip
+_HEADINGS = {"h1": "# ", "h2": "## ", "h3": "### ", "h4": "#### ", "h5": "##### ", "h6": "###### "}
+
+
+class _TextParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []  # toute la page
+        self.main: list[str] = []  # contenu de <main> / <article>
+        self.title = ""
+        self._skip = 0
+        self._main = 0
+        self._in_title = False
+        self._pre = 0
+
+    def _emit(self, text: str) -> None:
+        self.parts.append(text)
+        if self._main:
+            self.main.append(text)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "title":
+            self._in_title = True
+        if tag in _VOID:
+            if tag == "br" and not self._skip:
+                self._emit("\n")
+            return
+        if self._skip or tag in _SKIP or ("hidden", None) in attrs:
+            self._skip += 1
+            return
+        if tag in ("main", "article"):
+            self._main += 1
+        if tag == "pre":
+            self._pre += 1
+        if tag in _HEADINGS:
+            self._emit("\n\n" + _HEADINGS[tag])
+        elif tag == "li":
+            self._emit("\n- ")
+        elif tag in ("td", "th"):
+            self._emit(" | ")
+        elif tag in _BLOCKS:
+            self._emit("\n\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "title":
+            self._in_title = False
+        if tag in _VOID:
+            return
+        if self._skip:
+            self._skip -= 1
+            return
+        if tag in _HEADINGS or tag in _BLOCKS:
+            self._emit("\n\n")
+        if tag in ("main", "article") and self._main:
+            self._main -= 1
+        if tag == "pre" and self._pre:
+            self._pre -= 1
+
+    def handle_data(self, data: str) -> None:
+        if self._in_title:
+            self.title += data
+            return
+        if self._skip:
+            return
+        self._emit(data if self._pre else re.sub(r"\s+", " ", data))
+
+
+def html_to_text(html: str) -> tuple[str, str]:
+    """Titre et texte lisible d'une page HTML ; le contenu principal (<main>, <article>) est
+    préféré au reste quand il est assez long."""
+    parser = _TextParser()
+    parser.feed(html)
+    parser.close()
+    main = "".join(parser.main)
+    text = main if len(main.strip()) >= 500 else "".join(parser.parts)
+    lines = [line.strip() for line in text.split("\n")]
+    text = "\n".join(line for line in lines if line not in ("-", "|"))
+    return re.sub(r"\s+", " ", parser.title).strip(), text

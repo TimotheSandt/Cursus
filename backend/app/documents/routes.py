@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.auth.routes import UserDep
@@ -25,6 +25,7 @@ class DocumentOut(BaseModel):
     kind: str
     size: int
     page_count: int | None
+    source_url: str | None
     chunk_count: int
     characters: int
     created_at: datetime
@@ -37,6 +38,7 @@ def _out(doc: Document) -> DocumentOut:
         kind=doc.kind,
         size=doc.size,
         page_count=doc.page_count,
+        source_url=doc.source_url,
         chunk_count=len(doc.chunks),
         characters=sum(len(c.text) for c in doc.chunks),
         created_at=doc.created_at,
@@ -55,6 +57,20 @@ async def upload_document(file: UploadFile, user: UserDep, session: SessionDep) 
         raise HTTPException(status_code=413, detail="Fichier trop volumineux (20 Mo au plus)")
     try:
         document = service.import_document(session, user.id, file.filename or "document", data)
+    except ExtractionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _out(document)
+
+
+class UrlIn(BaseModel):
+    url: str = Field(min_length=4, max_length=2000)
+
+
+@router.post("/url", response_model=DocumentOut, status_code=201)
+async def import_url(body: UrlIn, user: UserDep, session: SessionDep) -> DocumentOut:
+    """Importe le texte d'une page web (https publique) comme document."""
+    try:
+        document = await service.import_url(session, user.id, body.url)
     except ExtractionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _out(document)

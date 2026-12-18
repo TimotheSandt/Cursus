@@ -21,6 +21,7 @@ from app.ai.routes import get_ai, get_provider
 from app.auth.routes import UserDep
 from app.courses.schemas import LEVEL_ORDER
 from app.db import get_session_factory
+from app.documents import web
 from app.main import app
 from app.papers import client as papers_client
 from app.usage import meter
@@ -175,6 +176,28 @@ def _papers(request: httpx2.Request) -> httpx2.Response:
 
 
 papers_client.client_factory = lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(_papers))
+
+
+# Pages web : toute adresse https publique renvoie la même page d'exemple (DOC-07).
+_WEB_PAGE = (
+    "<html><head><title>La loi d'Ohm — exemple</title></head><body><nav>Menu</nav><article>"
+    "<h1>La loi d'Ohm</h1>"
+    + "<p>La tension U aux bornes d'une résistance R parcourue par un courant I vaut U = RI.</p>"
+    * 6
+    + "</article></body></html>"
+)
+
+
+async def _resolve(url: str) -> str:
+    return "93.184.216.34"
+
+
+web.resolve_public = _resolve
+web.Fetcher.transport = httpx2.MockTransport(
+    lambda _: httpx2.Response(
+        200, content=_WEB_PAGE.encode(), headers={"content-type": "text/html; charset=utf-8"}
+    )
+)
 
 
 FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]
