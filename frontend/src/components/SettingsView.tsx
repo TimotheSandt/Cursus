@@ -5,6 +5,7 @@ import { useCallback, useState, type FormEvent } from "react";
 import {
   api,
   LEVEL_LABELS,
+  MAX_REVIEW_ITERATIONS,
   type AIConnection,
   type AIRoleName,
   type AppSettings,
@@ -17,6 +18,8 @@ import {
 import {
   connectionName,
   draftFrom,
+  LEVEL_ORDER,
+  orderedRange,
   ROLE_NAMES,
   rolesInput,
   type RoleDraft,
@@ -82,7 +85,7 @@ export function SettingsView() {
             </p>
           ) : (
             <RolesForm
-              key={JSON.stringify([settings.roles, settings.light_max_level, settings.review_auto])}
+              key={JSON.stringify(draftFrom(settings))}
               settings={settings}
               onSave={(roles) => run(() => api.updateRoles(roles))}
             />
@@ -272,33 +275,92 @@ function RolesForm({
               )}
             </div>
             {name === "light" && conn && (
-              <label className="flex flex-wrap items-center gap-2 text-sm" htmlFor="role-light-level">
-                Pour les modules jusqu&apos;au niveau
-                <select
-                  id="role-light-level"
-                  value={draft.lightMaxLevel}
-                  onChange={(e) => setDraft((d) => ({ ...d, lightMaxLevel: e.target.value as Level }))}
-                  className={input}
-                >
-                  {levels.map((level) => (
-                    <option key={level} value={level}>
-                      {LEVEL_LABELS[level]}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <>
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <label htmlFor="role-light-min">Leçons et tests des niveaux de</label>
+                  <select
+                    id="role-light-min"
+                    value={draft.lightMinLevel}
+                    onChange={(e) => {
+                      const [min, max] = orderedRange(e.target.value as Level, draft.lightMaxLevel);
+                      setDraft((d) => ({ ...d, lightMinLevel: min, lightMaxLevel: max }));
+                    }}
+                    className={input}
+                  >
+                    {levels.map((level) => (
+                      <option key={level} value={level}>
+                        {LEVEL_LABELS[level]}
+                      </option>
+                    ))}
+                  </select>
+                  <label htmlFor="role-light-max">à</label>
+                  <select
+                    id="role-light-max"
+                    value={draft.lightMaxLevel}
+                    onChange={(e) => setDraft((d) => ({ ...d, lightMaxLevel: e.target.value as Level }))}
+                    className={input}
+                  >
+                    {levels
+                      .filter(
+                        (level) => LEVEL_ORDER.indexOf(level) >= LEVEL_ORDER.indexOf(draft.lightMinLevel),
+                      )
+                      .map((level) => (
+                        <option key={level} value={level}>
+                          {LEVEL_LABELS[level]}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={draft.lightAuto}
+                    onChange={(e) => setDraft((d) => ({ ...d, lightAuto: e.target.checked }))}
+                    className="accent-indigo-600"
+                  />
+                  L&apos;IA principale peut aussi lui confier des modules plus avancés qu&apos;elle juge
+                  simples (jamais le niveau expert)
+                </label>
+              </>
             )}
             {name === "review" && conn && (
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={draft.reviewAuto}
-                  onChange={(e) => setDraft((d) => ({ ...d, reviewAuto: e.target.checked }))}
-                  className="accent-indigo-600"
-                />
-                Relire chaque leçon dès qu&apos;elle est écrite (sinon : bouton « Faire relire » dans la
-                leçon)
-              </label>
+              <>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={draft.reviewAuto}
+                    onChange={(e) => setDraft((d) => ({ ...d, reviewAuto: e.target.checked }))}
+                    className="accent-indigo-600"
+                  />
+                  Relire chaque leçon dès qu&apos;elle est écrite (sinon : bouton « Faire relire » dans la
+                  leçon)
+                </label>
+                <label className="flex flex-wrap items-center gap-2 text-sm" htmlFor="role-review-iterations">
+                  Allers-retours avec l&apos;IA qui a écrit la leçon
+                  <input
+                    id="role-review-iterations"
+                    type="number"
+                    min={0}
+                    max={MAX_REVIEW_ITERATIONS}
+                    value={draft.reviewIterations}
+                    onChange={(e) =>
+                      setDraft((d) => ({
+                        ...d,
+                        reviewIterations: Math.min(
+                          MAX_REVIEW_ITERATIONS,
+                          Math.max(0, Math.trunc(Number(e.target.value) || 0)),
+                        ),
+                      }))
+                    }
+                    className={`${input} w-20`}
+                  />
+                </label>
+                <p className="text-xs text-zinc-500">
+                  Le rapport de relecture va à l&apos;IA qui a écrit la leçon : elle applique les remarques
+                  qu&apos;elle juge justes, puis la leçon est relue à nouveau, jusqu&apos;à ce nombre de fois.
+                  0 : relecture seule.
+                </p>
+              </>
             )}
             {result && (
               <p role="status" className={`text-sm ${result.ok ? "text-emerald-600" : "text-red-600"}`}>

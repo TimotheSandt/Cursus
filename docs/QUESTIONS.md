@@ -2,12 +2,12 @@
 
 - **Q3. Cours public déjà existant** : l'app le propose avant de générer, mais on peut quand même créer le sien. Choix appliqué en attendant confirmation.
 - **Q5. Lien de partage** : compris comme « toute personne qui a le lien **et un compte** » (sa progression est enregistrée). Une lecture sans compte est possible plus tard si besoin.
-- **Q7. IA par rôle** (2026-12-17) : « cours les moins compliqués » compris comme les modules dont le niveau est au plus le seuil choisi (débutant par défaut) ; l'IA économique écrit leurs leçons et tests, jamais le plan ni l'examen final. La revue donne un avis (problèmes, suggestions, idées d'exercices) que l'auteur peut appliquer par une réécriture ; elle ne modifie pas la leçon seule. Relecture automatique activée par défaut quand une IA de revue est choisie. Choix appliqués en attendant confirmation.
 - **Q4. Révision et planning** : rangés après le jalon 8 (REV-*), à préciser plus tard.
 - **Q6. Papiers scientifiques** (2026-12-17) : seuls les résumés (abstracts) servent à écrire les cours, pas le texte complet des PDF (lecture de PDF possible plus tard). Les papiers sont en général en anglais ; l'IA les présente en français. Choix appliqué en attendant confirmation.
 
 ## Réglées
 
+- **Q7. IA par rôle** (réglée le 2026-12-18 par Timothe) : l'IA économique a une plage « de tel niveau à tel niveau » ; en plus, l'IA principale peut lui confier des modules plus avancés qu'elle juge simples, jamais au niveau expert (sauf si l'expert est dans la plage), et ce choix se désactive. La revue envoie son rapport à l'IA qui a écrit la leçon, qui applique les remarques qu'elle juge justes ; nombre d'allers-retours réglable (0 à 5) et relecture désactivable. Paramètres avancés à la création d'un cours (IA et modèles par rôle, plage, délégation, relecture) qui remplacent les réglages du compte pour ce cours.
 - **Q2. Niveaux** (2026-12-17) : chaque cours va de débutant à expert par défaut (plage réductible), en niveaux séparés, chacun complet avec son examen ; résumé express pour valider vite un niveau ; « Générer tout ce niveau » sur un niveau et « Générer le cours entier » sur le cours (Timothe).
 
 - **Q1. Revuo** : configuré sur le dépôt par Timothe ; il relit chaque PR, on lit sa revue avec `gh api`.
