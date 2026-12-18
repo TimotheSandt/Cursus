@@ -5,6 +5,13 @@ on:
   push:
     branches: [main, dev, "milestone/**", "fix/**"]
     tags: ["v*"]
+  # Images d'un commit précis, à la demande (Actions > CI > Run workflow, ou
+  # gh workflow run CI --ref dev -f commit=1a2b3c4) : tests sur ce commit, puis publication.
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit (ou branche) dont publier les images"
+        required: true
 
 jobs:
   backend:
@@ -27,6 +34,8 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen
       - run: uv run ruff check .
@@ -44,6 +53,8 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -63,10 +74,44 @@ jobs:
       NGINX_MODE: conteneur
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
       - name: Compose de développement valide
         run: docker compose config -q
       - name: Script d'installation (shellcheck)
         run: shellcheck deploy/install.sh deploy/update.sh
+      - name: Choix du registre et option --keep (sans démarrage)
+        env:
+          CURSUS_DOMAIN: cursus.test
+          SSL_CERT_PATH: /tmp/choix/cert.pem
+          SSL_KEY_PATH: /tmp/choix/key.pem
+          CLOUDFLARE_ONLY: non
+          ADMIN_EMAIL: admin@cursus.test
+          ALLOW_REGISTRATION: oui
+          SITE_PASSWORD: non
+          # Réponses proposées par défaut ; Entrée les valide.
+          REGISTRY_KIND: github
+          REGISTRY_OWNER: Moi
+        run: |
+          G=/tmp/choix
+          mkdir -p "$G"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$G/key.pem" -out "$G/cert.pem" \
+            -days 2 -subj /CN=cursus.test 2>/dev/null
+          cp -r deploy compose.prod.yaml compose.host-nginx.yaml compose.build.yaml "$G/"
+          cd "$G"
+          # Registre connu : seulement identifiant et dépôt, l'adresse est recréée.
+          printf '\n%.0s' $(seq 30) | ./deploy/install.sh --no-start >/dev/null
+          grep -q '^REGISTRY_IMAGES=ghcr.io/moi/cursus$' deploy/.env
+          # --keep : aucune question lue (pas d'entrée), réponses reprises telles quelles.
+          cp deploy/.env /tmp/choix.env
+          env -u REGISTRY_KIND -u REGISTRY_OWNER ./deploy/install.sh --keep --no-start </dev/null |
+            tee /tmp/keep.log
+          grep -q 'Dépôt des images (ex. docker.io/moi/cursus) : ghcr.io/moi/cursus' /tmp/keep.log
+          cmp deploy/.env /tmp/choix.env
+          # « autre » sans adresse : refus, pas de repli silencieux sur « aucun ».
+          if printf '\n%.0s' $(seq 30) | REGISTRY_KIND=autre ./deploy/install.sh --no-start; then
+            exit 1
+          fi
       - name: Certificat de test (auto-signé, comme un certificat d'origine)
         run: |
           mkdir -p /tmp/certs
@@ -244,20 +289,101 @@ jobs:
           (cd "$S" && ./deploy/update.sh ci | tee /tmp/sans-depot.log)
           grep -q 'Fichiers de déploiement : localhost:5000/cursus:deploy-ci' /tmp/sans-depot.log
           grep -q '^CURSUS_VERSION=ci$' "$S/deploy/.env"
+          # Une branche désigne son dernier commit (dépôt du code local ici, au lieu de GitHub).
+          # (dépôt de test à un commit : la copie de la CI est partielle et ne se pousse pas.)
+          git init -q -b essai /tmp/source
+          git -C /tmp/source -c user.name=ci -c user.email=ci@cursus.test commit -q --allow-empty -m essai
+          SHA="$(git -C /tmp/source rev-parse HEAD | cut -c1-7)"
+          docker tag localhost:5000/cursus:deploy-ci "localhost:5000/cursus:deploy-$SHA"
+          docker push -q "localhost:5000/cursus:deploy-$SHA"
+          echo /tmp/source >"$S/deploy/SOURCE"
+          (cd "$S" && ./deploy/update.sh essai | tee /tmp/branche.log)
+          grep -q "Branche essai : dernier commit $SHA" /tmp/branche.log
+          grep -q "Fichiers de déploiement : localhost:5000/cursus:deploy-$SHA" /tmp/branche.log
           curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
           # Sans registre ni code source : refus clair.
           if (cd "$S" && REGISTRY_IMAGES=aucun ./deploy/install.sh --non-interactive); then exit 1; fi
+      - name: Instance de staging à côté (même serveur, même certificat, base séparée)
+        env:
+          SITE_PASSWORD: non
+          CLOUDFLARE_ONLY: non
+          NGINX_MODE: hote
+          CURSUS_DOMAIN: staging.cursus.test
+          SSL_CERT_PATH: /tmp/certs/cert.pem
+          SSL_KEY_PATH: /tmp/certs/key.pem
+          ADMIN_EMAIL: admin@cursus.test
+          ALLOW_REGISTRATION: oui
+          REGISTRY_IMAGES: localhost:5000/cursus
+          CURSUS_VERSION: ci
+          HTTP_PORT: "8080"
+          HTTPS_PORT: "8443"
+        run: |
+          P=/tmp/staging
+          mkdir -p "$P"
+          docker run --rm localhost:5000/cursus:deploy-ci tar -C /bundle -c . | tar -x -C "$P"
+          cd "$P"
+          # Même nom que l'instance principale (lancée depuis un autre dossier) : refus.
+          if CURSUS_INSTANCE=cursus ./deploy/install.sh --non-interactive; then exit 1; fi
+          CURSUS_INSTANCE=cursus-staging ./deploy/install.sh --non-interactive
+          grep -q '^CURSUS_INSTANCE=cursus-staging$' deploy/.env
+          grep -q '^BACKEND_PORT=8001$' deploy/.env
+          test -f /etc/nginx/sites-available/cursus-staging.conf
+          docker volume inspect cursus-staging_db-data >/dev/null
+          R=(--resolve cursus.test:8443:127.0.0.1 --resolve staging.cursus.test:8443:127.0.0.1)
+          curl -skf "${R[@]}" https://staging.cursus.test:8443/api/health | grep -q '"database":true'
+          # L'instance principale tourne toujours, inchangée.
+          curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
+          docker ps --format '{{.Names}}' | grep -q '^cursus-backend-1$'
+          docker ps --format '{{.Names}}' | grep -q '^cursus-staging-backend-1$'
+      - name: Données de la prod copiées dans la staging (prod seulement lue)
+        env:
+          SITE_PASSWORD: non
+          CLOUDFLARE_ONLY: non
+          NGINX_MODE: hote
+          REGISTRY_IMAGES: localhost:5000/cursus
+          CURSUS_VERSION: ci
+          HTTP_PORT: "8080"
+          HTTPS_PORT: "8443"
+        run: |
+          cd /tmp/staging
+          # Même instance des deux côtés : refus.
+          if ./deploy/copie-prod.sh /tmp/staging -y; then exit 1; fi
+          ./deploy/copie-prod.sh /tmp/sans-depot -y
+          R=(--resolve staging.cursus.test:8443:127.0.0.1 -H "Origin: https://staging.cursus.test")
+          J=(-H "Content-Type: application/json")
+          # Le compte créé sur la prod existe sur la staging, et sa clé d'IA reste lisible.
+          curl -skf "${R[@]}" "${J[@]}" -c /tmp/jar-staging \
+            -d '{"email":"admin@cursus.test","password":"mot-de-passe-ci"}' \
+            https://staging.cursus.test:8443/api/auth/login >/dev/null
+          curl -skf "${R[@]}" -b /tmp/jar-staging https://staging.cursus.test:8443/api/settings |
+            grep -q '"secret_hint":"rete"'
+          # Sessions non copiées ; la prod garde les siennes.
+          C=(docker compose --env-file /tmp/sans-depot/deploy/.env -f /tmp/sans-depot/compose.prod.yaml)
+          test "$("${C[@]}" exec -T db psql -U cursus -tAc 'select count(*) from auth_sessions')" -gt 0
+          curl -skf --resolve cursus.test:8443:127.0.0.1 https://cursus.test:8443/api/health |
+            grep -q '"database":true'
+          # --sans-cles : clés effacées de la copie.
+          ./deploy/copie-prod.sh /tmp/sans-depot -y --sans-cles
+          D=(docker compose --env-file deploy/.env -f compose.prod.yaml)
+          test -z "$("${D[@]}" exec -T db psql -U cursus -tAc 'select secret from ai_connections where secret is not null')"
 
   # Images publiées sur le registre de Timothe, seulement quand tout est vert, sur un push (pas
   # sur une PR). Réglages du dépôt : variable REGISTRY_IMAGES (un dépôt d'images, ex. docker.io/moi/cursus),
   # secrets REGISTRY_USERNAME et REGISTRY_TOKEN. Sans la variable, l'étape est sautée.
   # Un seul dépôt d'images (Docker Hub gratuit : un seul dépôt privé) ; chaque partie y est une
   # étiquette préfixée : backend-…, frontend-… et deploy-… (fichiers de déploiement seuls).
-  # Suffixes : la branche (« / » → « - »), le tag de version (v0.2.0, seulement s'il est sur
-  # main), le commit (7 premiers caractères, ex. 1a2b3c4), et latest pour main.
+  # Suffixes : seulement ce qui identifie une version précise, jamais d'étiquette qui bouge
+  # (ni latest, ni nom de branche) : le commit (7 premiers caractères, ex. backend-1a2b3c4) et,
+  # pour un tag poussé sur main, la version (backend-v0.2.0).
   images:
     needs: [backend, frontend, docker]
-    if: github.event_name == 'push' && vars.REGISTRY_IMAGES != ''
+    # Seulement le dernier commit d'un push sur dev, main ou milestone/…, un tag de version, ou
+    # un commit demandé à la main (workflow_dispatch) : pas d'images pour fix/… ni les PR.
+    if: >-
+      vars.REGISTRY_IMAGES != '' && (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/dev' ||
+      github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/milestone/') ||
+      startsWith(github.ref, 'refs/tags/v'))))
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -276,9 +402,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.commit }}
           fetch-depth: 0
       - name: Un tag de version doit être sur main
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         run: |
           git fetch -q origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
@@ -287,6 +414,7 @@ jobs:
         id: registry
         env:
           IMAGES: ${{ vars.REGISTRY_IMAGES }}
+          IMAGE: ${{ matrix.image }}
         run: |
           IMAGES="${IMAGES#https://}"
           IMAGES="${IMAGES%/}"
@@ -295,35 +423,34 @@ jobs:
           # moi/cursus (sans nom de serveur) : Docker Hub.
           if [[ "$HOST" != *.* && "$HOST" != *:* && "$HOST" != localhost ]]; then HOST=docker.io; fi
           echo "host=$HOST" >>"$GITHUB_OUTPUT"
-          # Version notée dans l'image « deploy » : le tag, sinon le commit (comme les images).
-          if [ "$GITHUB_REF_TYPE" = tag ]; then V="$GITHUB_REF_NAME"; else V="${GITHUB_SHA::7}"; fi
+          # Étiquettes : le commit réellement construit (7 caractères) et, pour un tag, la
+          # version. Version notée dans l'image « deploy » : le tag, sinon le commit.
+          SHA="$(git rev-parse HEAD | cut -c1-7)"
+          TAGS="$IMAGES:$IMAGE-$SHA"
+          V="$SHA"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            V="$GITHUB_REF_NAME"
+            TAGS="$TAGS,$IMAGES:$IMAGE-$V"
+          fi
           echo "version=$V" >>"$GITHUB_OUTPUT"
+          echo "tags=$TAGS" >>"$GITHUB_OUTPUT"
+          echo "Étiquettes : $TAGS"
       - uses: docker/login-action@v3
         with:
           registry: ${{ steps.registry.outputs.host }}
           username: ${{ secrets.REGISTRY_USERNAME }}
           password: ${{ secrets.REGISTRY_TOKEN }}
       - uses: docker/setup-buildx-action@v3
-      - id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ steps.registry.outputs.images }}
-          tags: |
-            type=ref,event=branch,prefix=${{ matrix.image }}-
-            type=ref,event=tag,prefix=${{ matrix.image }}-
-            type=sha,prefix=${{ matrix.image }}-,format=short
-            type=raw,value=${{ matrix.image }}-latest,enable=${{ github.ref == 'refs/heads/main' }}
-          flavor: latest=false
       - uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.registry.outputs.tags }}
           # Frontend : API sur la même origine que la page (nginx), image valable partout.
           build-args: |
             NEXT_PUBLIC_API_URL=
             VERSION=${{ steps.registry.outputs.version }}
+            SOURCE=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
