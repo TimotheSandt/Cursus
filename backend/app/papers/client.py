@@ -16,7 +16,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+import defusedxml.ElementTree as SafeET
 import httpx2
+from defusedxml import DefusedXmlException
 
 logger = logging.getLogger(__name__)
 
@@ -117,11 +119,9 @@ async def _arxiv(http: httpx2.AsyncClient, query: str, limit: int) -> list[Found
     }
     response = await http.get(ARXIV_URL, params=params)
     response.raise_for_status()
-    # Flux Atom simple : aucune déclaration DOCTYPE ni entité attendue. Refusées avant l'analyse
-    # (entités externes, expansion d'entités en chaîne).
-    if re.search(r"<!(DOCTYPE|ENTITY)", response.text, re.IGNORECASE):
-        raise ET.ParseError("DOCTYPE ou entité refusé dans la réponse d'arXiv")
-    root = ET.fromstring(response.text)
+    # Flux Atom simple : aucune déclaration DOCTYPE ni entité attendue. defusedxml les refuse
+    # pendant l'analyse (entités externes, expansion d'entités en chaîne).
+    root = SafeET.fromstring(response.text, forbid_dtd=True)
     found = []
     for entry in root.findall("a:entry", _ATOM):
         raw_id = _clean(entry.findtext("a:id", "", _ATOM))
@@ -185,7 +185,7 @@ async def search(
             return _unique(papers)[:limit]
         try:
             return _unique(await _arxiv(http, query, limit))[:limit]
-        except (httpx2.HTTPError, ET.ParseError) as exc:
+        except (httpx2.HTTPError, ET.ParseError, DefusedXmlException) as exc:
             logger.warning("arXiv indisponible : %s", exc)
             raise PaperSearchError(
                 "Les bases de papiers scientifiques ne répondent pas pour le moment : réessaie "
