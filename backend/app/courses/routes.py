@@ -280,6 +280,11 @@ async def frame_course(
     body: framing.FramingIn, user: UserDep, provider: ProviderDep
 ) -> framing.FramingTurn:
     """Un tour de la discussion de cadrage, avant la création (sans rien enregistrer)."""
+    if body.finish and not any(m.role == "user" for m in body.messages):
+        # Sans aucune réponse de l'élève, le résumé ne reposerait que sur le sujet.
+        raise HTTPException(
+            status_code=422, detail="Réponds à au moins une question avant de terminer"
+        )
     if body.messages and body.messages[-1].role != "user" and not body.finish:
         raise HTTPException(status_code=422, detail="Le dernier message doit venir de l'élève")
     try:
