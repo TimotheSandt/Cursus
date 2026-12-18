@@ -300,7 +300,10 @@ def create_course(
     options = (
         check_course_options(body.ai_options, session, settings, user) if body.ai_options else {}
     )
-    ai = course_ai(ai, options, session, settings, user)
+    try:
+        ai = course_ai(ai, options, session, settings, user)
+    except AIError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     try:
         course = service.new_course(
             session,

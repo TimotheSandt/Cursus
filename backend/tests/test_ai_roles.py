@@ -725,3 +725,53 @@ def test_course_options_apply_levels_and_flags() -> None:
     assert ai.light_levels == level_range("debutant", "avance")
     assert ai.light_auto is False and ai.review_iterations == 2 and ai.light is light
     assert ai_routes.course_ai(base, None, session, None, user) is base  # type: ignore[arg-type]
+
+
+def test_public_course_lessons_are_reviewed_but_never_rewritten(
+    client: TestClient,
+    ai_override: Callable[[AISet], None],
+    session_factory: sessionmaker[Session],
+) -> None:
+    from app.models import Course
+
+    main = Named("Principale · m", [*PLAN, LESSON])
+    reviewer = Named("Revue · r", [REVIEW])
+    ai_override(AISet(main=main, review=reviewer, review_iterations=3))
+    course = _create(client)
+    main.responses.append(LESSON)  # réécriture possible : elle ne doit pas avoir lieu
+    lesson_id = _lessons(course)[0]["id"]
+    client.post(f"/api/lessons/{lesson_id}/generate")
+    assert len(main.responses) == 1
+    with session_factory() as session:
+        stored = session.get(Course, course["id"])
+        assert stored is not None
+        stored.visibility = "public"
+        session.commit()
+    before = client.get(f"/api/lessons/{lesson_id}").json()["blocks"]
+    assert client.post(f"/api/lessons/{lesson_id}/review").status_code == 202
+    got = client.get(f"/api/lessons/{lesson_id}").json()
+    assert got["review"]["verdict"] == "a_ameliorer" and got["review_rewrites"] == 0
+    assert got["blocks"] == before and got["review_error"] is None
+    assert len(main.responses) == 1
+
+
+def test_broken_course_main_ai_is_reported_at_creation(
+    client: TestClient,
+    ai_override: Callable[[AISet], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.ai.base import AIError as Error
+
+    broken = add(client, "openai", model="o", secret="k")
+
+    def build(conn: Any, is_admin: bool) -> Any:
+        raise Error("OpenAI : configuration cassée")
+
+    monkeypatch.setattr(ai_routes, "build_provider", build)
+    ai_override(AISet(main=Named("Principale · m", [])))
+    response = client.post(
+        "/api/courses",
+        json={"topic": "électricité", "ai_options": {"main": {"connection_id": broken}}},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "OpenAI : configuration cassée"

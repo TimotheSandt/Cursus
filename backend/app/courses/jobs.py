@@ -160,6 +160,9 @@ async def _review_loop(session: Session, ai: AISet, lesson: Lesson, user_id: int
             return
         if rewrites >= ai.review_iterations:
             return
+        if lesson.module.course.visibility == "public":
+            # Contenu vérifié avant publication : relecture seule, pas de réécriture.
+            return
         feedback = review.feedback_for(lesson)
         kept_review, kept_by = lesson.review, lesson.reviewed_by
         error = await _write(session, provider, lesson, user_id, feedback)
