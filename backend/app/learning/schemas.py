@@ -75,7 +75,8 @@ class LearningStats(BaseModel):
     badges: list[BadgeOut]
     mistakes_due: int
     mistakes_open: int
-    notions_mastered: int
+    # Seulement avec /api/learning/badges (calcul sur tous les cours suivis).
+    notions_mastered: int | None = None
 
 
 class LearnerSettingsIO(BaseModel):

@@ -285,17 +285,19 @@ def _stats(session: Session, user_id: int, by_day: dict[str, int], today: date) 
 def _award_badges(session: Session, user_id: int, stats: dict[str, int]) -> list[UserBadge]:
     """Enregistre les badges nouvellement atteints et les renvoie."""
     have = set(session.scalars(select(UserBadge.code).where(UserBadge.user_id == user_id)))
-    new = [
-        UserBadge(user_id=user_id, code=code, earned_at=datetime.now(UTC))
-        for code in sorted(rules.earned_badges(stats) - have)
-    ]
-    if new:
-        session.add_all(new)
+    new: list[UserBadge] = []
+    for code in sorted(rules.earned_badges(stats) - have):
+        badge = UserBadge(user_id=user_id, code=code, earned_at=datetime.now(UTC))
         try:
-            session.commit()
-        except IntegrityError:  # deux requêtes en même temps : déjà attribués
-            session.rollback()
-            return []
+            # Point de reprise : un badge attribué en même temps par une autre requête
+            # n'annule que son propre ajout.
+            with session.begin_nested():
+                session.add(badge)
+        except IntegrityError:
+            continue
+        new.append(badge)
+    if new:
+        session.commit()
     return new
 
 
@@ -313,6 +315,19 @@ def _is_exercise(block: Any) -> bool:
     return isinstance(block, dict) and (
         block.get("type") in EXERCISE_TYPES
         or (block.get("type") == "sandbox" and bool(block.get("is_exercise")))
+    )
+
+
+def answers_match(
+    blocks: list[dict[str, Any]], answers: list[AnswerIn], correct: int, total: int
+) -> bool:
+    """Réponses cohérentes avec le score : une par exercice, autant de justes que `correct`."""
+    indexes = [a.index for a in answers]
+    exercises = {i for i, b in enumerate(blocks) if _is_exercise(b)}
+    return (
+        len(set(indexes)) == len(indexes) == total
+        and set(indexes) == exercises
+        and sum(a.correct for a in answers) == correct
     )
 
 
@@ -621,24 +636,32 @@ def _reward(
 # --- Statistiques ------------------------------------------------------------------------
 
 
-def learning_stats(session: Session, user_id: int) -> LearningStats:
+def learning_stats(session: Session, user_id: int, *, full: bool = False) -> LearningStats:
+    """XP, série, objectif, badges obtenus et erreurs à revoir.
+
+    `full` : recalcule aussi les badges mérités (dont ceux de la progression d'avant le
+    jalon) et les notions maîtrisées, ce qui parcourt tous les cours suivis. La barre du
+    haut, appelée à chaque page, s'en passe.
+    """
     today = today_of(session, user_id)
     by_day = _xp_by_day(session, user_id)
     goal = settings_of(session, user_id).daily_goal
-    stats = _stats(session, user_id, by_day, today)
-    # Badges mérités avant leur création (progression déjà faite) : attribués ici.
-    _award_badges(session, user_id, stats)
+    notions: int | None = None
+    if full:
+        stats = _stats(session, user_id, by_day, today)
+        _award_badges(session, user_id, stats)
+        notions = stats["notions"]
     earned = {
         b.code: b.earned_at
         for b in session.scalars(select(UserBadge).where(UserBadge.user_id == user_id))
     }
     mistakes = [m for m in _readable_mistakes(session, user_id) if m.status == "open"]
     return LearningStats(
-        total_xp=stats["xp"],
+        total_xp=sum(by_day.values()),
         today=_day_goal(by_day, today, goal),
         streak=_streak_out(_streak(by_day, today)),
         badges=[_badge_out(b.code, earned.get(b.code)) for b in rules.BADGES],
         mistakes_due=sum(1 for m in mistakes if m.due <= today.isoformat()),
         mistakes_open=len(mistakes),
-        notions_mastered=stats["notions"],
+        notions_mastered=notions,
     )

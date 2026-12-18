@@ -215,19 +215,49 @@ def test_replaying_a_lesson_with_right_answer_reviews_a_due_mistake(
     assert client.get("/api/mistakes").json()["later"][0]["streak"] == 1
 
 
-def test_answers_on_text_blocks_are_ignored(
+def test_answers_must_match_the_score_and_the_exercises(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
     course = _create(client, fake_provider)
     first = course["levels"][0]["modules"][1]["lessons"][0]["id"]
     _generate(client, fake_provider, first, LESSON)
-    body = {
-        "correct": 0,
-        "total": 1,
-        "answers": [{"index": 0, "correct": False}, {"index": 9, "correct": False}],
-    }
-    reward = client.post(f"/api/lessons/{first}/progress", json=body).json()["reward"]
-    assert reward["new_mistakes"] == 0
+    url = f"/api/lessons/{first}/progress"
+    wrong = {"index": 2, "correct": False}
+    # Score annoncé juste, mais réponse fausse : refusé (pas d'XP « sans faute » volés).
+    assert client.post(url, json={"correct": 1, "total": 1, "answers": [wrong]}).status_code == 422
+    # Réponse sur un bloc de texte, ou hors des blocs : refusé.
+    for index in (0, 9):
+        body = {"correct": 0, "total": 1, "answers": [{"index": index, "correct": False}]}
+        assert client.post(url, json=body).status_code == 422
+    # Deux fois le même exercice : refusé.
+    body = {"correct": 0, "total": 1, "answers": [wrong, wrong]}
+    assert client.post(url, json=body).status_code == 422
+    assert client.post(url, json={"correct": 0, "total": 1, "answers": [wrong]}).status_code == 200
+
+
+def test_wrong_answer_on_a_planned_mistake_brings_it_back_tomorrow(
+    client: TestClient, fake_provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at(monkeypatch, 1)
+    course = _create(client, fake_provider)
+    first = course["levels"][0]["modules"][1]["lessons"][0]["id"]
+    _generate(client, fake_provider, first, LESSON)
+    url = f"/api/lessons/{first}/progress"
+    wrong = {"correct": 0, "total": 1, "answers": [{"index": 2, "correct": False}]}
+    right = {"correct": 1, "total": 1, "answers": [{"index": 2, "correct": True}]}
+    client.post(url, json=wrong)
+    _at(monkeypatch, 2)
+    client.post(url, json=right)  # revue juste : revient le 5
+    mistake = client.get("/api/mistakes").json()["later"][0]
+    assert (mistake["due"], mistake["streak"]) == ("2026-12-05", 1)
+    # Refaite fausse avant l'échéance : pas encore sue, elle revient dès demain.
+    _at(monkeypatch, 3)
+    client.post(url, json=wrong)
+    mistake = client.get("/api/mistakes").json()["later"][0]
+    assert (mistake["due"], mistake["streak"], mistake["times_wrong"]) == ("2026-12-04", 0, 2)
+    # Refaite juste avant l'échéance : rien ne change (seule une révision due compte).
+    client.post(url, json=right)
+    assert client.get("/api/mistakes").json()["later"][0]["streak"] == 0
 
 
 def test_passing_the_module_test_masters_its_notions(
@@ -247,7 +277,8 @@ def test_passing_the_module_test_masters_its_notions(
         {"notion": "courant", "mastery": "maitrise"},
         {"notion": "tension", "mastery": "maitrise"},
     ]
-    stats = client.get("/api/learning").json()
+    assert client.get("/api/learning").json()["notions_mastered"] is None  # appel léger
+    stats = client.get("/api/learning/badges").json()
     assert stats["notions_mastered"] == 2
     earned = {b["code"] for b in stats["badges"] if b["earned_at"]}
     assert {"premiers-pas", "sans-faute", "notion"} <= earned

@@ -30,6 +30,12 @@ def get_stats(user: UserDep, session: SessionDep) -> LearningStats:
     return service.learning_stats(session, user.id)
 
 
+@router.get("/learning/badges", response_model=LearningStats)
+def get_badges(user: UserDep, session: SessionDep) -> LearningStats:
+    """Comme /learning, avec les badges mérités recalculés et les notions maîtrisées."""
+    return service.learning_stats(session, user.id, full=True)
+
+
 @router.get("/learning/settings", response_model=LearnerSettingsIO)
 def get_learner_settings(user: UserDep, session: SessionDep) -> LearnerSettingsIO:
     found = service.settings_of(session, user.id)

@@ -321,7 +321,8 @@ export type LearningStats = {
   badges: Badge[];
   mistakes_due: number;
   mistakes_open: number;
-  notions_mastered: number;
+  /** Seulement avec getBadges (calcul sur tous les cours suivis). */
+  notions_mastered: number | null;
 };
 
 export type LearnerSettings = { daily_goal: number; timezone: string };
@@ -711,6 +712,8 @@ export const api = {
       body: JSON.stringify({ correct, total, answers, adapted }),
     }),
   getLearning: () => request<LearningStats>("/api/learning"),
+  /** Comme getLearning, avec les badges mérités recalculés et les notions maîtrisées. */
+  getBadges: () => request<LearningStats>("/api/learning/badges"),
   getMap: () => request<KnowledgeMap>("/api/map"),
   /** L'auteur range son cours sur la carte du savoir. */
   classifyCourse: (id: number, domain: Domain, discipline: string) =>

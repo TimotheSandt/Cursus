@@ -581,6 +581,11 @@ def record_progress(
         if adapted is None or adapted.blocks is None:
             raise HTTPException(status_code=422, detail="Pas de version adaptée pour ce compte")
         blocks = adapted.blocks
+    if body.answers and not learning.answers_match(blocks, body.answers, body.correct, body.total):
+        raise HTTPException(
+            status_code=422,
+            detail="Les réponses doivent couvrir chaque exercice une fois et donner le score",
+        )
     before = learning.before_step(lesson, progress)
     service.record_progress(session, user.id, lesson, body.correct, body.total)
     reward = learning.after_step(

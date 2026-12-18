@@ -8,7 +8,7 @@ import { useResource } from "@/lib/useResource";
 
 /** Accueil (M02) : objectif du jour, série, erreurs à revoir et dernier tampon. */
 export function LearningCards() {
-  const { data } = useResource(useCallback(() => api.getLearning(), []));
+  const { data } = useResource(useCallback(() => api.getBadges(), []));
   if (!data) return null;
   const percent = goalPercent(data.today);
   const last = earnedBadges(data.badges)[0];
