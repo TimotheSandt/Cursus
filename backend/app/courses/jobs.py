@@ -364,3 +364,11 @@ async def run_review(factory: SessionFactory, ai: AISet, lesson_id: int, user_id
                     await _review_loop(session, ai, lesson, user_id)
     finally:
         jobs.end_review(lesson_id)  # marque posée par la route
+
+
+async def run_source_rank(factory: SessionFactory, provider: Provider, course_id: int) -> None:
+    """Reclassement des sources d'un cours (après « Trouver des papiers »)."""
+    with factory() as session:
+        course = session.get(Course, course_id)
+        if course is not None:
+            await sources.auto_rank(session, provider, course)

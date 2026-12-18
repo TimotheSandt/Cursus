@@ -596,6 +596,10 @@ async def suggest_papers(
     user: UserDep,
     session: SessionDep,
     provider: ProviderDep,
+    ai: AIDep,
+    settings: SettingsDep,
+    factory: FactoryDep,
+    background: BackgroundTasks,
 ) -> LessonOut:
     """« Pour aller plus loin » : cherche de vrais papiers et en choisit quelques-uns."""
     if lesson.blocks is None:
@@ -606,8 +610,11 @@ async def suggest_papers(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AIError as exc:
         raise ai_failure(exc, provider, user, "choix de papiers") from exc
-    # Nouvelles lectures : sources du cours reclassées (facultatif, un échec est ignoré).
-    await sources.auto_rank(session, provider, lesson.module.course)
+    # Nouvelles lectures : sources du cours reclassées en arrière-plan, par l'IA économique
+    # (sinon principale) comme les autres classements (facultatif, un échec est ignoré).
+    course = lesson.module.course
+    ai = _ai_of(ai, course, session, settings, user, factory)
+    background.add_task(jobs.run_source_rank, factory, ai.light or ai.main, course.id)
     return _lesson_out(session, lesson, user)
 
 
