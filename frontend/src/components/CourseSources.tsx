@@ -78,9 +78,23 @@ function SourceItem({ source }: { source: CourseSource }) {
 /**
  * « Sources » de la page d'un cours : papiers scientifiques, documents et pages web, les
  * essentiels et les pépites d'abord ; les autres derrière un bandeau s'il y en a beaucoup.
+ * `version` change quand de nouvelles leçons sont écrites (elles citent ou proposent des sources).
  */
-export function CourseSources({ courseId, owner }: { courseId: number; owner: boolean }) {
-  const { data, error, setData } = useResource(useCallback(() => api.getCourseSources(courseId), [courseId]));
+export function CourseSources({
+  courseId,
+  owner,
+  version,
+}: {
+  courseId: number;
+  owner: boolean;
+  version: number;
+}) {
+  // `version` (leçons écrites) : relire la liste quand le cours change, sans démonter la
+  // section (la liste affichée, un classement en cours et son erreur sont gardés).
+  const { data, error, setData } = useResource(
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version : signal de relecture
+    useCallback(() => api.getCourseSources(courseId), [courseId, version]),
+  );
   const [pending, setPending] = useState(false);
   const [rankError, setRankError] = useState<string | null>(null);
 

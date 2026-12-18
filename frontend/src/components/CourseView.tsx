@@ -203,8 +203,7 @@ export function CourseView() {
             </div>
           )}
         </section>
-        {/* Relue quand de nouvelles leçons sont écrites (elles citent ou proposent des sources). */}
-        <CourseSources key={course.lessons_generated} courseId={course.id} owner={owner} />
+        <CourseSources courseId={course.id} owner={owner} version={course.lessons_generated} />
         {deleteLink}
       </div>
 
