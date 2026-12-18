@@ -4,6 +4,8 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.orm import Session, sessionmaker
 
 from tests.conftest import LESSON, LEVEL_PLAN, FakeProvider, outline
 from tests.test_papers import QUERY, FakeBases, bases, picks  # noqa: F401  (fixture)
@@ -157,3 +159,25 @@ def test_sources_ranked_automatically_when_new_ones_arrive(
     fake_provider.rankings.append(first)
     client.post(f"/api/courses/{course['id']}/sources/rank")  # à la demande : toujours
     assert len(fake_provider.ranking_prompts) == 4
+
+
+def test_sources_read_lesson_papers_in_one_query(
+    client: TestClient,
+    fake_provider: FakeProvider,
+    bases: FakeBases,  # noqa: F811
+    session_factory: sessionmaker[Session],
+) -> None:
+    course = _course_with_sources(client, fake_provider)
+    engine = session_factory.kw["bind"]
+    statements: list[str] = []
+
+    def record(*args: Any) -> None:
+        statements.append(args[2])
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        client.get(f"/api/courses/{course['id']}/sources")
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    # Une seule lecture des lectures de leçons, quel que soit le nombre de leçons.
+    assert sum("FROM lesson_papers" in s for s in statements) == 1

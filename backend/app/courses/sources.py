@@ -20,11 +20,12 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
 
 from app.ai.base import AIError, Provider, generate
 from app.ai.roles import label_of
-from app.models import Course, Paper
+from app.models import Course, Lesson, Module, Paper
 from app.usage import meter
 
 logger = logging.getLogger("cursus.ai")
@@ -73,6 +74,16 @@ def _add_use(uses: list[LessonUse], lesson_id: int, title: str) -> None:
         uses.append(LessonUse(lesson_id, title))
 
 
+def preload(session: Session, course: Course) -> None:
+    """Lectures de toutes les leçons du cours en une requête (au lieu d'une par leçon)."""
+    session.scalars(
+        select(Lesson)
+        .join(Module)
+        .where(Module.course_id == course.id)
+        .options(selectinload(Lesson.papers))
+    ).all()
+
+
 def collect(course: Course) -> list[CourseSource]:
     """Toutes les sources du cours, de la plus importante à la moins importante."""
     by_key: dict[str, CourseSource] = {}
@@ -110,7 +121,8 @@ def collect(course: Course) -> list[CourseSource]:
                     doc_id = passage.get("document_id")
                     if not isinstance(doc_id, int):
                         continue
-                    src = of_document(doc_id, str(passage.get("filename", "")), passage.get("url"))
+                    name = passage.get("filename") or f"Document {doc_id}"
+                    src = of_document(doc_id, str(name), passage.get("url"))
                     _add_use(src.cited_in, lesson.id, lesson.title)
 
     # Ordre stable : poids décroissant, puis ordre d'apparition.

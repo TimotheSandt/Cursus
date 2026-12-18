@@ -468,7 +468,9 @@ def _sources_out(course: Course) -> CourseSourcesOut:
 @router.get("/courses/{course_id}/sources", response_model=CourseSourcesOut)
 def get_sources(course_id: int, user: UserDep, session: SessionDep) -> CourseSourcesOut:
     """Papiers et documents du cours, les plus importants et les plus intéressants d'abord."""
-    return _sources_out(get_course_or_404(session, user, course_id))
+    course = get_course_or_404(session, user, course_id)
+    sources.preload(session, course)
+    return _sources_out(course)
 
 
 @router.post("/courses/{course_id}/sources/rank", response_model=CourseSourcesOut)
