@@ -79,6 +79,39 @@ class Source(BaseModel):
     url: str | None = None  # page web d'origine
 
 
+class SourceLesson(BaseModel):
+    id: int
+    title: str
+
+
+class CourseSourceOut(BaseModel):
+    """Source du cours (papier, document importé ou page web), classée."""
+
+    key: str
+    kind: Literal["paper", "document", "web"]
+    title: str
+    url: str | None
+    # Papier réel (Semantic Scholar ou arXiv) ; None pour un document.
+    paper: PaperOut | None
+    # « essentielle », « pepite » (intéressante même si moins importante) ou « autre ».
+    tier: Literal["essentielle", "pepite", "autre"]
+    # Pourquoi la lire, d'après le classement de l'IA.
+    note: str | None
+    # Le cours entier s'appuie dessus (papiers du cours, documents importés).
+    base: bool
+    cited_in: list[SourceLesson]
+    suggested_in: list[SourceLesson]
+    # Raisons données quand elle a été proposée en lecture dans une leçon.
+    reasons: list[str]
+
+
+class CourseSourcesOut(BaseModel):
+    sources: list[CourseSourceOut]
+    # Classement fait par l'IA (sinon : par nombre de leçons qui s'en servent).
+    ranked_by: str | None
+    ranked_at: datetime | None
+
+
 class LessonSummary(BaseModel):
     id: int
     kind: LessonKind

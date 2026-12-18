@@ -23,6 +23,7 @@ PURPOSES: dict[str, str] = {
     "tutor": "Tuteur",
     "assistant": "Assistant",
     "papers": "Papiers scientifiques",
+    "sources": "Classement des sources",
     "publication": "Vérification avant publication",
     "suggestion": "Suggestions",
     "adaptation": "Leçons adaptées",
