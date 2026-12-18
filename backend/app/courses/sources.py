@@ -244,6 +244,7 @@ async def auto_rank(session: Session, provider: Provider, course: Course) -> Non
     """Classement automatique, quand de nouvelles sources sont arrivées (papiers choisis,
     lectures proposées, documents cités). Étape facultative : un échec garde l'ancien
     classement, sans gêner la génération."""
+    preload(session, course)
     keys = sorted(s.key for s in collect(course))
     ranking = course.sources_ranking or {}
     if not keys or ranking.get("keys") == keys:

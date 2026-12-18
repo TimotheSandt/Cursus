@@ -484,6 +484,7 @@ async def rank_sources(
 ) -> CourseSourcesOut:
     """L'IA choisit les sources essentielles et les pépites (IA économique s'il y en a une)."""
     ai = _ai_of(ai, course, session, settings, user, factory)
+    sources.preload(session, course)
     if not sources.collect(course):
         raise HTTPException(status_code=409, detail="Ce cours n'a pas encore de source.")
     provider = ai.light or ai.main
