@@ -6,6 +6,7 @@ import { api, type CourseSummary, levelRange } from "@/lib/api";
 import { homeStats, resumeCourse } from "@/lib/home";
 import { usePolling, useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
+import { LearningCards } from "./LearningCards";
 
 /** Accueil (maquette M02) : reprendre où on en était, sa progression et ses cours. */
 export function HomeView() {
@@ -37,6 +38,8 @@ export function HomeView() {
       {courses === null && !loadError && <p className="text-zinc-500">Chargement…</p>}
 
       {resume && <ResumeCard course={resume} />}
+
+      {courses && courses.length > 0 && <LearningCards />}
 
       {stats && stats.courses > 0 && (
         <div className="grid gap-4 sm:grid-cols-3">

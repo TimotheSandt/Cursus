@@ -26,6 +26,7 @@ const lesson: LessonSummary = {
   score_total: null,
   passed: null,
   updated: false,
+  notions: [],
 };
 
 function mod(id: number, kind: CourseModule["kind"], lessons: LessonSummary[] = []): CourseModule {
@@ -40,6 +41,7 @@ function level(id: number, extra: Partial<CourseLevel> = {}): CourseLevel {
     title: `Niveau ${id}`,
     description: "",
     notions: [],
+    mastery: [],
     status: "ready",
     error: null,
     generating: false,

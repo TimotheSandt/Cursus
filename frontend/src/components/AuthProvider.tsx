@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, UNAUTHORIZED_EVENT, type User } from "@/lib/api";
+import { LearningChips } from "./LearningChips";
 
 type AuthState = { user: User | null; setUser: (user: User | null) => void; logout: () => Promise<void> };
 
@@ -86,6 +87,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 <NavLink href="/" current={pathname}>
                   Accueil
                 </NavLink>
+                <NavLink href="/erreurs" current={pathname}>
+                  Révisions
+                </NavLink>
                 <NavLink href="/catalogue" current={pathname}>
                   Catalogue
                 </NavLink>
@@ -103,6 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 </NavLink>
               </nav>
               <span className="flex items-center gap-3">
+                <LearningChips />
                 <button
                   type="button"
                   onClick={logout}
@@ -133,7 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 /** Largeur du contenu : large pour l'accueil et les chemins de cours, étroite pour le reste. */
 export function pageWidth(pathname: string): string {
   if (pathname === "/" || pathname.startsWith("/courses/")) return "max-w-6xl";
-  if (pathname === "/couts" || pathname === "/catalogue") return "max-w-5xl";
+  if (pathname === "/couts" || pathname === "/catalogue" || pathname === "/erreurs") return "max-w-5xl";
   return "max-w-3xl";
 }
 

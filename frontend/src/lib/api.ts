@@ -72,6 +72,8 @@ export type LessonSummary = {
   passed: boolean | null;
   /** Mise à jour importante depuis que tu l'as faite (ton score est gardé) : tu peux la refaire. */
   updated: boolean;
+  /** Notions de l'étape travaillées (leçon) ou vérifiées (test). */
+  notions: string[];
 };
 
 /** planning : l'IA prépare le plan du niveau ; failed : voir error. */
@@ -109,6 +111,8 @@ export type CourseLevel = {
   recap_lesson_id: number | null;
   exam_lesson_id: number | null;
   next_lesson_id: number | null;
+  /** Maîtrise de chaque notion du niveau, pour toi. */
+  mastery: NotionState[];
   /** Dans l'ordre : le résumé express, les modules de leçons, l'examen. */
   modules: CourseModule[];
 };
@@ -230,7 +234,97 @@ export type Lesson = {
   next_lesson_id: number | null;
   /** Version réécrite pour ce compte (« Adapter pour moi »), null s'il n'en a pas. */
   adaptation: Adaptation | null;
+  notions: string[];
+  /** Récompenses de l'étape qui vient d'être enregistrée (réponse de recordProgress). */
+  reward?: Reward | null;
 };
+
+/** Maîtrise d'une notion, de « à venir » à « maîtrisé » (comme Khan Academy). */
+export type Mastery = "a_venir" | "decouverte" | "competent" | "maitrise";
+export const MASTERY_LABELS: Record<Mastery, string> = {
+  a_venir: "À venir",
+  decouverte: "Découverte",
+  competent: "Compétent",
+  maitrise: "Maîtrisé",
+};
+export type NotionState = { notion: string; mastery: Mastery };
+
+export type DayGoal = { day: string; xp: number; goal: number; reached: boolean };
+export type Streak = { current: number; best: number; freezes: number; active_today: boolean };
+export type Badge = {
+  code: string;
+  title: string;
+  description: string;
+  icon: string;
+  /** null : pas encore obtenu. */
+  earned_at: string | null;
+};
+export type XPGain = { reason: string; label: string; amount: number };
+
+/** Ce que rapporte une étape terminée ou une erreur revue (maquette M12). */
+export type Reward = {
+  xp: number;
+  gains: XPGain[];
+  total_xp: number;
+  today: DayGoal;
+  goal_just_reached: boolean;
+  streak: Streak;
+  /** Premier gain du jour : la série monte. */
+  streak_extended: boolean;
+  new_badges: Badge[];
+  notions: NotionState[];
+  new_mistakes: number;
+  mistakes_fixed: number;
+};
+
+/** Barre du haut et accueil. */
+export type LearningStats = {
+  total_xp: number;
+  today: DayGoal;
+  streak: Streak;
+  badges: Badge[];
+  mistakes_due: number;
+  mistakes_open: number;
+  notions_mastered: number;
+};
+
+export type LearnerSettings = { daily_goal: number; timezone: string };
+
+/** Résultat d'un exercice, pour le carnet d'erreurs. */
+export type AnswerResult = { index: number; correct: boolean; given: string };
+
+export type Mistake = {
+  id: number;
+  course_id: number;
+  course_title: string;
+  level_title: string;
+  lesson_id: number;
+  lesson_title: string;
+  lesson_kind: LessonKind;
+  notions: string[];
+  /** Copie de l'exercice raté. */
+  block: Block;
+  given: string;
+  status: "open" | "fixed";
+  /** Bonnes réponses d'affilée en révision (2 : corrigée). */
+  streak: number;
+  times_wrong: number;
+  /** Jour (AAAA-MM-JJ) où l'erreur revient. */
+  due: string;
+  due_today: boolean;
+  created_at: string;
+};
+
+/** Carnet d'erreurs (maquette M13). */
+export type MistakeBook = {
+  due: Mistake[];
+  later: Mistake[];
+  fixed: Mistake[];
+  fixed_total: number;
+  by_notion: { notion: string; count: number }[];
+};
+
+export type MistakeReview = { mistake: Mistake; practice: boolean; reward: Reward | null };
 
 export type Adaptation = {
   /** running : réécriture en cours ; ready : `blocks` ; failed : voir `error`. */
@@ -568,10 +662,28 @@ export const api = {
   reviewLesson: (id: number) => request<Lesson>(`/api/lessons/${id}/review`, { method: "POST" }),
   /** Cherche de vrais papiers pour la leçon (« pour aller plus loin »). */
   suggestPapers: (id: number) => request<Lesson>(`/api/lessons/${id}/papers`, { method: "POST" }),
-  recordProgress: (id: number, correct: number, total: number) =>
+  /** Enregistre le score ; `answers` alimente le carnet d'erreurs. Renvoie `reward`. */
+  recordProgress: (
+    id: number,
+    correct: number,
+    total: number,
+    answers: AnswerResult[] = [],
+    adapted = false,
+  ) =>
     request<Lesson>(`/api/lessons/${id}/progress`, {
       method: "POST",
-      body: JSON.stringify({ correct, total }),
+      body: JSON.stringify({ correct, total, answers, adapted }),
+    }),
+  getLearning: () => request<LearningStats>("/api/learning"),
+  getLearnerSettings: () => request<LearnerSettings>("/api/learning/settings"),
+  saveLearnerSettings: (settings: LearnerSettings) =>
+    request<LearnerSettings>("/api/learning/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  getMistakes: (courseId?: number) =>
+    request<MistakeBook>(`/api/mistakes${courseId ? `?course_id=${courseId}` : ""}`),
+  reviewMistake: (id: number, correct: boolean, given = "") =>
+    request<MistakeReview>(`/api/mistakes/${id}/review`, {
+      method: "POST",
+      body: JSON.stringify({ correct, given }),
     }),
   listDocuments: () => request<DocumentInfo[]>("/api/documents"),
   uploadDocument: (file: File) => {

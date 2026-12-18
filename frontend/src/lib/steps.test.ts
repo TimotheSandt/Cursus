@@ -16,6 +16,7 @@ const base: LessonSummary = {
   score_total: null,
   passed: null,
   updated: false,
+  notions: [],
 };
 
 describe("stepStatus", () => {

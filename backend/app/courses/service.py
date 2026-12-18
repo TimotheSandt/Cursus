@@ -198,7 +198,8 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
                     kind="lesson",
                     title=lp.title,
                     summary=lp.summary,
-                    notions=match_notions(lp.notions, level.notions),
+                    # Aucune notion reconnue : rattachement par les mots du titre (None).
+                    notions=match_notions(lp.notions, level.notions) or None,
                 )
                 for j, lp in enumerate(m.lessons)
             ),

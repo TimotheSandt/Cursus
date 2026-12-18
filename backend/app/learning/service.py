@@ -190,7 +190,6 @@ def level_mastery(
     """Maîtrise de chaque notion d'un niveau pour un compte."""
     lessons = courses.level_lessons(level)
     validated = courses.validated_by(level, progress) is not None
-    started = any(le.id in progress for le in lessons)
     wrong: Counter[str] = Counter()
     ids = {le.id for le in lessons}
     for m in mistakes:
@@ -208,7 +207,6 @@ def level_mastery(
                     [_step(le, progress) for le in own],
                     [_step(le, progress) for le in tests],
                     level_validated=validated,
-                    level_started=started,
                     open_mistakes=wrong[notion],
                 ),
             )

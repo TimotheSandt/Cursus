@@ -189,7 +189,6 @@ def mastery(
     tests: list[StepResult],
     *,
     level_validated: bool,
-    level_started: bool,
     open_mistakes: int,
 ) -> Mastery:
     """Niveau de maîtrise d'une notion (comme Khan Academy, sans perte de points).
@@ -204,7 +203,8 @@ def mastery(
     if level_validated:
         return "competent" if open_mistakes else "maitrise"
     if not lessons:
-        return "decouverte" if level_started else "a_venir"
+        # Notion sans leçon reconnue : on ne sait pas, elle attend la validation du niveau.
+        return "a_venir"
     done = [s for s in lessons if s.done]
     if not done:
         return "a_venir"

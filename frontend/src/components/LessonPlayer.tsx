@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api, type Lesson } from "@/lib/api";
 import { isExercise } from "@/lib/blocks";
+import { answerResults, notifyLearning } from "@/lib/learning";
 import { BlockView } from "./blocks/BlockView";
 import { buttonClass } from "./blocks/Feedback";
+import { RewardPanel } from "./RewardPanel";
 
 /** Part de bonnes réponses pour réussir un test, un résumé express ou un examen (comme l'API). */
 const PASS_RATIO = 0.7;
@@ -35,10 +37,19 @@ function resultMessage(kind: Exclude<Lesson["kind"], "lesson">, passed: boolean)
  * Lecteur de leçon : les blocs apparaissent un par un. Un exercice doit être vérifié
  * avant de continuer, comme sur Brilliant.
  */
-export function LessonPlayer({ lesson, onCompleted }: { lesson: Lesson; onCompleted: (l: Lesson) => void }) {
+export function LessonPlayer({
+  lesson,
+  onCompleted,
+  adapted = false,
+}: {
+  lesson: Lesson;
+  onCompleted: (l: Lesson) => void;
+  /** Les blocs affichés sont ceux de la version adaptée au compte. */
+  adapted?: boolean;
+}) {
   const blocks = lesson.blocks ?? [];
   const [revealed, setRevealed] = useState(1);
-  const [answers, setAnswers] = useState<Record<number, boolean>>({});
+  const [answers, setAnswers] = useState<Record<number, { correct: boolean; given: string }>>({});
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<Lesson | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +59,7 @@ export function LessonPlayer({ lesson, onCompleted }: { lesson: Lesson; onComple
   const waitingForAnswer = isExercise(blocks[current]) && !(current in answers);
   const finished = revealed >= blocks.length && !waitingForAnswer;
   const total = blocks.filter(isExercise).length;
-  const correct = Object.values(answers).filter(Boolean).length;
+  const correct = Object.values(answers).filter((a) => a.correct).length;
 
   useEffect(() => {
     if (revealed > 1) endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -58,7 +69,8 @@ export function LessonPlayer({ lesson, onCompleted }: { lesson: Lesson; onComple
     setSaving(true);
     setError(null);
     try {
-      const updated = await api.recordProgress(lesson.id, correct, total);
+      const updated = await api.recordProgress(lesson.id, correct, total, answerResults(answers), adapted);
+      notifyLearning();
       setSaved(updated);
       onCompleted(updated);
     } catch (e) {
@@ -94,7 +106,12 @@ export function LessonPlayer({ lesson, onCompleted }: { lesson: Lesson; onComple
 
       {blocks.slice(0, revealed).map((block, i) => (
         <section key={i} className="animate-[fadein_.3s_ease-out]" data-block-type={block.type}>
-          <BlockView block={block} onAnswered={(ok) => setAnswers((a) => (i in a ? a : { ...a, [i]: ok }))} />
+          <BlockView
+            block={block}
+            onAnswered={(ok, given = "") =>
+              setAnswers((a) => (i in a ? a : { ...a, [i]: { correct: ok, given } }))
+            }
+          />
         </section>
       ))}
 
@@ -139,12 +156,20 @@ export function LessonPlayer({ lesson, onCompleted }: { lesson: Lesson; onComple
             {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
           </div>
         )}
+        {saved?.reward && <RewardPanel reward={saved.reward} lessonTitle={saved.title} />}
         {saved && (
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="mt-4 flex flex-wrap items-center gap-3">
             {saved.passed && (saved.kind === "recap" || saved.kind === "exam") && (
               <p className="flex w-full items-center gap-3 font-semibold text-emerald-700 dark:text-emerald-400">
                 <span className="stamp stamp-in">Niveau validé</span>« {saved.level_title} » est acquis.
               </p>
+            )}
+            {saved.reward && saved.reward.new_mistakes > 0 && (
+              <Link href="/erreurs" className="btn btn-ghost">
+                {saved.reward.new_mistakes > 1
+                  ? `Revoir mes ${saved.reward.new_mistakes} erreurs`
+                  : "Revoir mon erreur"}
+              </Link>
             )}
             {saved.next_lesson_id ? (
               <Link href={`/lessons/${saved.next_lesson_id}`} className={buttonClass}>

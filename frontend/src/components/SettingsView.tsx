@@ -28,6 +28,7 @@ import {
 import { useResource } from "@/lib/useResource";
 import { ApiStatus } from "./ApiStatus";
 import { useAuth } from "./AuthProvider";
+import { LearnerSettingsSection } from "./LearnerSettingsForm";
 import { ErrorBox } from "./ErrorBox";
 import { ModelPicker } from "./ModelPicker";
 
@@ -158,6 +159,8 @@ export function SettingsView() {
           )}
         </section>
       )}
+
+      <LearnerSettingsSection />
 
       {user?.is_admin && (
         <section className="grid gap-2">

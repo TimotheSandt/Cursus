@@ -14,7 +14,9 @@ export function Feedback({ correct, explanation }: { correct: boolean; explanati
   );
 }
 
-export type ExerciseProps<B> = { block: B; onAnswered: (correct: boolean) => void };
+/** `given` : la réponse donnée, en texte (pour le carnet d'erreurs). */
+export type OnAnswered = (correct: boolean, given?: string) => void;
+export type ExerciseProps<B> = { block: B; onAnswered: OnAnswered };
 
 /** Bouton principal « en relief » du style carnet (voir `.btn` dans globals.css). */
 export const buttonClass = "btn";

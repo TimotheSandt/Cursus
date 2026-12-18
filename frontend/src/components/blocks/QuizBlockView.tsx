@@ -44,7 +44,7 @@ export function QuizBlockView({ block, onAnswered }: ExerciseProps<QuizBlock>) {
           disabled={selected === null}
           onClick={() => {
             setChecked(true);
-            onAnswered(correct);
+            onAnswered(correct, selected === null ? "" : block.choices[selected]);
           }}
         >
           Vérifier

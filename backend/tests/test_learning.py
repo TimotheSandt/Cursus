@@ -73,8 +73,9 @@ def test_mastery_levels() -> None:
     done = rules.StepResult(done=True, correct=4, total=5)
     todo = rules.StepResult(done=False)
     passed = rules.StepResult(done=True, correct=5, total=5, passed=True)
-    kw: dict[str, Any] = {"level_validated": False, "level_started": True, "open_mistakes": 0}
-    assert rules.mastery([todo], [], **{**kw, "level_started": False}) == "a_venir"
+    kw: dict[str, Any] = {"level_validated": False, "open_mistakes": 0}
+    assert rules.mastery([todo], [], **kw) == "a_venir"
+    assert rules.mastery([], [], **kw) == "a_venir"
     assert rules.mastery([done, todo], [], **kw) == "decouverte"
     assert rules.mastery([done], [], **kw) == "competent"
     assert rules.mastery([done], [passed], **kw) == "maitrise"
@@ -112,7 +113,10 @@ def _create(client: TestClient, fake: FakeProvider) -> dict[str, Any]:
                 {"title": "La tension", "summary": "…", "notions": ["Tension"]},
             ],
         },
-        modules[1],
+        {
+            **modules[1],
+            "lessons": [{"title": "U = RI", "summary": "…", "notions": ["loi d'Ohm"]}],
+        },
     ]
     fake.responses.extend(plan)
     created = client.post("/api/courses", json={"topic": "électricité"}).json()
@@ -307,3 +311,15 @@ def test_adapted_answers_need_an_adaptation(
         f"/api/lessons/{first}/progress", json={"correct": 1, "total": 1, "adapted": True}
     )
     assert response.status_code == 422
+
+
+def test_lessons_without_notions_are_matched_by_their_words(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    fake_provider.responses.extend(PLAN)  # plan sans notions par leçon
+    created = client.post("/api/courses", json={"topic": "électricité"}).json()
+    course = client.get(f"/api/courses/{created['id']}").json()
+    lessons = [le for m in course["levels"][0]["modules"] for le in m["lessons"]]
+    by_title = {le["title"]: le["notions"] for le in lessons}
+    assert by_title["Le courant"] == ["courant"]
+    assert by_title["U = RI"] == ["courant", "tension"]  # « Relier tension et courant. »

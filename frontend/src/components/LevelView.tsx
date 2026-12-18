@@ -10,6 +10,7 @@ import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
 import { type PathNode, PathView } from "./PathView";
+import { NotionsMastery } from "./NotionsMastery";
 
 /** Page d'un niveau : un cours complet (résumé express, modules, examen du niveau). */
 export function LevelView() {
@@ -95,18 +96,8 @@ export function LevelView() {
         <h1 className="text-4xl leading-tight font-bold">{level.title}</h1>
         {level.description && <p className="text-zinc-600 dark:text-zinc-400">{level.description}</p>}
         {level.notions.length > 0 && (
-          <div className="text-sm">
-            <p className="text-zinc-500">Notions clés :</p>
-            <ul className="mt-1 flex flex-wrap gap-1.5 text-xs">
-              {level.notions.map((n) => (
-                <li
-                  key={n}
-                  className="rounded-full border border-zinc-300 px-2 py-0.5 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400"
-                >
-                  {n}
-                </li>
-              ))}
-            </ul>
+          <div className="card max-w-md !p-4">
+            <NotionsMastery level={level} />
           </div>
         )}
         <div className="mt-2 flex flex-wrap items-center gap-3">
