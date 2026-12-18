@@ -108,6 +108,14 @@ def test_ai_picks_essentials_and_gems_only_from_the_list(
     assert failed.status_code == 424
     assert client.get(f"/api/courses/{course['id']}/sources").json() == again
 
+    # Réponse sans aucun choix valide : un échec aussi, l'ancien classement reste.
+    fake_provider.responses.append(
+        {"picks": [{"number": 42, "tier": "pepite", "reason": "Inventée."}]}
+    )
+    empty = client.post(f"/api/courses/{course['id']}/sources/rank")
+    assert empty.status_code == 424 and "aucune source" in empty.json()["detail"]
+    assert client.get(f"/api/courses/{course['id']}/sources").json() == again
+
 
 def test_course_without_sources(client: TestClient, fake_provider: FakeProvider) -> None:
     fake_provider.responses.extend([outline("debutant"), LEVEL_PLAN])

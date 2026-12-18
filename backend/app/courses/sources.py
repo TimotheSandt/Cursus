@@ -19,7 +19,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.ai.base import Provider, generate
+from app.ai.base import AIError, Provider, generate
 from app.ai.roles import label_of
 from app.models import Course, Paper
 from app.usage import meter
@@ -211,6 +211,9 @@ async def rank_with_ai(provider: Provider, course: Course) -> dict[str, Any]:
         seen.add(p.number)
         counts[p.tier] += 1
         items.append({"key": sources[p.number - 1].key, "tier": p.tier, "reason": p.reason.strip()})
+    if not items:
+        # Rien d'utilisable : on garde l'ancien classement plutôt que de l'effacer.
+        raise AIError("L'IA n'a choisi aucune source de la liste.")
     return {
         "items": items,
         "by": label_of(provider),
