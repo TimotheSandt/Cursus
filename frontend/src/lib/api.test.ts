@@ -120,3 +120,22 @@ describe("cadrage", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("importUrl", () => {
+  it("envoie l'adresse de la page en POST JSON", async () => {
+    let seen: { url: string; method?: string; body?: unknown } | undefined;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      seen = { url, method: init?.method, body: JSON.parse(String(init?.body)) };
+      return new Response(JSON.stringify({ id: 5, source_url: "https://exemple.fr/" }), { status: 201 });
+    });
+    try {
+      const doc = await api.importUrl("https://exemple.fr/");
+      expect(doc.source_url).toBe("https://exemple.fr/");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(seen?.method).toBe("POST");
+    expect(seen?.url).toMatch(/\/api\/documents\/url$/);
+    expect(seen?.body).toEqual({ url: "https://exemple.fr/" });
+  });
+});

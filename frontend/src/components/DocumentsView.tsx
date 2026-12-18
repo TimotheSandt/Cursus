@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
+import { UrlImport } from "./UrlImport";
 
 function size(bytes: number): string {
   return bytes < 1024 * 1024
@@ -54,8 +55,8 @@ export function DocumentsView() {
       <header className="grid gap-2">
         <h1 className="text-3xl font-bold tracking-tight">Mes documents</h1>
         <p className="text-zinc-600 dark:text-zinc-400">
-          Importe tes cours (PDF, Word, texte ou Markdown). Tu pourras ensuite créer un parcours à partir
-          d&apos;eux, et le tuteur s&apos;appuiera dessus pour te répondre.
+          Importe tes cours (PDF, Word, texte ou Markdown) ou des pages web. Tu pourras ensuite créer un
+          parcours à partir d&apos;eux, et le tuteur s&apos;appuiera dessus pour te répondre.
         </p>
       </header>
 
@@ -83,6 +84,14 @@ export function DocumentsView() {
           onChange={(e) => upload(e.target.files)}
         />
       </label>
+      <section className="grid gap-2">
+        <h2 className="font-medium">🌐 Ou une page web</h2>
+        <p className="text-sm text-zinc-500">
+          Colle l&apos;adresse d&apos;un article, d&apos;une page Wikipédia ou d&apos;un PDF en ligne : son
+          texte est lu une fois et gardé comme document.
+        </p>
+        <UrlImport onImported={reload} disabled={uploading !== null} />
+      </section>
       {error && <ErrorBox message={error} />}
       {loadError && <ErrorBox message={loadError} onRetry={reload} />}
 
@@ -93,9 +102,21 @@ export function DocumentsView() {
             key={d.id}
             className="flex items-center gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
           >
-            <span className="text-xl">{d.kind === "pdf" ? "📕" : d.kind === "docx" ? "📘" : "📝"}</span>
-            <span className="flex-1">
+            <span className="text-xl">
+              {d.source_url ? "🌐" : d.kind === "pdf" ? "📕" : d.kind === "docx" ? "📘" : "📝"}
+            </span>
+            <span className="min-w-0 flex-1">
               <span className="block font-medium">{d.filename}</span>
+              {d.source_url && (
+                <a
+                  href={d.source_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block truncate text-sm text-indigo-600 hover:underline"
+                >
+                  {d.source_url}
+                </a>
+              )}
               <span className="text-sm text-zinc-500">
                 {size(d.size)}
                 {d.page_count ? ` · ${d.page_count} pages` : ""} · {d.chunk_count} passages
