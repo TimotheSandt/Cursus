@@ -246,6 +246,9 @@ class Lesson(Base):
     # Liste de blocs (voir app/courses/blocks.py), None tant que la leçon n'est pas générée.
     blocks: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Dernière réécriture importante : ceux qui avaient fait la leçon avant peuvent la refaire
+    # (leurs scores sont gardés).
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # Extraits de documents utilisés pour écrire la leçon :
     # [{document_id, filename, page, excerpt}].

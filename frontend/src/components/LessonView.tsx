@@ -94,6 +94,12 @@ export function LessonView() {
         <h1 className="text-3xl font-bold tracking-tight">
           {lesson.title} {lesson.completed && <span title="Déjà terminé">✅</span>}
         </h1>
+        {lesson.completed && lesson.updated && (
+          <p className="rounded-lg border border-sky-300 bg-sky-50 p-2 text-sm dark:border-sky-800 dark:bg-sky-950">
+            🆕 Cette leçon a été bien modifiée depuis ton passage. Ton score est gardé ; refais-la pour voir
+            la nouvelle version.
+          </p>
+        )}
         {lesson.kind !== "lesson" && lesson.completed && (
           <p className="text-sm">
             Dernier score : {lesson.score_correct}/{lesson.score_total} ·{" "}

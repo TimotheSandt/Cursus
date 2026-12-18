@@ -775,3 +775,28 @@ def test_broken_course_main_ai_is_reported_at_creation(
     )
     assert response.status_code == 503
     assert response.json()["detail"] == "OpenAI : configuration cassée"
+
+
+def test_only_major_rewrites_mark_the_lesson_updated() -> None:
+    from app.courses.service import is_major_rewrite
+
+    assert is_major_rewrite(None, None)  # réécrite de zéro
+    assert is_major_rewrite({**REVIEW, "verdict": "a_reecrire"}, "remarques")
+    grave = {**REVIEW, "issues": [{"severity": "grave", "problem": "Faux."}]}
+    assert is_major_rewrite(grave, "remarques")
+    assert not is_major_rewrite(REVIEW, "remarques")  # retouches (moyen, mineur)
+
+
+def test_small_review_fixes_keep_lesson_done_without_update_mark(
+    client: TestClient, ai_override: Callable[[AISet], None]
+) -> None:
+    main = Named("Principale · m", [*PLAN, LESSON, LESSON])
+    reviewer = Named("Revue · r", [REVIEW])
+    ai_override(AISet(main=main, review=reviewer, review_iterations=0))
+    lesson_id = _lessons(_create(client))[0]["id"]
+    client.post(f"/api/lessons/{lesson_id}/generate")
+    client.post(f"/api/lessons/{lesson_id}/progress", json={"correct": 1, "total": 1})
+    client.post(f"/api/lessons/{lesson_id}/review")
+    client.post(f"/api/lessons/{lesson_id}/generate", params={"apply_review": True})
+    got = client.get(f"/api/lessons/{lesson_id}").json()
+    assert got["completed"] is True and got["updated"] is False and not main.responses
