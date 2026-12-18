@@ -27,6 +27,7 @@ Ne pas présenter ces chiffres comme une mesure : l'interface dit « estimation 
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from app.usage.pricing import normalize
 
@@ -43,6 +44,9 @@ CLASS_LABELS: dict[str, str] = {"small": "petit", "medium": "moyen", "large": "g
 _SMALL = ("haiku", "lite", "mini", "nano", "small", "luna", "tiny", "gemma", "phi")
 _LARGE = ("opus", "fable", "mythos", "large", "astra", "ultra")
 _MEDIUM = ("sonnet", "pro", "medium", "flash", "sol", "codestral")
+# Indices assez longs pour valoir aussi en début de mot (« gemma3 », « phi4 », « opus4 ») ;
+# les autres doivent être un mot entier (« mini », pas « minimax »).
+_PREFIXES = frozenset({"haiku", "gemma", "phi", "opus", "fable", "mythos", "sonnet", "codestral"})
 
 SOURCES: list[dict[str, str]] = [
     {
@@ -60,17 +64,22 @@ SOURCES: list[dict[str, str]] = [
 ]
 
 
+@lru_cache(maxsize=512)
 def model_class(model: str) -> str:
-    """Classe de taille d'un modèle d'après son nom ; « medium » si rien ne correspond."""
+    """Classe de taille d'un modèle : d'abord sa taille écrite dans le nom (« llama3.1:8b »,
+    « gemma-2-27b »), sinon des indices du nom ; « medium » si rien ne correspond."""
+    sizes = re.findall(r"(?:^|[-:_/ ])(\d+(?:\.\d+)?)b\b", model.lower())
+    if sizes:
+        size = float(sizes[-1])
+        return "small" if size <= 15 else ("medium" if size <= 80 else "large")
     words = re.split(r"[-_:/. ]+", normalize(model).lower())
     for size_class, hints in (("small", _SMALL), ("large", _LARGE), ("medium", _MEDIUM)):
-        if any(word.startswith(hint) for word in words for hint in hints):
+        if any(
+            word == hint or word.startswith(hint) and hint in _PREFIXES
+            for word in words
+            for hint in hints
+        ):
             return size_class
-    # Modèles locaux nommés par leur taille : « llama3.1:8b », « qwen2.5:72b »…
-    sizes = [float(m) for m in re.findall(r"[-:](\d+(?:\.\d+)?)b\b", model.lower())]
-    if sizes:
-        size = sizes[-1]
-        return "small" if size <= 15 else ("medium" if size <= 80 else "large")
     return "medium"
 
 

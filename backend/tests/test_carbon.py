@@ -24,6 +24,14 @@ from tests.test_usage import CountingProvider, _full_course, _use, metered
         ("mistral-large-latest", "large"),
         ("llama3.1:405b", "large"),
         ("modele-inconnu", "medium"),
+        # La taille écrite dans le nom passe avant les indices.
+        ("gemma-2-27b", "medium"),
+        ("llama-3.3-70b-instruct", "medium"),
+        ("gemma3:4b", "small"),
+        # Un indice court ne vaut que pour un mot entier.
+        ("minimax-m2", "medium"),
+        ("solar-pro", "medium"),
+        ("phi4", "small"),
     ],
 )
 def test_model_class(model: str, expected: str) -> None:
