@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import AIPrice, AIUsage, Course, CourseLevel, Lesson, Module
+from app.usage.carbon import footprint
 from app.usage.pricing import SUBSCRIPTION_KINDS, Price, find_price
 
 # Libellés des usages, pour l'affichage.
@@ -55,11 +56,17 @@ class Totals:
     included_usd: float = 0.0
     # Appels dont le coût est inconnu (modèle sans tarif).
     unpriced_calls: int = 0
+    # Estimation de l'énergie et des émissions (voir app/usage/carbon.py).
+    energy_wh: float = 0.0
+    co2_g: float = 0.0
 
     def add(self, row: AIUsage, cost: float | None) -> None:
         self.calls += 1
         self.input_tokens += row.input_tokens
         self.output_tokens += row.output_tokens
+        impact = footprint(row.model, row.input_tokens, row.output_tokens)
+        self.energy_wh += impact.energy_wh
+        self.co2_g += impact.co2_g
         if cost is None:
             self.unpriced_calls += 1
         elif row.provider_kind in SUBSCRIPTION_KINDS:
@@ -228,6 +235,14 @@ class EstimateLine:
     cost_usd: float | None = 0.0
     included: bool = False  # abonnement : déjà payé
 
+    @property
+    def co2_g(self) -> float:
+        return footprint(self.model, self.input_tokens, self.output_tokens).co2_g
+
+    @property
+    def energy_wh(self) -> float:
+        return footprint(self.model, self.input_tokens, self.output_tokens).energy_wh
+
 
 @dataclass
 class Estimate:
@@ -248,6 +263,14 @@ class Estimate:
     @property
     def included_usd(self) -> float:
         return sum(line.cost_usd or 0.0 for line in self.lines if line.included)
+
+    @property
+    def co2_g(self) -> float:
+        return sum(line.co2_g for line in self.lines)
+
+    @property
+    def energy_wh(self) -> float:
+        return sum(line.energy_wh for line in self.lines)
 
     @property
     def unpriced(self) -> list[str]:

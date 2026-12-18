@@ -22,6 +22,24 @@ export function formatTokens(count: number): string {
   return String(Math.round(count));
 }
 
+/** Émissions estimées, lisibles : « 0 g », « < 0,1 g », « 3,4 g », « 120 g », « 1,25 kg ». */
+export function formatCo2(grams: number): string {
+  const fr = (value: number, digits: number) =>
+    value.toLocaleString("fr-FR", { maximumFractionDigits: digits }).replace(NBSP, " ");
+  if (grams === 0) return "0 g CO₂e";
+  if (grams < 0.1) return "< 0,1 g CO₂e";
+  if (grams >= 1000) return `${fr(grams / 1000, 2)} kg CO₂e`;
+  return `${fr(grams, grams < 10 ? 1 : 0)} g CO₂e`;
+}
+
+/** Énergie estimée : « 0,8 Wh », « 1,2 kWh ». */
+export function formatEnergy(wh: number): string {
+  const fr = (value: number, digits: number) =>
+    value.toLocaleString("fr-FR", { maximumFractionDigits: digits }).replace(NBSP, " ");
+  if (wh >= 1000) return `${fr(wh / 1000, 2)} kWh`;
+  return `${fr(wh, wh < 10 ? 1 : 0)} Wh`;
+}
+
 /** Dépense totale d'un groupe : argent dépensé + abonnement (équivalent API). */
 export function spent(t: CostTotals): number {
   return t.cost_usd + t.included_usd;
@@ -34,6 +52,7 @@ export function totalsLine(t: CostTotals): string {
   parts.push(`${t.calls} appel${t.calls > 1 ? "s" : ""}`);
   parts.push(`${formatTokens(t.input_tokens)} jetons lus, ${formatTokens(t.output_tokens)} écrits`);
   if (t.unpriced_calls > 0) parts.push(`${t.unpriced_calls} sans tarif`);
+  parts.push(`≈ ${formatCo2(t.co2_g)} (estimation)`);
   return parts.join(" · ");
 }
 
@@ -85,4 +104,6 @@ export const EMPTY_TOTALS: CostTotals = {
   cost_usd: 0,
   included_usd: 0,
   unpriced_calls: 0,
+  energy_wh: 0,
+  co2_g: 0,
 };

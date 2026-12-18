@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { basisLabel, EMPTY_TOTALS, fillDays, formatTokens, formatUsd, spent, totalsLine } from "./costs";
+import {
+  basisLabel,
+  EMPTY_TOTALS,
+  fillDays,
+  formatCo2,
+  formatEnergy,
+  formatTokens,
+  formatUsd,
+  spent,
+  totalsLine,
+} from "./costs";
 
 describe("formatUsd", () => {
   it("écrit les petits et les grands montants", () => {
@@ -29,12 +39,28 @@ describe("totalsLine", () => {
       cost_usd: 1.2,
       included_usd: 0.5,
       unpriced_calls: 1,
+      energy_wh: 2.4,
+      co2_g: 1.1,
     };
     expect(totalsLine(t)).toBe(
-      "1,20 $ · + 0,50 $ inclus dans l'abonnement · 3 appels · 12 k jetons lus, 900 écrits · 1 sans tarif",
+      "1,20 $ · + 0,50 $ inclus dans l'abonnement · 3 appels · 12 k jetons lus, 900 écrits · 1 sans tarif · ≈ 1,1 g CO₂e (estimation)",
     );
     expect(spent(t)).toBeCloseTo(1.7);
-    expect(totalsLine({ ...EMPTY_TOTALS, calls: 1 })).toBe("0 $ · 1 appel · 0 jetons lus, 0 écrits");
+    expect(totalsLine({ ...EMPTY_TOTALS, calls: 1 })).toBe(
+      "0 $ · 1 appel · 0 jetons lus, 0 écrits · ≈ 0 g CO₂e (estimation)",
+    );
+  });
+});
+
+describe("formatCo2 et formatEnergy", () => {
+  it("écrit grammes, kilogrammes, Wh et kWh", () => {
+    expect(formatCo2(0)).toBe("0 g CO₂e");
+    expect(formatCo2(0.04)).toBe("< 0,1 g CO₂e");
+    expect(formatCo2(3.42)).toBe("3,4 g CO₂e");
+    expect(formatCo2(120.4)).toBe("120 g CO₂e");
+    expect(formatCo2(1250)).toBe("1,25 kg CO₂e");
+    expect(formatEnergy(0.84)).toBe("0,8 Wh");
+    expect(formatEnergy(1200)).toBe("1,2 kWh");
   });
 });
 

@@ -535,6 +535,20 @@ export type CostTotals = {
   included_usd: number;
   /** Appels d'un modèle sans tarif connu (jetons comptés, pas le prix). */
   unpriced_calls: number;
+  /** Estimation (ordre de grandeur) de l'énergie et des émissions, voir CarbonInfo. */
+  energy_wh: number;
+  co2_g: number;
+};
+/** Hypothèses de l'estimation carbone (backend/app/usage/carbon.py). */
+export type CarbonInfo = {
+  method_date: string;
+  /** Intensité carbone de l'électricité (g CO2e par kWh). */
+  grid_g_per_kwh: number;
+  /** Énergie par millier de jetons écrits, selon la taille du modèle. */
+  wh_per_ktok: Record<"small" | "medium" | "large", number>;
+  /** Part d'un jeton écrit que coûte un jeton lu. */
+  input_share: number;
+  sources: { title: string; url: string }[];
 };
 export type CostPurpose = { purpose: string; label: string; totals: CostTotals };
 export type CostSummary = {
@@ -563,6 +577,7 @@ export type CostSummary = {
   purposes: CostPurpose[];
   daily: { day: string; totals: CostTotals }[];
   unpriced_models: string[];
+  carbon: CarbonInfo;
 };
 export type AIRoleKey = "main" | "light" | "review";
 export type CostEstimateLine = {
@@ -575,12 +590,15 @@ export type CostEstimateLine = {
   /** null : modèle sans tarif connu. */
   cost_usd: number | null;
   included: boolean;
+  co2_g: number;
 };
 export type CostEstimatePart = {
   input_tokens: number;
   output_tokens: number;
   cost_usd: number;
   included_usd: number;
+  energy_wh: number;
+  co2_g: number;
   unpriced_models: string[];
   lines: CostEstimateLine[];
 };
@@ -596,6 +614,7 @@ export type CostEstimate = {
   levels: number;
   steps_per_level: Record<string, number>;
   basis: "history" | "mixed" | "defaults";
+  carbon: CarbonInfo;
 };
 export type ModelPrice = { model: string; input_per_mtok: number; output_per_mtok: number };
 export type ModelPrices = { prices_date: string; builtin: ModelPrice[]; custom: ModelPrice[] };
