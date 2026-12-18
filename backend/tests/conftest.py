@@ -14,6 +14,7 @@ from app.ai.routes import get_provider
 from app.auth import security
 from app.auth.routes import login_attempts
 from app.config import Settings, get_settings
+from app.courses import sources
 from app.courses.jobs import jobs
 from app.db import Base, get_session, get_session_factory
 from app.main import app
@@ -134,8 +135,17 @@ class FakeProvider:
     def __init__(self, responses: list[Any] | None = None) -> None:
         self.responses = list(responses or [])
         self.prompts: list[str] = []
+        # Classements des sources (automatiques ou demandés), à part : ils se glissent entre
+        # les autres appels. Sans réponse préparée, le classement échoue (sans conséquence).
+        self.rankings: list[Any] = []
+        self.ranking_prompts: list[str] = []
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        if system == sources.RANK_SYSTEM:
+            self.ranking_prompts.append(prompt)
+            if not self.rankings:
+                raise AIError("plus de classement préparé")
+            return self.rankings.pop(0)
         self.prompts.append(prompt)
         if not self.responses:
             raise AIError("plus de réponse préparée")

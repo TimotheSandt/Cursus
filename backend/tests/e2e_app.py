@@ -102,6 +102,22 @@ class ScriptedProvider:
             return {"allowed": not personal, "reason": reason}
         if "query" in properties:  # requête de papiers
             return {"query": "electric circuits"}
+        if "classes les sources" in system:  # classement des sources du cours (SRC-02)
+            return {
+                "picks": [
+                    {"number": 1, "tier": "essentielle", "reason": "Le cœur du cours."},
+                    {"number": 2, "tier": "essentielle", "reason": "La base théorique."},
+                    {"number": 6, "tier": "pepite", "reason": "Une histoire étonnante."},
+                ]
+            }
+        if "picks" in properties and " — " in prompt:  # lectures d'une leçon : d'autres papiers
+            first = 3 + len(prompt) % 3  # varie d'une leçon à l'autre
+            return {
+                "picks": [
+                    {"number": n, "reason": f"Lecture complémentaire {n}."}
+                    for n in range(first, first + 3)
+                ]
+            }
         if "picks" in properties:  # choix de papiers
             return {
                 "picks": [
@@ -192,7 +208,16 @@ def _papers(request: httpx2.Request) -> httpx2.Response:
             "publicationTypes": ["Review"] if n == 2 else ["JournalArticle"],
         }
         for n, title in enumerate(
-            ["Ohm's law revisited", "A review of circuit theory", "Kirchhoff in practice"], 1
+            [
+                "Ohm's law revisited",
+                "A review of circuit theory",
+                "Kirchhoff in practice",
+                "Thevenin equivalents for students",
+                "Measuring current with cheap sensors",
+                "How Ohm was ignored for twenty years",
+                "Circuits in the human body",
+            ],
+            1,
         )
     ]
     return httpx2.Response(200, json={"data": data})

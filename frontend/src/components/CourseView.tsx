@@ -7,6 +7,7 @@ import { api, LEVEL_LABELS, levelRange } from "@/lib/api";
 import { courseBusy, currentLevel, levelNodeState, levelsProgress, validatedLabel } from "@/lib/levels";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
+import { CourseSources } from "./CourseSources";
 import { ErrorBox } from "./ErrorBox";
 import { PaperCard } from "./PaperCard";
 import { type PathNode, PathView } from "./PathView";
@@ -202,6 +203,7 @@ export function CourseView() {
             </div>
           )}
         </section>
+        <CourseSources courseId={course.id} owner={owner} version={course.lessons_generated} />
         {deleteLink}
       </div>
 

@@ -166,6 +166,31 @@ export type Paper = {
 export type LessonPaper = Paper & { reason: string; cited: boolean };
 
 export type DocumentRef = { id: number; filename: string };
+
+/** Source d'un cours : papier, document importé ou page web, classée. */
+export type SourceTier = "essentielle" | "pepite" | "autre";
+export type CourseSource = {
+  key: string;
+  kind: "paper" | "document" | "web";
+  title: string;
+  url: string | null;
+  paper: Paper | null;
+  /** « essentielle », « pepite » (intéressante même si moins importante) ou « autre ». */
+  tier: SourceTier;
+  /** Pourquoi la lire, d'après le classement de l'IA. */
+  note: string | null;
+  /** Le cours entier s'appuie dessus. */
+  base: boolean;
+  cited_in: { id: number; title: string }[];
+  suggested_in: { id: number; title: string }[];
+  reasons: string[];
+};
+export type CourseSources = {
+  sources: CourseSource[];
+  /** IA qui a fait le classement ; null : classement par nombre de leçons qui s'en servent. */
+  ranked_by: string | null;
+  ranked_at: string | null;
+};
 export type Source = {
   document_id: number;
   filename: string;
@@ -706,6 +731,9 @@ export const api = {
   generateLevel: (courseId: number, levelId: number) =>
     request<Course>(`/api/courses/${courseId}/levels/${levelId}/generate`, { method: "POST" }),
   getCourse: (id: number) => request<Course>(`/api/courses/${id}`),
+  getCourseSources: (id: number) => request<CourseSources>(`/api/courses/${id}/sources`),
+  rankCourseSources: (id: number) =>
+    request<CourseSources>(`/api/courses/${id}/sources/rank`, { method: "POST" }),
   deleteCourse: (id: number) => request<void>(`/api/courses/${id}`, { method: "DELETE" }),
   getLesson: (id: number) => request<Lesson>(`/api/lessons/${id}`),
   /** Lance la génération en arrière-plan ; renvoie la leçon (generating: true) ou son contenu. */

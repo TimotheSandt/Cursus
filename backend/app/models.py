@@ -156,6 +156,9 @@ class Course(Base):
     use_papers: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Attentes de l'élève, résumées après la discussion de cadrage (facultative).
     brief: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Classement des sources par l'IA (voir app/courses/sources.py) :
+    # {"items": [{key, tier, reason}], "by": IA, "at": date}. None : classement par poids.
+    sources_ranking: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # Carte du savoir : grand domaine (liste fixe, voir courses/classify.py) et discipline
     # (texte libre, choisi par l'IA au découpage ; modifiable par l'auteur). None : non classé.
     domain: Mapped[str | None] = mapped_column(String(30), nullable=True)

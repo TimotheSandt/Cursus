@@ -133,6 +133,8 @@ Demande de Timothe (2026-12-17) : sources scientifiques, lectures proposées, tu
 | PAP-02 | « Pour aller plus loin » : 2 à 3 papiers choisis pour une leçon, adaptés au niveau (synthèses pour débuter, recherche primaire ensuite), avec la raison | 10 | ✅ |
 | PAP-03 | Tuteur : propose des papiers quand l'élève en demande ou quand un papier aide vraiment | 10 | ✅ |
 | PAP-04 | Cours appuyé sur des papiers (option à la création, cochée par défaut dès « avancé ») : plan et leçons s'appuient sur leurs résumés et les citent | 10 | ✅ |
+| SRC-01 | Page du cours : section « Sources et papiers scientifiques » qui réunit papiers du cours, documents et pages web importés, papiers cités et lectures proposées dans les leçons ; les plus importantes d'abord, les autres derrière un bandeau qui s'ouvre et se ferme quand il y en a beaucoup (demande du 2026-12-18) | 10 | ✅ |
+| SRC-02 | Classement par l'IA, automatique quand de nouvelles sources arrivent (papiers choisis, fin de génération, lectures proposées ; demande du 2026-12-18 soir) et à la demande de l'auteur : sources « essentielles » et « pépites » (intéressantes même si moins importantes), avec la raison ; seulement des sources de la liste | 10 | ✅ |
 
 ## Niveaux séparés (jalon 11)
 Demande de Timothe (2026-12-17) : chaque cours va de débutant à expert par défaut, niveaux bien séparés, génération par niveau, résumé rapide d'un niveau. Remplace la plage de niveaux du jalon 7 (LVL-01).

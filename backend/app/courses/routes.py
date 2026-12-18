@@ -18,11 +18,13 @@ from app.ai.routes import (
 )
 from app.auth.routes import UserDep
 from app.config import Settings
-from app.courses import framing, jobs, service
+from app.courses import framing, jobs, service, sources
 from app.courses.blocks import exercise_count
 from app.courses.schemas import (
     CourseCreate,
     CourseOut,
+    CourseSourceOut,
+    CourseSourcesOut,
     CourseSummary,
     DocumentRef,
     LessonOut,
@@ -32,6 +34,7 @@ from app.courses.schemas import (
     ModuleOut,
     PaperOut,
     ProgressIn,
+    SourceLesson,
 )
 from app.db import get_session, get_session_factory
 from app.learning import service as learning
@@ -437,6 +440,62 @@ def get_course(course_id: int, user: UserDep, session: SessionDep) -> CourseOut:
     return course_out(session, get_course_or_404(session, user, course_id), user)
 
 
+def _sources_out(course: Course) -> CourseSourcesOut:
+    ranked = sources.rank(course, sources.collect(course))
+    ranking = course.sources_ranking or {}
+    return CourseSourcesOut(
+        sources=[
+            CourseSourceOut(
+                key=s.key,
+                kind=s.kind,
+                title=s.title,
+                url=s.url,
+                paper=paper_out(s.paper) if s.paper is not None else None,
+                tier=s.tier,
+                note=s.note,
+                base=s.base,
+                cited_in=[SourceLesson(id=u.id, title=u.title) for u in s.cited_in],
+                suggested_in=[SourceLesson(id=u.id, title=u.title) for u in s.suggested_in],
+                reasons=s.reasons,
+            )
+            for s in ranked
+        ],
+        ranked_by=ranking.get("by") if ranking.get("items") else None,
+        ranked_at=ranking.get("at") if ranking.get("items") else None,
+    )
+
+
+@router.get("/courses/{course_id}/sources", response_model=CourseSourcesOut)
+def get_sources(course_id: int, user: UserDep, session: SessionDep) -> CourseSourcesOut:
+    """Papiers et documents du cours, les plus importants et les plus intéressants d'abord."""
+    course = get_course_or_404(session, user, course_id)
+    sources.preload(session, course)
+    return _sources_out(course)
+
+
+@router.post("/courses/{course_id}/sources/rank", response_model=CourseSourcesOut)
+async def rank_sources(
+    course: OwnedCourseDep,
+    user: UserDep,
+    session: SessionDep,
+    ai: AIDep,
+    settings: SettingsDep,
+    factory: FactoryDep,
+) -> CourseSourcesOut:
+    """L'IA choisit les sources essentielles et les pépites (IA économique s'il y en a une)."""
+    ai = _ai_of(ai, course, session, settings, user, factory)
+    sources.preload(session, course)
+    if not sources.collect(course):
+        raise HTTPException(status_code=409, detail="Ce cours n'a pas encore de source.")
+    provider = ai.light or ai.main
+    try:
+        course.sources_ranking = await sources.rank_with_ai(provider, course)
+    except AIError as exc:
+        raise ai_failure(exc, provider, user, "classement des sources") from exc
+    session.commit()
+    return _sources_out(course)
+
+
 @router.delete("/courses/{course_id}", status_code=204)
 def delete_course(course_id: int, user: UserDep, session: SessionDep) -> Response:
     session.delete(owned_course_or_404(session, user, course_id))
@@ -540,6 +599,10 @@ async def suggest_papers(
     user: UserDep,
     session: SessionDep,
     provider: ProviderDep,
+    ai: AIDep,
+    settings: SettingsDep,
+    factory: FactoryDep,
+    background: BackgroundTasks,
 ) -> LessonOut:
     """« Pour aller plus loin » : cherche de vrais papiers et en choisit quelques-uns."""
     if lesson.blocks is None:
@@ -550,6 +613,11 @@ async def suggest_papers(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AIError as exc:
         raise ai_failure(exc, provider, user, "choix de papiers") from exc
+    # Nouvelles lectures : sources du cours reclassées en arrière-plan, par l'IA économique
+    # (sinon principale) comme les autres classements (facultatif, un échec est ignoré).
+    course = lesson.module.course
+    ai = _ai_of(ai, course, session, settings, user, factory)
+    background.add_task(jobs.run_source_rank, factory, ai.light or ai.main, course.id)
     return _lesson_out(session, lesson, user)
 
 
