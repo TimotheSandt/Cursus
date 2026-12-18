@@ -30,13 +30,22 @@ const HEADING_SPACE = 44;
  * Chemin visible du cours (maquette M05) : nœuds en zigzag reliés par une ligne ondulée, pleine
  * jusqu'à l'étape en cours puis en pointillés ondulés.
  */
-export function PathView({ nodes, label }: { nodes: PathNode[]; label: string }) {
+export function PathView({
+  nodes,
+  label,
+  compact = false,
+}: {
+  nodes: PathNode[];
+  label: string;
+  /** Colonne étroite (une branche) : zigzag plus serré, étapes plus espacées. */
+  compact?: boolean;
+}) {
   const layout = layoutPath(
     nodes.map((n) => n.state),
     {
-      center: 80,
-      amplitude: 44,
-      step: 92,
+      center: compact ? 40 : 80,
+      amplitude: compact ? 12 : 44,
+      step: compact ? 104 : 92,
       gaps: nodes.map((n, i) => (n.heading && i > 0 ? HEADING_SPACE : 0)),
     },
   );

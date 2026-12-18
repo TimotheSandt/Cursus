@@ -1,5 +1,5 @@
 import type { NodeState } from "./path";
-import type { Course, CourseLevel, LessonKind, LessonSummary } from "./api";
+import type { Course, CourseLevel, CourseModule, LessonKind, LessonSummary } from "./api";
 
 /** Libellé d'une étape qui n'est pas une simple leçon (null pour une leçon). */
 export const KIND_LABELS: Record<LessonKind, string | null> = {
@@ -71,6 +71,24 @@ export function splitModules(level: Pick<CourseLevel, "modules">) {
     modules: level.modules.filter((m) => m.kind === "module"),
     exam: level.modules.find((m) => m.kind === "exam") ?? null,
   };
+}
+
+export type Branch = { name: string; modules: CourseModule[] };
+
+/** Modules d'un niveau : tronc commun, puis branches (une colonne par spécialisation). */
+export function splitBranches(modules: CourseModule[]): { trunk: CourseModule[]; branches: Branch[] } {
+  const trunk: CourseModule[] = [];
+  const branches: Branch[] = [];
+  for (const m of modules) {
+    if (!m.branch) {
+      trunk.push(m);
+      continue;
+    }
+    const found = branches.find((b) => b.name === m.branch);
+    if (found) found.modules.push(m);
+    else branches.push({ name: m.branch, modules: [m] });
+  }
+  return { trunk, branches };
 }
 
 /** État d'un niveau sur le chemin du cours : validé, en cours, prêt, ou pas encore préparé. */

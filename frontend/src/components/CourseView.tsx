@@ -10,7 +10,9 @@ import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
 import { PaperCard } from "./PaperCard";
 import { type PathNode, PathView } from "./PathView";
+import { MapPlacement } from "./MapPlacement";
 import { SharePanel } from "./SharePanel";
+import { NotionsMastery } from "./NotionsMastery";
 
 export function CourseView() {
   const { id } = useParams<{ id: string }>();
@@ -217,13 +219,7 @@ export function CourseView() {
         {current && current.notions.length > 0 && (
           <div className="card grid gap-2">
             <h2 className="font-sans text-base font-bold">Notions du niveau</h2>
-            <ul className="flex flex-wrap gap-1.5" aria-label="Notions clés">
-              {current.notions.map((n) => (
-                <li key={n} className="tag">
-                  {n}
-                </li>
-              ))}
-            </ul>
+            <NotionsMastery level={current} />
           </div>
         )}
         <div className="card grid gap-2">
@@ -260,6 +256,7 @@ export function CourseView() {
             </details>
           )}
         </div>
+        <MapPlacement course={course} onChange={setData} />
         {owner && <SharePanel course={course} onChange={setData} />}
       </aside>
     </div>

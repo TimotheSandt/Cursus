@@ -156,6 +156,10 @@ class Course(Base):
     use_papers: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Attentes de l'élève, résumées après la discussion de cadrage (facultative).
     brief: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Carte du savoir : grand domaine (liste fixe, voir courses/classify.py) et discipline
+    # (texte libre, choisi par l'IA au découpage ; modifiable par l'auteur). None : non classé.
+    domain: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    discipline: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     documents: Mapped[list["Document"]] = relationship(secondary=course_documents)
     papers: Mapped[list["CoursePaper"]] = relationship(
@@ -220,6 +224,8 @@ class Module(Base):
     kind: Mapped[str] = mapped_column(String(10), default="module", server_default="module")
     # L'IA principale a jugé le module assez simple pour l'IA économique (voir ai/roles.py).
     simple: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Branche du chemin : None pour le tronc commun, sinon le nom de la spécialisation.
+    branch: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     course: Mapped[Course] = relationship(back_populates="modules")
     course_level: Mapped[CourseLevel | None] = relationship(back_populates="modules")
@@ -262,6 +268,10 @@ class Lesson(Base):
     # Réécritures faites par l'IA qui a écrit la leçon après une relecture.
     review_rewrites: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     review_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Notions de l'étape travaillées dans cette leçon (choisies par l'IA dans le plan) ;
+    # vide pour les cours d'avant le jalon « mécaniques » (rattachement par mots, voir
+    # learning/mastery.py).
+    notions: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
 
     module: Mapped[Module] = relationship(back_populates="lessons")
     papers: Mapped[list["LessonPaper"]] = relationship(
@@ -526,3 +536,78 @@ class AIPrice(Base):
     # Dollars par million de jetons.
     input_per_mtok: Mapped[float] = mapped_column(Float)
     output_per_mtok: Mapped[float] = mapped_column(Float)
+
+
+# --- Mécaniques d'apprentissage (XP, série, badges, carnet d'erreurs) -----------------
+
+
+class LearnerSettings(Base):
+    """Réglages d'apprentissage d'un compte : objectif du jour et fuseau horaire."""
+
+    __tablename__ = "learner_settings"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    daily_goal: Mapped[int] = mapped_column(Integer, default=50, server_default="50")
+    # Fuseau IANA : le « jour » de la série et de l'objectif est celui de l'apprenant.
+    timezone: Mapped[str] = mapped_column(
+        String(64), default="Europe/Paris", server_default="Europe/Paris"
+    )
+
+
+class XPEvent(Base):
+    """Points gagnés : une ligne par gain, avec le jour local de l'apprenant."""
+
+    __tablename__ = "xp_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # Jour local (AAAA-MM-JJ) au moment du gain : série et objectif du jour.
+    day: Mapped[str] = mapped_column(String(10), index=True)
+    amount: Mapped[int] = mapped_column(Integer)
+    # lesson, replay, perfect, test, exam, recap, level, mistake_review, mistake_fixed
+    reason: Mapped[str] = mapped_column(String(20))
+    lesson_id: Mapped[int | None] = mapped_column(
+        ForeignKey("lessons.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class UserBadge(Base):
+    """Badge obtenu (les règles sont dans learning/rules.py)."""
+
+    __tablename__ = "user_badges"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    code: Mapped[str] = mapped_column(String(40), primary_key=True)
+    earned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Mistake(Base):
+    """Exercice raté, à revoir : copie de l'exercice (la leçon peut être réécrite)."""
+
+    __tablename__ = "mistakes"
+    __table_args__ = (UniqueConstraint("user_id", "lesson_id", "block_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    lesson_id: Mapped[int] = mapped_column(ForeignKey("lessons.id", ondelete="CASCADE"))
+    # Repère de l'exercice dans la leçon : « 3 » ou « a3 » (version adaptée au compte).
+    block_key: Mapped[str] = mapped_column(String(10))
+    block: Mapped[dict[str, Any]] = mapped_column(JSON)
+    # Réponse donnée, en texte (vide si l'exercice ne la décrit pas, comme un mini-jeu).
+    given: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # open (à revoir) ou fixed (corrigée : juste deux fois de suite).
+    status: Mapped[str] = mapped_column(String(10), default="open", server_default="open")
+    # Bonnes réponses d'affilée en révision.
+    streak: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    times_wrong: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # Jour local à partir duquel l'erreur revient (AAAA-MM-JJ).
+    due: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    lesson: Mapped[Lesson] = relationship()

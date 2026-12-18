@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 from app.ai.options import CourseAIOptions
+from app.learning.schemas import AnswerIn, NotionState, Reward
 from app.profile.schemas import AdaptationOut
 
 Level = Literal["debutant", "intermediaire", "avance", "expert"]
@@ -96,11 +97,15 @@ class LessonSummary(BaseModel):
     passed: bool | None
     # Mise à jour importante depuis que ce compte l'a faite : il peut la refaire.
     updated: bool = False
+    # Notions de l'étape travaillées (leçon) ou vérifiées (test).
+    notions: list[str] = []
 
 
 class ModuleOut(BaseModel):
     id: int
     kind: ModuleKind
+    # Branche du chemin (None : tronc commun).
+    branch: str | None = None
     title: str
     level: Level | None
     objectives: list[str]
@@ -116,6 +121,9 @@ class CourseSummary(BaseModel):
     level: Level
     level_end: Level
     description: str
+    # Carte du savoir (None : pas encore classé).
+    domain: str | None = None
+    discipline: str | None = None
     created_at: datetime
     status: CourseStatus
     error: str | None
@@ -152,6 +160,10 @@ class LevelOut(BaseModel):
     recap_lesson_id: int | None
     exam_lesson_id: int | None
     next_lesson_id: int | None
+    # Maîtrise de chaque notion du niveau pour ce compte.
+    mastery: list[NotionState] = []
+    # Branche commencée par ce compte (None : aucune, ou niveau sans branche).
+    chosen_branch: str | None = None
     # Dans l'ordre : résumé express, modules, examen du niveau.
     modules: list[ModuleOut]
 
@@ -205,11 +217,18 @@ class LessonOut(BaseModel):
     next_lesson_id: int | None
     # Version réécrite pour ce compte (« Adapter pour moi »), None s'il n'en a pas.
     adaptation: AdaptationOut | None = None
+    notions: list[str] = []
+    # Récompenses de l'étape qui vient d'être enregistrée (réponse de /progress seulement).
+    reward: Reward | None = None
 
 
 class ProgressIn(BaseModel):
     correct: int = Field(ge=0)
     total: int = Field(ge=0)
+    # Résultat de chaque exercice (carnet d'erreurs) ; vide pour un ancien client.
+    answers: list[AnswerIn] = Field(default_factory=list, max_length=200)
+    # Exercices de la version adaptée au compte (sinon : version d'origine).
+    adapted: bool = False
 
 
 class ReaderOut(BaseModel):

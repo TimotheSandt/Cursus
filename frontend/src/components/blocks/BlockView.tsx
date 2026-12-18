@@ -1,6 +1,7 @@
 "use client";
 
 import type { Block } from "@/lib/blocks";
+import type { OnAnswered } from "./Feedback";
 import { DiagramView } from "./DiagramView";
 import { FillBlankBlockView } from "./FillBlankBlockView";
 import { FunctionPlotView } from "./FunctionPlotView";
@@ -13,7 +14,7 @@ import { Scene3DView } from "./Scene3DView";
 import { SimulationView } from "./SimulationView";
 import { TextBlockView } from "./TextBlockView";
 
-export function BlockView({ block, onAnswered }: { block: Block; onAnswered: (correct: boolean) => void }) {
+export function BlockView({ block, onAnswered }: { block: Block; onAnswered: OnAnswered }) {
   switch (block.type) {
     case "text":
       return <TextBlockView block={block} />;
