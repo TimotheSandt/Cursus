@@ -140,7 +140,9 @@ fichiers de déploiement y sont des étiquettes, `backend-v0.2.0`, `frontend-v0.
    sur la staging) : GitHub, *Actions → CI → Run workflow*, champ *Commit* (un commit ou un
    nom de branche), ou en ligne de commande :
    `gh workflow run CI --ref dev -f commit=1a2b3c4`. La CI teste ce commit puis publie
-   `backend-1a2b3c4`, `frontend-1a2b3c4` et `deploy-1a2b3c4`.
+   `backend-1a2b3c4`, `frontend-1a2b3c4` et `deploy-1a2b3c4`. Le commit doit être sur une
+   branche du dépôt (pas un commit d'un fork ou d'une PR externe) ; une branche est résolue en
+   commit une seule fois, au début, pour que les images soient celles du commit testé.
    (GitHub n'offre ce bouton qu'une fois ce fichier de CI arrivé sur `main`.)
 4. Sur le serveur, `./deploy/install.sh` demande le registre : `dockerhub` (par défaut),
    `github` (ghcr.io), `gitlab` (registry.gitlab.com), `quay` (quay.io), `autre` ou `aucun`.
@@ -257,6 +259,21 @@ sur la staging). Options : `-y` (sans confirmation), `--no-start` (sans redémar
 de la staging doit être au moins aussi récent que celui de la prod (les migrations ne reviennent
 pas en arrière) : le script le vérifie avant de rien modifier, et demande sinon de mettre la
 staging à jour (`update.sh`).
+La copie est d'abord restaurée dans une base temporaire (`cursus_copie`) ; la staging ne bascule
+dessus qu'une fois la copie complète. Si quelque chose échoue avant, sa base reste intacte.
+L'ancienne base de la staging est gardée sous le nom `cursus_avant_copie` jusqu'à la copie
+suivante. Pour y revenir :
+
+```bash
+DC="docker compose --env-file deploy/.env -f compose.prod.yaml"
+$DC stop backend
+$DC exec -T db psql -U cursus -d postgres -1 -c "ALTER DATABASE cursus RENAME TO cursus_copie_rejetee" \
+  -c "ALTER DATABASE cursus_avant_copie RENAME TO cursus"
+./deploy/install.sh --non-interactive
+```
+
+(La `SECRET_KEY` reprise de la prod reste dans `backend/.env` : remettre l'ancienne si les clés
+d'IA de la staging doivent redevenir lisibles.)
 Supprimer la staging : `docker compose --env-file deploy/.env -f compose.prod.yaml down -v`
 dans son dossier, puis retirer `cursus-staging.conf` de `sites-enabled` et
 `sites-available`, et `sudo systemctl reload nginx`.
