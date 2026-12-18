@@ -800,3 +800,81 @@ def test_small_review_fixes_keep_lesson_done_without_update_mark(
     client.post(f"/api/lessons/{lesson_id}/generate", params={"apply_review": True})
     got = client.get(f"/api/lessons/{lesson_id}").json()
     assert got["completed"] is True and got["updated"] is False and not main.responses
+
+
+# --- Modèles proposés -----------------------------------------------------------------------
+
+
+def test_known_models_are_offered_for_each_provider(client: TestClient) -> None:
+    kinds = {k["name"]: k for k in client.get("/api/settings").json()["kinds"]}
+    assert "claude-sonnet-5-5" in kinds["anthropic"]["models"]
+    assert "gpt-6.2-sol" in kinds["openai"]["models"]
+    assert kinds["ollama"]["models"] == []  # modèles installés : seulement via le fournisseur
+
+
+def test_provider_model_list_is_read_with_the_connection_key(
+    client: TestClient,
+    new_client: Callable[[str], TestClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[httpx2.Request] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        if request.headers.get("authorization") == "Bearer mauvaise":
+            return httpx2.Response(401, json={"error": {"message": "invalid key"}})
+        data = [{"id": "gpt-6.2-sol"}, {"id": "gpt-6-luna"}, {"id": "a b"}, {"oops": 1}]
+        return httpx2.Response(200, json={"object": "list", "data": data})
+
+    monkeypatch.setattr(_HttpProvider, "transport", httpx2.MockTransport(handle))
+    conn_id = add(client, "openai", model="gpt-6.2-sol", secret="sk-bonne")
+    url = f"/api/settings/connections/{conn_id}/models"
+    assert client.get(url).json() == {"models": ["gpt-6-luna", "gpt-6.2-sol"], "error": None}
+    assert str(calls[0].url) == "https://api.openai.com/v1/models"
+    assert calls[0].method == "GET" and calls[0].headers["authorization"] == "Bearer sk-bonne"
+
+    client.put(f"/api/settings/connections/{conn_id}", json={"model": "m", "secret": "mauvaise"})
+    failed = client.get(url).json()
+    assert failed["models"] == [] and "clé refusée" in failed["error"]
+    # Connexion d'un autre compte : introuvable.
+    assert new_client("autre@exemple.fr").get(url).status_code == 404
+
+
+def test_model_list_requests_are_spaced(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ai_routes, "MODELS_INTERVAL", 60.0)
+    monkeypatch.setattr(
+        _HttpProvider,
+        "transport",
+        httpx2.MockTransport(lambda r: httpx2.Response(200, json={"data": []})),
+    )
+    url = f"/api/settings/connections/{add(client, 'openai', model='m', secret='k')}/models"
+    assert client.get(url).status_code == 200
+    assert client.get(url).status_code == 429
+
+
+def test_ollama_and_anthropic_model_lists(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    from app.ai.base import AIError
+    from app.ai.claude import ClaudeProvider
+    from app.ai.http import OllamaProvider
+
+    def ollama(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/api/tags"
+        return httpx2.Response(200, json={"models": [{"name": "llama4:8b"}, {"name": "qwen3"}]})
+
+    monkeypatch.setattr(_HttpProvider, "transport", httpx2.MockTransport(ollama))
+    local = OllamaProvider("http://localhost:11434/v1", "m", None, public_only=False)
+    assert asyncio.run(local.list_models()) == ["llama4:8b", "qwen3"]
+
+    def anthropic(request: httpx2.Request) -> httpx2.Response:
+        assert request.headers["x-api-key"] == "sk-ant"
+        return httpx2.Response(200, json={"data": [{"id": "claude-opus-5-5"}]})
+
+    monkeypatch.setattr(ClaudeProvider, "transport", httpx2.MockTransport(anthropic))
+    assert asyncio.run(ClaudeProvider("m", api_key="sk-ant").list_models()) == ["claude-opus-5-5"]
+    subscription = ClaudeProvider("m", oauth_token="tok")
+    with pytest.raises(AIError, match="abonnement"):
+        asyncio.run(subscription.list_models())

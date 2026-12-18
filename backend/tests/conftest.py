@@ -169,13 +169,16 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(security, "_N", 2**10)
     # Pas d'attente entre deux tests de connexion (sauf test dédié).
     monkeypatch.setattr(ai_routes, "TEST_INTERVAL", 0.0)
+    monkeypatch.setattr(ai_routes, "MODELS_INTERVAL", 0.0)
     login_attempts._failures.clear()
     ai_routes._last_test.clear()
+    ai_routes._last_models.clear()
     jobs.clear()
     profile_jobs.clear()
     yield
     login_attempts._failures.clear()
     ai_routes._last_test.clear()
+    ai_routes._last_models.clear()
 
 
 @pytest.fixture
