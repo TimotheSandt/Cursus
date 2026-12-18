@@ -31,6 +31,7 @@ const settings: AppSettings = {
       default_model: "g",
       help_url: null,
       hint: "",
+      models: [],
     },
   ],
   connections: [conn(1, "gemini"), conn(2, "gemini"), conn(3, "gemini", "Pro")],

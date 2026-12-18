@@ -18,7 +18,14 @@ from sqlalchemy.orm import Session
 from app.ai.base import AIError, Provider
 from app.ai.http import check_url_format
 from app.ai.options import CourseAIOptions, RoleIn, check_levels
-from app.ai.registry import Connection, Kind, build_provider, get_kind, kinds_for
+from app.ai.registry import (
+    Connection,
+    Kind,
+    build_provider,
+    get_kind,
+    kinds_for,
+    list_models,
+)
 from app.ai.roles import (
     LEVELS,
     MAX_REVIEW_ITERATIONS,
@@ -245,6 +252,8 @@ class KindOut(BaseModel):
     default_model: str
     help_url: str | None
     hint: str
+    # Modèles connus, proposés à la saisie.
+    models: list[str]
 
 
 class ConnectionOut(BaseModel):
@@ -314,13 +323,21 @@ class ConnectionCreate(ConnectionIn):
     kind: str
 
 
+class ModelsOut(BaseModel):
+    # Modèles donnés par le fournisseur (vide si la liste n'a pas pu être lue).
+    models: list[str]
+    # Pourquoi la liste du fournisseur manque (les modèles connus restent proposés).
+    error: str | None
+
+
 class TestOut(BaseModel):
     ok: bool
     message: str
 
 
 def _kind_out(kind: Kind) -> KindOut:
-    return KindOut(**{field: getattr(kind, field) for field in KindOut.model_fields})
+    values = {field: getattr(kind, field) for field in KindOut.model_fields}
+    return KindOut(**{**values, "models": list(kind.models)})
 
 
 def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
@@ -614,3 +631,32 @@ async def test_connection(
     if not isinstance(data, dict) or "reponse" not in data:
         return TestOut(ok=False, message="Réponse reçue, mais pas au format JSON demandé.")
     return TestOut(ok=True, message=f"Connexion réussie avec {conn.model}.")
+
+
+# Liste des modèles : un appel réel au fournisseur, donc limité comme les tests.
+MODELS_INTERVAL = 3.0
+_last_models: dict[int, float] = {}
+
+
+@router.get("/connections/{connection_id}/models", response_model=ModelsOut)
+async def connection_models(
+    connection_id: int, user: UserDep, session: SessionDep, settings: SettingsDep
+) -> ModelsOut:
+    """Modèles que le fournisseur propose pour cette connexion (sa clé, son adresse)."""
+    row = _row_or_404(session, user, connection_id)
+    conn = _connection(settings, row)
+    now = time.monotonic()
+    if now - _last_models.get(user.id, -MODELS_INTERVAL) < MODELS_INTERVAL:
+        raise HTTPException(
+            status_code=429, detail="Patiente quelques secondes avant de redemander la liste."
+        )
+    for user_id in [u for u, t in _last_models.items() if now - t >= MODELS_INTERVAL]:
+        del _last_models[user_id]
+    _last_models[user.id] = now
+    try:
+        models = await asyncio.wait_for(list_models(conn, user.is_admin), TEST_TIMEOUT)
+    except AIError as exc:
+        return ModelsOut(models=[], error=str(exc))
+    except TimeoutError:
+        return ModelsOut(models=[], error=f"Pas de réponse en {TEST_TIMEOUT:.0f} s.")
+    return ModelsOut(models=models, error=None)

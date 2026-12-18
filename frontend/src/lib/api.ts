@@ -313,6 +313,8 @@ export type ProviderKind = {
   default_model: string;
   help_url: string | null;
   hint: string;
+  /** Modèles connus, proposés à la saisie. */
+  models: string[];
 };
 export type AIConnection = {
   id: number;
@@ -374,6 +376,8 @@ export type CourseAIOptions = Partial<Record<AIRoleName, AIRoleChoice>> & {
   review_iterations?: number;
 };
 export type ConnectionTest = { ok: boolean; message: string };
+/** Modèles donnés par le fournisseur ; `error` : pourquoi la liste manque. */
+export type ProviderModels = { models: string[]; error: string | null };
 export type User = { id: number; email: string; is_admin: boolean };
 
 /** Coûts des IA (montants en dollars, comme les fournisseurs les facturent). */
@@ -585,6 +589,7 @@ export const api = {
   deleteConnection: (id: number) =>
     request<AppSettings>(`/api/settings/connections/${id}`, { method: "DELETE" }),
   /** `model` : tester un autre modèle avec la même clé. */
+  connectionModels: (id: number) => request<ProviderModels>(`/api/settings/connections/${id}/models`),
   testConnection: (id: number, model?: string) =>
     request<ConnectionTest>(
       `/api/settings/connections/${id}/test${model ? `?model=${encodeURIComponent(model)}` : ""}`,
