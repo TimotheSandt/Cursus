@@ -63,6 +63,8 @@
 | DEP-06 | Mise à jour sans questions (`deploy/update.sh`) | 6 | ✅ |
 | DEP-07 | Images publiées sur un registre par la CI ; le serveur télécharge la version voulue | 9 | ✅ |
 | DEP-08 | Serveur sans le dépôt : fichiers de déploiement seuls, tirés de l'image `deploy` | 9 | ✅ |
+| DEP-09 | Instance de staging sur le même serveur (nom d'instance : base, conteneurs, site nginx séparés) | 9 | ✅ |
+| DEP-11 | Copie des données de la prod dans la staging (`deploy/copie-prod.sh`), prod seulement lue | 9 | ✅ |
 
 ## ACC : comptes
 | ID | Fonctionnalité | Jalon | État |
@@ -92,6 +94,9 @@
 | AIP-07 | Plusieurs connexions chez un même fournisseur (nom libre), plusieurs modèles avec la même clé | 13 | ✅ |
 | AIP-08 | IA par rôle : principale (plan, examen, tuteur, toujours), économique facultative (leçons et tests des modules simples, seuil de niveau réglable) ; modèle choisi par rôle ; IA qui a écrit chaque leçon affichée | 13 | ✅ |
 | AIP-09 | IA de revue facultative : relit chaque leçon (automatiquement ou à la demande), signale les problèmes par bloc, fait des suggestions et propose des idées d'exercices ; réécriture de la leçon qui en tient compte ; visible par l'auteur seulement | 13 | ✅ |
+| AIP-10 | IA économique : plage de niveaux « de … à … » ; l'IA principale peut lui confier des modules jugés simples (jamais l'expert hors plage) ; délégation désactivable | 13 | ✅ |
+| AIP-11 | Boucle de revue : le rapport va à l'IA qui a écrit la leçon, qui applique les remarques qu'elle juge justes, puis nouvelle relecture ; nombre d'allers-retours réglable (0 à 5) | 13 | ✅ |
+| AIP-12 | Paramètres avancés à la création d'un cours : IA et modèles par rôle, IA économique ou revue coupées, plage, délégation, relecture automatique, allers-retours | 13 | ✅ |
 
 ## Niveaux, tests et génération complète (jalon 7)
 

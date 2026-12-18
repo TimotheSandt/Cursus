@@ -7,7 +7,8 @@
 # Images : avec REGISTRY_IMAGES (un dépôt d'images, ex. docker.io/moi/cursus), deploy/install.sh télécharge
 # les images publiées par la CI pour la version CURSUS_VERSION (v0.2.0, commit...). Sans
 # registre, il les construit ici avec compose.build.yaml (dépôt complet nécessaire).
-name: cursus
+# Nom du projet = instance (deploy/.env) : conteneurs et volume de base séparés par instance.
+name: ${CURSUS_INSTANCE:-cursus}
 
 services:
   db:

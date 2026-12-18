@@ -8,8 +8,16 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
 from app.ai.roles import AISet
-from app.ai.routes import ai_failure, get_ai, get_provider
+from app.ai.routes import (
+    SettingsDep,
+    ai_failure,
+    check_course_options,
+    course_ai,
+    get_ai,
+    get_provider,
+)
 from app.auth.routes import UserDep
+from app.config import Settings
 from app.courses import framing, jobs, service
 from app.courses.blocks import exercise_count
 from app.courses.schemas import (
@@ -222,6 +230,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         review=lesson.review if owner and not locked else None,
         reviewed_by=lesson.reviewed_by if owner else None,
         review_error=lesson.review_error if owner else None,
+        review_rewrites=lesson.review_rewrites if owner else 0,
         reviewing=owner and jobs.jobs.review_running(lesson.id),
         papers=[
             LessonPaperOut(**paper_out(lp.paper).model_dump(), reason=lp.reason, cited=lp.cited)
@@ -263,6 +272,14 @@ def _owned_course(course_id: int, user: UserDep, session: SessionDep) -> Course:
 OwnedCourseDep = Annotated[Course, Depends(_owned_course)]
 
 
+def _ai_of(ai: AISet, course: Course, session: Session, settings: Settings, user: User) -> AISet:
+    """IA du compte, remplacées par les paramètres avancés du cours."""
+    try:
+        return course_ai(ai, course.ai_options, session, settings, user)
+    except AIError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 def _get_lesson_or_404(session: Session, user: User, lesson_id: int) -> Lesson:
     lesson = service.get_lesson(session, user.id, lesson_id)
     if lesson is None:
@@ -299,10 +316,18 @@ def create_course(
     user: UserDep,
     session: SessionDep,
     ai: AIDep,
+    settings: SettingsDep,
     factory: FactoryDep,
     background: BackgroundTasks,
 ) -> CourseOut:
     """Crée le cours et lance la génération du plan en arrière-plan (suivi : GET du cours)."""
+    options = (
+        check_course_options(body.ai_options, session, settings, user) if body.ai_options else {}
+    )
+    try:
+        ai = course_ai(ai, options, session, settings, user)
+    except AIError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     try:
         course = service.new_course(
             session,
@@ -315,6 +340,7 @@ def create_course(
             body.generate_all,
             body.use_papers,
             body.brief,
+            options,
         )
     except LookupError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -329,10 +355,12 @@ def generate_course(
     user: UserDep,
     session: SessionDep,
     ai: AIDep,
+    settings: SettingsDep,
     factory: FactoryDep,
     background: BackgroundTasks,
 ) -> CourseOut:
     """Génère tout ce qui manque ; reprend après une erreur. Plan raté : relance le plan."""
+    ai = _ai_of(ai, course, session, settings, user)
     if course.id in jobs.jobs.courses:
         raise HTTPException(status_code=409, detail="Une génération est déjà en cours.")
     course.error = None
@@ -359,10 +387,12 @@ def generate_level(
     user: UserDep,
     session: SessionDep,
     ai: AIDep,
+    settings: SettingsDep,
     factory: FactoryDep,
     background: BackgroundTasks,
 ) -> CourseOut:
     """Génère tout ce qui manque d'un niveau (et relance son plan s'il a échoué)."""
+    ai = _ai_of(ai, course, session, settings, user)
     level = next((lv for lv in course.levels if lv.id == level_id), None)
     if level is None:
         raise HTTPException(status_code=404, detail="Niveau introuvable")
@@ -416,6 +446,7 @@ def generate_lesson(
     user: UserDep,
     session: SessionDep,
     ai: AIDep,
+    settings: SettingsDep,
     factory: FactoryDep,
     background: BackgroundTasks,
     response: Response,
@@ -428,6 +459,7 @@ def generate_lesson(
     génération déjà en cours n'est pas relancée (double clic, deux onglets).
     `apply_review=true` : réécriture qui tient compte de la dernière relecture.
     """
+    ai = _ai_of(ai, lesson.module.course, session, settings, user)
     if apply_review:
         if lesson.review is None:
             raise HTTPException(status_code=409, detail="Cette leçon n'a pas encore été relue.")
@@ -456,10 +488,12 @@ def review_lesson(
     user: UserDep,
     session: SessionDep,
     ai: AIDep,
+    settings: SettingsDep,
     factory: FactoryDep,
     background: BackgroundTasks,
 ) -> LessonOut:
     """Fait relire la leçon par l'IA de revue, en arrière-plan ; suivi : GET de la leçon."""
+    ai = _ai_of(ai, lesson.module.course, session, settings, user)
     if lesson.blocks is None:
         raise HTTPException(status_code=409, detail="La leçon n'a pas encore été générée")
     if ai.review is None:

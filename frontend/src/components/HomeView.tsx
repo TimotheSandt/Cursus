@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api, type CourseSummary, type FramingTurn, type Level, LEVEL_LABELS, levelRange } from "@/lib/api";
+import { courseAIOptions, EMPTY_COURSE_AI, type CourseAIDraft } from "@/lib/aiRoles";
 import { papersByDefault } from "@/lib/papers";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
+import { CourseAIAdvanced } from "./CourseAIAdvanced";
 import { ErrorBox } from "./ErrorBox";
 import { FramingChat } from "./FramingChat";
 
@@ -52,6 +54,7 @@ export function HomeView() {
   const [level, setLevel] = useState<Level>("debutant");
   const [levelEnd, setLevelEnd] = useState<Level>("expert");
   const [generateAll, setGenerateAll] = useState(false);
+  const [aiDraft, setAIDraft] = useState<CourseAIDraft>(EMPTY_COURSE_AI);
   // null : choix par défaut selon le niveau d'arrivée, tant que l'élève n'a pas coché/décoché.
   const [papersChoice, setPapersChoice] = useState<boolean | null>(null);
   const usePapers = papersChoice ?? papersByDefault(levelEnd);
@@ -77,6 +80,7 @@ export function HomeView() {
         generateAll,
         usePapers,
         brief,
+        aiOptions: courseAIOptions(aiDraft),
       });
       router.push(`/courses/${course.id}`);
     } catch (err) {
@@ -269,6 +273,7 @@ export function HomeView() {
             S&apos;appuyer sur de vrais papiers scientifiques (cités dans les leçons ; conseillé à partir du
             niveau avancé)
           </label>
+          <CourseAIAdvanced draft={aiDraft} onChange={setAIDraft} disabled={creating} />
           <button
             type="submit"
             className={`${buttonClass} w-fit`}
