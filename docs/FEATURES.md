@@ -145,8 +145,8 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
-| CAD-01 | Discussion facultative avec l'IA avant de créer un cours : questions sur le but, ce que l'élève sait déjà, ce qu'il veut (ou pas) voir | 12 | ⬜ |
-| CAD-02 | Résumé du cadrage, modifiable, transmis au plan et aux leçons | 12 | ⬜ |
+| CAD-01 | Discussion facultative avec l'IA avant de créer un cours : questions sur le but, ce que l'élève sait déjà, ce qu'il veut (ou pas) voir | 12 | ✅ |
+| CAD-02 | Résumé du cadrage, modifiable, transmis au plan et aux leçons | 12 | ✅ |
 
 ## Profil d'apprenant
 

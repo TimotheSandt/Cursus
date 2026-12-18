@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { api, type CourseSummary, type Level, LEVEL_LABELS, levelRange } from "@/lib/api";
+import { api, type CourseSummary, type FramingTurn, type Level, LEVEL_LABELS, levelRange } from "@/lib/api";
 import { courseAIOptions, EMPTY_COURSE_AI, type CourseAIDraft } from "@/lib/aiRoles";
 import { papersByDefault } from "@/lib/papers";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { CourseAIAdvanced } from "./CourseAIAdvanced";
 import { ErrorBox } from "./ErrorBox";
+import { FramingChat } from "./FramingChat";
 
 const SUGGESTIONS = [
   "L'électricité",
@@ -60,6 +61,10 @@ export function HomeView() {
   const levels = Object.keys(LEVEL_LABELS) as Level[];
   const similar = useSimilar(topic);
   const [creating, setCreating] = useState(false);
+  // Discussion de cadrage (facultative) et son résumé, modifiable avant la création.
+  const [framing, setFraming] = useState(false);
+  const [brief, setBrief] = useState("");
+  const [suggested, setSuggested] = useState<{ level: Level; levelEnd: Level } | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
 
   const create = async (e: React.FormEvent) => {
@@ -74,6 +79,7 @@ export function HomeView() {
         documentIds: selected,
         generateAll,
         usePapers,
+        brief,
         aiOptions: courseAIOptions(aiDraft),
       });
       router.push(`/courses/${course.id}`);
@@ -131,6 +137,60 @@ export function HomeView() {
                 Tu peux le suivre, ou créer quand même le tien.
               </p>
             </div>
+          )}
+          {framing ? (
+            <FramingChat
+              topic={topic}
+              disabled={creating}
+              onClose={() => setFraming(false)}
+              onReady={(turn: FramingTurn) => {
+                setBrief(turn.brief ?? "");
+                const start = turn.level ?? level;
+                const end = turn.level_end ?? levelEnd;
+                setSuggested(turn.level || turn.level_end ? { level: start, levelEnd: end } : null);
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              disabled={creating || topic.trim().length < 2}
+              onClick={() => setFraming(true)}
+              className="w-fit text-sm text-indigo-600 hover:underline disabled:text-zinc-400 disabled:no-underline"
+            >
+              💬 Préciser avec l&apos;IA avant de créer (facultatif)
+            </button>
+          )}
+          {brief && (
+            <label className="grid gap-1 text-sm">
+              <span className="text-zinc-600 dark:text-zinc-400">
+                Ce que le cours doit couvrir (résumé de la discussion, modifiable) :
+              </span>
+              <textarea
+                aria-label="Résumé du cadrage"
+                value={brief}
+                maxLength={3000}
+                rows={Math.min(10, brief.split("\n").length + 1)}
+                disabled={creating}
+                onChange={(e) => setBrief(e.target.value)}
+                className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+              />
+            </label>
+          )}
+          {suggested && (suggested.level !== level || suggested.levelEnd !== levelEnd) && (
+            <p className="text-sm">
+              Niveaux conseillés : {levelRange(suggested.level, suggested.levelEnd)}.{" "}
+              <button
+                type="button"
+                disabled={creating}
+                className="text-indigo-600 hover:underline"
+                onClick={() => {
+                  setLevel(suggested.level);
+                  setLevelEnd(suggested.levelEnd);
+                }}
+              >
+                Appliquer
+              </button>
+            </p>
           )}
           {documents && documents.length > 0 && (
             <fieldset className="grid gap-1 text-sm">

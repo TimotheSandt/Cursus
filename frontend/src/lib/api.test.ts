@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { safeNext } from "@/components/LoginView";
-import { _requestForTests, fetchHealth } from "./api";
+import { _requestForTests, api, fetchHealth } from "./api";
 
 describe("fetchHealth", () => {
   it("renvoie l'état de l'API", async () => {
@@ -86,5 +86,37 @@ describe("generateLevel", () => {
     }
     expect(seen?.method).toBe("POST");
     expect(seen?.url).toMatch(/\/api\/courses\/3\/levels\/7\/generate$/);
+  });
+});
+
+describe("cadrage", () => {
+  const capture = () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response("{}");
+    });
+    return bodies;
+  };
+
+  it("envoie toute la discussion et la demande de terminer", async () => {
+    const bodies = capture();
+    await api.frameCourse("Le jazz", [{ role: "user", content: "Pour jouer" }], true);
+    expect(bodies[0]).toEqual({
+      topic: "Le jazz",
+      messages: [{ role: "user", content: "Pour jouer" }],
+      finish: true,
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it("transmet le résumé à la création, ou null s'il est vide", async () => {
+    const bodies = capture();
+    const base = { topic: "Le jazz", level: "debutant", levelEnd: "expert" } as const;
+    await api.createCourse({ ...base, brief: "  - Harmonie\n" });
+    await api.createCourse({ ...base, brief: "   " });
+    await api.createCourse(base);
+    expect(bodies.map((b) => (b as { brief: unknown }).brief)).toEqual(["- Harmonie", null, null]);
+    vi.unstubAllGlobals();
   });
 });

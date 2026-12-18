@@ -127,6 +127,12 @@ export function CourseView() {
         </p>
         <h1 className="text-3xl font-bold tracking-tight">{course.title}</h1>
         <p className="text-zinc-600 dark:text-zinc-400">{course.description}</p>
+        {course.brief && (
+          <details className="text-sm">
+            <summary className="cursor-pointer text-zinc-500">Ce que tu as demandé (cadrage)</summary>
+            <p className="mt-1 whitespace-pre-line text-zinc-600 dark:text-zinc-400">{course.brief}</p>
+          </details>
+        )}
         {course.documents.length > 0 && (
           <p className="text-sm text-zinc-500">
             📚 D&apos;après : {course.documents.map((d) => d.filename).join(", ")}

@@ -30,6 +30,8 @@ class CourseCreate(BaseModel):
     generate_all: bool = False
     # S'appuyer sur de vrais papiers scientifiques (résumés), cités dans les leçons.
     use_papers: bool = False
+    # Résumé de la discussion de cadrage (modifiable par l'élève), transmis au plan et aux leçons.
+    brief: str | None = Field(default=None, max_length=3000)
     # Paramètres avancés : IA et modèles par rôle, plage de l'IA économique, relecture…
     # (absent : réglages du compte).
     ai_options: CourseAIOptions | None = None
@@ -154,6 +156,7 @@ class LevelOut(BaseModel):
 class CourseOut(CourseSummary):
     provider: str
     documents: list[DocumentRef]
+    brief: str | None
     # Papiers sur lesquels s'appuie le cours, numérotés [P1]… dans les leçons.
     papers: list[PaperOut]
     levels: list[LevelOut]

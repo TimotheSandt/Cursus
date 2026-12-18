@@ -153,6 +153,8 @@ class Course(Base):
     share_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     # Cours appuyé sur des papiers scientifiques (choisis avant le plan, cités dans les leçons).
     use_papers: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Attentes de l'élève, résumées après la discussion de cadrage (facultative).
+    brief: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     documents: Mapped[list["Document"]] = relationship(secondary=course_documents)
     papers: Mapped[list["CoursePaper"]] = relationship(

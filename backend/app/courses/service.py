@@ -55,6 +55,7 @@ def new_course(
     document_ids: list[int],
     full_generation: bool,
     use_papers: bool = False,
+    brief: str | None = None,
     ai_options: dict[str, Any] | None = None,
 ) -> Course:
     """Crée le cours sans plan (état « planning ») : le plan est généré en arrière-plan."""
@@ -70,6 +71,7 @@ def new_course(
         status="planning",
         full_generation=full_generation,
         use_papers=use_papers,
+        brief=(brief or "").strip() or None,
         ai_options=ai_options or None,
     )
     session.add(course)
@@ -94,8 +96,11 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
         provider,
         prompts.PLAN_SYSTEM,
         _with_memory(
-            prompts.outline_prompt(
-                course.topic, start, end, extracts, papers.format_for_prompt(course)
+            prompts.with_brief(
+                prompts.outline_prompt(
+                    course.topic, start, end, extracts, papers.format_for_prompt(course)
+                ),
+                course.brief,
             ),
             memory_prompt(session, course.user_id, course.topic),
         ),
@@ -137,13 +142,16 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
         provider,
         prompts.PLAN_SYSTEM,
         _with_memory(
-            prompts.level_plan_prompt(
-                course.topic,
-                course.title,
-                _steps(course),
-                course.levels.index(level),
-                extracts,
-                papers.format_for_prompt(course),
+            prompts.with_brief(
+                prompts.level_plan_prompt(
+                    course.topic,
+                    course.title,
+                    _steps(course),
+                    course.levels.index(level),
+                    extracts,
+                    papers.format_for_prompt(course),
+                ),
+                course.brief,
             ),
             memory_prompt(session, course.user_id, course.topic),
         ),
@@ -373,21 +381,31 @@ async def generate_lesson(
         if lesson.kind == "exam":
             content = await write(
                 prompts.TEST_SYSTEM,
-                prompts.exam_prompt(
-                    course.title, level, step.title, regular, documents.format_passages(passages)
+                prompts.with_brief(
+                    prompts.exam_prompt(
+                        course.title,
+                        level,
+                        step.title,
+                        regular,
+                        documents.format_passages(passages),
+                    ),
+                    course.brief,
                 ),
                 ExamContent,
             )
         else:
             content = await write(
                 prompts.RECAP_SYSTEM,
-                prompts.recap_prompt(
-                    course.title,
-                    level,
-                    step.title,
-                    step.notions,
-                    regular,
-                    documents.format_passages(passages),
+                prompts.with_brief(
+                    prompts.recap_prompt(
+                        course.title,
+                        level,
+                        step.title,
+                        step.notions,
+                        regular,
+                        documents.format_passages(passages),
+                    ),
+                    course.brief,
                 ),
                 RecapContent,
             )
@@ -397,13 +415,16 @@ async def generate_lesson(
         )
         content = await write(
             prompts.TEST_SYSTEM,
-            prompts.test_prompt(
-                course.title,
-                level,
-                module.title,
-                module.objectives,
-                [le.title for le in module.lessons if le.kind == "lesson"],
-                documents.format_passages(passages),
+            prompts.with_brief(
+                prompts.test_prompt(
+                    course.title,
+                    level,
+                    module.title,
+                    module.objectives,
+                    [le.title for le in module.lessons if le.kind == "lesson"],
+                    documents.format_passages(passages),
+                ),
+                course.brief,
             ),
             TestContent,
         )
@@ -418,16 +439,19 @@ async def generate_lesson(
         )
         content = await write(
             prompts.LESSON_SYSTEM,
-            prompts.lesson_prompt(
-                f"{course.title}, étape « {step.title} »",
-                level,
-                module.title,
-                module.objectives,
-                lesson.title,
-                lesson.summary,
-                previous,
-                documents.format_passages(passages),
-                papers.format_for_prompt(course),
+            prompts.with_brief(
+                prompts.lesson_prompt(
+                    f"{course.title}, étape « {step.title} »",
+                    level,
+                    module.title,
+                    module.objectives,
+                    lesson.title,
+                    lesson.summary,
+                    previous,
+                    documents.format_passages(passages),
+                    papers.format_for_prompt(course),
+                ),
+                course.brief,
             ),
             LessonContent,
         )

@@ -18,7 +18,7 @@ from app.ai.routes import (
 )
 from app.auth.routes import UserDep
 from app.config import Settings
-from app.courses import jobs, service
+from app.courses import framing, jobs, service
 from app.courses.blocks import exercise_count
 from app.courses.schemas import (
     CourseCreate,
@@ -136,6 +136,7 @@ def course_out(session: Session, course: Course, user: User) -> CourseOut:
         **_summary(course, role, progress).model_dump(),
         provider=course.provider,
         documents=[DocumentRef(id=d.id, filename=d.filename) for d in course.documents],
+        brief=course.brief,
         papers=[paper_out(cp.paper) for cp in course.papers],
         levels=[_level_out(lv, role, progress) for lv in course.levels],
     )
@@ -291,6 +292,24 @@ def list_courses(user: UserDep, session: SessionDep) -> list[CourseSummary]:
     return [summary(session, c, user) for c in service.list_courses(session, user.id)]
 
 
+@router.post("/courses/framing", response_model=framing.FramingTurn)
+async def frame_course(
+    body: framing.FramingIn, user: UserDep, provider: ProviderDep
+) -> framing.FramingTurn:
+    """Un tour de la discussion de cadrage, avant la création (sans rien enregistrer)."""
+    if body.finish and not any(m.role == "user" for m in body.messages):
+        # Sans aucune réponse de l'élève, le résumé ne reposerait que sur le sujet.
+        raise HTTPException(
+            status_code=422, detail="Réponds à au moins une question avant de terminer"
+        )
+    if body.messages and body.messages[-1].role != "user" and not body.finish:
+        raise HTTPException(status_code=422, detail="Le dernier message doit venir de l'élève")
+    try:
+        return await framing.turn(provider, body)
+    except AIError as exc:
+        raise ai_failure(exc, provider, user, "cadrage du cours") from exc
+
+
 @router.post("/courses", response_model=CourseOut, status_code=201)
 def create_course(
     body: CourseCreate,
@@ -320,6 +339,7 @@ def create_course(
             body.document_ids,
             body.generate_all,
             body.use_papers,
+            body.brief,
             options,
         )
     except LookupError as exc:
