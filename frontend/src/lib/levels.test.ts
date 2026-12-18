@@ -3,6 +3,7 @@ import type { CourseLevel, CourseModule, LessonSummary } from "./api";
 import {
   courseBusy,
   currentLevel,
+  levelNodeState,
   findLevel,
   KIND_LABELS,
   levelsProgress,
@@ -146,5 +147,16 @@ describe("KIND_LABELS", () => {
     expect(KIND_LABELS.exam).toBe("🎓 Examen du niveau");
     expect(KIND_LABELS.recap).toBe("⚡ Résumé express");
     expect(KIND_LABELS.lesson).toBeNull();
+  });
+});
+
+describe("levelNodeState", () => {
+  it("validé, en cours, prêt, en préparation", () => {
+    const current = level(2);
+    expect(levelNodeState(level(1, { validated: true }), current)).toBe("done");
+    expect(levelNodeState(current, current)).toBe("now");
+    expect(levelNodeState(level(3), current)).toBe("open");
+    expect(levelNodeState(level(4, { status: "planning" }), current)).toBe("lock");
+    expect(levelNodeState(level(5, { status: "failed" }), null)).toBe("lock");
   });
 });

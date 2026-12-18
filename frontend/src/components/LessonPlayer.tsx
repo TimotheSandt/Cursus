@@ -70,11 +70,26 @@ export function LessonPlayer({ lesson, onCompleted }: { lesson: Lesson; onComple
 
   return (
     <div className="grid gap-6">
-      <div className="h-2 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800" aria-hidden>
-        <div
-          className="h-full bg-indigo-600 transition-all"
-          style={{ width: `${(revealed / blocks.length) * 100}%` }}
-        />
+      <div
+        className="flex gap-1.5"
+        role="progressbar"
+        aria-label="Avancement dans la leçon"
+        aria-valuemin={0}
+        aria-valuemax={blocks.length}
+        aria-valuenow={revealed}
+      >
+        {blocks.map((_, i) => (
+          <span
+            key={i}
+            className={`h-2 flex-1 rounded-full transition-colors ${
+              i < current || (i === current && finished)
+                ? "bg-emerald-600"
+                : i === current
+                  ? "bg-red-600"
+                  : "bg-zinc-100 dark:bg-zinc-800"
+            }`}
+          />
+        ))}
       </div>
 
       {blocks.slice(0, revealed).map((block, i) => (
@@ -90,10 +105,12 @@ export function LessonPlayer({ lesson, onCompleted }: { lesson: Lesson; onComple
           </button>
         )}
         {finished && !saved && (
-          <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-900 dark:bg-indigo-950">
+          <div className="panel-ok pop">
             {lesson.kind === "lesson" ? (
               <>
-                <p className="font-semibold">Leçon terminée 🎉</p>
+                <p className="flex items-center gap-3 font-display text-2xl font-bold">
+                  <span className="stamp stamp-in text-sm">Terminé</span> Leçon terminée
+                </p>
                 {total > 0 && (
                   <p className="text-sm">
                     {correct} / {total} exercice{total > 1 ? "s" : ""} réussi{correct > 1 ? "s" : ""} du
@@ -125,8 +142,8 @@ export function LessonPlayer({ lesson, onCompleted }: { lesson: Lesson; onComple
         {saved && (
           <div className="flex flex-wrap items-center gap-3">
             {saved.passed && (saved.kind === "recap" || saved.kind === "exam") && (
-              <p className="w-full font-semibold text-emerald-700 dark:text-emerald-400">
-                Niveau validé ! 🎉 « {saved.level_title} » est acquis.
+              <p className="flex w-full items-center gap-3 font-semibold text-emerald-700 dark:text-emerald-400">
+                <span className="stamp stamp-in">Niveau validé</span>« {saved.level_title} » est acquis.
               </p>
             )}
             {saved.next_lesson_id ? (
@@ -136,17 +153,11 @@ export function LessonPlayer({ lesson, onCompleted }: { lesson: Lesson; onComple
             ) : (
               <p className="font-semibold">Tu as fini le cours ! 🏆</p>
             )}
-            <Link
-              href={`/courses/${saved.course_id}/niveaux/${saved.level_id}`}
-              className="rounded-lg px-4 py-2 font-medium text-indigo-600 hover:underline"
-            >
+            <Link href={`/courses/${saved.course_id}/niveaux/${saved.level_id}`} className="btn btn-ghost">
               Retour au niveau
             </Link>
-            <Link
-              href={`/courses/${saved.course_id}`}
-              className="rounded-lg px-4 py-2 font-medium text-indigo-600 hover:underline"
-            >
-              Plan du cours
+            <Link href={`/courses/${saved.course_id}`} className="btn btn-ghost">
+              Chemin du cours
             </Link>
           </div>
         )}

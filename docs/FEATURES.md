@@ -172,6 +172,25 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 | CST-03 | Estimation du coût d'un cours avant sa création (plans tout de suite, cours complet), par IA du compte (principale, économique, revue), d'après l'historique du compte ou des valeurs par défaut | coûts | ✅ |
 | CST-04 | Tarifs intégrés des principaux modèles et tarifs saisis par le compte (modèle inconnu, prix changé), pris en compte dans l'historique | coûts | ✅ |
 
+## Refonte de l'interface (style « Carnet lumineux »)
+
+Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validées par Timothe le 2026-12-18.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| UI-01 | Système visuel (M00) : papier, encre, rouille, mousse, sarcelle, soleil ; Fraunces, Newsreader, Plus Jakarta Sans, Caveat, JetBrains Mono ; boutons en relief, puces, étiquettes, tampons ; carnet de nuit si le système est en sombre ; animations coupées si « animations réduites » | refonte-ui | ✅ |
+| UI-02 | Création d'un cours sur sa propre page `/nouveau` (M04) ; bouton « + Nouveau cours » sur l'accueil | refonte-ui | ✅ |
+| UI-03 | Chemin visible du cours et de chaque niveau (M05) : nœuds en zigzag, ligne ondulée pleine jusqu'à l'étape en cours puis en pointillés ondulés ; nœud en cours qui respire ; tests en carré arrondi, résumé express en coffre | refonte-ui | ✅ |
+| UI-04 | Barre du haut (M02) : marque, navigation, avatar vers le profil | refonte-ui | ✅ |
+| UI-05 | Accueil (M02) : reprendre là où on en était, progression (cours, étapes, niveaux), mes cours avec barres | refonte-ui | ✅ |
+| UI-06 | Connexion (M01) : page en deux colonnes avec la carte du savoir | refonte-ui | ✅ |
+| UI-07 | Leçon (M07, M08) : barre de leçon (quitter, fil d'Ariane), avancement en segments, retours « Juste » avec tampon et « Pas encore » sans punition, fin de leçon tamponnée | refonte-ui | ✅ |
+| UI-08 | XP, série de jours, objectif du jour, badges et tampons de récompense (M02, M12) | plus tard | ⬜ |
+| UI-09 | Carte du savoir domaine › discipline › cours › notions (M03) et maîtrise par notion (M05) | plus tard | ⬜ |
+| UI-10 | Branches du chemin (tronc commun puis spécialisations, « Générer cette branche ») (M05) | plus tard | ⬜ |
+| UI-11 | Carnet d'erreurs et révisions (M10, M13) | plus tard | ⬜ |
+| UI-12 | Écrans dédiés : exercice de code (M09), examen (M11), documents (M15), réglages (M16), partage (M17) au détail des maquettes | plus tard | 🟨 |
+
 ## Plus tard
 
 | ID | Fonctionnalité | Jalon | État |

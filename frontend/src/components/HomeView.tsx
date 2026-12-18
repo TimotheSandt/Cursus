@@ -1,352 +1,170 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
-import { api, type CourseSummary, type FramingTurn, type Level, LEVEL_LABELS, levelRange } from "@/lib/api";
-import { courseAIOptions, EMPTY_COURSE_AI, type CourseAIDraft } from "@/lib/aiRoles";
-import { papersByDefault } from "@/lib/papers";
+import { useCallback } from "react";
+import { api, type CourseSummary, levelRange } from "@/lib/api";
+import { homeStats, resumeCourse } from "@/lib/home";
 import { usePolling, useResource } from "@/lib/useResource";
-import { buttonClass } from "./blocks/Feedback";
-import { CostEstimateBox } from "./CostEstimateBox";
-import { CourseAIAdvanced } from "./CourseAIAdvanced";
 import { ErrorBox } from "./ErrorBox";
-import { UrlImport } from "./UrlImport";
-import { FramingChat } from "./FramingChat";
 
-const SUGGESTIONS = [
-  "L'électricité",
-  "La théorie des couleurs",
-  "Les bases de Blender",
-  "La mécanique newtonienne",
-];
-
-/** Cours publics proches du sujet tapé (après une courte pause de frappe). */
-function useSimilar(topic: string): CourseSummary[] {
-  const [found, setFound] = useState<{ topic: string; courses: CourseSummary[] }>({ topic: "", courses: [] });
-  const wanted = topic.trim();
-  useEffect(() => {
-    if (wanted.length < 3) return;
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      api.similar(wanted).then(
-        (list) => !cancelled && setFound({ topic: wanted, courses: list.map((s) => s.course) }),
-        () => !cancelled && setFound({ topic: wanted, courses: [] }),
-      );
-    }, 500);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [wanted]);
-  return found.topic === wanted && wanted.length >= 3 ? found.courses.filter((c) => c.role !== "owner") : [];
-}
-
+/** Accueil (maquette M02) : reprendre où on en était, sa progression et ses cours. */
 export function HomeView() {
-  const router = useRouter();
   const {
     data: courses,
     error: loadError,
     reload: load,
   } = useResource(useCallback(() => api.listCourses(), []));
   usePolling(Boolean(courses?.some((c) => c.status === "planning" || c.generating)), load, 4000);
-  const { data: documents, reload: reloadDocuments } = useResource(
-    useCallback(() => api.listDocuments(), []),
+  const resume = courses ? resumeCourse(courses) : null;
+  const stats = courses ? homeStats(courses) : null;
+  const today = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" }).format(
+    new Date(),
   );
-  const [selected, setSelected] = useState<number[]>([]);
-  const [topic, setTopic] = useState("");
-  const [level, setLevel] = useState<Level>("debutant");
-  const [levelEnd, setLevelEnd] = useState<Level>("expert");
-  const [generateAll, setGenerateAll] = useState(false);
-  const [aiDraft, setAIDraft] = useState<CourseAIDraft>(EMPTY_COURSE_AI);
-  // null : choix par défaut selon le niveau d'arrivée, tant que l'élève n'a pas coché/décoché.
-  const [papersChoice, setPapersChoice] = useState<boolean | null>(null);
-  const usePapers = papersChoice ?? papersByDefault(levelEnd);
-  const levels = Object.keys(LEVEL_LABELS) as Level[];
-  const similar = useSimilar(topic);
-  const [creating, setCreating] = useState(false);
-  // Discussion de cadrage (facultative) et son résumé, modifiable avant la création.
-  const [framing, setFraming] = useState(false);
-  const [brief, setBrief] = useState("");
-  const [suggested, setSuggested] = useState<{ level: Level; levelEnd: Level } | null>(null);
-  const [createError, setCreateError] = useState<string | null>(null);
-
-  const create = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setCreating(true);
-    setCreateError(null);
-    try {
-      const course = await api.createCourse({
-        topic: topic.trim(),
-        level,
-        levelEnd,
-        documentIds: selected,
-        generateAll,
-        usePapers,
-        brief,
-        aiOptions: courseAIOptions(aiDraft),
-      });
-      router.push(`/courses/${course.id}`);
-    } catch (err) {
-      setCreateError(err instanceof Error ? err.message : String(err));
-      setCreating(false);
-    }
-  };
 
   return (
     <>
-      <section className="grid gap-4">
-        <h1 className="text-3xl font-bold tracking-tight">Qu&apos;as-tu envie d&apos;apprendre ?</h1>
-        <form
-          onSubmit={create}
-          className="grid gap-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800"
-        >
-          <input
-            aria-label="Sujet"
-            placeholder="Ex. : la loi d'Ohm, l'histoire de l'art, les shaders…"
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            disabled={creating}
-            className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="grid gap-1">
+          <p className="eyebrow">{today}</p>
+          <h1 className="text-4xl font-bold">Bon retour, explorateur</h1>
+        </div>
+        <Link href="/nouveau" className="btn btn-rust">
+          + Nouveau cours
+        </Link>
+      </div>
+
+      {loadError && <ErrorBox message={loadError} onRetry={load} />}
+      {courses === null && !loadError && <p className="text-zinc-500">Chargement…</p>}
+
+      {resume && <ResumeCard course={resume} />}
+
+      {stats && stats.courses > 0 && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Stat label="Cours suivis" value={stats.courses} detail={`${stats.inProgress} en cours`} />
+          <Stat
+            label="Étapes terminées"
+            value={stats.lessonsCompleted}
+            detail={`sur ${stats.lessonsTotal} étapes écrites ou prévues`}
           />
-          <div className="flex flex-wrap gap-2 text-sm">
-            {SUGGESTIONS.map((s) => (
-              <button
-                key={s}
-                type="button"
-                disabled={creating}
-                onClick={() => setTopic(s)}
-                className="rounded-full border border-zinc-300 px-3 py-1 hover:border-indigo-400 dark:border-zinc-700"
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-          {similar.length > 0 && (
-            <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm dark:border-emerald-800 dark:bg-emerald-950">
-              <p className="font-medium">Un cours public existe déjà sur ce sujet :</p>
-              <ul className="mt-1 grid gap-1">
-                {similar.map((c) => (
-                  <li key={c.id}>
-                    <Link href={`/courses/${c.id}`} className="text-indigo-600 hover:underline">
-                      {c.title}
-                    </Link>{" "}
-                    <span className="text-zinc-500">
-                      ({levelRange(c.level, c.level_end)}, {c.levels_total} niveaux, {c.lessons_total} étapes)
-                    </span>
-                  </li>
+          <Stat
+            label="Niveaux validés"
+            value={stats.levelsValidated}
+            detail={`sur ${stats.levelsTotal} niveaux`}
+          />
+        </div>
+      )}
+
+      {courses && (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <section className="card grid content-start gap-4" aria-labelledby="mes-cours">
+            <h2 id="mes-cours" className="text-2xl font-bold">
+              Mes cours
+            </h2>
+            {courses.length === 0 ? (
+              <div className="grid justify-items-start gap-3">
+                <p className="reading">
+                  Ton carnet est encore vierge. Choisis un sujet : l&apos;IA trace le chemin.
+                </p>
+                <Link href="/nouveau" className="btn">
+                  Créer mon premier cours
+                </Link>
+              </div>
+            ) : (
+              <ul className="grid gap-3">
+                {courses.map((c) => (
+                  <CourseRow key={c.id} course={c} />
                 ))}
               </ul>
-              <p className="mt-1 text-zinc-600 dark:text-zinc-400">
-                Tu peux le suivre, ou créer quand même le tien.
-              </p>
-            </div>
-          )}
-          {framing ? (
-            <FramingChat
-              topic={topic}
-              disabled={creating}
-              onClose={() => setFraming(false)}
-              onReady={(turn: FramingTurn) => {
-                setBrief(turn.brief ?? "");
-                const start = turn.level ?? level;
-                const end = turn.level_end ?? levelEnd;
-                setSuggested(turn.level || turn.level_end ? { level: start, levelEnd: end } : null);
-              }}
-            />
-          ) : (
-            <button
-              type="button"
-              disabled={creating || topic.trim().length < 2}
-              onClick={() => setFraming(true)}
-              className="w-fit text-sm text-indigo-600 hover:underline disabled:text-zinc-400 disabled:no-underline"
-            >
-              💬 Préciser avec l&apos;IA avant de créer (facultatif)
-            </button>
-          )}
-          {brief && (
-            <label className="grid gap-1 text-sm">
-              <span className="text-zinc-600 dark:text-zinc-400">
-                Ce que le cours doit couvrir (résumé de la discussion, modifiable) :
-              </span>
-              <textarea
-                aria-label="Résumé du cadrage"
-                value={brief}
-                maxLength={3000}
-                rows={Math.min(10, brief.split("\n").length + 1)}
-                disabled={creating}
-                onChange={(e) => setBrief(e.target.value)}
-                className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
-              />
-            </label>
-          )}
-          {suggested && (suggested.level !== level || suggested.levelEnd !== levelEnd) && (
-            <p className="text-sm">
-              Niveaux conseillés : {levelRange(suggested.level, suggested.levelEnd)}.{" "}
-              <button
-                type="button"
-                disabled={creating}
-                className="text-indigo-600 hover:underline"
-                onClick={() => {
-                  setLevel(suggested.level);
-                  setLevelEnd(suggested.levelEnd);
-                }}
-              >
-                Appliquer
-              </button>
+            )}
+          </section>
+          <aside className="card grid content-start gap-3" aria-label="Explorer">
+            <h2 className="text-xl font-bold">Explorer</h2>
+            <p className="text-sm text-zinc-500">
+              Les cours publics des autres explorateurs : suis-en un, ou inspire-toi pour créer le tien.
             </p>
-          )}
-          {documents && (
-            <fieldset className="grid gap-1 text-sm">
-              <legend className="mb-1 text-zinc-600 dark:text-zinc-400">
-                Partir de mes documents ou d&apos;une page web (facultatif) :
-              </legend>
-              {documents.map((d) => (
-                <label key={d.id} className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    disabled={creating}
-                    checked={selected.includes(d.id)}
-                    onChange={(e) =>
-                      setSelected((s) => (e.target.checked ? [...s, d.id] : s.filter((id) => id !== d.id)))
-                    }
-                    className="accent-indigo-600"
-                  />
-                  {d.source_url ? "🌐" : "📄"} {d.filename}
-                </label>
-              ))}
-              <UrlImport
-                disabled={creating}
-                onImported={(doc) => {
-                  setSelected((s) => [...s, doc.id]);
-                  reloadDocuments();
-                }}
-              />
-            </fieldset>
-          )}
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <label className="flex items-center gap-2">
-              De
-              <select
-                aria-label="Niveau de départ"
-                value={level}
-                onChange={(e) => {
-                  const start = e.target.value as Level;
-                  setLevel(start);
-                  if (levels.indexOf(levelEnd) < levels.indexOf(start)) setLevelEnd(start);
-                }}
-                disabled={creating}
-                className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
-              >
-                {levels.map((value) => (
-                  <option key={value} value={value}>
-                    {LEVEL_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-2">
-              à
-              <select
-                aria-label="Niveau d'arrivée"
-                value={levelEnd}
-                onChange={(e) => setLevelEnd(e.target.value as Level)}
-                disabled={creating}
-                className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
-              >
-                {levels.map((value) => (
-                  <option key={value} value={value} disabled={levels.indexOf(value) < levels.indexOf(level)}>
-                    {LEVEL_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={generateAll}
-              disabled={creating}
-              onChange={(e) => setGenerateAll(e.target.checked)}
-              className="accent-indigo-600"
-            />
-            Générer tout le cours maintenant (tous les niveaux : leçons, tests, résumés express et examens),
-            sans attendre de l&apos;ouvrir
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={usePapers}
-              disabled={creating}
-              onChange={(e) => setPapersChoice(e.target.checked)}
-              className="accent-indigo-600"
-            />
-            S&apos;appuyer sur de vrais papiers scientifiques (cités dans les leçons ; conseillé à partir du
-            niveau avancé)
-          </label>
-          <CourseAIAdvanced draft={aiDraft} onChange={setAIDraft} disabled={creating} />
-          <CostEstimateBox
-            level={level}
-            levelEnd={levelEnd}
-            generateAll={generateAll}
-            usePapers={usePapers}
-          />
-          <button
-            type="submit"
-            className={`${buttonClass} w-fit`}
-            disabled={creating || topic.trim().length < 2}
-          >
-            {creating ? "Création…" : "Créer le cours"}
-          </button>
-          {createError && <ErrorBox message={createError} />}
-        </form>
-      </section>
-
-      <section className="grid gap-3">
-        <h2 className="text-xl font-semibold">Mes cours</h2>
-        {loadError && <ErrorBox message={loadError} onRetry={load} />}
-        {courses === null && !loadError && <p className="text-zinc-500">Chargement…</p>}
-        {courses?.length === 0 && (
-          <p className="text-zinc-500">Aucun cours pour l&apos;instant. Lance-toi !</p>
-        )}
-        <ul className="grid gap-3">
-          {courses?.map((c) => {
-            const pct = c.lessons_total ? Math.round((c.lessons_completed / c.lessons_total) * 100) : 0;
-            return (
-              <li key={c.id} className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
-                <Link href={`/courses/${c.id}`} className="text-lg font-semibold hover:text-indigo-600">
-                  {c.title}
-                </Link>
-                <p className="text-sm text-zinc-500">
-                  {levelRange(c.level, c.level_end)} ·{" "}
-                  {c.status === "planning"
-                    ? "✨ l'IA prépare le plan…"
-                    : c.status === "failed"
-                      ? "⚠️ création échouée"
-                      : `${c.lessons_completed}/${c.lessons_total} étapes`}
-                  {c.status === "ready" &&
-                    c.levels_total > 0 &&
-                    ` · ${c.levels_validated}/${c.levels_total} niveau${c.levels_total > 1 ? "x" : ""} validé${c.levels_validated > 1 ? "s" : ""}`}
-                  {c.generating && ` · ✨ génération ${c.lessons_generated}/${c.lessons_total}`}
-                  {c.visibility === "public" && " · 🌍 public"}
-                  {c.role === "reader" && " · partagé avec toi"}
-                </p>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                  <div className="h-full bg-indigo-600" style={{ width: `${pct}%` }} />
-                </div>
-                {c.next_lesson_id && (
-                  <Link
-                    href={`/lessons/${c.next_lesson_id}`}
-                    className="mt-3 inline-block text-sm font-medium text-indigo-600 hover:underline"
-                  >
-                    {c.lessons_completed ? "Reprendre →" : "Commencer →"}
-                  </Link>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+            <Link href="/catalogue" className="btn btn-ghost btn-sm w-fit">
+              Ouvrir le catalogue
+            </Link>
+            <p className="note-hand">Une question en passant ? L&apos;assistant connaît tes cours.</p>
+            <Link href="/assistant" className="text-sm font-semibold text-indigo-600">
+              Parler à l&apos;assistant
+            </Link>
+          </aside>
+        </div>
+      )}
     </>
+  );
+}
+
+function Stat({ label, value, detail }: { label: string; value: number; detail: string }) {
+  return (
+    <div className="card grid gap-1">
+      <h2 className="font-sans text-sm font-bold text-zinc-600 dark:text-zinc-400">{label}</h2>
+      <p className="font-display text-3xl font-bold text-indigo-600 dark:text-indigo-300">{value}</p>
+      <p className="text-sm text-zinc-500">{detail}</p>
+    </div>
+  );
+}
+
+/** Carte « Reprendre » : un aperçu du chemin et la prochaine étape. */
+function ResumeCard({ course }: { course: CourseSummary }) {
+  const done = Math.min(course.levels_validated, 2);
+  return (
+    <div className="card flex flex-wrap items-center gap-6 px-6 py-5">
+      <div className="flex items-center gap-3" aria-hidden>
+        {Array.from({ length: done }, (_, i) => (
+          <span key={i} className="flex items-center gap-3">
+            <span className="node node-done !h-11 !w-11">✓</span>
+            <span className="h-[3px] w-6 bg-indigo-600" />
+          </span>
+        ))}
+        <span className="node node-now">▶</span>
+        <span className="w-6 border-t-[3px] border-dashed border-zinc-400" />
+        <span className="node node-lock !h-11 !w-11">?</span>
+      </div>
+      <div className="grid min-w-0 flex-1 gap-1">
+        <span className="text-sm font-semibold text-zinc-500">
+          {course.lessons_completed ? "Reprendre" : "Commencer"} ·{" "}
+          {levelRange(course.level, course.level_end)}
+        </span>
+        <strong className="font-display text-2xl text-indigo-600 dark:text-indigo-300">{course.title}</strong>
+        <span className="text-sm text-zinc-500">
+          {course.lessons_completed}/{course.lessons_total} étapes · {course.levels_validated}/
+          {course.levels_total} niveaux validés
+        </span>
+      </div>
+      <Link
+        href={course.next_lesson_id ? `/lessons/${course.next_lesson_id}` : `/courses/${course.id}`}
+        className="btn"
+      >
+        Continuer
+      </Link>
+    </div>
+  );
+}
+
+function CourseRow({ course: c }: { course: CourseSummary }) {
+  const pct = c.lessons_total ? Math.round((c.lessons_completed / c.lessons_total) * 100) : 0;
+  const status =
+    c.status === "planning"
+      ? "✨ l'IA prépare le plan…"
+      : c.status === "failed"
+        ? "⚠️ création échouée"
+        : c.generating
+          ? `✨ génération ${c.lessons_generated}/${c.lessons_total}`
+          : `${c.lessons_completed}/${c.lessons_total} étapes`;
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <span className="tag">{levelRange(c.level, c.level_end)}</span>
+      <Link href={`/courses/${c.id}`} className="min-w-40 flex-1 font-bold">
+        {c.title}
+        {c.visibility === "public" && <span className="tag tag-teal ml-2">public</span>}
+        {c.role === "reader" && <span className="tag ml-2">partagé avec toi</span>}
+      </Link>
+      <div className="bar w-40" aria-hidden>
+        <span style={{ width: `${pct}%` }} />
+      </div>
+      <span className="w-36 text-sm text-zinc-500">{status}</span>
+    </li>
   );
 }

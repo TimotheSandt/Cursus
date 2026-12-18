@@ -1,6 +1,6 @@
 # État prouvé
 
-Mis à jour le 2026-12-17 (coûts des IA).
+Mis à jour le 2026-12-18 (refonte de l'interface).
 
 | ID | Preuve |
 |---|---|
@@ -88,3 +88,10 @@ Mis à jour le 2026-12-17 (coûts des IA).
 | CST-02 | `GET /api/usage?days=` (`usage/routes.py:read_summary`, `service.summary`), `components/CostsView.tsx` (page `/couts`, lien « Coûts » dans le menu), `lib/costs.ts` ; `test_summary_by_provider_model_course_level_and_purpose` (9 appels d'un cours complet répartis par niveau et usage, cours supprimé toujours compté), `test_subscription_is_included_and_local_is_free`, `test_usage_and_prices_are_per_account`, `test_usage_requires_login`, `lib/costs.test.ts` ; Chromium (`tests.e2e_app`, IA scriptée qui compte ses jetons) : cours débutant → expert généré en entier, page Coûts : 35 appels, 4 niveaux à 8 appels, papiers rattachés au cours |
 | CST-03 | `POST /api/usage/estimate` (`service.estimate` : découpage + un plan par niveau, puis étapes par niveau et relectures ; moyennes du compte dès 3 appels par usage, étapes par niveau tirées de ses cours), `components/CostEstimateBox.tsx` dans le formulaire de création ; `test_estimate_with_defaults`, `test_estimate_uses_history_and_roles` (IA économique pour le débutant sauf l'examen, relecture sans tarif signalée) ; Chromium : « ≈ 2,81 $ pour tout le cours » sans historique, puis « ≈ 0,096 $ » d'après l'historique |
 | CST-04 | `usage/pricing.py` (`PRICES`, relevés le 2026-12-17 ; `find_price` : nom daté, préfixe de fournisseur), table `ai_prices`, `GET/PUT/DELETE /api/usage/prices` ; `test_find_price_exact_dated_prefixed_custom_and_unknown`, `test_custom_price_prices_unknown_model` |
+| UI-01 | `frontend/src/app/globals.css` (palettes Tailwind redéfinies, `.btn`, `.node`, `.stamp`…), `frontend/src/app/layout.tsx` (polices) ; `npm run build` sans avertissement ; captures Chromium 1280×900 de toutes les pages (connexion, accueil, nouveau cours, cours, niveau, leçon, réglages, profil, coûts) avec `tests/e2e_app.py` et `scripts.seed_demo` |
+| UI-02 | `frontend/src/app/nouveau/page.tsx`, `components/NewCourseView.tsx` ; Chromium : `/nouveau` affiche le formulaire (sujet, idées, cadrage, niveaux, estimation du coût) |
+| UI-03 | `frontend/src/lib/path.ts:layoutPath`, `wavySegment` ; `components/PathView.tsx` ; `lib/steps.ts:stepNodeState`, `lib/levels.ts:levelNodeState` ; `npm test` → `path.test.ts` (dont « fait onduler aussi les segments pas encore parcourus »), `steps.test.ts`, `levels.test.ts` ; Chromium : chemin du cours démo et de son niveau (résumé express, deux modules, nœud en cours) |
+| UI-04/05 | `components/AuthProvider.tsx` (barre, `pageWidth`), `components/HomeView.tsx`, `lib/home.ts:resumeCourse`, `homeStats` ; `home.test.ts` ; Chromium : carte « Commencer · Démo : la loi d'Ohm », trois chiffres, liste « Mes cours » |
+| UI-06 | `components/LoginView.tsx` ; Chromium : inscription puis connexion depuis la nouvelle page |
+| UI-07 | `components/LessonView.tsx:LessonFrame`, `LessonPlayer.tsx` (segments), `blocks/Feedback.tsx` ; Chromium : leçon démo ouverte, segments d'avancement, tuteur flottant |
+

@@ -34,13 +34,13 @@ export function CatalogView() {
             placeholder="Rechercher un sujet…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="flex-1 rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+            className="flex-1 input"
           />
           <select
             aria-label="Niveau de départ"
             value={level}
             onChange={(e) => setLevel(e.target.value as Level | "")}
-            className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+            className="input"
           >
             <option value="">Tous niveaux</option>
             {(Object.keys(LEVEL_LABELS) as Level[]).map((l) => (

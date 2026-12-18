@@ -71,47 +71,76 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   if (unreachable && !isPublic) content = <p className="text-red-600">{unreachable}</p>;
   else if (!isPublic && !user) content = <p className="text-zinc-500">Chargement…</p>;
 
+  // La page de connexion et les leçons ont leur propre mise en page (M01, M07).
+  const bare = isPublic || pathname.startsWith("/lessons/");
   return (
     <AuthContext.Provider value={{ user, setUser, logout }}>
-      <header className="border-b border-zinc-200 dark:border-zinc-800">
-        <nav className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-x-6 gap-y-2 px-6 py-3 whitespace-nowrap">
-          <Link href="/" className="text-lg font-bold tracking-tight">
-            Cursus
+      {!bare && (
+        <header className="topbar flex-wrap">
+          <Link href="/" className="brand">
+            Cursus <i>· carnet</i>
           </Link>
           {user && (
             <>
-              <NavLink href="/">Mes cours</NavLink>
-              <NavLink href="/catalogue">Catalogue</NavLink>
-              <NavLink href="/documents">Documents</NavLink>
-              <NavLink href="/assistant">Assistant</NavLink>
-              <span className="ml-auto flex items-center gap-4">
-                <NavLink href="/couts">Coûts</NavLink>
-                <NavLink href="/profil">Profil</NavLink>
-                <NavLink href="/settings">Réglages</NavLink>
+              <nav aria-label="Navigation principale" className="flex flex-1 flex-wrap gap-1">
+                <NavLink href="/" current={pathname}>
+                  Accueil
+                </NavLink>
+                <NavLink href="/catalogue" current={pathname}>
+                  Catalogue
+                </NavLink>
+                <NavLink href="/documents" current={pathname}>
+                  Documents
+                </NavLink>
+                <NavLink href="/assistant" current={pathname}>
+                  Assistant
+                </NavLink>
+                <NavLink href="/couts" current={pathname}>
+                  Coûts
+                </NavLink>
+                <NavLink href="/settings" current={pathname}>
+                  Réglages
+                </NavLink>
+              </nav>
+              <span className="flex items-center gap-3">
                 <button
                   type="button"
                   onClick={logout}
                   title={`Connecté : ${user.email}`}
-                  className="text-sm text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                  className="text-sm font-semibold text-zinc-500 hover:text-red-600"
                 >
                   Se déconnecter
                 </button>
+                <Link href="/profil" className="avatar" aria-label="Mon profil" title="Mon profil">
+                  {user.email.charAt(0).toUpperCase()}
+                </Link>
               </span>
             </>
           )}
-        </nav>
-      </header>
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-6 py-10">{content}</main>
+        </header>
+      )}
+      {bare ? (
+        <main className="flex w-full flex-1 flex-col">{content}</main>
+      ) : (
+        <main className={`mx-auto flex w-full flex-1 flex-col gap-8 px-6 py-8 ${pageWidth(pathname)}`}>
+          {content}
+        </main>
+      )}
     </AuthContext.Provider>
   );
 }
 
-function NavLink({ href, children }: { href: string; children: ReactNode }) {
+/** Largeur du contenu : large pour l'accueil et les chemins de cours, étroite pour le reste. */
+export function pageWidth(pathname: string): string {
+  if (pathname === "/" || pathname.startsWith("/courses/")) return "max-w-6xl";
+  if (pathname === "/couts" || pathname === "/catalogue") return "max-w-5xl";
+  return "max-w-3xl";
+}
+
+function NavLink({ href, current, children }: { href: string; current: string; children: ReactNode }) {
+  const active = href === "/" ? current === "/" : current.startsWith(href);
   return (
-    <Link
-      href={href}
-      className="text-sm text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-    >
+    <Link href={href} className="navlink" aria-current={active ? "page" : undefined}>
       {children}
     </Link>
   );

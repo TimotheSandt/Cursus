@@ -1,3 +1,4 @@
+import type { NodeState } from "./path";
 import type { Course, CourseLevel, LessonKind, LessonSummary } from "./api";
 
 /** Libellé d'une étape qui n'est pas une simple leçon (null pour une leçon). */
@@ -70,4 +71,12 @@ export function splitModules(level: Pick<CourseLevel, "modules">) {
     modules: level.modules.filter((m) => m.kind === "module"),
     exam: level.modules.find((m) => m.kind === "exam") ?? null,
   };
+}
+
+/** État d'un niveau sur le chemin du cours : validé, en cours, prêt, ou pas encore préparé. */
+export function levelNodeState(level: CourseLevel, current: CourseLevel | null): NodeState {
+  if (level.validated) return "done";
+  if (current?.id === level.id) return "now";
+  if (level.status === "ready") return "open";
+  return "lock";
 }

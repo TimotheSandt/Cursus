@@ -54,11 +54,7 @@ export function TutorPanel({ lessonId, courseId }: { lessonId?: number; courseId
 
   if (!open) {
     return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="fixed bottom-6 right-6 z-20 rounded-full bg-indigo-600 px-5 py-3 font-medium text-white shadow-lg hover:bg-indigo-500"
-      >
+      <button type="button" onClick={() => setOpen(true)} className="btn fixed right-6 bottom-6 z-20">
         💬 Poser une question
       </button>
     );
@@ -67,7 +63,7 @@ export function TutorPanel({ lessonId, courseId }: { lessonId?: number; courseId
   return (
     <aside
       aria-label="Tuteur"
-      className="fixed inset-x-0 bottom-0 z-20 flex max-h-[80vh] flex-col border-t border-zinc-200 bg-white shadow-2xl sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[26rem] sm:rounded-xl sm:border dark:border-zinc-800 dark:bg-zinc-950"
+      className="fixed inset-x-0 bottom-0 z-20 flex max-h-[80vh] flex-col border-t border-zinc-200 bg-[var(--card)] shadow-2xl sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[26rem] sm:rounded-2xl sm:border dark:border-zinc-800"
     >
       <header className="flex items-center gap-2 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
         <span className="font-semibold">Tuteur</span>
