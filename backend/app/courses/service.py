@@ -15,6 +15,7 @@ from app.courses import prompts
 from app.courses.blocks import ExamContent, LessonContent, RecapContent, TestContent
 from app.courses.plan import CourseOutline, LevelPlan
 from app.documents import service as documents
+from app.learning.rules import match_notions
 from app.models import (
     Course,
     CourseLevel,
@@ -192,7 +193,13 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
         regular.simple = m.simple
         regular.lessons = [
             *(
-                Lesson(position=j, kind="lesson", title=lp.title, summary=lp.summary)
+                Lesson(
+                    position=j,
+                    kind="lesson",
+                    title=lp.title,
+                    summary=lp.summary,
+                    notions=match_notions(lp.notions, level.notions),
+                )
                 for j, lp in enumerate(m.lessons)
             ),
             Lesson(
@@ -235,7 +242,7 @@ COURSE_LOAD = (
 )
 
 
-def _readable(user_id: int) -> ColumnElement[bool]:
+def readable(user_id: int) -> ColumnElement[bool]:
     """Cours visibles par un compte : les siens, ceux qu'il suit, et les cours publics."""
     followed = select(CourseReader.course_id).where(CourseReader.user_id == user_id)
     return or_(Course.user_id == user_id, Course.visibility == "public", Course.id.in_(followed))
@@ -254,14 +261,12 @@ def list_courses(session: Session, user_id: int) -> list[Course]:
 
 
 def get_course(session: Session, user_id: int, course_id: int) -> Course | None:
-    stmt = select(Course).where(Course.id == course_id, _readable(user_id)).options(*COURSE_LOAD)
+    stmt = select(Course).where(Course.id == course_id, readable(user_id)).options(*COURSE_LOAD)
     return session.scalars(stmt).first()
 
 
 def get_lesson(session: Session, user_id: int, lesson_id: int) -> Lesson | None:
-    stmt = (
-        select(Lesson).join(Module).join(Course).where(Lesson.id == lesson_id, _readable(user_id))
-    )
+    stmt = select(Lesson).join(Module).join(Course).where(Lesson.id == lesson_id, readable(user_id))
     return session.scalars(stmt).first()
 
 

@@ -156,9 +156,11 @@ def level_plan_prompt(
         "Propose le plan de cette étape : 2 à 6 modules, chacun avec 2 à 5 leçons, dans un "
         "ordre progressif, qui couvrent toutes ses notions. Pour chaque module, 2 à 4 "
         "objectifs concrets (« savoir… », « être capable de… »). Pour chaque leçon, un titre "
-        "accrocheur et un résumé d'une phrase. Ne prévois ni test, ni résumé, ni examen : ils "
-        "sont ajoutés automatiquement. Pour chaque module, indique `simple` : true s'il est "
-        "assez simple pour être bien écrit par une IA moins puissante." + _papers_part(papers)
+        "accrocheur, un résumé d'une phrase et les 1 à 3 notions de l'étape qu'elle travaille "
+        "(recopiées telles quelles depuis la liste ci-dessus). Ne prévois ni test, ni résumé, "
+        "ni examen : ils sont ajoutés automatiquement. Pour chaque module, indique `simple` : "
+        "true s'il est assez simple pour être bien écrit par une IA moins puissante."
+        + _papers_part(papers)
     )
 
 

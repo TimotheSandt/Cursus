@@ -61,6 +61,11 @@ class CourseOutline(BaseModel):
 class LessonPlan(BaseModel):
     title: str
     summary: str
+    notions: list[str] = Field(
+        default_factory=list,
+        description="Notions de l'étape travaillées dans cette leçon, recopiées telles quelles "
+        "depuis la liste des notions de l'étape (1 à 3).",
+    )
 
 
 class ModulePlan(BaseModel):
