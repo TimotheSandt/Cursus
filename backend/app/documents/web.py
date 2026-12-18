@@ -193,6 +193,9 @@ class _TextParser(HTMLParser):
         self.parts: list[str] = []  # toute la page
         self.main: list[str] = []  # contenu de <main> / <article>
         self.title = ""
+        # Zone ignorée : balise qui l'a ouverte et nombre de balises de ce nom ouvertes dedans.
+        # On ne compte que ce nom : des </li> ou </p> omis (HTML valide) ne la déséquilibrent pas.
+        self._skip_tag: str | None = None
         self._skip = 0
         self._main = 0
         self._in_title = False
@@ -210,8 +213,12 @@ class _TextParser(HTMLParser):
             if tag == "br" and not self._skip:
                 self._emit("\n")
             return
-        if self._skip or tag in _SKIP or ("hidden", None) in attrs:
-            self._skip += 1
+        if self._skip:
+            if tag == self._skip_tag:
+                self._skip += 1
+            return
+        if tag in _SKIP or ("hidden", None) in attrs:
+            self._skip_tag, self._skip = tag, 1
             return
         if tag in ("main", "article"):
             self._main += 1
@@ -232,7 +239,10 @@ class _TextParser(HTMLParser):
         if tag in _VOID:
             return
         if self._skip:
-            self._skip -= 1
+            if tag == self._skip_tag:
+                self._skip -= 1
+                if not self._skip:
+                    self._skip_tag = None
             return
         if tag in _HEADINGS or tag in _BLOCKS:
             self._emit("\n\n")
