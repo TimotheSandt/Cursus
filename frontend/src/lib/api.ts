@@ -116,6 +116,8 @@ export type CourseInput = {
   documentIds?: number[];
   generateAll?: boolean;
   usePapers?: boolean;
+  /** Paramètres avancés (IA, plage, relecture) ; null : réglages du compte. */
+  aiOptions?: CourseAIOptions | null;
 };
 
 /** Papier scientifique réel (Semantic Scholar ou arXiv), jamais inventé par l'IA. */
@@ -181,6 +183,15 @@ export type Lesson = {
   generation_error: string | null;
   locked: boolean;
   sources: Source[];
+  /** IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »). */
+  generated_by: string | null;
+  /** Relecture par l'IA de revue : visible par l'auteur seulement. */
+  review: LessonReview | null;
+  reviewed_by: string | null;
+  review_error: string | null;
+  /** Réécritures faites par l'IA qui a écrit la leçon, après relecture. */
+  review_rewrites: number;
+  reviewing: boolean;
   papers: LessonPaper[];
   completed: boolean;
   score_correct: number | null;
@@ -189,6 +200,21 @@ export type Lesson = {
   /** Pour un résumé express : null, et la suivante est la première leçon du niveau suivant. */
   previous_lesson_id: number | null;
   next_lesson_id: number | null;
+};
+
+export type ReviewIssue = {
+  severity: "grave" | "moyen" | "mineur";
+  /** Numéro du bloc concerné (à partir de 1), ou null pour toute la leçon. */
+  block: number | null;
+  problem: string;
+  fix: string;
+};
+export type LessonReview = {
+  verdict: "bon" | "a_ameliorer" | "a_reecrire";
+  summary: string;
+  issues: ReviewIssue[];
+  suggestions: string[];
+  exercise_ideas: { title: string; description: string; block_type: string }[];
 };
 
 /** Type de fournisseur d'IA qu'un compte peut configurer. */
@@ -207,7 +233,11 @@ export type ProviderKind = {
   hint: string;
 };
 export type AIConnection = {
+  id: number;
   kind: string;
+  /** Nom choisi par l'utilisateur ("" : nom du fournisseur). */
+  label: string;
+  /** Modèle par défaut ; un rôle peut en choisir un autre avec la même clé. */
   model: string;
   base_url: string | null;
   /** 4 derniers caractères du secret enregistré. */
@@ -215,12 +245,51 @@ export type AIConnection = {
   complete: boolean;
 };
 /** Secret absent : inchangé ; chaîne vide : supprimé. */
-export type ConnectionInput = { model: string; base_url?: string | null; secret?: string };
+export type ConnectionInput = {
+  label?: string;
+  model: string;
+  base_url?: string | null;
+  secret?: string;
+};
+/** Rôles : main (plan, examen, tuteur), light (leçons simples), review (relecture). */
+export type AIRoleName = "main" | "light" | "review";
+export type AIRoleChoice = { connection_id: number; model: string | null };
 export type AppSettings = {
-  provider: string | null;
   kinds: ProviderKind[];
   connections: AIConnection[];
+  roles: Partial<Record<AIRoleName, AIRoleChoice>>;
+  /** IA réellement utilisée par rôle : « Connexion · modèle ». */
+  active: Partial<Record<AIRoleName, string>>;
+  /** Rôles choisis mais inutilisables, avec la cause. */
+  errors: Partial<Record<AIRoleName, string>>;
+  /** Niveaux confiés d'office à l'IA économique : de… à… */
+  light_min_level: Level;
+  light_max_level: Level;
+  /** L'IA principale peut confier d'autres modules simples à l'IA économique (jamais expert). */
+  light_auto: boolean;
+  review_auto: boolean;
+  /** Tours « relecture → corrections par l'IA qui a écrit » (0 : relecture seule). */
+  review_iterations: number;
   can_store_keys: boolean;
+};
+export type RolesInput = Partial<Record<AIRoleName, AIRoleChoice | null>> & {
+  light_min_level: Level;
+  light_max_level: Level;
+  light_auto: boolean;
+  review_auto: boolean;
+  review_iterations: number;
+};
+/** Nombre maximal de tours de relecture (comme le serveur). */
+export const MAX_REVIEW_ITERATIONS = 5;
+/** Paramètres avancés d'un cours : un champ absent reprend le réglage du compte. */
+export type CourseAIOptions = Partial<Record<AIRoleName, AIRoleChoice>> & {
+  use_light?: boolean;
+  use_review?: boolean;
+  light_min_level?: Level;
+  light_max_level?: Level;
+  light_auto?: boolean;
+  review_auto?: boolean;
+  review_iterations?: number;
 };
 export type ConnectionTest = { ok: boolean; message: string };
 export type User = { id: number; email: string; is_admin: boolean };
@@ -284,6 +353,7 @@ export const api = {
     documentIds = [],
     generateAll = false,
     usePapers = false,
+    aiOptions = null,
   }: CourseInput) =>
     request<Course>("/api/courses", {
       method: "POST",
@@ -294,6 +364,7 @@ export const api = {
         document_ids: documentIds,
         generate_all: generateAll,
         use_papers: usePapers,
+        ai_options: aiOptions,
       }),
     }),
   /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
@@ -307,6 +378,11 @@ export const api = {
   /** Lance la génération en arrière-plan ; renvoie la leçon (generating: true) ou son contenu. */
   generateLesson: (id: number, force = false) =>
     request<Lesson>(`/api/lessons/${id}/generate${force ? "?force=true" : ""}`, { method: "POST" }),
+  /** Réécrit la leçon en tenant compte de sa dernière relecture. */
+  rewriteWithReview: (id: number) =>
+    request<Lesson>(`/api/lessons/${id}/generate?apply_review=true`, { method: "POST" }),
+  /** Lance la relecture par l'IA de revue (en arrière-plan : suivre `reviewing`). */
+  reviewLesson: (id: number) => request<Lesson>(`/api/lessons/${id}/review`, { method: "POST" }),
   /** Cherche de vrais papiers pour la leçon (« pour aller plus loin »). */
   suggestPapers: (id: number) => request<Lesson>(`/api/lessons/${id}/papers`, { method: "POST" }),
   recordProgress: (id: number, correct: number, total: number) =>
@@ -328,21 +404,26 @@ export const api = {
       body: JSON.stringify({ messages, lesson_id: context.lessonId, course_id: context.courseId }),
     }),
   getSettings: () => request<AppSettings>("/api/settings"),
-  updateSettings: (provider: string) =>
-    request<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify({ provider }) }),
-  saveConnection: (kind: string, input: ConnectionInput) =>
-    request<AppSettings>(`/api/settings/connections/${encodeURIComponent(kind)}`, {
+  updateRoles: (roles: RolesInput) =>
+    request<AppSettings>("/api/settings/roles", { method: "PUT", body: JSON.stringify(roles) }),
+  createConnection: (kind: string, input: ConnectionInput) =>
+    request<AppSettings>("/api/settings/connections", {
+      method: "POST",
+      body: JSON.stringify({ kind, ...input }),
+    }),
+  saveConnection: (id: number, input: ConnectionInput) =>
+    request<AppSettings>(`/api/settings/connections/${id}`, {
       method: "PUT",
       body: JSON.stringify(input),
     }),
-  deleteConnection: (kind: string) =>
-    request<AppSettings>(`/api/settings/connections/${encodeURIComponent(kind)}`, {
-      method: "DELETE",
-    }),
-  testConnection: (kind: string) =>
-    request<ConnectionTest>(`/api/settings/connections/${encodeURIComponent(kind)}/test`, {
-      method: "POST",
-    }),
+  deleteConnection: (id: number) =>
+    request<AppSettings>(`/api/settings/connections/${id}`, { method: "DELETE" }),
+  /** `model` : tester un autre modèle avec la même clé. */
+  testConnection: (id: number, model?: string) =>
+    request<ConnectionTest>(
+      `/api/settings/connections/${id}/test${model ? `?model=${encodeURIComponent(model)}` : ""}`,
+      { method: "POST" },
+    ),
   getSharing: (id: number) => request<Sharing>(`/api/courses/${id}/sharing`),
   enableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "POST" }),
   disableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "DELETE" }),

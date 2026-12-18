@@ -7,6 +7,7 @@
 
 ## Réglées
 
+- **Q7. IA par rôle** (réglée le 2026-12-18 par Timothe) : l'IA économique a une plage « de tel niveau à tel niveau » ; en plus, l'IA principale peut lui confier des modules plus avancés qu'elle juge simples, jamais au niveau expert (sauf si l'expert est dans la plage), et ce choix se désactive. La revue envoie son rapport à l'IA qui a écrit la leçon, qui applique les remarques qu'elle juge justes ; nombre d'allers-retours réglable (0 à 5) et relecture désactivable. Paramètres avancés à la création d'un cours (IA et modèles par rôle, plage, délégation, relecture) qui remplacent les réglages du compte pour ce cours.
 - **Q2. Niveaux** (2026-12-17) : chaque cours va de débutant à expert par défaut (plage réductible), en niveaux séparés, chacun complet avec son examen ; résumé express pour valider vite un niveau ; « Générer tout ce niveau » sur un niveau et « Générer le cours entier » sur le cours (Timothe).
 
 - **Q1. Revuo** : configuré sur le dépôt par Timothe ; il relit chaque PR, on lit sa revue avec `gh api`.

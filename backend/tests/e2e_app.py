@@ -11,7 +11,8 @@ from typing import Any
 
 import httpx2
 
-from app.ai.routes import get_provider
+from app.ai.roles import AISet
+from app.ai.routes import get_ai, get_provider
 from app.courses.schemas import LEVEL_ORDER
 from app.main import app
 from app.papers import client as papers_client
@@ -27,6 +28,27 @@ class ScriptedProvider:
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         await asyncio.sleep(DELAY)
         properties = schema.get("properties", {})
+        if "verdict" in properties:  # relecture
+            return {
+                "verdict": "a_ameliorer",
+                "summary": "Leçon claire ; le quiz final peut être plus exigeant.",
+                "issues": [
+                    {
+                        "severity": "moyen",
+                        "block": 3,
+                        "problem": "Les distracteurs du quiz sont trop faciles.",
+                        "fix": "Proposer « Watt » et « Coulomb ».",
+                    }
+                ],
+                "suggestions": ["Ouvrir sur une ampoule qui grille : pourquoi ?"],
+                "exercise_ideas": [
+                    {
+                        "title": "Le circuit mystère",
+                        "description": "Retrouver la résistance cachée à partir de mesures.",
+                        "block_type": "sandbox",
+                    }
+                ],
+            }
         if "allowed" in properties:  # vérification avant publication
             personal = "tante" in prompt.lower()
             reason = "Ce cours porte sur une personne privée." if personal else "Sujet général."
@@ -110,3 +132,7 @@ papers_client.client_factory = lambda: httpx2.AsyncClient(transport=httpx2.MockT
 
 
 app.dependency_overrides[get_provider] = lambda: ScriptedProvider()
+# IA de revue scriptée, relecture à la demande (bouton « Faire relire »).
+app.dependency_overrides[get_ai] = lambda: AISet(
+    main=ScriptedProvider(), review=ScriptedProvider(), review_auto=False
+)

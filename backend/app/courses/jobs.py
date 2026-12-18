@@ -18,8 +18,9 @@ from contextlib import asynccontextmanager
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
+from app.ai.roles import AISet
 from app.ai.routes import log_ai_failure
-from app.courses import service
+from app.courses import review, service
 from app.models import Course, CourseLevel, Lesson
 
 logger = logging.getLogger("cursus.ai")
@@ -63,6 +64,9 @@ class Jobs:
         # retire que sa propre marque.
         self._lessons: Counter[int] = Counter()
         self.locks = _LessonLocks()
+        # Leçons en cours de relecture : nombre de tâches qui la marquent (relecture
+        # automatique et bouton « Faire relire »), comme pour les générations.
+        self._reviews: Counter[int] = Counter()
 
     def start_lesson(self, lesson_id: int) -> None:
         self._lessons[lesson_id] += 1
@@ -79,49 +83,137 @@ class Jobs:
         self.courses.clear()
         self.levels.clear()
         self._lessons.clear()
+        self._reviews.clear()
+
+    def start_review(self, lesson_id: int) -> None:
+        self._reviews[lesson_id] += 1
+
+    def end_review(self, lesson_id: int) -> None:
+        self._reviews[lesson_id] -= 1
+        if self._reviews[lesson_id] <= 0:
+            del self._reviews[lesson_id]
+
+    def review_running(self, lesson_id: int) -> bool:
+        return self._reviews[lesson_id] > 0
 
 
 jobs = Jobs()
 
 
-async def _generate_one(
-    session: Session, provider: Provider, lesson: Lesson, user_id: int, force: bool
+async def _review_one(session: Session, ai: AISet, lesson: Lesson, user_id: int) -> bool:
+    """Relit la leçon avec l'IA de revue ; un échec est noté sur la leçon, sans la toucher.
+    Renvoie True si une relecture a été enregistrée."""
+    if ai.review is None or lesson.blocks is None:
+        return False
+    jobs.start_review(lesson.id)
+    try:
+        await review.review_lesson(session, ai.review, lesson)
+        return True
+    except AIError as exc:
+        log_ai_failure(exc, ai.review, user_id, f"relecture de « {lesson.title} »")
+        session.rollback()
+        lesson.review_error = str(exc)
+        session.commit()
+    except Exception:
+        logger.exception("Relecture de la leçon %s", lesson.id)
+        session.rollback()
+        lesson.review_error = INTERNAL_ERROR
+        session.commit()
+    finally:
+        jobs.end_review(lesson.id)
+    return False
+
+
+def _writer(ai: AISet, lesson: Lesson) -> Provider:
+    """IA qui écrit (et réécrit) cette leçon."""
+    return ai.writer(lesson.kind, service.lesson_level(lesson).level, lesson.module.simple)
+
+
+async def _write(
+    session: Session, provider: Provider, lesson: Lesson, user_id: int, feedback: str | None
 ) -> str | None:
-    """Génère une leçon sous son verrou ; renvoie le message d'erreur éventuel."""
+    """Écrit la leçon ; renvoie le message d'erreur éventuel (la leçon reste inchangée)."""
+    jobs.start_lesson(lesson.id)
+    try:
+        await service.generate_lesson(session, provider, lesson, feedback)
+    except AIError as exc:
+        log_ai_failure(exc, provider, user_id, f"génération de « {lesson.title} »")
+        session.rollback()
+        return str(exc)
+    except Exception:
+        logger.exception("Génération de la leçon %s", lesson.id)
+        session.rollback()
+        return INTERNAL_ERROR
+    finally:
+        jobs.end_lesson(lesson.id)
+    return None
+
+
+async def _review_loop(session: Session, ai: AISet, lesson: Lesson, user_id: int) -> None:
+    """Relecture, puis tant que le relecteur n'est pas satisfait et qu'il reste des tours :
+    le rapport va à l'IA qui a écrit la leçon, qui applique les remarques qu'elle juge
+    justes ; la nouvelle version est relue à son tour."""
+    provider = _writer(ai, lesson)
+    rewrites = 0
+    while await _review_one(session, ai, lesson, user_id):
+        if lesson.review is None or lesson.review.get("verdict") == "bon":
+            return
+        if rewrites >= ai.review_iterations:
+            return
+        if lesson.module.course.visibility == "public":
+            # Contenu vérifié avant publication : relecture seule, pas de réécriture.
+            return
+        feedback = review.feedback_for(lesson)
+        kept_review, kept_by = lesson.review, lesson.reviewed_by
+        error = await _write(session, provider, lesson, user_id, feedback)
+        if error:
+            # La leçon relue reste en place, avec sa relecture.
+            lesson.review, lesson.reviewed_by = kept_review, kept_by
+            lesson.review_error = f"Réécriture après relecture impossible : {error}"
+            session.commit()
+            return
+        rewrites += 1
+        lesson.review_rewrites += 1
+        session.commit()
+
+
+async def _generate_one(
+    session: Session,
+    ai: AISet,
+    lesson: Lesson,
+    user_id: int,
+    force: bool,
+    apply_review: bool = False,
+) -> str | None:
+    """Génère une leçon sous son verrou, puis la fait relire (et réécrire) si le compte l'a
+    demandé ; renvoie le message d'erreur éventuel de la génération."""
     async with jobs.locks.hold(lesson.id):
         session.refresh(lesson)
         if lesson.blocks is not None and not force:
             return None
-        jobs.start_lesson(lesson.id)
-        try:
-            await service.generate_lesson(session, provider, lesson)
-        except AIError as exc:
-            log_ai_failure(exc, provider, user_id, f"génération de « {lesson.title} »")
-            session.rollback()
-            lesson.generation_error = str(exc)
+        provider = _writer(ai, lesson)
+        feedback = review.feedback_for(lesson) if apply_review else None
+        rewrites = lesson.review_rewrites + 1 if feedback else 0
+        error = await _write(session, provider, lesson, user_id, feedback)
+        if error:
+            lesson.generation_error = error
             session.commit()
-            return str(exc)
-        except Exception:
-            logger.exception("Génération de la leçon %s", lesson.id)
-            session.rollback()
-            lesson.generation_error = INTERNAL_ERROR
-            session.commit()
-            return INTERNAL_ERROR
-        finally:
-            jobs.end_lesson(lesson.id)
+            return error
+        lesson.review_rewrites = rewrites
+        session.commit()
+        if ai.review_auto:
+            await _review_loop(session, ai, lesson, user_id)
     return None
 
 
-async def _plan_level(
-    session: Session, provider: Provider, level: CourseLevel, user_id: int
-) -> bool:
+async def _plan_level(session: Session, ai: AISet, level: CourseLevel, user_id: int) -> bool:
     """Plan détaillé d'un niveau ; en cas d'échec, le niveau passe « failed »."""
     level.status, level.error = "planning", None
     session.commit()
     try:
-        await service.plan_level(session, provider, level)
+        await service.plan_level(session, ai.main, level)
     except AIError as exc:
-        log_ai_failure(exc, provider, user_id, f"plan du niveau « {level.title} »")
+        log_ai_failure(exc, ai.main, user_id, f"plan du niveau « {level.title} »")
         session.rollback()
         level.status, level.error = "failed", str(exc)
         session.commit()
@@ -135,30 +227,28 @@ async def _plan_level(
     return True
 
 
-async def _plan_missing(session: Session, provider: Provider, course: Course, user_id: int) -> None:
+async def _plan_missing(session: Session, ai: AISet, course: Course, user_id: int) -> None:
     """Plans des niveaux pas encore prêts, dans l'ordre ; un échec n'arrête pas les suivants."""
     for level in list(course.levels):
         if level.status == "ready":
             continue
         jobs.levels.add(level.id)
         try:
-            await _plan_level(session, provider, level, user_id)
+            await _plan_level(session, ai, level, user_id)
         finally:
             jobs.levels.discard(level.id)
 
 
-async def _fill_level(
-    session: Session, provider: Provider, level: CourseLevel, user_id: int
-) -> str | None:
+async def _fill_level(session: Session, ai: AISet, level: CourseLevel, user_id: int) -> str | None:
     """Plan (s'il manque) puis contenu d'un niveau ; renvoie la 1re erreur rencontrée."""
     jobs.levels.add(level.id)
     try:
-        if level.status != "ready" and not await _plan_level(session, provider, level, user_id):
+        if level.status != "ready" and not await _plan_level(session, ai, level, user_id):
             return f"{level.title} : {level.error}"
         for lesson in service.level_lessons(level):
             if lesson.blocks is not None:
                 continue
-            error = await _generate_one(session, provider, lesson, user_id, force=False)
+            error = await _generate_one(session, ai, lesson, user_id, force=False)
             if error:
                 return f"{lesson.title} : {error}"
         return None
@@ -166,12 +256,10 @@ async def _fill_level(
         jobs.levels.discard(level.id)
 
 
-async def _generate_remaining(
-    session: Session, provider: Provider, course: Course, user_id: int
-) -> None:
+async def _generate_remaining(session: Session, ai: AISet, course: Course, user_id: int) -> None:
     """Génère, niveau par niveau, tout ce qui manque ; s'arrête à la 1re erreur."""
     for level in list(course.levels):
-        error = await _fill_level(session, provider, level, user_id)
+        error = await _fill_level(session, ai, level, user_id)
         if error:
             course.error = error
             # Les niveaux suivants pas encore planifiés le disent, sans faire croire à une panne.
@@ -183,9 +271,7 @@ async def _generate_remaining(
             return
 
 
-async def run_plan(
-    factory: SessionFactory, provider: Provider, course_id: int, user_id: int
-) -> None:
+async def run_plan(factory: SessionFactory, ai: AISet, course_id: int, user_id: int) -> None:
     """Niveaux du cours et leurs plans, puis tout le contenu si la génération complète est
     demandée."""
     try:
@@ -194,9 +280,10 @@ async def run_plan(
             if course is None:
                 return
             try:
-                await service.plan_course(session, provider, course)
+                # Plans : toujours par l'IA principale.
+                await service.plan_course(session, ai.main, course)
             except AIError as exc:
-                log_ai_failure(exc, provider, user_id, "création de cours")
+                log_ai_failure(exc, ai.main, user_id, "création de cours")
                 session.rollback()
                 course.status, course.error = "failed", str(exc)
                 session.commit()
@@ -208,29 +295,27 @@ async def run_plan(
                 session.commit()
                 return
             if course.full_generation:
-                await _generate_remaining(session, provider, course, user_id)
+                await _generate_remaining(session, ai, course, user_id)
             else:
-                await _plan_missing(session, provider, course, user_id)
+                await _plan_missing(session, ai, course, user_id)
     finally:
         jobs.courses.discard(course_id)
 
 
-async def run_full(
-    factory: SessionFactory, provider: Provider, course_id: int, user_id: int
-) -> None:
+async def run_full(factory: SessionFactory, ai: AISet, course_id: int, user_id: int) -> None:
     """Génère tout ce qui manque d'un cours déjà découpé en niveaux (reprend après une erreur)."""
     try:
         with factory() as session:
             course = session.get(Course, course_id)
             if course is None:
                 return
-            await _generate_remaining(session, provider, course, user_id)
+            await _generate_remaining(session, ai, course, user_id)
     finally:
         jobs.courses.discard(course_id)
 
 
 async def run_level(
-    factory: SessionFactory, provider: Provider, course_id: int, level_id: int, user_id: int
+    factory: SessionFactory, ai: AISet, course_id: int, level_id: int, user_id: int
 ) -> None:
     """Génère tout ce qui manque d'un niveau (plan compris s'il avait échoué)."""
     try:
@@ -238,7 +323,7 @@ async def run_level(
             level = session.get(CourseLevel, level_id)
             if level is None:
                 return
-            error = await _fill_level(session, provider, level, user_id)
+            error = await _fill_level(session, ai, level, user_id)
             if error:
                 level.course.error = error
                 session.commit()
@@ -248,12 +333,29 @@ async def run_level(
 
 
 async def run_lesson(
-    factory: SessionFactory, provider: Provider, lesson_id: int, user_id: int, force: bool
+    factory: SessionFactory,
+    ai: AISet,
+    lesson_id: int,
+    user_id: int,
+    force: bool,
+    apply_review: bool = False,
 ) -> None:
     try:
         with factory() as session:
             lesson = session.get(Lesson, lesson_id)
             if lesson is not None:
-                await _generate_one(session, provider, lesson, user_id, force)
+                await _generate_one(session, ai, lesson, user_id, force, apply_review)
     finally:
         jobs.end_lesson(lesson_id)  # marque posée par la route qui a lancé la tâche
+
+
+async def run_review(factory: SessionFactory, ai: AISet, lesson_id: int, user_id: int) -> None:
+    try:
+        with factory() as session:
+            lesson = session.get(Lesson, lesson_id)
+            if lesson is not None:
+                async with jobs.locks.hold(lesson_id):  # pas pendant une réécriture
+                    session.refresh(lesson)
+                    await _review_loop(session, ai, lesson, user_id)
+    finally:
+        jobs.end_review(lesson_id)  # marque posée par la route

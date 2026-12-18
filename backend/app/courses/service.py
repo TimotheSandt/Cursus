@@ -2,12 +2,15 @@
 
 import logging
 from datetime import UTC, datetime
+from typing import Any
 
+from pydantic import BaseModel
 from sqlalchemy import ColumnElement, delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.ai.base import AIError, Provider, generate
+from app.ai.roles import label_of
 from app.courses import prompts
 from app.courses.blocks import ExamContent, LessonContent, RecapContent, TestContent
 from app.courses.plan import CourseOutline, LevelPlan
@@ -45,6 +48,7 @@ def new_course(
     document_ids: list[int],
     full_generation: bool,
     use_papers: bool = False,
+    ai_options: dict[str, Any] | None = None,
 ) -> Course:
     """Crée le cours sans plan (état « planning ») : le plan est généré en arrière-plan."""
     course = Course(
@@ -59,6 +63,7 @@ def new_course(
         status="planning",
         full_generation=full_generation,
         use_papers=use_papers,
+        ai_options=ai_options or None,
     )
     session.add(course)
     session.commit()
@@ -160,6 +165,7 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
     modules = [recap]
     for i, m in enumerate(plan.modules, 1):
         regular = make_module(i, "module", m.title, m.objectives)
+        regular.simple = m.simple
         regular.lessons = [
             *(
                 Lesson(position=j, kind="lesson", title=lp.title, summary=lp.summary)
@@ -327,7 +333,16 @@ def course_next_lesson(course: Course, progress: Progress) -> Lesson | None:
     return next_lesson(path_lessons(course), progress)
 
 
-async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) -> Lesson:
+async def generate_lesson(
+    session: Session, provider: Provider, lesson: Lesson, feedback: str | None = None
+) -> Lesson:
+    """Écrit la leçon. `feedback` : remarques d'une relecture à prendre en compte."""
+
+    async def write[T: BaseModel](system: str, prompt: str, model: type[T]) -> T:
+        return await generate(
+            provider, system, prompts.with_review(prompt, feedback) if feedback else prompt, model
+        )
+
     module = lesson.module
     course = module.course
     step = lesson_level(lesson)
@@ -339,8 +354,7 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
     if lesson.kind in ("exam", "recap"):
         passages = documents.search(session, doc_ids, f"{step.title} {' '.join(step.notions)}")
         if lesson.kind == "exam":
-            content = await generate(
-                provider,
+            content = await write(
                 prompts.TEST_SYSTEM,
                 prompts.exam_prompt(
                     course.title, level, step.title, regular, documents.format_passages(passages)
@@ -348,8 +362,7 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
                 ExamContent,
             )
         else:
-            content = await generate(
-                provider,
+            content = await write(
                 prompts.RECAP_SYSTEM,
                 prompts.recap_prompt(
                     course.title,
@@ -365,8 +378,7 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
         passages = documents.search(
             session, doc_ids, f"{module.title} {' '.join(module.objectives)}"
         )
-        content = await generate(
-            provider,
+        content = await write(
             prompts.TEST_SYSTEM,
             prompts.test_prompt(
                 course.title,
@@ -387,8 +399,7 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
             doc_ids,
             f"{lesson.title} {lesson.summary} {module.title} {' '.join(module.objectives)}",
         )
-        content = await generate(
-            provider,
+        content = await write(
             prompts.LESSON_SYSTEM,
             prompts.lesson_prompt(
                 f"{course.title}, étape « {step.title} »",
@@ -407,6 +418,9 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
     lesson.sources = [p.source() for p in passages] or None
     lesson.generated_at = datetime.now(UTC)
     lesson.generation_error = None
+    lesson.generated_by = label_of(provider)
+    # L'ancienne relecture portait sur l'ancien contenu.
+    lesson.review = lesson.reviewed_by = lesson.review_error = None
     if lesson.kind == "lesson" and course.papers:
         papers.record_citations(session, lesson, course)
     # Le contenu change : les anciens scores (de tous les lecteurs) ne valent plus.
