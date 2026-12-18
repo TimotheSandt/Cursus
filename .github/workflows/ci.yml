@@ -346,12 +346,13 @@ jobs:
   # pour un tag poussé sur main, la version (backend-v0.2.0).
   images:
     needs: [backend, frontend, docker]
-    # Seulement le dernier commit d'un push sur dev ou main, un tag de version, ou un commit
-    # demandé à la main (workflow_dispatch) : pas d'images pour les autres branches.
+    # Seulement le dernier commit d'un push sur dev, main ou milestone/…, un tag de version, ou
+    # un commit demandé à la main (workflow_dispatch) : pas d'images pour fix/… ni les PR.
     if: >-
       vars.REGISTRY_IMAGES != '' && (github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && (github.ref == 'refs/heads/dev' ||
-      github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))))
+      github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/milestone/') ||
+      startsWith(github.ref, 'refs/tags/v'))))
     runs-on: ubuntu-latest
     strategy:
       matrix:

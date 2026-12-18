@@ -128,10 +128,11 @@ fichiers de déploiement y sont des étiquettes, `backend-v0.2.0`, `frontend-v0.
      `docker.io/moi/cursus` (Docker Hub) ou `registre.mondomaine.fr/cursus` ;
    - onglet *Secrets* : `REGISTRY_USERNAME` (l'identifiant Docker Hub) et `REGISTRY_TOKEN`
      (le jeton).
-3. À chaque push sur `main` ou `dev`, et seulement si tous les tests passent, la CI publie
+3. À chaque push sur `main`, `dev` ou une branche de jalon `milestone/…`, et seulement si tous
+   les tests passent, la CI publie
    les trois images du **dernier commit du push**, étiquetées avec ce commit (7 premiers
-   caractères : `backend-1a2b3c4`, `frontend-1a2b3c4`, `deploy-1a2b3c4`). Les autres
-   branches (`milestone/…`, `fix/…`) et les PR ne publient rien. Un tag de version
+   caractères : `backend-1a2b3c4`, `frontend-1a2b3c4`, `deploy-1a2b3c4`). Les branches
+   `fix/…` et les PR ne publient rien. Un tag de version
    poussé (`v0.2.0`) publie `backend-v0.2.0`, `frontend-v0.2.0` et `deploy-v0.2.0`, seulement si
    ce commit est sur `main`. Aucune étiquette qui bouge (ni `latest`, ni nom de branche) :
    chaque étiquette désigne une seule version. Sans la variable, cette étape est sautée.
