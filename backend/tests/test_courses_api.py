@@ -469,7 +469,8 @@ def test_generate_returns_existing_lesson_unless_forced(
     assert client.post(f"/api/lessons/{lesson_id}/generate?force=true").status_code == 202
     forced = client.get(f"/api/lessons/{lesson_id}").json()
     assert len(fake_provider.prompts) == calls + 1
-    assert forced["completed"] is False and forced["score_correct"] is None
+    # Scores gardés malgré la réécriture (décision de Timothe, 2026-12-18).
+    assert forced["completed"] is True and forced["score_correct"] == 1
 
 
 def test_progress_total_must_match_exercise_count(

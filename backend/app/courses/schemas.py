@@ -93,6 +93,8 @@ class LessonSummary(BaseModel):
     score_total: int | None
     # Tests et examen : réussi à partir de 70 % de bonnes réponses (None : pas encore fait).
     passed: bool | None
+    # Mise à jour importante depuis que ce compte l'a faite : il peut la refaire.
+    updated: bool = False
 
 
 class ModuleOut(BaseModel):
@@ -192,6 +194,8 @@ class LessonOut(BaseModel):
     reviewing: bool
     # Lectures : papiers cités dans la leçon, puis « pour aller plus loin ».
     papers: list[LessonPaperOut]
+    # Mise à jour importante depuis que ce compte l'a faite (ses scores sont gardés).
+    updated: bool = False
     completed: bool
     score_correct: int | None
     score_total: int | None

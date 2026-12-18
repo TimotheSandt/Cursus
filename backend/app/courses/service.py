@@ -361,6 +361,8 @@ async def generate_lesson(
     session: Session, provider: Provider, lesson: Lesson, feedback: str | None = None
 ) -> Lesson:
     """Écrit la leçon. `feedback` : remarques d'une relecture à prendre en compte."""
+    # Décidé avant d'écrire : generate_lesson efface la relecture.
+    major = lesson.blocks is not None and is_major_rewrite(lesson.review, feedback)
 
     module = lesson.module
     course = module.course
@@ -466,18 +468,42 @@ async def generate_lesson(
     lesson.blocks = [b.model_dump(mode="json") for b in content.blocks]
     lesson.sources = [p.source() for p in passages] or None
     lesson.generated_at = datetime.now(UTC)
+    if major:
+        lesson.updated_at = lesson.generated_at
     lesson.generation_error = None
     lesson.generated_by = label_of(provider)
     # L'ancienne relecture portait sur l'ancien contenu.
     lesson.review = lesson.reviewed_by = lesson.review_error = None
     if lesson.kind == "lesson" and course.papers:
         papers.record_citations(session, lesson, course)
-    # Le contenu change : les anciens scores (de tous les lecteurs) ne valent plus.
-    session.execute(delete(LessonProgress).where(LessonProgress.lesson_id == lesson.id))
+    # Les scores des lecteurs sont gardés (choix de Timothe, 2026-12-18) : une réécriture
+    # importante marque seulement la leçon « mise à jour » pour ceux qui l'avaient faite.
     # Les versions adaptées partaient de l'ancien contenu : elles ne valent plus non plus.
     session.execute(delete(LessonAdaptation).where(LessonAdaptation.lesson_id == lesson.id))
     session.commit()
     return lesson
+
+
+def is_major_rewrite(review: dict[str, Any] | None, feedback: str | None) -> bool:
+    """Réécriture importante : leçon réécrite de zéro (sans relecture), ou relecture qui
+    demandait de la réécrire ou signalait un problème grave. Des retouches ne le sont pas."""
+    if feedback is None or not review:
+        return True
+    if review.get("verdict") == "a_reecrire":
+        return True
+    return any(issue.get("severity") == "grave" for issue in review.get("issues") or [])
+
+
+def updated_since(lesson: Lesson, done: LessonProgress | None) -> bool:
+    """La leçon a été mise à jour depuis que ce compte l'a faite."""
+    if done is None or lesson.updated_at is None:
+        return False
+    return _utc(lesson.updated_at) > _utc(done.completed_at)
+
+
+def _utc(moment: datetime) -> datetime:
+    # SQLite rend des dates sans fuseau (écrites en UTC) ; PostgreSQL, avec.
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 # Du plus faible au plus fort : un accès explicite n'est jamais remplacé par un plus faible
