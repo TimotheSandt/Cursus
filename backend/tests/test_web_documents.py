@@ -257,6 +257,7 @@ def test_extracts_are_data_between_tags() -> None:
         "<dl><dt hidden>caché<dd></dl><table><tr hidden><td>caché<tr></table>",
         "<html><head><title>T</title><body>",  # </head> omis
         "<head><meta charset=utf-8><title>T</title>",  # ni </head> ni <body>
+        "<head><template><div>x</div></template></head>",  # contenu d'un template ignoré
     ],
 )
 def test_ignored_zone_ends_with_its_own_closing_tag(ignored: str) -> None:

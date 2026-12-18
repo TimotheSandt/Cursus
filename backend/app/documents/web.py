@@ -223,7 +223,7 @@ class _TextParser(HTMLParser):
         return tag
 
     def _close_implied(self, tag: str) -> None:
-        if self._open["head"] and tag not in _HEAD_TAGS:
+        if self._open["head"] and not self._open["template"] and tag not in _HEAD_TAGS:
             while self._pop() != "head":
                 pass
         closes = _IMPLIED.get(tag, set())
