@@ -252,8 +252,18 @@ def test_extracts_are_data_between_tags() -> None:
         "<footer><p>Mentions<p>Contact</footer>",  # </p> omis
         "<header><div><span>Menu</header>",  # balises jamais fermées
         "<aside><nav>a</nav><nav>b</nav></aside>",  # zones ignorées imbriquées
+        "<div><p hidden>caché<p>",  # zone hidden fermée implicitement par sa sœur, vide ensuite
+        "<ul><li hidden>caché</ul>",  # zone hidden fermée par la fin de son parent
+        "<dl><dt hidden>caché<dd></dl><table><tr hidden><td>caché<tr></table>",
     ],
 )
 def test_ignored_zone_ends_with_its_own_closing_tag(ignored: str) -> None:
     _, text = html_to_text(f"{ignored}<p>Texte principal visible.</p>")
     assert text.strip() == "Texte principal visible."
+
+
+def test_hidden_item_hides_only_itself() -> None:
+    _, text = html_to_text("<ul><li hidden>A<li>B<li>C</ul><p>Texte</p>")
+    assert text.split() == ["-", "B", "-", "C", "Texte"]
+    _, text = html_to_text("<p hidden>x<p>y")
+    assert text.strip() == "y"
