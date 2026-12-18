@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.ai.base import AIError, Provider
 from app.ai.roles import AISet
 from app.ai.routes import log_ai_failure
-from app.courses import review, service
+from app.courses import review, service, sources
 from app.models import Course, CourseLevel, Lesson
 
 logger = logging.getLogger("cursus.ai")
@@ -294,8 +294,11 @@ async def run_plan(factory: SessionFactory, ai: AISet, course_id: int, user_id: 
                 course.status, course.error = "failed", INTERNAL_ERROR
                 session.commit()
                 return
+            # Papiers choisis et documents du cours : premier classement des sources.
+            await sources.auto_rank(session, ai.light or ai.main, course)
             if course.full_generation:
                 await _generate_remaining(session, ai, course, user_id)
+                await sources.auto_rank(session, ai.light or ai.main, course)
             else:
                 await _plan_missing(session, ai, course, user_id)
     finally:
@@ -310,6 +313,7 @@ async def run_full(factory: SessionFactory, ai: AISet, course_id: int, user_id: 
             if course is None:
                 return
             await _generate_remaining(session, ai, course, user_id)
+            await sources.auto_rank(session, ai.light or ai.main, course)
     finally:
         jobs.courses.discard(course_id)
 
@@ -327,6 +331,7 @@ async def run_level(
             if error:
                 level.course.error = error
                 session.commit()
+            await sources.auto_rank(session, ai.light or ai.main, level.course)
     finally:
         jobs.levels.discard(level_id)  # marque posée par la route, même si le niveau a disparu
         jobs.courses.discard(course_id)

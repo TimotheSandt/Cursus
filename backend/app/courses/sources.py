@@ -5,24 +5,29 @@ les leçons citent (papiers [Pn], passages de documents) et les lectures propos�
 leçon. Chaque source a un poids d'importance calculé (combien de leçons s'en servent, si le
 cours entier s'appuie dessus…) ; c'est l'ordre par défaut.
 
-L'IA peut ensuite classer la liste (à la demande de l'auteur) : quelques sources
+L'IA classe ensuite la liste (seule, quand de nouvelles sources arrivent, ou à la demande
+de l'auteur) : quelques sources
 « essentielles », et des « pépites », plus intéressantes qu'importantes. Elle ne choisit que
 des numéros de la liste : jamais de source inventée. Son classement est gardé avec le cours
 (`Course.sources_ranking`) et s'applique aux sources présentes ; une source apparue depuis
 se range après, par poids.
 """
 
+import logging
 import math
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider, generate
 from app.ai.roles import label_of
 from app.models import Course, Paper
 from app.usage import meter
+
+logger = logging.getLogger("cursus.ai")
 
 Tier = Literal["essentielle", "pepite", "autre"]
 
@@ -216,6 +221,26 @@ async def rank_with_ai(provider: Provider, course: Course) -> dict[str, Any]:
         raise AIError("L'IA n'a choisi aucune source de la liste.")
     return {
         "items": items,
+        # Sources classées : un reclassement automatique n'a lieu que si elles changent.
+        "keys": sorted(s.key for s in sources),
         "by": label_of(provider),
         "at": datetime.now(UTC).isoformat(),
     }
+
+
+async def auto_rank(session: Session, provider: Provider, course: Course) -> None:
+    """Classement automatique, quand de nouvelles sources sont arrivées (papiers choisis,
+    lectures proposées, documents cités). Étape facultative : un échec garde l'ancien
+    classement, sans gêner la génération."""
+    keys = sorted(s.key for s in collect(course))
+    ranking = course.sources_ranking or {}
+    if not keys or ranking.get("keys") == keys:
+        return
+    try:
+        course.sources_ranking = await rank_with_ai(provider, course)
+        session.commit()
+    except AIError as exc:
+        logger.warning("Classement des sources du cours %s : %s", course.id, exc)
+    except Exception:
+        logger.exception("Classement des sources du cours %s", course.id)
+        session.rollback()

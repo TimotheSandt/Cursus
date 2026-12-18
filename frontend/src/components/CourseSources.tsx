@@ -153,7 +153,8 @@ export function CourseSources({
             {pending ? "Classement…" : data.ranked_by ? "Reclasser avec l'IA" : "Classer avec l'IA"}
           </button>
           <span className="text-zinc-500">
-            L&apos;IA choisit les essentielles et les pépites (intéressantes même si moins importantes).
+            L&apos;IA les reclasse seule quand de nouvelles sources arrivent : essentielles et pépites
+            (intéressantes même si moins importantes).
           </span>
         </div>
       )}

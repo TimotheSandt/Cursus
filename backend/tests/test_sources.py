@@ -79,7 +79,7 @@ def test_ai_picks_essentials_and_gems_only_from_the_list(
     bases: FakeBases,  # noqa: F811
 ) -> None:
     course = _course_with_sources(client, fake_provider)
-    fake_provider.responses.append(
+    fake_provider.rankings.append(
         {
             "picks": [
                 {"number": 2, "tier": "essentielle", "reason": "Le cœur du cours."},
@@ -90,7 +90,8 @@ def test_ai_picks_essentials_and_gems_only_from_the_list(
         }
     )
     out = client.post(f"/api/courses/{course['id']}/sources/rank").json()
-    assert "Paper 5" in fake_provider.prompts[-1] and "citée dans" in fake_provider.prompts[-1]
+    prompt = fake_provider.ranking_prompts[-1]
+    assert "Paper 5" in prompt and "citée dans" in prompt
     assert [(s["title"], s["tier"], s["note"]) for s in out["sources"]] == [
         ("Paper 1", "essentielle", "Le cœur du cours."),
         ("Paper 5", "pepite", "Une idée surprenante."),
@@ -109,7 +110,7 @@ def test_ai_picks_essentials_and_gems_only_from_the_list(
     assert client.get(f"/api/courses/{course['id']}/sources").json() == again
 
     # Réponse sans aucun choix valide : un échec aussi, l'ancien classement reste.
-    fake_provider.responses.append(
+    fake_provider.rankings.append(
         {"picks": [{"number": 42, "tier": "pepite", "reason": "Inventée."}]}
     )
     empty = client.post(f"/api/courses/{course['id']}/sources/rank")
@@ -123,3 +124,36 @@ def test_course_without_sources(client: TestClient, fake_provider: FakeProvider)
     out = client.get(f"/api/courses/{created['id']}/sources").json()
     assert out == {"sources": [], "ranked_by": None, "ranked_at": None}
     assert client.post(f"/api/courses/{created['id']}/sources/rank").status_code == 409
+
+
+def test_sources_ranked_automatically_when_new_ones_arrive(
+    client: TestClient,
+    fake_provider: FakeProvider,
+    bases: FakeBases,  # noqa: F811
+) -> None:
+    first = {"picks": [{"number": 1, "tier": "essentielle", "reason": "Base."}]}
+    fake_provider.rankings.extend([first])
+    course = _course_with_sources(client, fake_provider)
+    # Classé une fois à la création (papiers choisis + document), puis à l'arrivée des
+    # lectures proposées : la 2e fois, plus de réponse préparée, l'échec est ignoré.
+    assert len(fake_provider.ranking_prompts) == 2
+    assert "Paper 4" not in fake_provider.ranking_prompts[0]
+    assert "Paper 4" in fake_provider.ranking_prompts[1]
+    out = client.get(f"/api/courses/{course['id']}/sources").json()
+    assert out["ranked_by"] == "fake"  # l'ancien classement reste
+    assert out["sources"][0]["tier"] == "essentielle" and out["sources"][0]["note"] == "Base."
+
+    # Reclassé si les sources ont changé depuis le dernier classement réussi, sinon rien.
+    lesson_id = course["levels"][0]["modules"][1]["lessons"][0]["id"]
+    fake_provider.rankings.append(
+        {"picks": [{"number": 2, "tier": "pepite", "reason": "Étonnant."}]}
+    )
+    fake_provider.responses.extend([QUERY, picks(4, 5)])
+    client.post(f"/api/lessons/{lesson_id}/papers")
+    assert len(fake_provider.ranking_prompts) == 3  # le classement précédent avait échoué
+    fake_provider.responses.extend([QUERY, picks(5, 4)])
+    client.post(f"/api/lessons/{lesson_id}/papers")
+    assert len(fake_provider.ranking_prompts) == 3  # mêmes sources : rien à reclasser
+    fake_provider.rankings.append(first)
+    client.post(f"/api/courses/{course['id']}/sources/rank")  # à la demande : toujours
+    assert len(fake_provider.ranking_prompts) == 4

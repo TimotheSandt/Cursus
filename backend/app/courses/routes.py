@@ -606,6 +606,8 @@ async def suggest_papers(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AIError as exc:
         raise ai_failure(exc, provider, user, "choix de papiers") from exc
+    # Nouvelles lectures : sources du cours reclassées (facultatif, un échec est ignoré).
+    await sources.auto_rank(session, provider, lesson.module.course)
     return _lesson_out(session, lesson, user)
 
 
