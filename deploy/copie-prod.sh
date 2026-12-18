@@ -92,6 +92,23 @@ main() {
     return 1
   }
 
+  # Le code de cette instance doit connaître la version de la base de la prod (migrations) ;
+  # vérifié avant de toucher à quoi que ce soit, avec l'image de l'API de cette instance.
+  local revs rev
+  revs="$("${src[@]}" exec -T db psql -U cursus -d cursus -tA \
+    -c "SELECT version_num FROM alembic_version")" || {
+    echo "Version de la base de « $src_name » illisible." >&2
+    return 1
+  }
+  for rev in $revs; do
+    if ! "${dst[@]}" run --rm --no-deps -T backend .venv/bin/alembic show "$rev" >/dev/null 2>&1; then
+      echo "Le code de « $dst_name » ne connaît pas la version $rev de la base de « $src_name »" \
+        "(prod plus récente, ou image de son API absente) : mettre « $dst_name » à jour (deploy/update.sh), puis relancer." \
+        "Rien n'a été modifié." >&2
+      return 1
+    fi
+  done
+
   echo "Remplacement de la base de « $dst_name »..."
   "${dst[@]}" up -d db >/dev/null 2>&1
   local i
@@ -129,6 +146,8 @@ main() {
   fi
 
   echo "Données copiées."
+  rm -rf "$tmp"
+  trap - EXIT
   if [ "$start" -eq 1 ]; then
     # Redémarrage avec la configuration enregistrée (migrations au démarrage de l'API).
     exec "$root/deploy/install.sh" --non-interactive

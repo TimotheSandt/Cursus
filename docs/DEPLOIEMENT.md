@@ -255,7 +255,8 @@ Les clés d'IA des comptes restent utilisables : la `SECRET_KEY` de la prod est 
 `backend/.env` de la staging. Avec `--sans-cles`, elles sont effacées de la copie (à ressaisir
 sur la staging). Options : `-y` (sans confirmation), `--no-start` (sans redémarrer). Le code
 de la staging doit être au moins aussi récent que celui de la prod (les migrations ne reviennent
-pas en arrière) : relancer la copie après un `update.sh` de la prod si besoin.
+pas en arrière) : le script le vérifie avant de rien modifier, et demande sinon de mettre la
+staging à jour (`update.sh`).
 Supprimer la staging : `docker compose --env-file deploy/.env -f compose.prod.yaml down -v`
 dans son dossier, puis retirer `cursus-staging.conf` de `sites-enabled` et
 `sites-available`, et `sudo systemctl reload nginx`.
