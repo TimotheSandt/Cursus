@@ -339,7 +339,7 @@ function RolesForm({
                   leçon)
                 </label>
                 <label className="flex flex-wrap items-center gap-2 text-sm" htmlFor="role-review-iterations">
-                  Allers-retours avec l&apos;IA qui a écrit la leçon
+                  Nombre d&apos;allers-retours max avec l&apos;IA qui a écrit la leçon
                   <input
                     id="role-review-iterations"
                     type="number"
