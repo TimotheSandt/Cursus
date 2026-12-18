@@ -33,7 +33,12 @@ const HEADING_SPACE = 44;
 export function PathView({ nodes, label }: { nodes: PathNode[]; label: string }) {
   const layout = layoutPath(
     nodes.map((n) => n.state),
-    { center: 80, amplitude: 44, step: 92, gaps: nodes.map((n, i) => (n.heading && i > 0 ? HEADING_SPACE : 0)) },
+    {
+      center: 80,
+      amplitude: 44,
+      step: 92,
+      gaps: nodes.map((n, i) => (n.heading && i > 0 ? HEADING_SPACE : 0)),
+    },
   );
   const top = nodes[0]?.heading ? HEADING_SPACE : 0;
   return (
@@ -81,7 +86,10 @@ export function PathView({ nodes, label }: { nodes: PathNode[]; label: string })
               style={{ top: p.y + top - size / 2, left: p.x - size / 2 }}
             >
               {n.heading && (
-                <p className="eyebrow absolute -top-9 left-0 whitespace-nowrap" style={{ left: -(p.x - size / 2) }}>
+                <p
+                  className="eyebrow absolute -top-9 left-0 bg-[var(--paper)] pr-2 whitespace-nowrap"
+                  style={{ left: -(p.x - size / 2) }}
+                >
                   {n.heading}
                 </p>
               )}

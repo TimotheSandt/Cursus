@@ -58,7 +58,7 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
                 aria-label="Lien de partage"
                 value={link}
                 onFocus={(e) => e.target.select()}
-                className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+                className="input"
               />
               <div className="flex flex-wrap gap-3">
                 <button
@@ -121,7 +121,7 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
               placeholder="e-mail de son compte Cursus"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="flex-1 rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+              className="flex-1 input"
             />
             <button type="submit" className={buttonClass} disabled={busy}>
               Partager

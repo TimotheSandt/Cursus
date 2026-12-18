@@ -136,7 +136,7 @@ export function AssistantView() {
           onChange={(e) => setQuestion(e.target.value)}
           maxLength={4000}
           placeholder="Ton message…"
-          className="flex-1 rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+          className="flex-1 input"
         />
         <button type="submit" className={buttonClass} disabled={Boolean(pending) || !question.trim()}>
           Envoyer

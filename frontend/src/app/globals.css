@@ -128,21 +128,22 @@
   }
 }
 
-body {
-  background: var(--paper);
-  color: var(--ink);
-  font-family: var(--font-sans);
-}
-
-h1,
-h2,
-h3 {
-  font-family: var(--font-display);
-  color: var(--heading);
-}
-
-a:hover {
-  color: var(--rust);
+/* En couche « base » : les classes utilitaires de Tailwind restent prioritaires. */
+@layer base {
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    color: var(--heading);
+  }
+  a:hover {
+    color: var(--rust);
+  }
 }
 
 @keyframes fadein {

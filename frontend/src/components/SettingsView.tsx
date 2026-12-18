@@ -378,11 +378,7 @@ function RolesForm({
           </fieldset>
         );
       })}
-      <button
-        type="submit"
-        disabled={busy || !changed}
-        className="w-fit rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-      >
+      <button type="submit" disabled={busy || !changed} className="w-fit btn btn-sm">
         Enregistrer les rôles
       </button>
     </form>
@@ -531,11 +527,7 @@ function ConnectionForm({
           />
         </label>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="submit"
-            disabled={disabled || busy || !ready}
-            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-          >
+          <button type="submit" disabled={disabled || busy || !ready} className="btn btn-sm">
             Enregistrer
           </button>
           {connection && (

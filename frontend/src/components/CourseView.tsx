@@ -136,7 +136,9 @@ export function CourseView() {
               }`,
     };
   });
-  const coursePct = course.lessons_total ? Math.round((course.lessons_completed / course.lessons_total) * 100) : 0;
+  const coursePct = course.lessons_total
+    ? Math.round((course.lessons_completed / course.lessons_total) * 100)
+    : 0;
 
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">

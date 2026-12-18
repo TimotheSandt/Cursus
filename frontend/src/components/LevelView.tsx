@@ -141,10 +141,7 @@ export function LevelView() {
       </header>
 
       {level.status === "planning" && (
-        <div
-          role="status"
-          className="card grid gap-2 border-dashed p-6 text-center"
-        >
+        <div role="status" className="card grid gap-2 border-dashed p-6 text-center">
           <p className="text-lg">✨ L&apos;IA prépare le plan de ce niveau…</p>
           <p className="text-sm text-zinc-500">
             Ça prend en général une à deux minutes. Tu peux quitter la page, ça continue sans toi.

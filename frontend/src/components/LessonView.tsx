@@ -76,7 +76,6 @@ export function LessonView() {
   const noun = NOUNS[lesson.kind];
   const levelHref = `/courses/${lesson.course_id}/niveaux/${lesson.level_id}`;
 
-  const tutor = lesson.kind === "lesson" && lesson.blocks && !lesson.generating;
   return (
     <LessonFrame
       bar={
@@ -89,18 +88,16 @@ export function LessonView() {
           >
             ×
           </Link>
-          <nav aria-label="Fil d'Ariane" className="min-w-0 flex-1 truncate text-sm font-bold text-indigo-600">
+          <nav
+            aria-label="Fil d'Ariane"
+            className="min-w-0 flex-1 truncate text-sm font-bold text-indigo-600"
+          >
             <Link href={`/courses/${lesson.course_id}`}>{lesson.course_title}</Link>
             <span aria-hidden className="text-zinc-400">
               {" · "}
             </span>
             <Link href={levelHref}>{lesson.level_title}</Link>
           </nav>
-          {tutor && (
-            <a href="#tuteur" className="btn btn-ghost btn-sm">
-              Demander au tuteur
-            </a>
-          )}
         </>
       }
     >
@@ -240,11 +237,7 @@ export function LessonView() {
           </footer>
           {lesson.role === "owner" && <ReviewPanel lesson={lesson} onChange={afterReviewAction} />}
           <SuggestPanel key={lesson.id} lessonId={lesson.id} compact />
-          {lesson.kind === "lesson" && (
-            <div id="tuteur" className="scroll-mt-6">
-              <TutorPanel lessonId={lesson.id} />
-            </div>
-          )}
+          {lesson.kind === "lesson" && <TutorPanel lessonId={lesson.id} />}
         </>
       )}
     </LessonFrame>
@@ -345,7 +338,7 @@ function AdaptPanel({
               onChange={(e) => setWish(e.target.value)}
               maxLength={1000}
               placeholder="Ex. : plus simple, avec des exemples de cuisine"
-              className="rounded-lg border-2 border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+              className="input"
             />
           </label>
           <button type="submit" className={`${buttonClass} w-fit`}>

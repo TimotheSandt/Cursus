@@ -153,16 +153,10 @@ export function LessonPlayer({ lesson, onCompleted }: { lesson: Lesson; onComple
             ) : (
               <p className="font-semibold">Tu as fini le cours ! 🏆</p>
             )}
-            <Link
-              href={`/courses/${saved.course_id}/niveaux/${saved.level_id}`}
-              className="btn btn-ghost"
-            >
+            <Link href={`/courses/${saved.course_id}/niveaux/${saved.level_id}`} className="btn btn-ghost">
               Retour au niveau
             </Link>
-            <Link
-              href={`/courses/${saved.course_id}`}
-              className="btn btn-ghost"
-            >
+            <Link href={`/courses/${saved.course_id}`} className="btn btn-ghost">
               Chemin du cours
             </Link>
           </div>

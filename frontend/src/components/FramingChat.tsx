@@ -144,7 +144,7 @@ export function FramingChat({
                   answer(draft);
                 }
               }}
-              className="min-w-0 flex-1 rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+              className="min-w-0 flex-1 input"
             />
             <button
               type="button"

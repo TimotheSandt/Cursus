@@ -6,8 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type CourseSummary, type FramingTurn, type Level, LEVEL_LABELS, levelRange } from "@/lib/api";
 import { courseAIOptions, EMPTY_COURSE_AI, type CourseAIDraft } from "@/lib/aiRoles";
 import { papersByDefault } from "@/lib/papers";
-import { usePolling, useResource } from "@/lib/useResource";
-import { buttonClass } from "./blocks/Feedback";
+import { useResource } from "@/lib/useResource";
 import { CostEstimateBox } from "./CostEstimateBox";
 import { CourseAIAdvanced } from "./CourseAIAdvanced";
 import { ErrorBox } from "./ErrorBox";
@@ -41,14 +40,9 @@ function useSimilar(topic: string): CourseSummary[] {
   return found.topic === wanted && wanted.length >= 3 ? found.courses.filter((c) => c.role !== "owner") : [];
 }
 
-export function HomeView() {
+/** Création d'un cours (maquette M04). */
+export function NewCourseView() {
   const router = useRouter();
-  const {
-    data: courses,
-    error: loadError,
-    reload: load,
-  } = useResource(useCallback(() => api.listCourses(), []));
-  usePolling(Boolean(courses?.some((c) => c.status === "planning" || c.generating)), load, 4000);
   const { data: documents } = useResource(useCallback(() => api.listDocuments(), []));
   const [selected, setSelected] = useState<number[]>([]);
   const [topic, setTopic] = useState("");
@@ -93,35 +87,36 @@ export function HomeView() {
   return (
     <>
       <section className="grid gap-4">
-        <h1 className="text-3xl font-bold tracking-tight">Qu&apos;as-tu envie d&apos;apprendre ?</h1>
-        <form
-          onSubmit={create}
-          className="grid gap-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800"
-        >
+        <div className="grid gap-1">
+          <p className="eyebrow">Nouveau cours</p>
+          <h1 className="text-4xl font-bold">Qu&apos;as-tu envie d&apos;explorer ?</h1>
+        </div>
+        <form onSubmit={create} className="card grid gap-4">
           <input
             aria-label="Sujet"
             placeholder="Ex. : la loi d'Ohm, l'histoire de l'art, les shaders…"
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
             disabled={creating}
-            className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+            className="input text-lg"
           />
-          <div className="flex flex-wrap gap-2 text-sm">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-zinc-500">Idées :</span>
             {SUGGESTIONS.map((s) => (
               <button
                 key={s}
                 type="button"
                 disabled={creating}
                 onClick={() => setTopic(s)}
-                className="rounded-full border border-zinc-300 px-3 py-1 hover:border-indigo-400 dark:border-zinc-700"
+                className="chip hover:border-indigo-400"
               >
                 {s}
               </button>
             ))}
           </div>
           {similar.length > 0 && (
-            <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm dark:border-emerald-800 dark:bg-emerald-950">
-              <p className="font-medium">Un cours public existe déjà sur ce sujet :</p>
+            <div className="rounded-2xl border-[1.5px] border-teal-200 bg-teal-100 p-3 text-sm dark:border-teal-700 dark:bg-teal-700/20">
+              <p className="font-bold text-teal-700">Un cours public existe déjà sur ce sujet :</p>
               <ul className="mt-1 grid gap-1">
                 {similar.map((c) => (
                   <li key={c.id}>
@@ -173,7 +168,7 @@ export function HomeView() {
                 rows={Math.min(10, brief.split("\n").length + 1)}
                 disabled={creating}
                 onChange={(e) => setBrief(e.target.value)}
-                className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+                className="input"
               />
             </label>
           )}
@@ -226,7 +221,7 @@ export function HomeView() {
                   if (levels.indexOf(levelEnd) < levels.indexOf(start)) setLevelEnd(start);
                 }}
                 disabled={creating}
-                className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+                className="input"
               >
                 {levels.map((value) => (
                   <option key={value} value={value}>
@@ -242,7 +237,7 @@ export function HomeView() {
                 value={levelEnd}
                 onChange={(e) => setLevelEnd(e.target.value as Level)}
                 disabled={creating}
-                className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+                className="input"
               >
                 {levels.map((value) => (
                   <option key={value} value={value} disabled={levels.indexOf(value) < levels.indexOf(level)}>
@@ -281,61 +276,11 @@ export function HomeView() {
             generateAll={generateAll}
             usePapers={usePapers}
           />
-          <button
-            type="submit"
-            className={`${buttonClass} w-fit`}
-            disabled={creating || topic.trim().length < 2}
-          >
-            {creating ? "Création…" : "Créer le cours"}
+          <button type="submit" className="btn btn-rust w-fit" disabled={creating || topic.trim().length < 2}>
+            {creating ? "Création…" : "Tracer le chemin"}
           </button>
           {createError && <ErrorBox message={createError} />}
         </form>
-      </section>
-
-      <section className="grid gap-3">
-        <h2 className="text-xl font-semibold">Mes cours</h2>
-        {loadError && <ErrorBox message={loadError} onRetry={load} />}
-        {courses === null && !loadError && <p className="text-zinc-500">Chargement…</p>}
-        {courses?.length === 0 && (
-          <p className="text-zinc-500">Aucun cours pour l&apos;instant. Lance-toi !</p>
-        )}
-        <ul className="grid gap-3">
-          {courses?.map((c) => {
-            const pct = c.lessons_total ? Math.round((c.lessons_completed / c.lessons_total) * 100) : 0;
-            return (
-              <li key={c.id} className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
-                <Link href={`/courses/${c.id}`} className="text-lg font-semibold hover:text-indigo-600">
-                  {c.title}
-                </Link>
-                <p className="text-sm text-zinc-500">
-                  {levelRange(c.level, c.level_end)} ·{" "}
-                  {c.status === "planning"
-                    ? "✨ l'IA prépare le plan…"
-                    : c.status === "failed"
-                      ? "⚠️ création échouée"
-                      : `${c.lessons_completed}/${c.lessons_total} étapes`}
-                  {c.status === "ready" &&
-                    c.levels_total > 0 &&
-                    ` · ${c.levels_validated}/${c.levels_total} niveau${c.levels_total > 1 ? "x" : ""} validé${c.levels_validated > 1 ? "s" : ""}`}
-                  {c.generating && ` · ✨ génération ${c.lessons_generated}/${c.lessons_total}`}
-                  {c.visibility === "public" && " · 🌍 public"}
-                  {c.role === "reader" && " · partagé avec toi"}
-                </p>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                  <div className="h-full bg-indigo-600" style={{ width: `${pct}%` }} />
-                </div>
-                {c.next_lesson_id && (
-                  <Link
-                    href={`/lessons/${c.next_lesson_id}`}
-                    className="mt-3 inline-block text-sm font-medium text-indigo-600 hover:underline"
-                  >
-                    {c.lessons_completed ? "Reprendre →" : "Commencer →"}
-                  </Link>
-                )}
-              </li>
-            );
-          })}
-        </ul>
       </section>
     </>
   );
