@@ -386,3 +386,91 @@ class LessonPaper(Base):
     cited: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     paper: Mapped[Paper] = relationship(lazy="joined")
+
+
+# --- Profil d'apprenant : suggestions, mémoire, adaptations, assistant -----------------------
+
+
+class Suggestion(Base):
+    """Remarque d'un compte : sur le contenu (erreur, oubli) ou sur la pédagogie (façon
+    d'enseigner, d'apprendre). Relue par l'IA, qui l'accepte ou non ; l'historique des
+    verdicts donne la confiance accordée à ce compte, par domaine (voir app/profile)."""
+
+    __tablename__ = "suggestions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[int | None] = mapped_column(
+        ForeignKey("courses.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    lesson_id: Mapped[int | None] = mapped_column(
+        ForeignKey("lessons.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    # « content » (sur le contenu) ou « pedagogy » (sur la façon d'enseigner).
+    kind: Mapped[str] = mapped_column(String(10))
+    text: Mapped[str] = mapped_column(Text)
+    # Domaine choisi par l'IA à la relecture (« électricité », « probabilités »…).
+    domain: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    # « pending », « accepted », « partial », « rejected » ou « failed » (relecture ratée).
+    status: Mapped[str] = mapped_column(String(10), default="pending")
+    # Explication du verdict, adressée à l'auteur de la suggestion (ou erreur de relecture).
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MemoryNote(Base):
+    """Ce que l'IA garde en mémoire pour les prochains cours.
+
+    `user_id` vide : mémoire globale (bonnes pratiques pédagogiques, corrections de contenu
+    venues de comptes fiables), utilisée pour tout le monde. Sinon : mémoire d'un compte
+    (comment il aime apprendre, ce qu'il sait, ce qui lui résiste)."""
+
+    __tablename__ = "memory_notes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    # « preference », « skill », « difficulty », « pedagogy » ou « content ».
+    kind: Mapped[str] = mapped_column(String(12))
+    domain: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    text: Mapped[str] = mapped_column(Text)
+    # « user » (écrit par le compte), « suggestion » (suggestion acceptée), « assistant ».
+    source: Mapped[str] = mapped_column(String(12))
+    suggestion_id: Mapped[int | None] = mapped_column(
+        ForeignKey("suggestions.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class LessonAdaptation(Base):
+    """Version d'une leçon réécrite pour un compte (ses préférences, son niveau, sa demande).
+    La leçon d'origine ne change pas ; chaque compte a au plus une adaptation par leçon."""
+
+    __tablename__ = "lesson_adaptations"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    lesson_id: Mapped[int] = mapped_column(
+        ForeignKey("lessons.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    request: Mapped[str] = mapped_column(Text, default="")
+    blocks: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AssistantMessage(Base):
+    """Conversation d'un compte avec l'assistant global (gardée d'une visite à l'autre)."""
+
+    __tablename__ = "assistant_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # « user » ou « assistant ».
+    role: Mapped[str] = mapped_column(String(10))
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

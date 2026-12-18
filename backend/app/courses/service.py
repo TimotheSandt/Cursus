@@ -21,17 +21,24 @@ from app.models import (
     CourseReader,
     Document,
     Lesson,
+    LessonAdaptation,
     LessonProgress,
     Module,
 )
 from app.papers import service as papers
 from app.papers.client import PaperSearchError
+from app.profile.memory import memory_prompt
 
 logger = logging.getLogger(__name__)
 
 PASS_RATIO = 0.7
 EXAM_TITLE = "Examen du niveau"
 RECAP_TITLE = "Résumé express"
+
+
+def _with_memory(prompt: str, memory: str) -> str:
+    """Ajoute la mémoire (préférences de l'auteur, remarques validées) à la consigne."""
+    return f"{prompt}\n\n{memory}" if memory else prompt
 
 
 def level_end(course: Course) -> str:
@@ -86,8 +93,11 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
     outline = await generate(
         provider,
         prompts.PLAN_SYSTEM,
-        prompts.outline_prompt(
-            course.topic, start, end, extracts, papers.format_for_prompt(course)
+        _with_memory(
+            prompts.outline_prompt(
+                course.topic, start, end, extracts, papers.format_for_prompt(course)
+            ),
+            memory_prompt(session, course.user_id, course.topic),
         ),
         CourseOutline.for_range(start, end),
     )
@@ -126,13 +136,16 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
     plan = await generate(
         provider,
         prompts.PLAN_SYSTEM,
-        prompts.level_plan_prompt(
-            course.topic,
-            course.title,
-            _steps(course),
-            course.levels.index(level),
-            extracts,
-            papers.format_for_prompt(course),
+        _with_memory(
+            prompts.level_plan_prompt(
+                course.topic,
+                course.title,
+                _steps(course),
+                course.levels.index(level),
+                extracts,
+                papers.format_for_prompt(course),
+            ),
+            memory_prompt(session, course.user_id, course.topic),
         ),
         LevelPlan,
     )
@@ -338,13 +351,17 @@ async def generate_lesson(
 ) -> Lesson:
     """Écrit la leçon. `feedback` : remarques d'une relecture à prendre en compte."""
 
+    module = lesson.module
+    course = module.course
+    # Mémoire du compte qui fait écrire le cours (l'auteur) et remarques validées.
+    memory = memory_prompt(session, course.user_id, course.topic, lesson.id)
+
     async def write[T: BaseModel](system: str, prompt: str, model: type[T]) -> T:
+        prompt = _with_memory(prompt, memory)
         return await generate(
             provider, system, prompts.with_review(prompt, feedback) if feedback else prompt, model
         )
 
-    module = lesson.module
-    course = module.course
     step = lesson_level(lesson)
     doc_ids = [d.id for d in course.documents]
     level = step.level
@@ -425,6 +442,8 @@ async def generate_lesson(
         papers.record_citations(session, lesson, course)
     # Le contenu change : les anciens scores (de tous les lecteurs) ne valent plus.
     session.execute(delete(LessonProgress).where(LessonProgress.lesson_id == lesson.id))
+    # Les versions adaptées partaient de l'ancien contenu : elles ne valent plus non plus.
+    session.execute(delete(LessonAdaptation).where(LessonAdaptation.lesson_id == lesson.id))
     session.commit()
     return lesson
 

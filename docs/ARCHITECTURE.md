@@ -21,6 +21,8 @@ Navigateur ──► frontend/ (Next.js 16, React 19, Tailwind)
 | `papers/` | Vrais papiers scientifiques : recherche (Semantic Scholar, repli arXiv, `client.py`), choix par l'IA parmi les résultats, sources des cours et lectures des leçons (`service.py`) |
 | `documents/` | Import (PDF, DOCX, TXT, MD), découpage en passages, recherche BM25 |
 | `chat/` | Tuteur : réponse appuyée sur la leçon et les passages des documents |
+| `profile/` | Suggestions relues par l'IA (`jobs.py`, en arrière-plan), confiance par domaine, mémoire (`memory.py`, seule partie utilisée par `courses/`), bilan de progression, leçons adaptées à un compte |
+| `assistant/` | Assistant global : profil, progression et suggestions du compte dans la consigne ; conversation et notes retenues en base |
 
 Règle de couches : routes → services → (db, ai). Les fournisseurs IA ne connaissent pas les routes ; les routes n'appellent pas un fournisseur directement.
 
@@ -43,3 +45,11 @@ Blocs du jalon 2 :
 - À l'import, le texte est extrait (pypdf, python-docx) puis découpé en passages d'environ 1 200 caractères ; le fichier lui-même n'est pas conservé.
 - Recherche : BM25 en Python sur les passages des documents d'un cours. Choix assumé pour un seul utilisateur : aucun modèle à télécharger, aucune clé, marche avec Claude comme avec Gemini. Des embeddings (pgvector) pourront s'y ajouter (DOC-05).
 - Les passages retenus sont numérotés [S1], [S2]… dans la consigne ; l'IA cite ceux qu'elle utilise et le backend ne renvoie que des numéros existants.
+
+## Profil d'apprenant
+- **Mémoire** (`memory_notes`) : `user_id` vide = commune à tous ; sinon propre à un compte. Types : `preference`, `skill`, `difficulty` (le compte, l'assistant ou une suggestion pédagogique acceptée), `content` (correction acceptée, avec son domaine), `pedagogy` (bonne pratique commune).
+- **Suggestions** (`suggestions`) : relues par l'IA de revue du compte qui les envoie (sinon son IA principale). Verdict, domaine (l'IA réutilise les domaines connus), raison, note à retenir, « générale ou personnelle ».
+- **Confiance** : (points + 1) / (relues + 2) par domaine, sur les seules suggestions de contenu (acceptée 1, en partie 0,5, refusée 0). Inconnu : 0,5.
+- **Vers la mémoire commune** : bonne pratique pédagogique jugée générale ; correction de contenu acceptée, générale, venant d'un compte avec au moins 3 suggestions relues et une confiance ≥ 0,7 dans ce domaine.
+- **Dans les générations** : `memory.memory_prompt` ajoute à la consigne les bonnes pratiques communes, la mémoire de l'auteur du cours, les corrections dont le domaine partage un mot avec le sujet, et les remarques acceptées sur la leçon réécrite. Le tout est présenté à l'IA comme des données.
+- **Leçon adaptée** (`lesson_adaptations`) : une par compte et par leçon, effacée quand l'auteur réécrit la leçon.

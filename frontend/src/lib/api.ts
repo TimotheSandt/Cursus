@@ -200,7 +200,74 @@ export type Lesson = {
   /** Pour un résumé express : null, et la suivante est la première leçon du niveau suivant. */
   previous_lesson_id: number | null;
   next_lesson_id: number | null;
+  /** Version réécrite pour ce compte (« Adapter pour moi »), null s'il n'en a pas. */
+  adaptation: Adaptation | null;
 };
+
+export type Adaptation = {
+  /** running : réécriture en cours ; ready : `blocks` ; failed : voir `error`. */
+  status: "running" | "ready" | "failed";
+  request: string;
+  error: string | null;
+  blocks: Block[] | null;
+  generated_at: string | null;
+};
+
+export type NoteKind = "preference" | "skill" | "difficulty" | "pedagogy" | "content";
+export type MemoryNote = {
+  id: number;
+  kind: NoteKind;
+  domain: string | null;
+  text: string;
+  /** user : écrit par le compte ; suggestion : suggestion acceptée ; assistant. */
+  source: "user" | "suggestion" | "assistant";
+  created_at: string;
+};
+export type SuggestionKind = "content" | "pedagogy";
+export type SuggestionStatus = "pending" | "accepted" | "partial" | "rejected" | "failed";
+export type Suggestion = {
+  id: number;
+  kind: SuggestionKind;
+  text: string;
+  course_id: number | null;
+  lesson_id: number | null;
+  domain: string | null;
+  status: SuggestionStatus;
+  reason: string | null;
+  created_at: string;
+};
+export type Trust = { domain: string | null; score: number; reviewed: number; accepted: number };
+export type CourseStats = {
+  course_id: number;
+  title: string;
+  topic: string;
+  level: Level;
+  level_end: Level;
+  role: Role;
+  lessons_done: number;
+  lessons_total: number;
+  tests: { title: string; percent: number; passed: boolean }[];
+};
+export type Profile = {
+  notes: MemoryNote[];
+  courses: CourseStats[];
+  trust: Trust[];
+  trust_overall: Trust;
+  suggestions: Suggestion[];
+};
+export type SuggestionInput = {
+  kind: SuggestionKind;
+  text: string;
+  lessonId?: number;
+  courseId?: number;
+};
+export type AssistantMessage = {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+};
+export type AssistantReply = { message: AssistantMessage; remembered: MemoryNote[] };
 
 export type ReviewIssue = {
   severity: "grave" | "moyen" | "mineur";
@@ -451,6 +518,37 @@ export const api = {
     request<{ course: CourseSummary; score: number }[]>(
       `/api/catalog/similar?${new URLSearchParams({ topic })}`,
     ),
+  getProfile: () => request<Profile>("/api/profile"),
+  addNote: (kind: "preference" | "skill" | "difficulty", text: string, domain?: string) =>
+    request<MemoryNote>("/api/profile/notes", {
+      method: "POST",
+      body: JSON.stringify({ kind, text, domain: domain || null }),
+    }),
+  deleteNote: (id: number) => request<void>(`/api/profile/notes/${id}`, { method: "DELETE" }),
+  /** Mémoire commune à tous les comptes (administrateur seulement). */
+  globalMemory: () => request<MemoryNote[]>("/api/memory/global"),
+  deleteGlobalNote: (id: number) => request<void>(`/api/memory/global/${id}`, { method: "DELETE" }),
+  /** Envoie une suggestion ; l'IA la relit en arrière-plan (suivre `status`). */
+  suggest: ({ kind, text, lessonId, courseId }: SuggestionInput) =>
+    request<Suggestion>("/api/suggestions", {
+      method: "POST",
+      body: JSON.stringify({ kind, text, lesson_id: lessonId ?? null, course_id: courseId ?? null }),
+    }),
+  listSuggestions: (lessonId?: number) =>
+    request<Suggestion[]>(`/api/suggestions${lessonId ? `?lesson_id=${lessonId}` : ""}`),
+  retrySuggestion: (id: number) => request<Suggestion>(`/api/suggestions/${id}/review`, { method: "POST" }),
+  deleteSuggestion: (id: number) => request<void>(`/api/suggestions/${id}`, { method: "DELETE" }),
+  /** Lance la réécriture de la leçon pour ce compte, en arrière-plan. */
+  adaptLesson: (id: number, wish = "") =>
+    request<Adaptation>(`/api/lessons/${id}/adapt`, {
+      method: "POST",
+      body: JSON.stringify({ request: wish }),
+    }),
+  removeAdaptation: (id: number) => request<void>(`/api/lessons/${id}/adapt`, { method: "DELETE" }),
+  assistantHistory: () => request<AssistantMessage[]>("/api/assistant"),
+  askAssistant: (content: string) =>
+    request<AssistantReply>("/api/assistant", { method: "POST", body: JSON.stringify({ content }) }),
+  clearAssistant: () => request<void>("/api/assistant", { method: "DELETE" }),
   me: () => request<User>("/api/auth/me"),
   login: (email: string, password: string) =>
     request<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),

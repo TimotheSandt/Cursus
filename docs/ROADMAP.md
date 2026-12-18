@@ -16,6 +16,7 @@
 | 11. Niveaux séparés | `milestone/niveaux-separes` | Débutant → expert par défaut en parties séparées, génération par niveau, résumé express d'un niveau | NIV-* |
 | 12. Cadrage du cours | `milestone/cadrage` | Discussion facultative avant la création pour préciser le sujet, résumé transmis au plan | CAD-* |
 | 13. IA par rôle | `milestone/ia-roles` | Plusieurs connexions et modèles par fournisseur ; IA principale (plan), IA économique (leçons simples), IA de revue (problèmes, suggestions, idées d'exercices, réécriture) | AIP-07 à 12 |
+| Profil d'apprenant | `milestone/profil-apprenant` | Suggestions relues par l'IA avec confiance par domaine, mémoire globale et par compte reprise dans les générations, leçon adaptée à soi, assistant global, page Profil | PRF-* |
 
 Ensuite, à planifier : aide à la révision et planning (REV-*), paiement (PAY-01), gamification (XP, séries, badges), modes Explorer et S'informer, réinitialisation du mot de passe par e-mail.
 

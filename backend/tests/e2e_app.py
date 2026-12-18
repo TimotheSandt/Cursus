@@ -5,6 +5,7 @@ Ne sert qu'aux tests manuels ou automatisés de l'interface, sans clé d'IA.
 """
 
 import asyncio
+import copy
 import os
 import re
 from typing import Any
@@ -28,7 +29,7 @@ class ScriptedProvider:
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         await asyncio.sleep(DELAY)
         properties = schema.get("properties", {})
-        if "verdict" in properties:  # relecture
+        if "issues" in properties:  # relecture d'une leçon
             return {
                 "verdict": "a_ameliorer",
                 "summary": "Leçon claire ; le quiz final peut être plus exigeant.",
@@ -81,6 +82,20 @@ class ScriptedProvider:
             }
         if "modules" in properties:
             return LEVEL_PLAN
+        if "verdict" in properties:  # relecture d'une suggestion
+            wrong = "ampère" in prompt.lower()
+            return {
+                "verdict": "rejected" if wrong else "accepted",
+                "domain": "électricité",
+                "reason": "La tension se mesure en volts." if wrong else "Bonne remarque, merci !",
+                "note": "" if wrong else "Préciser le symbole Ω de l'ohm.",
+                "general": True,
+            }
+        if "remember" in properties:  # assistant global
+            return {
+                "answer": "**Bilan** : tu as commencé les circuits électriques. Continue !",
+                "remember": [{"kind": "preference", "text": "Aime les bilans courts"}],
+            }
         if "blocks" in properties:
             if "résumé express" in prompt:
                 return RECAP
@@ -88,6 +103,10 @@ class ScriptedProvider:
                 return EXAM
             if "test de fin de module" in prompt:
                 return TEST
+            if "version adaptée" in prompt:  # leçon adaptée : texte d'accueil changé
+                blocks: list[dict[str, Any]] = copy.deepcopy(LESSON["blocks"])  # type: ignore[arg-type]
+                blocks[0]["markdown"] = "Version adaptée : imagine un tuyau d'eau…"
+                return {"blocks": blocks}
             if "[P1]" in prompt:  # cours appuyé sur des papiers : la leçon en cite un
                 return {
                     "blocks": [

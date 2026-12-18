@@ -74,7 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{ user, setUser, logout }}>
       <header className="border-b border-zinc-200 dark:border-zinc-800">
-        <nav className="mx-auto flex w-full max-w-3xl items-center gap-6 px-6 py-3">
+        <nav className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-x-6 gap-y-2 px-6 py-3 whitespace-nowrap">
           <Link href="/" className="text-lg font-bold tracking-tight">
             Cursus
           </Link>
@@ -83,14 +83,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               <NavLink href="/">Mes cours</NavLink>
               <NavLink href="/catalogue">Catalogue</NavLink>
               <NavLink href="/documents">Documents</NavLink>
+              <NavLink href="/assistant">Assistant</NavLink>
               <span className="ml-auto flex items-center gap-4">
+                <NavLink href="/profil">Profil</NavLink>
                 <NavLink href="/settings">Réglages</NavLink>
-                <span className="hidden text-sm text-zinc-500 sm:inline" title="Compte connecté">
-                  {user.email}
-                </span>
                 <button
                   type="button"
                   onClick={logout}
+                  title={`Connecté : ${user.email}`}
                   className="text-sm text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
                 >
                   Se déconnecter
