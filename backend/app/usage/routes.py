@@ -15,7 +15,7 @@ from app.auth.routes import UserDep
 from app.courses.schemas import LEVEL_ORDER, Level
 from app.db import get_session
 from app.models import AIPrice
-from app.usage import service
+from app.usage import carbon, service
 from app.usage.pricing import PRICES, PRICES_DATE, SUBSCRIPTION_KINDS
 
 router = APIRouter(prefix="/api/usage")
@@ -31,6 +31,23 @@ class TotalsOut(BaseModel):
     cost_usd: float
     included_usd: float
     unpriced_calls: int
+    energy_wh: float
+    co2_g: float
+
+
+class CarbonSourceOut(BaseModel):
+    title: str
+    url: str
+
+
+class CarbonInfoOut(BaseModel):
+    """Hypothèses de l'estimation carbone, pour les afficher à côté des chiffres."""
+
+    method_date: str = carbon.METHOD_DATE
+    grid_g_per_kwh: float = carbon.GRID_G_PER_KWH
+    wh_per_ktok: dict[str, float] = carbon.CLASS_WH_PER_KTOK
+    input_share: float = carbon.INPUT_SHARE
+    sources: list[CarbonSourceOut] = [CarbonSourceOut(**s) for s in carbon.SOURCES]
 
 
 def _totals(t: service.Totals) -> TotalsOut:
@@ -92,6 +109,7 @@ class SummaryOut(BaseModel):
     purposes: list[PurposeOut]
     daily: list[DayOut]
     unpriced_models: list[str]
+    carbon: CarbonInfoOut = Field(default_factory=CarbonInfoOut)
 
 
 def _purposes(items: dict[str, service.Totals]) -> list[PurposeOut]:
@@ -180,6 +198,7 @@ class EstimateLineOut(BaseModel):
     output_tokens: int
     cost_usd: float | None
     included: bool
+    co2_g: float
 
 
 class EstimateOut(BaseModel):
@@ -187,6 +206,8 @@ class EstimateOut(BaseModel):
     output_tokens: int
     cost_usd: float
     included_usd: float
+    energy_wh: float
+    co2_g: float
     unpriced_models: list[str]
     lines: list[EstimateLineOut]
 
@@ -202,6 +223,7 @@ class EstimateResultOut(BaseModel):
     levels: int
     steps_per_level: dict[str, float]
     basis: Literal["history", "mixed", "defaults"]
+    carbon: CarbonInfoOut = Field(default_factory=CarbonInfoOut)
 
 
 def _choice(provider: Provider) -> service.AIChoice:
@@ -217,6 +239,8 @@ def _estimate_out(e: service.Estimate) -> EstimateOut:
         output_tokens=e.output_tokens,
         cost_usd=e.cost_usd,
         included_usd=e.included_usd,
+        energy_wh=e.energy_wh,
+        co2_g=e.co2_g,
         unpriced_models=e.unpriced,
         lines=[
             EstimateLineOut(
@@ -228,6 +252,7 @@ def _estimate_out(e: service.Estimate) -> EstimateOut:
                 output_tokens=round(line.output_tokens),
                 cost_usd=line.cost_usd,
                 included=line.included,
+                co2_g=line.co2_g,
             )
             for line in e.lines
         ],

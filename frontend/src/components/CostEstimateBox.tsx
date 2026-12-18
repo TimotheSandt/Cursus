@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback } from "react";
 import { api, type CostEstimatePart, type Level } from "@/lib/api";
-import { basisLabel, formatTokens, formatUsd, ROLE_LABELS } from "@/lib/costs";
+import { basisLabel, formatCo2, formatTokens, formatUsd, ROLE_LABELS } from "@/lib/costs";
 import { useResource } from "@/lib/useResource";
 
 type Props = { level: Level; levelEnd: Level; generateAll: boolean; usePapers: boolean };
@@ -31,6 +31,10 @@ export function CostEstimateBox({ level, levelEnd, generateAll, usePapers }: Pro
         💰 Coût estimé en jetons d&apos;IA : <strong>{amount(data.now)}</strong>
         {generateAll ? " pour tout le cours" : " maintenant (plans)"}
         {!generateAll && <> · cours complet {amount(data.full)}</>}
+        <span className="block text-xs text-zinc-500">
+          🌱 Impact carbone estimé : ≈ {formatCo2(data.now.co2_g)}
+          {!generateAll && <> maintenant, ≈ {formatCo2(data.full.co2_g)} pour le cours complet</>}
+        </span>
       </summary>
       <div className="mt-2 grid gap-2 text-zinc-600 dark:text-zinc-400">
         <p>
@@ -46,6 +50,7 @@ export function CostEstimateBox({ level, levelEnd, generateAll, usePapers }: Pro
               <th className="font-normal">Appels</th>
               <th className="font-normal">Jetons (lus / écrits)</th>
               <th className="font-normal">Coût</th>
+              <th className="font-normal">CO₂e (estim.)</th>
             </tr>
           </thead>
           <tbody>
@@ -63,11 +68,19 @@ export function CostEstimateBox({ level, levelEnd, generateAll, usePapers }: Pro
                     ? "tarif inconnu"
                     : `${formatUsd(line.cost_usd)}${line.included ? " (abonnement)" : ""}`}
                 </td>
+                <td>{formatCo2(line.co2_g)}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        <p className="text-xs text-zinc-500">Détail pour le cours complet. Tarifs du {data.prices_date}.</p>
+        <p className="text-xs text-zinc-500">
+          Détail pour le cours complet. Tarifs du {data.prices_date}. Le CO₂ est un ordre de grandeur calculé
+          à partir des jetons et de la taille du modèle (
+          <Link href="/couts#carbone" className="text-indigo-600 hover:underline">
+            méthode et sources
+          </Link>
+          ).
+        </p>
         {unpriced.length > 0 && (
           <p className="text-amber-700 dark:text-amber-400">
             Pas de tarif connu pour {unpriced.join(", ")} :{" "}

@@ -3,7 +3,17 @@
 import Link from "next/link";
 import { useCallback, useState, type FormEvent } from "react";
 import { api, type CostSummary, type CostTotals, LEVEL_LABELS } from "@/lib/api";
-import { EMPTY_TOTALS, fillDays, formatTokens, formatUsd, KIND_LABELS, spent, totalsLine } from "@/lib/costs";
+import {
+  EMPTY_TOTALS,
+  fillDays,
+  formatCo2,
+  formatEnergy,
+  formatTokens,
+  formatUsd,
+  KIND_LABELS,
+  spent,
+  totalsLine,
+} from "@/lib/costs";
 import { useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
@@ -27,7 +37,8 @@ export function CostsView() {
       <header className="grid gap-2">
         <h1 className="text-3xl font-bold tracking-tight">Coûts des IA</h1>
         <p className="text-zinc-600 dark:text-zinc-400">
-          Ce que tes générations ont consommé, en jetons et en dollars (la monnaie des fournisseurs).
+          Ce que tes générations ont consommé, en jetons et en dollars (la monnaie des fournisseurs), avec une
+          estimation de leur impact carbone.
         </p>
         <div className="flex gap-2 text-sm" role="group" aria-label="Période">
           {PERIODS.map((p) => (
@@ -50,6 +61,7 @@ export function CostsView() {
       {error && <ErrorBox message={error} onRetry={reload} />}
       {!data && !error && <p className="text-zinc-500">Chargement…</p>}
       {data && <Summary data={data} />}
+      {data && <Carbon data={data} />}
       <Prices onChange={reload} />
     </>
   );
@@ -66,7 +78,7 @@ function Summary({ data }: { data: CostSummary }) {
     );
   return (
     <>
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Total">
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" aria-label="Total">
         <Tile label="Dépensé (clés API)" value={formatUsd(t.cost_usd)} />
         <Tile
           label="Inclus dans l'abonnement"
@@ -78,6 +90,11 @@ function Summary({ data }: { data: CostSummary }) {
           label="Jetons"
           value={formatTokens(t.input_tokens + t.output_tokens)}
           hint={`${formatTokens(t.input_tokens)} lus, ${formatTokens(t.output_tokens)} écrits`}
+        />
+        <Tile
+          label="Impact carbone (estimation)"
+          value={`≈ ${formatCo2(t.co2_g)}`}
+          hint={`≈ ${formatEnergy(t.energy_wh)} d'électricité`}
         />
       </section>
       {data.unpriced_models.length > 0 && (
@@ -162,6 +179,46 @@ function Summary({ data }: { data: CostSummary }) {
   );
 }
 
+/** Méthode de l'estimation carbone : hypothèses et sources, pour juger le chiffre. */
+function Carbon({ data }: { data: CostSummary }) {
+  const c = data.carbon;
+  const fr = (n: number) => n.toLocaleString("fr-FR");
+  return (
+    <section id="carbone" className="grid scroll-mt-6 gap-2 text-sm">
+      <h2 className="text-xl font-semibold">Impact carbone : comment c&apos;est estimé</h2>
+      <p className="text-zinc-600 dark:text-zinc-400">
+        Les fournisseurs ne publient pas la consommation de chaque appel : ce chiffre est un{" "}
+        <strong>ordre de grandeur</strong> (souvent 2 à 3 fois plus ou moins), pas une mesure. Il sert à
+        comparer les modèles et les cours entre eux.
+      </p>
+      <ul className="list-disc pl-5 text-zinc-600 dark:text-zinc-400">
+        <li>
+          Énergie par millier de jetons écrits, centre de données compris, selon la taille du modèle devinée
+          d&apos;après son nom : petit {fr(c.wh_per_ktok.small)} Wh, moyen {fr(c.wh_per_ktok.medium)} Wh,
+          grand {fr(c.wh_per_ktok.large)} Wh. Un jeton lu compte pour {fr(c.input_share * 100)} % d&apos;un
+          jeton écrit.
+        </li>
+        <li>
+          Électricité à {fr(c.grid_g_per_kwh)} g CO₂e par kWh (moyenne mondiale 2025). Les grands fournisseurs
+          annoncent souvent moins : l&apos;estimation est plutôt haute pour eux.
+        </li>
+        <li>Un modèle local (Ollama) est compté de la même façon : ton ordinateur consomme aussi.</li>
+      </ul>
+      <p className="text-xs text-zinc-500">
+        Sources (méthode du {c.method_date}) :{" "}
+        {c.sources.map((s, i) => (
+          <span key={s.url}>
+            {i > 0 && " · "}
+            <a href={s.url} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">
+              {s.title}
+            </a>
+          </span>
+        ))}
+      </p>
+    </section>
+  );
+}
+
 function Tile({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className={card}>
@@ -189,6 +246,7 @@ function TotalsTable({
           <th className="font-normal">Appels</th>
           <th className="font-normal">Jetons lus</th>
           <th className="font-normal">Jetons écrits</th>
+          <th className="font-normal">CO₂e (estim.)</th>
         </tr>
       </thead>
       <tbody className="tabular-nums">
@@ -203,6 +261,7 @@ function TotalsTable({
             <td>{r.totals.calls}</td>
             <td>{formatTokens(r.totals.input_tokens)}</td>
             <td>{formatTokens(r.totals.output_tokens)}</td>
+            <td>{formatCo2(r.totals.co2_g)}</td>
           </tr>
         ))}
       </tbody>
