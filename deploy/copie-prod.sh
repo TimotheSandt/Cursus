@@ -15,8 +15,10 @@
 # SECRET_KEY de cette instance ne change pas. Les sessions de connexion ne sont jamais
 # copiées : il faut se reconnecter sur la staging.
 #
-# La base de cette instance est remplacée entièrement. Le code de cette instance doit être
-# au moins aussi récent que celui de la prod (les migrations ne savent pas revenir en arrière).
+# La base de cette instance est remplacée entièrement, mais seulement une fois la copie
+# complète : en cas d'échec, elle reste intacte. L'ancienne est gardée sous le nom
+# cursus_avant_copie jusqu'à la copie suivante (retour en arrière : docs/DEPLOIEMENT.md).
+# Le code de cette instance doit être au moins aussi récent que celui de la prod (les migrations ne savent pas revenir en arrière).
 set -euo pipefail
 
 main() {
@@ -109,7 +111,7 @@ main() {
     fi
   done
 
-  echo "Remplacement de la base de « $dst_name »..."
+  echo "Copie dans une base temporaire de « $dst_name » (sa base actuelle reste en service)..."
   "${dst[@]}" up -d db >/dev/null 2>&1
   local i
   for i in $(seq 1 30); do
@@ -120,25 +122,42 @@ main() {
     }
     sleep 2
   done
-  # L'API est arrêtée pendant le remplacement (plus aucune connexion à la base).
-  "${dst[@]}" stop backend >/dev/null 2>&1 || true
-  if ! "${dst[@]}" exec -T db psql -U cursus -d postgres -q -v ON_ERROR_STOP=1 \
-    -c "DROP DATABASE IF EXISTS cursus WITH (FORCE)" -c "CREATE DATABASE cursus OWNER cursus"; then
-    echo "Recréation de la base de « $dst_name » impossible (voir ci-dessus) : elle peut être" \
-      "inchangée ou absente. Corriger la cause puis relancer la copie." >&2
+  # La base actuelle n'est jamais supprimée avant que la copie soit complète : restauration dans
+  # cursus_copie, puis bascule par renommage. L'ancienne base est gardée sous cursus_avant_copie
+  # (filet) jusqu'à la copie suivante.
+  local pg=("${dst[@]}" exec -T db psql -U cursus -d postgres -q -v ON_ERROR_STOP=1)
+  if ! "${pg[@]}" -c "DROP DATABASE IF EXISTS cursus_copie WITH (FORCE)" \
+    -c "CREATE DATABASE cursus_copie OWNER cursus"; then
+    echo "Création de la base temporaire impossible (voir ci-dessus). La base de" \
+      "« $dst_name » n'a pas été modifiée." >&2
     return 1
   fi
-  if ! "${dst[@]}" exec -T db pg_restore -U cursus -d cursus --no-owner --exit-on-error \
-    <"$tmp/prod.dump"; then
-    echo "Restauration échouée : la base de « $dst_name » est incomplète. Corriger la cause" \
-      "(voir ci-dessus) puis relancer la copie." >&2
-    return 1
-  fi
-
   # Sessions jamais reprises ; clés d'IA effacées avec --sans-cles.
   local sql="DELETE FROM auth_sessions;"
   if [ "$keys" -eq 0 ]; then sql+=" UPDATE ai_connections SET secret = NULL;"; fi
-  "${dst[@]}" exec -T db psql -U cursus -d cursus -q -v ON_ERROR_STOP=1 -c "$sql"
+  if ! "${dst[@]}" exec -T db pg_restore -U cursus -d cursus_copie --no-owner --exit-on-error \
+    <"$tmp/prod.dump" ||
+    ! "${dst[@]}" exec -T db psql -U cursus -d cursus_copie -q -v ON_ERROR_STOP=1 -c "$sql"; then
+    "${pg[@]}" -c "DROP DATABASE IF EXISTS cursus_copie WITH (FORCE)" || true
+    echo "Restauration échouée (voir ci-dessus) : copie abandonnée, la base de « $dst_name »" \
+      "n'a pas été modifiée. Corriger la cause puis relancer la copie." >&2
+    return 1
+  fi
+
+  echo "Bascule de « $dst_name » sur la copie..."
+  # L'API est arrêtée pendant la bascule (plus aucune connexion à la base) ; les deux
+  # renommages se font dans une seule transaction : tout ou rien.
+  "${dst[@]}" stop backend >/dev/null 2>&1 || true
+  if ! "${pg[@]}" -c "DROP DATABASE IF EXISTS cursus_avant_copie WITH (FORCE)" \
+    -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+        WHERE datname = 'cursus' AND pid <> pg_backend_pid()" ||
+    ! "${pg[@]}" -1 -c "ALTER DATABASE cursus RENAME TO cursus_avant_copie" \
+      -c "ALTER DATABASE cursus_copie RENAME TO cursus"; then
+    echo "Bascule impossible (voir ci-dessus) : la base de « $dst_name » n'a pas été modifiée" \
+      "(copie laissée dans cursus_copie). Relancer l'API avec deploy/install.sh --non-interactive." >&2
+    return 1
+  fi
+  echo "Ancienne base de « $dst_name » gardée sous cursus_avant_copie jusqu'à la prochaine copie."
 
   if [ "$keys" -eq 1 ]; then
     local key
