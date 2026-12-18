@@ -11,14 +11,23 @@ from dataclasses import dataclass, replace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
 from app.ai.http import check_url_format
+from app.ai.options import CourseAIOptions, RoleIn, check_levels
 from app.ai.registry import Connection, Kind, build_provider, get_kind, kinds_for
-from app.ai.roles import LEVELS, ROLES, AISet, LabeledProvider, LevelName
+from app.ai.roles import (
+    LEVELS,
+    MAX_REVIEW_ITERATIONS,
+    ROLES,
+    AISet,
+    LabeledProvider,
+    LevelName,
+    level_range,
+)
 from app.auth import crypto
 from app.auth.routes import UserDep
 from app.config import Settings, get_settings
@@ -58,7 +67,14 @@ FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]
 def _user_settings(session: Session, user: User) -> UserSettings:
     found = session.get(UserSettings, user.id)
     if found is None:
-        found = UserSettings(user_id=user.id, light_max_level="debutant", review_auto=True)
+        found = UserSettings(
+            user_id=user.id,
+            light_min_level="debutant",
+            light_max_level="debutant",
+            light_auto=True,
+            review_auto=True,
+            review_iterations=1,
+        )
         session.add(found)
     return found
 
@@ -168,14 +184,20 @@ def _ai_set(
     built, errors = _build_roles(chosen, connections, _labels(session, user), user, factory)
     if "main" in errors:
         raise AIError(errors["main"])
-    limit = LEVELS.index(stored.light_max_level) if stored.light_max_level in LEVELS else 0
     return AISet(
         main=built["main"],
         light=built.get("light"),
         review=built.get("review"),
-        light_levels=frozenset(LEVELS[: limit + 1]),
+        light_levels=_levels(stored.light_min_level, stored.light_max_level),
+        light_auto=stored.light_auto,
         review_auto=stored.review_auto,
+        review_iterations=stored.review_iterations,
     )
+
+
+def _levels(start: str | None, end: str | None) -> frozenset[str]:
+    """Plage enregistrée ; une valeur inconnue (base modifiée à la main) vaut « débutant »."""
+    return level_range(start if start in LEVELS else LEVELS[0], end if end in LEVELS else LEVELS[0])
 
 
 def _no_ai() -> HTTPException:
@@ -241,11 +263,6 @@ class RoleOut(BaseModel):
     model: str | None
 
 
-class RoleIn(BaseModel):
-    connection_id: int
-    model: str | None = Field(default=None, max_length=200, pattern=r"^\S*$")
-
-
 class SettingsOut(BaseModel):
     kinds: list[KindOut]
     connections: list[ConnectionOut]
@@ -255,8 +272,11 @@ class SettingsOut(BaseModel):
     active: dict[str, str]
     # Rôles choisis mais inutilisables, avec la cause (absents de `active`).
     errors: dict[str, str]
+    light_min_level: str
     light_max_level: str
+    light_auto: bool
     review_auto: bool
+    review_iterations: int
     can_store_keys: bool
 
 
@@ -266,8 +286,19 @@ class RolesIn(BaseModel):
     main: RoleIn | None = None
     light: RoleIn | None = None
     review: RoleIn | None = None
+    # Niveaux confiés d'office à l'IA économique : de `light_min_level` à `light_max_level`.
+    light_min_level: LevelName = "debutant"
     light_max_level: LevelName = "debutant"
+    # L'IA principale peut confier à l'IA économique d'autres modules simples (jamais expert).
+    light_auto: bool = True
     review_auto: bool = True
+    # Tours « relecture → corrections par l'IA qui a écrit » ; 0 : relecture seule.
+    review_iterations: int = Field(default=1, ge=0, le=MAX_REVIEW_ITERATIONS)
+
+    @model_validator(mode="after")
+    def _check_range(self) -> "RolesIn":
+        check_levels(self.light_min_level, self.light_max_level)
+        return self
 
 
 class ConnectionIn(BaseModel):
@@ -326,8 +357,11 @@ def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
             if role not in errors
         },
         errors=errors,
+        light_min_level=stored.light_min_level,
         light_max_level=stored.light_max_level,
+        light_auto=stored.light_auto,
         review_auto=stored.review_auto,
+        review_iterations=stored.review_iterations,
         can_store_keys=bool(settings.secret_key),
     )
 
@@ -344,6 +378,79 @@ def _row_or_404(session: Session, user: User, connection_id: int) -> AIConnectio
     if row is None or row.user_id != user.id or get_kind(row.kind, user.is_admin) is None:
         raise HTTPException(status_code=404, detail="Connexion introuvable")
     return row
+
+
+def check_course_options(
+    options: CourseAIOptions, session: Session, settings: Settings, user: User
+) -> dict[str, object]:
+    """Vérifie que les connexions choisies pour un cours sont celles du compte ; renvoie les
+    options à garder avec le cours (sans les champs absents)."""
+    connections = _connections(session, settings, user)
+    for name in ROLES:
+        choice: RoleIn | None = getattr(options, name)
+        if choice is not None and choice.connection_id not in connections:
+            raise HTTPException(status_code=422, detail="Configure d'abord cette connexion.")
+    return options.model_dump(exclude_none=True)
+
+
+def course_ai(
+    ai: AISet,
+    stored: dict[str, object] | None,
+    session: Session,
+    settings: Settings,
+    user: User,
+    factory: Callable[[], Session] | None = None,
+) -> AISet:
+    """IA d'un cours : celles du compte, remplacées par les paramètres avancés du cours.
+    Une connexion supprimée depuis la création du cours : on reprend l'IA du compte."""
+    if not stored:
+        return ai
+    try:
+        options = CourseAIOptions.model_validate(stored)
+    except ValueError:
+        logger.warning("Paramètres IA illisibles pour un cours du compte %s", user.id)
+        return ai
+    built: dict[str, Provider] = {}
+    if any(getattr(options, name) is not None for name in ROLES):
+        connections = _connections(session, settings, user)
+        labels = _labels(session, user)
+        for name in ROLES:
+            choice: RoleIn | None = getattr(options, name)
+            conn = connections.get(choice.connection_id) if choice is not None else None
+            if choice is None or conn is None or not conn.is_complete(user.is_admin):
+                continue
+            pick = _Choice(choice.connection_id, choice.model or conn.model)
+            try:
+                built[name] = _build(pick, connections, labels, user, factory)
+            except AIError as exc:
+                if name == "main":
+                    raise
+                logger.warning(
+                    "IA « %s » du cours inutilisable (compte %s) : %s", name, user.id, exc
+                )
+    light = built.get("light", ai.light)
+    review = built.get("review", ai.review)
+    if options.use_light is False:
+        light = None
+    if options.use_review is False:
+        review = None
+    levels = ai.light_levels
+    if options.light_min_level is not None or options.light_max_level is not None:
+        current = sorted(levels, key=LEVELS.index)
+        start = options.light_min_level or (current[0] if current else LEVELS[0])
+        end = options.light_max_level or (current[-1] if current else start)
+        levels = level_range(start, end) if LEVELS.index(end) >= LEVELS.index(start) else levels
+    return AISet(
+        main=built.get("main", ai.main),
+        light=light,
+        review=review,
+        light_levels=levels,
+        light_auto=ai.light_auto if options.light_auto is None else options.light_auto,
+        review_auto=ai.review_auto if options.review_auto is None else options.review_auto,
+        review_iterations=(
+            ai.review_iterations if options.review_iterations is None else options.review_iterations
+        ),
+    )
 
 
 @router.get("", response_model=SettingsOut)
@@ -372,8 +479,11 @@ def update_roles(
         row.connection_id = choice.connection_id
         row.model = choice.model or None
     stored = _user_settings(session, user)
+    stored.light_min_level = body.light_min_level
     stored.light_max_level = body.light_max_level
+    stored.light_auto = body.light_auto
     stored.review_auto = body.review_auto
+    stored.review_iterations = body.review_iterations
     session.commit()
     return _out(session, settings, user)
 

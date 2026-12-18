@@ -15,8 +15,7 @@
 | 10. Papiers scientifiques | `milestone/papiers-scientifiques` | Vrais papiers (Semantic Scholar, arXiv) : lectures par leçon, suggestions du tuteur, cours appuyés sur des papiers | PAP-* |
 | 11. Niveaux séparés | `milestone/niveaux-separes` | Débutant → expert par défaut en parties séparées, génération par niveau, résumé express d'un niveau | NIV-* |
 | 12. Cadrage du cours | `milestone/cadrage` | Discussion facultative avant la création pour préciser le sujet, résumé transmis au plan | CAD-* |
-| 13. IA par rôle | `milestone/ia-roles` | Plusieurs connexions et modèles par fournisseur ; IA principale (plan), IA économique (leçons simples), IA de revue (problèmes, suggestions, idées d'exercices, réécriture) | AIP-07 à 09 |
-
+| 13. IA par rôle | `milestone/ia-roles` | Plusieurs connexions et modèles par fournisseur ; IA principale (plan), IA économique (leçons simples), IA de revue (problèmes, suggestions, idées d'exercices, réécriture) | AIP-07 à 12 |
 | Coûts des IA | `milestone/couts-ia` | Jetons et coût de chaque appel par fournisseur, modèle, cours, niveau et usage ; page Coûts ; estimation avant création ; tarifs saisis | CST-* |
 | Profil d'apprenant | `milestone/profil-apprenant` | Suggestions relues par l'IA avec confiance par domaine, mémoire globale et par compte reprise dans les générations, leçon adaptée à soi, assistant global, page Profil | PRF-* |
 

@@ -67,6 +67,12 @@ class ModulePlan(BaseModel):
     title: str
     objectives: list[str]
     lessons: list[LessonPlan]
+    # Assez simple pour être écrit par une IA moins puissante (voir ai/roles.py).
+    simple: bool = Field(
+        default=False,
+        description="true si ce module est assez simple pour être bien écrit par une IA moins "
+        "puissante et moins chère ; false s'il demande de la finesse ou de la rigueur.",
+    )
 
 
 class LevelPlan(BaseModel):

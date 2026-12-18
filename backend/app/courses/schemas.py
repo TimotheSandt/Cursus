@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.ai.options import CourseAIOptions
 from app.profile.schemas import AdaptationOut
 
 Level = Literal["debutant", "intermediaire", "avance", "expert"]
@@ -31,6 +32,9 @@ class CourseCreate(BaseModel):
     use_papers: bool = False
     # Résumé de la discussion de cadrage (modifiable par l'élève), transmis au plan et aux leçons.
     brief: str | None = Field(default=None, max_length=3000)
+    # Paramètres avancés : IA et modèles par rôle, plage de l'IA économique, relecture…
+    # (absent : réglages du compte).
+    ai_options: CourseAIOptions | None = None
 
     @model_validator(mode="after")
     def _check_range(self) -> "CourseCreate":
@@ -183,6 +187,8 @@ class LessonOut(BaseModel):
     review: dict[str, Any] | None
     reviewed_by: str | None
     review_error: str | None
+    # Réécritures faites par l'IA qui a écrit la leçon, après relecture.
+    review_rewrites: int = 0
     reviewing: bool
     # Lectures : papiers cités dans la leçon, puis « pour aller plus loin ».
     papers: list[LessonPaperOut]

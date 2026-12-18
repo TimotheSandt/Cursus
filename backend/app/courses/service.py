@@ -2,6 +2,7 @@
 
 import logging
 from datetime import UTC, datetime
+from typing import Any
 
 from pydantic import BaseModel
 from sqlalchemy import ColumnElement, delete, or_, select
@@ -56,6 +57,7 @@ def new_course(
     full_generation: bool,
     use_papers: bool = False,
     brief: str | None = None,
+    ai_options: dict[str, Any] | None = None,
 ) -> Course:
     """Crée le cours sans plan (état « planning ») : le plan est généré en arrière-plan."""
     course = Course(
@@ -71,6 +73,7 @@ def new_course(
         full_generation=full_generation,
         use_papers=use_papers,
         brief=(brief or "").strip() or None,
+        ai_options=ai_options or None,
     )
     session.add(course)
     session.commit()
@@ -186,6 +189,7 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
     modules = [recap]
     for i, m in enumerate(plan.modules, 1):
         regular = make_module(i, "module", m.title, m.objectives)
+        regular.simple = m.simple
         regular.lessons = [
             *(
                 Lesson(position=j, kind="lesson", title=lp.title, summary=lp.summary)

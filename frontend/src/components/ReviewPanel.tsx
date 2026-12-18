@@ -74,7 +74,11 @@ export function ReviewPanel({ lesson, onChange }: { lesson: Lesson; onChange: (l
           <p>
             <strong>{VERDICTS[review.verdict]}</strong> · {review.summary}
             {lesson.reviewed_by && (
-              <span className="block text-xs text-zinc-500">Relue par {lesson.reviewed_by}</span>
+              <span className="block text-xs text-zinc-500">
+                Relue par {lesson.reviewed_by}
+                {lesson.review_rewrites > 0 &&
+                  ` · corrigée ${lesson.review_rewrites} fois par l'IA qui l'a écrite`}
+              </span>
             )}
           </p>
           {review.issues.length > 0 && (

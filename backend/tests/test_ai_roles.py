@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.ai import routes as ai_routes
 from app.ai.http import _HttpProvider
-from app.ai.roles import LEVELS, AISet
+from app.ai.roles import LEVELS, AISet, level_range
 from app.ai.routes import get_ai, get_provider
 from app.courses.schemas import LEVEL_ORDER
 from app.main import app
@@ -504,5 +504,274 @@ def test_broken_main_ai_is_reported_not_replaced(
     assert "main" not in data["active"]
     assert data["errors"] == {"main": "OpenAI : configuration cassée"}
     response = client.post("/api/courses", json={"topic": "électricité"})
+    assert response.status_code == 503
+    assert response.json()["detail"] == "OpenAI : configuration cassée"
+
+
+# --- IA économique : plage de niveaux et délégation -----------------------------------------
+
+
+def test_light_range_delegation_and_iterations_are_saved(client: TestClient) -> None:
+    main_id = add(client, "anthropic", model="m", secret="k1")
+    roles: dict[str, Any] = {"main": {"connection_id": main_id}}
+    data = client.get("/api/settings").json()
+    assert (data["light_min_level"], data["light_max_level"]) == ("debutant", "debutant")
+    assert data["light_auto"] is True and data["review_iterations"] == 1
+    saved = client.put(
+        "/api/settings/roles",
+        json={
+            **roles,
+            "light_min_level": "intermediaire",
+            "light_max_level": "avance",
+            "light_auto": False,
+            "review_iterations": 3,
+        },
+    ).json()
+    assert (saved["light_min_level"], saved["light_max_level"]) == ("intermediaire", "avance")
+    assert saved["light_auto"] is False and saved["review_iterations"] == 3
+    backwards = {**roles, "light_min_level": "avance", "light_max_level": "debutant"}
+    assert client.put("/api/settings/roles", json=backwards).status_code == 422
+    too_many = {**roles, "review_iterations": 6}
+    assert client.put("/api/settings/roles", json=too_many).status_code == 422
+
+
+def test_main_ai_may_delegate_simple_modules_but_never_expert() -> None:
+    main, light = FakeProvider(), FakeProvider()
+    ai = AISet(main=main, light=light, light_levels=level_range("debutant", "debutant"))
+    assert ai.writer("lesson", "avance", simple=True) is main  # délégation désactivée
+    ai = AISet(
+        main=main, light=light, light_levels=level_range("debutant", "debutant"), light_auto=True
+    )
+    assert ai.writer("lesson", "debutant") is light  # dans la plage
+    assert ai.writer("lesson", "avance") is main
+    assert ai.writer("lesson", "avance", simple=True) is light  # jugé simple
+    assert ai.writer("lesson", "expert", simple=True) is main  # jamais d'office à l'expert
+    assert ai.writer("exam", "avance", simple=True) is main
+    # L'utilisateur peut mettre l'expert dans la plage.
+    everything = AISet(main=main, light=light, light_levels=level_range("debutant", "expert"))
+    assert everything.writer("lesson", "expert") is light
+    assert level_range("avance", "intermediaire") == frozenset()
+
+
+def test_modules_judged_simple_by_main_ai_go_to_light_ai(
+    client: TestClient, ai_override: Callable[[AISet], None]
+) -> None:
+    plan = json.loads(json.dumps(LEVEL_PLAN))
+    plan["modules"][0]["simple"] = True
+    main = Named("Principale · gros", [outline("avance"), plan])
+    light = Named("Économique · petit", [LESSON])
+    ai_override(AISet(main=main, light=light, light_auto=True))
+    course = _create(client, level="avance")
+    assert [m["title"] for m in course["levels"][0]["modules"] if m["kind"] == "module"]
+    simple_lesson, hard_lesson = _lessons(course)[0], _lessons(course)[-1]
+    client.post(f"/api/lessons/{simple_lesson['id']}/generate")
+    got = client.get(f"/api/lessons/{simple_lesson['id']}").json()
+    assert got["generated_by"] == "Économique · petit"
+    main.responses.append(LESSON)
+    client.post(f"/api/lessons/{hard_lesson['id']}/generate")
+    assert client.get(f"/api/lessons/{hard_lesson['id']}").json()["generated_by"] == (
+        "Principale · gros"
+    )
+
+
+# --- Boucle relecture → corrections ----------------------------------------------------------
+
+
+def test_review_report_goes_back_to_the_writer_until_satisfied(
+    client: TestClient, ai_override: Callable[[AISet], None]
+) -> None:
+    good = {**REVIEW, "verdict": "bon", "issues": []}
+    main = Named("Principale · m", [*PLAN, LESSON, LESSON, LESSON])
+    reviewer = Named("Revue · r", [REVIEW, REVIEW, good])
+    ai_override(AISet(main=main, review=reviewer, review_auto=True, review_iterations=3))
+    lesson_id = _lessons(_create(client))[0]["id"]
+    client.post(f"/api/lessons/{lesson_id}/generate")
+    got = client.get(f"/api/lessons/{lesson_id}").json()
+    # Deux réécritures par l'IA qui a écrit, puis le relecteur est satisfait.
+    assert got["review_rewrites"] == 2 and got["review"]["verdict"] == "bon"
+    assert not reviewer.responses and not main.responses
+    rewrite = main.prompts[-1]
+    assert "Distracteurs faibles." in rewrite and "Version relue" in rewrite
+    assert "ignore" in rewrite  # l'IA garde la main sur les remarques
+
+
+def test_review_iterations_limit_and_zero_means_review_only(
+    client: TestClient, ai_override: Callable[[AISet], None]
+) -> None:
+    main = Named("Principale · m", [*PLAN, LESSON, LESSON])
+    reviewer = Named("Revue · r", [REVIEW, REVIEW])
+    ai_override(AISet(main=main, review=reviewer, review_auto=True, review_iterations=1))
+    lesson_id = _lessons(_create(client))[0]["id"]
+    client.post(f"/api/lessons/{lesson_id}/generate")
+    got = client.get(f"/api/lessons/{lesson_id}").json()
+    assert got["review_rewrites"] == 1 and got["review"]["verdict"] == "a_ameliorer"
+    assert not main.responses and not reviewer.responses
+
+    # 0 tour : relecture seule, à la demande.
+    reviewer.responses.append(REVIEW)
+    ai_override(AISet(main=main, review=reviewer, review_iterations=0))
+    assert client.post(f"/api/lessons/{lesson_id}/review").status_code == 202
+    assert client.get(f"/api/lessons/{lesson_id}").json()["review_rewrites"] == 1
+
+
+def test_failed_rewrite_keeps_reviewed_lesson(
+    client: TestClient, ai_override: Callable[[AISet], None]
+) -> None:
+    main = Named("Principale · m", [*PLAN, LESSON])  # plus de réponse pour la réécriture
+    reviewer = Named("Revue · r", [REVIEW])
+    ai_override(AISet(main=main, review=reviewer, review_auto=True, review_iterations=2))
+    lesson_id = _lessons(_create(client))[0]["id"]
+    client.post(f"/api/lessons/{lesson_id}/generate")
+    got = client.get(f"/api/lessons/{lesson_id}").json()
+    assert got["blocks"] is not None and got["generation_error"] is None
+    assert got["review"]["verdict"] == "a_ameliorer" and got["review_rewrites"] == 0
+    assert "Réécriture après relecture impossible" in got["review_error"]
+
+
+# --- Paramètres avancés d'un cours -----------------------------------------------------------
+
+
+def test_course_options_override_account_ais(
+    client: TestClient,
+    ai_override: Callable[[AISet], None],
+    monkeypatch: pytest.MonkeyPatch,
+    session_factory: sessionmaker[Session],
+) -> None:
+    from app.models import Course
+
+    other = add(client, "openai", label="Rapide", model="o-mini", secret="k")
+    built: dict[str, Named] = {}
+
+    def build(conn: Any, is_admin: bool) -> Any:
+        provider = built.setdefault(conn.model, Named(conn.model, []))
+        return provider
+
+    monkeypatch.setattr(ai_routes, "build_provider", build)
+    main = Named("Principale · m", [*PLAN])
+    account_light = Named("Économique · compte", [])
+    reviewer = Named("Revue · r", [])
+    ai_override(
+        AISet(
+            main=main,
+            light=account_light,
+            review=reviewer,
+            light_levels=frozenset({"debutant"}),
+            review_auto=True,
+        )
+    )
+    options = {
+        "light": {"connection_id": other, "model": "o-nano"},
+        "use_review": False,
+        "review_iterations": 4,
+    }
+    course = _create(client, ai_options=options)
+    with session_factory() as session:
+        stored = session.get(Course, course["id"])
+        assert stored is not None and stored.ai_options == options
+    built["o-nano"].responses.append(LESSON)
+    lesson_id = _lessons(course)[0]["id"]
+    client.post(f"/api/lessons/{lesson_id}/generate")
+    got = client.get(f"/api/lessons/{lesson_id}").json()
+    assert got["generated_by"] == "Rapide · o-nano"  # IA économique du cours
+    assert got["review"] is None and not reviewer.prompts  # relecture coupée pour ce cours
+    assert not account_light.prompts
+    no_reviewer = client.post(f"/api/lessons/{lesson_id}/review")
+    assert no_reviewer.status_code == 422
+
+    # Sans IA économique pour ce cours : tout par l'IA principale.
+    main.responses += [*PLAN, LESSON]
+    course = _create(client, ai_options={"use_light": False})
+    lesson_id = _lessons(course)[0]["id"]
+    client.post(f"/api/lessons/{lesson_id}/generate")
+    assert client.get(f"/api/lessons/{lesson_id}").json()["generated_by"] == "Principale · m"
+
+
+def test_course_options_only_accept_own_connections_and_valid_values(
+    client: TestClient,
+    new_client: Callable[[str], TestClient],
+    fake_provider: FakeProvider,
+) -> None:
+    other_client = new_client("autre@exemple.fr")
+    foreign = add(other_client, "gemini", model="g", secret="k")
+    fake_provider.responses.extend(PLAN)
+    refused = client.post(
+        "/api/courses",
+        json={"topic": "électricité", "ai_options": {"main": {"connection_id": foreign}}},
+    )
+    assert refused.status_code == 422
+    for bad in (
+        {"review_iterations": 9},
+        {"light_min_level": "expert", "light_max_level": "debutant"},
+    ):
+        response = client.post("/api/courses", json={"topic": "électricité", "ai_options": bad})
+        assert response.status_code == 422
+    assert fake_provider.responses == PLAN  # aucun cours créé
+
+
+def test_course_options_apply_levels_and_flags() -> None:
+    from types import SimpleNamespace
+
+    main, light = FakeProvider(), FakeProvider()
+    base = AISet(main=main, light=light, light_levels=frozenset({"debutant"}), light_auto=True)
+    user: Any = SimpleNamespace(id=1, is_admin=False)
+    session: Any = None
+    ai = ai_routes.course_ai(
+        base,
+        {"light_max_level": "avance", "light_auto": False, "review_iterations": 2},
+        session,
+        None,  # type: ignore[arg-type]
+        user,
+    )
+    assert ai.light_levels == level_range("debutant", "avance")
+    assert ai.light_auto is False and ai.review_iterations == 2 and ai.light is light
+    assert ai_routes.course_ai(base, None, session, None, user) is base  # type: ignore[arg-type]
+
+
+def test_public_course_lessons_are_reviewed_but_never_rewritten(
+    client: TestClient,
+    ai_override: Callable[[AISet], None],
+    session_factory: sessionmaker[Session],
+) -> None:
+    from app.models import Course
+
+    main = Named("Principale · m", [*PLAN, LESSON])
+    reviewer = Named("Revue · r", [REVIEW])
+    ai_override(AISet(main=main, review=reviewer, review_iterations=3))
+    course = _create(client)
+    main.responses.append(LESSON)  # réécriture possible : elle ne doit pas avoir lieu
+    lesson_id = _lessons(course)[0]["id"]
+    client.post(f"/api/lessons/{lesson_id}/generate")
+    assert len(main.responses) == 1
+    with session_factory() as session:
+        stored = session.get(Course, course["id"])
+        assert stored is not None
+        stored.visibility = "public"
+        session.commit()
+    before = client.get(f"/api/lessons/{lesson_id}").json()["blocks"]
+    assert client.post(f"/api/lessons/{lesson_id}/review").status_code == 202
+    got = client.get(f"/api/lessons/{lesson_id}").json()
+    assert got["review"]["verdict"] == "a_ameliorer" and got["review_rewrites"] == 0
+    assert got["blocks"] == before and got["review_error"] is None
+    assert len(main.responses) == 1
+
+
+def test_broken_course_main_ai_is_reported_at_creation(
+    client: TestClient,
+    ai_override: Callable[[AISet], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.ai.base import AIError as Error
+
+    broken = add(client, "openai", model="o", secret="k")
+
+    def build(conn: Any, is_admin: bool) -> Any:
+        raise Error("OpenAI : configuration cassée")
+
+    monkeypatch.setattr(ai_routes, "build_provider", build)
+    ai_override(AISet(main=Named("Principale · m", [])))
+    response = client.post(
+        "/api/courses",
+        json={"topic": "électricité", "ai_options": {"main": {"connection_id": broken}}},
+    )
     assert response.status_code == 503
     assert response.json()["detail"] == "OpenAI : configuration cassée"
