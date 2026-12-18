@@ -22,6 +22,7 @@ Navigateur ──► frontend/ (Next.js 16, React 19, Tailwind)
 | `documents/` | Import (PDF, DOCX, TXT, MD), découpage en passages, recherche BM25 |
 | `chat/` | Tuteur : réponse appuyée sur la leçon et les passages des documents |
 | `profile/` | Suggestions relues par l'IA (`jobs.py`, en arrière-plan), confiance par domaine, mémoire (`memory.py`, seule partie utilisée par `courses/`), bilan de progression, leçons adaptées à un compte |
+| `usage/` | Coût des IA : relevé des jetons de chaque appel (`meter.py` : les fournisseurs signalent, `LabeledProvider` enregistre dans `ai_usage` avec le cours, le niveau et l'usage posés par les services), tarifs intégrés et saisis (`pricing.py`, table `ai_prices`), synthèse et estimation avant création (`service.py`), routes `/api/usage` |
 | `assistant/` | Assistant global : profil, progression et suggestions du compte dans la consigne ; conversation et notes retenues en base |
 
 Règle de couches : routes → services → (db, ai). Les fournisseurs IA ne connaissent pas les routes ; les routes n'appellent pas un fournisseur directement.

@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.ai.base import AIError, Provider, generate
 from app.courses.schemas import LEVEL_ORDER, Level
+from app.usage import meter
 
 MAX_QUESTIONS = 5
 
@@ -81,7 +82,8 @@ async def turn(provider: Provider, body: FramingIn) -> FramingTurn:
             else ""
         )
     )
-    result = await generate(provider, SYSTEM, prompt, FramingTurn)
+    with meter.context(purpose="framing"):
+        result = await generate(provider, SYSTEM, prompt, FramingTurn)
     if must_finish and not result.ready:
         raise AIError("L'IA n'a pas donné de résumé : réessaie ou crée le cours sans cadrage.")
     result.choices = [c.strip() for c in result.choices if c.strip()][:4]

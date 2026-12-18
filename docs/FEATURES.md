@@ -160,6 +160,15 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 | PRF-06 | Assistant global : connaît profil, cours, scores et suggestions ; bilan, difficultés, sujets à apprendre ensuite ; conversation gardée ; retient ce qu'il apprend de durable (visible dans le profil) | profil | ✅ |
 | PRF-07 | Page Profil : mémoire, progression par cours, confiance par domaine, historique des suggestions | profil | ✅ |
 
+## Coûts des IA
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| CST-01 | Jetons lus et écrits de chaque appel d'IA enregistrés (Claude, Gemini, OpenAI et compatibles, OpenRouter, Ollama), avec le coût (donné par le fournisseur ou calculé au tarif du modèle), le cours, le niveau et l'usage (plan, leçon, test, examen, résumé, relecture, tuteur…) | coûts | ✅ |
+| CST-02 | Page Coûts : total (dépensé, inclus dans l'abonnement, appels, jetons), par jour, par fournisseur et modèle, par cours et niveau, par usage, sur 7 jours, 30 jours ou tout | coûts | ✅ |
+| CST-03 | Estimation du coût d'un cours avant sa création (plans tout de suite, cours complet), par IA du compte (principale, économique, revue), d'après l'historique du compte ou des valeurs par défaut | coûts | ✅ |
+| CST-04 | Tarifs intégrés des principaux modèles et tarifs saisis par le compte (modèle inconnu, prix changé), pris en compte dans l'historique | coûts | ✅ |
+
 ## Plus tard
 
 | ID | Fonctionnalité | Jalon | État |

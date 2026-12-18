@@ -272,10 +272,17 @@ def _owned_course(course_id: int, user: UserDep, session: SessionDep) -> Course:
 OwnedCourseDep = Annotated[Course, Depends(_owned_course)]
 
 
-def _ai_of(ai: AISet, course: Course, session: Session, settings: Settings, user: User) -> AISet:
-    """IA du compte, remplacées par les paramètres avancés du cours."""
+def _ai_of(
+    ai: AISet,
+    course: Course,
+    session: Session,
+    settings: Settings,
+    user: User,
+    factory: Callable[[], Session],
+) -> AISet:
+    """IA du compte, remplacées par les paramètres avancés du cours (coûts suivis)."""
     try:
-        return course_ai(ai, course.ai_options, session, settings, user)
+        return course_ai(ai, course.ai_options, session, settings, user, factory)
     except AIError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -325,7 +332,7 @@ def create_course(
         check_course_options(body.ai_options, session, settings, user) if body.ai_options else {}
     )
     try:
-        ai = course_ai(ai, options, session, settings, user)
+        ai = course_ai(ai, options, session, settings, user, factory)
     except AIError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     try:
@@ -360,7 +367,7 @@ def generate_course(
     background: BackgroundTasks,
 ) -> CourseOut:
     """Génère tout ce qui manque ; reprend après une erreur. Plan raté : relance le plan."""
-    ai = _ai_of(ai, course, session, settings, user)
+    ai = _ai_of(ai, course, session, settings, user, factory)
     if course.id in jobs.jobs.courses:
         raise HTTPException(status_code=409, detail="Une génération est déjà en cours.")
     course.error = None
@@ -392,7 +399,7 @@ def generate_level(
     background: BackgroundTasks,
 ) -> CourseOut:
     """Génère tout ce qui manque d'un niveau (et relance son plan s'il a échoué)."""
-    ai = _ai_of(ai, course, session, settings, user)
+    ai = _ai_of(ai, course, session, settings, user, factory)
     level = next((lv for lv in course.levels if lv.id == level_id), None)
     if level is None:
         raise HTTPException(status_code=404, detail="Niveau introuvable")
@@ -459,7 +466,7 @@ def generate_lesson(
     génération déjà en cours n'est pas relancée (double clic, deux onglets).
     `apply_review=true` : réécriture qui tient compte de la dernière relecture.
     """
-    ai = _ai_of(ai, lesson.module.course, session, settings, user)
+    ai = _ai_of(ai, lesson.module.course, session, settings, user, factory)
     if apply_review:
         if lesson.review is None:
             raise HTTPException(status_code=409, detail="Cette leçon n'a pas encore été relue.")
@@ -493,7 +500,7 @@ def review_lesson(
     background: BackgroundTasks,
 ) -> LessonOut:
     """Fait relire la leçon par l'IA de revue, en arrière-plan ; suivi : GET de la leçon."""
-    ai = _ai_of(ai, lesson.module.course, session, settings, user)
+    ai = _ai_of(ai, lesson.module.course, session, settings, user, factory)
     if lesson.blocks is None:
         raise HTTPException(status_code=409, detail="La leçon n'a pas encore été générée")
     if ai.review is None:

@@ -14,6 +14,7 @@ from typing import Any
 from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
 
 from app.ai.base import AIError
+from app.usage import meter
 
 logger = logging.getLogger("cursus.ai")
 
@@ -69,6 +70,23 @@ def _describe(result: ResultMessage) -> str:
     )
 
 
+def _report(result: ResultMessage) -> None:
+    """Jetons et coût de l'échange (le SDK donne le coût au tarif de l'API, cache compris)."""
+    usage = result.usage or {}
+
+    def count(key: str) -> int:
+        value = usage.get(key)
+        return value if isinstance(value, int) else 0
+
+    meter.report(
+        count("input_tokens")
+        + count("cache_creation_input_tokens")
+        + count("cache_read_input_tokens"),
+        count("output_tokens"),
+        result.total_cost_usd,
+    )
+
+
 class ClaudeProvider:
     name = "claude"
 
@@ -104,6 +122,7 @@ class ClaudeProvider:
             raise AIError(f"Claude : échec de l'appel ({exc})") from exc
         if result is None:
             raise AIError("Claude : aucune réponse")
+        _report(result)
         return result
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:

@@ -7,6 +7,7 @@ from google import genai
 from google.genai import types
 
 from app.ai.base import AIError
+from app.usage import meter
 
 
 class GeminiProvider:
@@ -28,6 +29,13 @@ class GeminiProvider:
             )
         except Exception as exc:  # erreurs réseau, quota (429), clé invalide…
             raise AIError(f"Gemini : échec de l'appel ({exc})") from exc
+        usage = response.usage_metadata
+        if usage is not None:
+            # La réflexion (thoughts) est facturée comme de la sortie.
+            meter.report(
+                usage.prompt_token_count,
+                (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),
+            )
         if not response.text:
             raise AIError("Gemini : réponse vide")
         try:

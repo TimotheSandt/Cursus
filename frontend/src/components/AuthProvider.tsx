@@ -85,6 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               <NavLink href="/documents">Documents</NavLink>
               <NavLink href="/assistant">Assistant</NavLink>
               <span className="ml-auto flex items-center gap-4">
+                <NavLink href="/couts">Coûts</NavLink>
                 <NavLink href="/profil">Profil</NavLink>
                 <NavLink href="/settings">Réglages</NavLink>
                 <button

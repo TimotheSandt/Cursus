@@ -8,6 +8,7 @@ import { courseAIOptions, EMPTY_COURSE_AI, type CourseAIDraft } from "@/lib/aiRo
 import { papersByDefault } from "@/lib/papers";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
+import { CostEstimateBox } from "./CostEstimateBox";
 import { CourseAIAdvanced } from "./CourseAIAdvanced";
 import { ErrorBox } from "./ErrorBox";
 import { FramingChat } from "./FramingChat";
@@ -274,6 +275,12 @@ export function HomeView() {
             niveau avancé)
           </label>
           <CourseAIAdvanced draft={aiDraft} onChange={setAIDraft} disabled={creating} />
+          <CostEstimateBox
+            level={level}
+            levelEnd={levelEnd}
+            generateAll={generateAll}
+            usePapers={usePapers}
+          />
           <button
             type="submit"
             className={`${buttonClass} w-fit`}

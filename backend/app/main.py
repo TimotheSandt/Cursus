@@ -17,6 +17,7 @@ from app.courses.sharing_routes import router as sharing_router
 from app.db import database_is_up
 from app.documents.routes import router as documents_router
 from app.profile.routes import router as profile_router
+from app.usage.routes import router as usage_router
 
 app = FastAPI(title="Cursus API", version="0.2.0")
 
@@ -57,6 +58,7 @@ app.include_router(documents_router)
 app.include_router(chat_router)
 app.include_router(profile_router)
 app.include_router(assistant_router)
+app.include_router(usage_router)
 
 
 class Health(BaseModel):

@@ -376,6 +376,82 @@ export type CourseAIOptions = Partial<Record<AIRoleName, AIRoleChoice>> & {
 export type ConnectionTest = { ok: boolean; message: string };
 export type User = { id: number; email: string; is_admin: boolean };
 
+/** Coûts des IA (montants en dollars, comme les fournisseurs les facturent). */
+export type CostTotals = {
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  /** Dépensé avec des clés API. */
+  cost_usd: number;
+  /** Inclus dans un abonnement (équivalent au tarif de l'API, déjà payé). */
+  included_usd: number;
+  /** Appels d'un modèle sans tarif connu (jetons comptés, pas le prix). */
+  unpriced_calls: number;
+};
+export type CostPurpose = { purpose: string; label: string; totals: CostTotals };
+export type CostSummary = {
+  currency: "USD";
+  prices_date: string;
+  days: number | null;
+  /** Date du jour (UTC), fin du graphique par jour. */
+  today: string;
+  total: CostTotals;
+  outside_courses: CostTotals;
+  providers: {
+    kind: string;
+    connection: string;
+    subscription: boolean;
+    totals: CostTotals;
+    models: { model: string; totals: CostTotals }[];
+  }[];
+  courses: {
+    course_id: number;
+    title: string;
+    exists: boolean;
+    totals: CostTotals;
+    levels: { level_id: number | null; title: string; level: Level | null; totals: CostTotals }[];
+    purposes: CostPurpose[];
+  }[];
+  purposes: CostPurpose[];
+  daily: { day: string; totals: CostTotals }[];
+  unpriced_models: string[];
+};
+export type AIRoleKey = "main" | "light" | "review";
+export type CostEstimateLine = {
+  role: AIRoleKey;
+  label: string;
+  model: string;
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  /** null : modèle sans tarif connu. */
+  cost_usd: number | null;
+  included: boolean;
+};
+export type CostEstimatePart = {
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  included_usd: number;
+  unpriced_models: string[];
+  lines: CostEstimateLine[];
+};
+export type CostEstimate = {
+  currency: "USD";
+  prices_date: string;
+  /** Découpage et plans des niveaux (lancés à la création). */
+  plan: CostEstimatePart;
+  /** Tout le cours (leçons, tests, résumés, examens, relectures). */
+  full: CostEstimatePart;
+  /** Ce que la création lance avec les options choisies. */
+  now: CostEstimatePart;
+  levels: number;
+  steps_per_level: Record<string, number>;
+  basis: "history" | "mixed" | "defaults";
+};
+export type ModelPrice = { model: string; input_per_mtok: number; output_per_mtok: number };
+export type ModelPrices = { prices_date: string; builtin: ModelPrice[]; custom: ModelPrice[] };
+
 /** Événement émis quand l'API répond 401 : la session a expiré ou n'existe pas. */
 export const UNAUTHORIZED_EVENT = "cursus:unauthorized";
 
@@ -572,6 +648,24 @@ export const api = {
   askAssistant: (content: string) =>
     request<AssistantReply>("/api/assistant", { method: "POST", body: JSON.stringify({ content }) }),
   clearAssistant: () => request<void>("/api/assistant", { method: "DELETE" }),
+  /** Coûts des IA du compte, sur les `days` derniers jours (tout l'historique sans). */
+  costs: (days?: number) => request<CostSummary>(`/api/usage${days ? `?days=${days}` : ""}`),
+  /** Coût probable d'un cours avant sa création, avec les IA du compte. */
+  estimateCourse: ({
+    level,
+    levelEnd,
+    generateAll = false,
+    usePapers = false,
+  }: Pick<CourseInput, "level" | "levelEnd" | "generateAll" | "usePapers">) =>
+    request<CostEstimate>("/api/usage/estimate", {
+      method: "POST",
+      body: JSON.stringify({ level, level_end: levelEnd, generate_all: generateAll, use_papers: usePapers }),
+    }),
+  prices: () => request<ModelPrices>("/api/usage/prices"),
+  savePrice: (price: ModelPrice) =>
+    request<ModelPrices>("/api/usage/prices", { method: "PUT", body: JSON.stringify(price) }),
+  deletePrice: (model: string) =>
+    request<ModelPrices>(`/api/usage/prices?${new URLSearchParams({ model })}`, { method: "DELETE" }),
   me: () => request<User>("/api/auth/me"),
   login: (email: string, password: string) =>
     request<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),

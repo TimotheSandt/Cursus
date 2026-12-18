@@ -11,6 +11,7 @@ from app.documents import service as documents
 from app.models import Course, Lesson, Paper
 from app.papers import service as papers
 from app.papers.client import PaperSearchError
+from app.usage import meter
 
 logger = logging.getLogger(__name__)
 
@@ -102,14 +103,19 @@ async def answer(
         ]
     ).strip()
 
-    result = await generate(provider, SYSTEM, prompt, ChatAnswer)
+    with meter.context(
+        purpose="tutor",
+        **(meter.of(course, lesson.module.course_level if lesson else None) if course else {}),
+    ):
+        result = await generate(provider, SYSTEM, prompt, ChatAnswer)
     used = sorted({i for i in result.used_sources if 1 <= i <= len(passages)})
     sources = [{"ref": i, **passages[i - 1].source()} for i in used]
     found: list[Paper] = []
     if result.paper_query and result.paper_query.strip():
         level = (lesson.module.level if lesson else None) or (course.level if course else "")
         try:
-            found = await papers.for_chat(provider, result.paper_query, level or "avance")
+            with meter.context(**(meter.of(course) if course else {})):
+                found = await papers.for_chat(provider, result.paper_query, level or "avance")
         except PaperSearchError as exc:
             logger.warning("Papiers pour le tuteur : %s", exc)
     return result.answer, sources, found

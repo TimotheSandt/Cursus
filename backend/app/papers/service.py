@@ -17,6 +17,7 @@ from app.config import get_settings
 from app.models import Course, CoursePaper, Lesson, LessonPaper, Paper
 from app.papers import client
 from app.papers.client import FoundPaper
+from app.usage import meter
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +64,8 @@ def _listing(found: list[FoundPaper]) -> str:
 
 
 async def search_query(provider: Provider, subject: str) -> str:
-    result = await generate(provider, QUERY_SYSTEM, f"Sujet :\n{subject}", PaperQuery)
+    with meter.context(purpose="papers"):
+        result = await generate(provider, QUERY_SYSTEM, f"Sujet :\n{subject}", PaperQuery)
     return result.query
 
 
@@ -81,13 +83,14 @@ async def pick(
     """Les `k` meilleurs papiers de `found` pour ce sujet et ce niveau, avec la raison."""
     if not found:
         return []
-    result = await generate(
-        provider,
-        PICK_SYSTEM,
-        f"Sujet : {subject}\nNiveau de l'élève : {level}\nNombre voulu : {k} au plus\n\n"
-        f"Papiers :\n{_listing(found)}",
-        PaperPicks,
-    )
+    with meter.context(purpose="papers"):
+        result = await generate(
+            provider,
+            PICK_SYSTEM,
+            f"Sujet : {subject}\nNiveau de l'élève : {level}\nNombre voulu : {k} au plus\n\n"
+            f"Papiers :\n{_listing(found)}",
+            PaperPicks,
+        )
     chosen: list[tuple[FoundPaper, str]] = []
     seen: set[int] = set()
     for p in result.picks:
@@ -144,9 +147,11 @@ def _set_lesson_papers(
 async def attach_to_course(session: Session, provider: Provider, course: Course) -> None:
     """Choisit les papiers du cours avant le plan. Sans résultat, le cours se fait sans."""
     subject = course.topic
-    query = await search_query(provider, subject)
-    found = await find(provider, query, course.level_end or course.level)
-    chosen = await pick(provider, subject, course.level_end or course.level, found, COURSE_PAPERS)
+    level = course.level_end or course.level
+    with meter.context(**meter.of(course)):
+        query = await search_query(provider, subject)
+        found = await find(provider, query, level)
+        chosen = await pick(provider, subject, level, found, COURSE_PAPERS)
     course.papers.clear()
     session.flush()
     for i, (f, _) in enumerate(chosen):
@@ -184,12 +189,13 @@ async def suggest_for_lesson(session: Session, provider: Provider, lesson: Lesso
     course = module.course
     level = module.level or course.level
     subject = f"{course.title} — {module.title} — {lesson.title} : {lesson.summary}"
-    query = await search_query(provider, subject)
-    found = await find(provider, query, level)
-    cited = [(lp.paper, lp.reason, True) for lp in lesson.papers if lp.cited]
-    cited_ids = {p.external_id for p, _, _ in cited}
-    found = [f for f in found if f.external_id not in cited_ids]
-    chosen = await pick(provider, subject, level, found, LESSON_PAPERS)
+    with meter.context(**meter.of(course, module.course_level)):
+        query = await search_query(provider, subject)
+        found = await find(provider, query, level)
+        cited = [(lp.paper, lp.reason, True) for lp in lesson.papers if lp.cited]
+        cited_ids = {p.external_id for p, _, _ in cited}
+        found = [f for f in found if f.external_id not in cited_ids]
+        chosen = await pick(provider, subject, level, found, LESSON_PAPERS)
     stored = [(store(session, f), reason, False) for f, reason in chosen]
     _set_lesson_papers(session, lesson, cited + stored)
     session.commit()
