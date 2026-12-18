@@ -91,10 +91,10 @@
 
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
-| LVL-01 | Plage de niveaux à la création : de (débutant, intermédiaire, avancé, expert) à (idem), ex. « débutant → avancé » | 7 | ✅ |
+| LVL-01 | Plage de niveaux à la création : de (débutant, intermédiaire, avancé, expert) à (idem), ex. « débutant → avancé » ; depuis le jalon 11, débutant → expert par défaut, une étape par niveau (NIV-01) | 7 | ✅ |
 | LVL-02 | Niveau expert (contenu, exigences et exercices adaptés) | 7 | ✅ |
 | TST-01 | Test de fin de module (questions notées, score, corrigé expliqué) | 7 | ✅ |
-| TST-02 | Examen final du cours, déblocable une fois les modules faits | 7 | ✅ |
+| TST-02 | Examen déblocable une fois les modules faits ; depuis le jalon 11, un examen par niveau (NIV-01) au lieu d'un examen final du cours | 7 | ✅ |
 | GEN-01 | Option « générer le cours en entier » : toutes les leçons et tests en arrière-plan | 7 | ✅ |
 | GEN-02 | Suivi de la génération (avancement, reprise après erreur) sans requête longue (évite la coupure Cloudflare à 100 s) | 7 | ✅ |
 
@@ -125,9 +125,9 @@ Demande de Timothe (2026-12-17) : chaque cours va de débutant à expert par dé
 
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
-| NIV-01 | Cours en parties séparées par niveau (débutant → expert par défaut), chacune complète : modules, tests, examen de niveau ; étapes intermédiaires si le sujet le demande | 11 | ⬜ |
-| NIV-02 | Génération par niveau (« Générer tout ce niveau ») et bouton pour générer le cours entier | 11 | ⬜ |
-| NIV-03 | Résumé express d'un niveau (fiche de rappel + petit test) ; réussi, il valide le niveau | 11 | ⬜ |
+| NIV-01 | Cours en parties séparées par niveau (débutant → expert par défaut), chacune complète : modules, tests, examen de niveau ; étapes intermédiaires si le sujet le demande | 11 | ✅ |
+| NIV-02 | Génération par niveau (« Générer tout ce niveau ») et bouton pour générer le cours entier | 11 | ✅ |
+| NIV-03 | Résumé express d'un niveau (fiche de rappel + petit test) ; réussi, il valide le niveau | 11 | ✅ |
 
 ## Cadrage du cours (jalon 12)
 Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un sujet large.

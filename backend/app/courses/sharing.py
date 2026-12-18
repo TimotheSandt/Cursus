@@ -7,13 +7,13 @@ from datetime import UTC, datetime
 
 from pydantic import BaseModel
 from sqlalchemy import delete, func, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from app.ai.base import Provider, generate
 from app.courses import prompts
 from app.courses.schemas import LEVEL_ORDER
-from app.courses.service import add_reader, ordered_lessons
-from app.models import Course, CourseReader, Module, User
+from app.courses.service import COURSE_LOAD, add_reader, ordered_lessons
+from app.models import Course, CourseReader, User
 
 
 class PublishRefused(Exception):
@@ -71,11 +71,7 @@ def readers(session: Session, course: Course) -> list[tuple[User, str]]:
 def course_by_token(session: Session, token: str) -> Course | None:
     if not token:
         return None
-    stmt = (
-        select(Course)
-        .where(Course.share_token == token)
-        .options(selectinload(Course.modules).selectinload(Module.lessons))
-    )
+    stmt = select(Course).where(Course.share_token == token).options(*COURSE_LOAD)
     return session.scalars(stmt).first()
 
 
@@ -99,8 +95,10 @@ class PublishCheck(BaseModel):
 
 def _outline(course: Course) -> str:
     lines = [f"Sujet : {course.topic}", f"Titre : {course.title}", course.description]
-    for m in course.modules:
-        lines.append(f"- {m.title} : " + " ; ".join(le.title for le in m.lessons))
+    for lv in course.levels:
+        lines.append(f"Niveau « {lv.title} » ({lv.level})")
+        for m in lv.modules:
+            lines.append(f"- {m.title} : " + " ; ".join(le.title for le in m.lessons))
     return "\n".join(lines)
 
 
@@ -117,7 +115,12 @@ def _texts(value: object) -> str:
 
 async def publish(session: Session, provider: Provider, course: Course) -> None:
     """Publie le cours s'il est complet et porte sur un sujet général (sinon PublishRefused)."""
-    if course.status != "ready" or any(le.blocks is None for le in ordered_lessons(course)):
+    if (
+        course.status != "ready"
+        or not course.levels
+        or any(lv.status != "ready" for lv in course.levels)
+        or any(le.blocks is None for le in ordered_lessons(course))
+    ):
         raise PublishRefused(
             "Seul un cours généré en entier peut être public : génère d'abord tout le cours."
         )
@@ -183,7 +186,7 @@ def catalog(session: Session, query: str = "", level: str | None = None) -> list
     stmt = (
         select(Course)
         .where(Course.visibility == "public")
-        .options(selectinload(Course.modules).selectinload(Module.lessons))
+        .options(*COURSE_LOAD)
         .order_by(Course.published_at.desc())
     )
     if level:

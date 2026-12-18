@@ -125,6 +125,40 @@ class Course(Base):
         order_by="Module.position",
         cascade="all, delete-orphan",
     )
+    # Niveaux (étapes) du cours, chacun complet : résumé express, modules, examen du niveau.
+    levels: Mapped[list["CourseLevel"]] = relationship(
+        back_populates="course",
+        order_by="CourseLevel.position",
+        cascade="all, delete-orphan",
+    )
+
+
+class CourseLevel(Base):
+    """Niveau (étape) d'un cours : une partie complète, planifiée et générée à part.
+
+    Plusieurs étapes peuvent avoir le même niveau de base (ex. deux étapes « intermédiaire »).
+    """
+
+    __tablename__ = "course_levels"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    # Niveau de base : debutant, intermediaire, avance ou expert.
+    level: Mapped[str] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str] = mapped_column(Text, default="")
+    # Notions propres à ce niveau (les autres niveaux ne les reprennent pas).
+    notions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # « planning » : plan du niveau en cours ; « ready » ; « failed » (voir error).
+    status: Mapped[str] = mapped_column(String(20), default="planning", server_default="planning")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    course: Mapped[Course] = relationship(back_populates="levels")
+    modules: Mapped[list["Module"]] = relationship(
+        back_populates="course_level",
+        order_by="Module.position",
+    )
 
 
 class Module(Base):
@@ -137,8 +171,15 @@ class Module(Base):
     objectives: Mapped[list[str]] = mapped_column(JSON, default=list)
     # Niveau visé par le module, dans la plage du cours (None pour les anciens cours).
     level: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Niveau (étape) du cours auquel appartient le module.
+    level_id: Mapped[int | None] = mapped_column(
+        ForeignKey("course_levels.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    # « module » (leçons + test), « recap » (résumé express du niveau) ou « exam ».
+    kind: Mapped[str] = mapped_column(String(10), default="module", server_default="module")
 
     course: Mapped[Course] = relationship(back_populates="modules")
+    course_level: Mapped[CourseLevel | None] = relationship(back_populates="modules")
     lessons: Mapped[list["Lesson"]] = relationship(
         back_populates="module",
         order_by="Lesson.position",
@@ -152,7 +193,8 @@ class Lesson(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
     position: Mapped[int] = mapped_column(Integer)
-    # « lesson », « test » (fin de module) ou « exam » (examen final du cours).
+    # « lesson », « test » (fin de module), « exam » (examen du niveau) ou « recap » (résumé
+    # express du niveau : fiche de rappel + petit test, qui valide le niveau s'il est réussi).
     kind: Mapped[str] = mapped_column(String(10), default="lesson", server_default="lesson")
     title: Mapped[str] = mapped_column(String(300))
     summary: Mapped[str] = mapped_column(Text)

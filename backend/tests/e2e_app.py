@@ -6,14 +6,16 @@ Ne sert qu'aux tests manuels ou automatisés de l'interface, sans clé d'IA.
 
 import asyncio
 import os
+import re
 from typing import Any
 
 import httpx2
 
 from app.ai.routes import get_provider
+from app.courses.schemas import LEVEL_ORDER
 from app.main import app
 from app.papers import client as papers_client
-from tests.conftest import EXAM, LESSON, PLAN, TEST
+from tests.conftest import EXAM, LESSON, LEVEL_PLAN, RECAP, TEST
 
 # Délai simulé de chaque réponse (s), pour voir le suivi de génération dans l'interface.
 DELAY = float(os.environ.get("E2E_DELAY", "0"))
@@ -38,10 +40,29 @@ class ScriptedProvider:
                     {"number": 1, "reason": "Le papier fondateur."},
                 ]
             }
+        if "levels" in properties:  # découpage en niveaux : une étape par niveau demandé
+            found = re.search(r"de « (\w+) » à « (\w+) »", prompt)
+            start, end = found.groups() if found else ("debutant", "debutant")
+            levels = LEVEL_ORDER[LEVEL_ORDER.index(start) : LEVEL_ORDER.index(end) + 1]
+            return {
+                "title": "Les circuits électriques",
+                "description": "Comprendre tension, courant et résistance.",
+                "levels": [
+                    {
+                        "level": lv,
+                        "title": f"Circuits, niveau {lv}",
+                        "description": f"Ce qu'il faut savoir au niveau {lv}.",
+                        "notions": ["courant", "tension", "loi d'Ohm"],
+                    }
+                    for lv in levels
+                ],
+            }
         if "modules" in properties:
-            return PLAN
+            return LEVEL_PLAN
         if "blocks" in properties:
-            if "examen final" in prompt:
+            if "résumé express" in prompt:
+                return RECAP
+            if "examen de ce niveau" in prompt:
                 return EXAM
             if "test de fin de module" in prompt:
                 return TEST

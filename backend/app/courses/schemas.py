@@ -7,7 +7,9 @@ from pydantic import BaseModel, Field, model_validator
 
 Level = Literal["debutant", "intermediaire", "avance", "expert"]
 LEVEL_ORDER: list[str] = ["debutant", "intermediaire", "avance", "expert"]
-LessonKind = Literal["lesson", "test", "exam"]
+LessonKind = Literal["lesson", "test", "exam", "recap"]
+ModuleKind = Literal["module", "recap", "exam"]
+LevelStatus = Literal["planning", "ready", "failed"]
 CourseStatus = Literal["planning", "ready", "failed"]
 # owner : auteur ; reader : suit le cours (partagé, lien, catalogue) ; visitor : cours public
 # ouvert sans le suivre.
@@ -87,6 +89,7 @@ class LessonSummary(BaseModel):
 
 class ModuleOut(BaseModel):
     id: int
+    kind: ModuleKind
     title: str
     level: Level | None
     objectives: list[str]
@@ -112,7 +115,34 @@ class CourseSummary(BaseModel):
     lessons_total: int
     lessons_generated: int
     lessons_completed: int
+    levels_total: int
+    levels_validated: int
     next_lesson_id: int | None
+
+
+class LevelOut(BaseModel):
+    """Niveau (étape) du cours : une partie complète, avec son résumé express et son examen."""
+
+    id: int
+    position: int
+    level: Level
+    title: str
+    description: str
+    notions: list[str]
+    status: LevelStatus
+    error: str | None
+    generating: bool
+    lessons_total: int
+    lessons_generated: int
+    lessons_completed: int
+    # Validé par l'examen du niveau ou par le résumé express, réussis (≥ 70 %).
+    validated: bool
+    validated_by: Literal["exam", "recap"] | None
+    recap_lesson_id: int | None
+    exam_lesson_id: int | None
+    next_lesson_id: int | None
+    # Dans l'ordre : résumé express, modules, examen du niveau.
+    modules: list[ModuleOut]
 
 
 class CourseOut(CourseSummary):
@@ -120,7 +150,7 @@ class CourseOut(CourseSummary):
     documents: list[DocumentRef]
     # Papiers sur lesquels s'appuie le cours, numérotés [P1]… dans les leçons.
     papers: list[PaperOut]
-    modules: list[ModuleOut]
+    levels: list[LevelOut]
 
 
 class LessonOut(BaseModel):
@@ -129,6 +159,9 @@ class LessonOut(BaseModel):
     role: Role
     course_id: int
     course_title: str
+    level_id: int
+    level_title: str
+    level: Level
     module_title: str
     kind: LessonKind
     title: str

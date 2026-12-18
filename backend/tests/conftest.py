@@ -22,13 +22,25 @@ from app.main import app
 TEST_SECRET_KEY = "Y2xlLWRlLXRlc3QtY2hpZmZyZW1lbnQtY3Vyc3VzLTE="
 PASSWORD = "mot-de-passe-solide"
 
-PLAN = {
+# Découpage du cours en niveaux (ici un seul : le cours par défaut est « débutant »).
+OUTLINE = {
     "title": "Les circuits électriques",
     "description": "Comprendre tension, courant et résistance.",
+    "levels": [
+        {
+            "level": "debutant",
+            "title": "Premiers circuits",
+            "description": "Savoir ce que sont courant, tension et résistance.",
+            "notions": ["courant", "tension", "loi d'Ohm"],
+        }
+    ],
+}
+
+# Plan détaillé d'un niveau.
+LEVEL_PLAN = {
     "modules": [
         {
             "title": "Les bases",
-            "level": "debutant",
             "objectives": ["Savoir ce qu'est un courant"],
             "lessons": [
                 {"title": "Le courant", "summary": "Des charges qui bougent."},
@@ -37,12 +49,26 @@ PLAN = {
         },
         {
             "title": "La loi d'Ohm",
-            "level": "debutant",
             "objectives": ["Calculer U = RI"],
             "lessons": [{"title": "U = RI", "summary": "Relier tension et courant."}],
         },
     ],
 }
+
+# Réponses de l'IA pour créer un cours d'un niveau : découpage, puis plan du niveau.
+PLAN = [OUTLINE, LEVEL_PLAN]
+
+
+def outline(*levels: str) -> dict[str, Any]:
+    """Découpage en une étape par niveau donné."""
+    return {
+        **OUTLINE,
+        "levels": [
+            {"level": lv, "title": f"Étape {lv}", "description": "…", "notions": ["a", "b"]}
+            for lv in levels
+        ],
+    }
+
 
 LESSON = {
     "blocks": [
@@ -86,8 +112,17 @@ TEST = {
     "blocks": [{"type": "text", "markdown": "Ce test vérifie le module."}]
     + [_quiz(i) for i in range(5)]
 }
-# Examen final : 10 questions (le minimum).
-EXAM = {"blocks": [{"type": "text", "markdown": "Examen final."}] + [_quiz(i) for i in range(10)]}
+# Examen de niveau : 10 questions (le minimum).
+EXAM = {
+    "blocks": [{"type": "text", "markdown": "Examen du niveau."}] + [_quiz(i) for i in range(10)]
+}
+# Résumé express : une fiche de rappel et 4 questions (le minimum).
+RECAP = {
+    "blocks": [{"type": "text", "markdown": "- Courant : débit de charges."}]
+    + [_quiz(i) for i in range(4)]
+}
+# Tout le contenu d'un niveau de LEVEL_PLAN, dans l'ordre de génération.
+LEVEL_CONTENT = [RECAP, LESSON, LESSON, TEST, LESSON, TEST, EXAM]
 
 
 class FakeProvider:

@@ -49,7 +49,7 @@ export function HomeView() {
   const [selected, setSelected] = useState<number[]>([]);
   const [topic, setTopic] = useState("");
   const [level, setLevel] = useState<Level>("debutant");
-  const [levelEnd, setLevelEnd] = useState<Level>("avance");
+  const [levelEnd, setLevelEnd] = useState<Level>("expert");
   const [generateAll, setGenerateAll] = useState(false);
   // null : choix par défaut selon le niveau d'arrivée, tant que l'élève n'a pas coché/décoché.
   const [papersChoice, setPapersChoice] = useState<boolean | null>(null);
@@ -118,7 +118,7 @@ export function HomeView() {
                       {c.title}
                     </Link>{" "}
                     <span className="text-zinc-500">
-                      ({levelRange(c.level, c.level_end)}, {c.lessons_total} étapes)
+                      ({levelRange(c.level, c.level_end)}, {c.levels_total} niveaux, {c.lessons_total} étapes)
                     </span>
                   </li>
                 ))}
@@ -195,7 +195,8 @@ export function HomeView() {
               onChange={(e) => setGenerateAll(e.target.checked)}
               className="accent-indigo-600"
             />
-            Générer tout le cours maintenant (leçons, tests et examen), sans attendre de l&apos;ouvrir
+            Générer tout le cours maintenant (tous les niveaux : leçons, tests, résumés express et examens),
+            sans attendre de l&apos;ouvrir
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input
@@ -241,6 +242,9 @@ export function HomeView() {
                     : c.status === "failed"
                       ? "⚠️ création échouée"
                       : `${c.lessons_completed}/${c.lessons_total} étapes`}
+                  {c.status === "ready" &&
+                    c.levels_total > 0 &&
+                    ` · ${c.levels_validated}/${c.levels_total} niveau${c.levels_total > 1 ? "x" : ""} validé${c.levels_validated > 1 ? "s" : ""}`}
                   {c.generating && ` · ✨ génération ${c.lessons_generated}/${c.lessons_total}`}
                   {c.visibility === "public" && " · 🌍 public"}
                   {c.role === "reader" && " · partagé avec toi"}
