@@ -133,7 +133,10 @@ function ResumeCard({ course }: { course: CourseSummary }) {
           {course.levels_total} niveaux validés
         </span>
       </div>
-      <Link href={`/lessons/${course.next_lesson_id}`} className="btn">
+      <Link
+        href={course.next_lesson_id ? `/lessons/${course.next_lesson_id}` : `/courses/${course.id}`}
+        className="btn"
+      >
         Continuer
       </Link>
     </div>
