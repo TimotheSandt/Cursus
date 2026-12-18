@@ -120,8 +120,9 @@ def overview(session: Session, document_ids: list[int], budget: int = 24_000) ->
 
 
 def _data(text: str) -> str:
-    # Aucun chevron : un extrait ne peut pas fermer le bloc <extraits>, quelle que soit la graphie.
-    return text.replace("<", "‹").replace(">", "›")
+    # Un extrait ne peut ni ouvrir ni fermer le bloc <extraits>, quelle que soit la graphie ;
+    # les autres chevrons (x > 3, code, flèches) restent intacts.
+    return re.sub(r"<(?=\s*/?\s*extraits)", "‹", text, flags=re.IGNORECASE)
 
 
 def _header(text: str) -> str:
