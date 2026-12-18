@@ -8,6 +8,7 @@ import { stepStatus } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
+import { PaperCard } from "./PaperCard";
 import { SharePanel } from "./SharePanel";
 
 export function CourseView() {
@@ -130,6 +131,19 @@ export function CourseView() {
           <p className="text-sm text-zinc-500">
             📚 D&apos;après : {course.documents.map((d) => d.filename).join(", ")}
           </p>
+        )}
+        {course.papers.length > 0 && (
+          <details className="text-sm">
+            <summary className="cursor-pointer text-zinc-500">
+              🔬 Appuyé sur {course.papers.length} papier{course.papers.length > 1 ? "s" : ""} scientifique
+              {course.papers.length > 1 ? "s" : ""}
+            </summary>
+            <ul className="mt-2 grid gap-2">
+              {course.papers.map((p, i) => (
+                <PaperCard key={p.url} paper={p} label={`[P${i + 1}]`} />
+              ))}
+            </ul>
+          </details>
         )}
         <div className="mt-2 flex flex-wrap items-center gap-3">
           {course.next_lesson_id && (

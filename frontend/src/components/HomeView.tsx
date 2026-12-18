@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api, type CourseSummary, type Level, LEVEL_LABELS, levelRange } from "@/lib/api";
+import { papersByDefault } from "@/lib/papers";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
@@ -50,6 +51,9 @@ export function HomeView() {
   const [level, setLevel] = useState<Level>("debutant");
   const [levelEnd, setLevelEnd] = useState<Level>("avance");
   const [generateAll, setGenerateAll] = useState(false);
+  // null : choix par défaut selon le niveau d'arrivée, tant que l'élève n'a pas coché/décoché.
+  const [papersChoice, setPapersChoice] = useState<boolean | null>(null);
+  const usePapers = papersChoice ?? papersByDefault(levelEnd);
   const levels = Object.keys(LEVEL_LABELS) as Level[];
   const similar = useSimilar(topic);
   const [creating, setCreating] = useState(false);
@@ -66,6 +70,7 @@ export function HomeView() {
         levelEnd,
         documentIds: selected,
         generateAll,
+        usePapers,
       });
       router.push(`/courses/${course.id}`);
     } catch (err) {
@@ -191,6 +196,17 @@ export function HomeView() {
               className="accent-indigo-600"
             />
             Générer tout le cours maintenant (leçons, tests et examen), sans attendre de l&apos;ouvrir
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={usePapers}
+              disabled={creating}
+              onChange={(e) => setPapersChoice(e.target.checked)}
+              className="accent-indigo-600"
+            />
+            S&apos;appuyer sur de vrais papiers scientifiques (cités dans les leçons ; conseillé à partir du
+            niveau avancé)
           </label>
           <button
             type="submit"

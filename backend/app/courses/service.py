@@ -1,18 +1,23 @@
 """Logique métier des cours : génération et progression."""
 
+import logging
 from datetime import UTC, datetime
 
 from sqlalchemy import ColumnElement, delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app.ai.base import Provider, generate
+from app.ai.base import AIError, Provider, generate
 from app.courses import prompts
 from app.courses.blocks import ExamContent, LessonContent, TestContent
 from app.courses.plan import CoursePlan
 from app.courses.schemas import LEVEL_ORDER
 from app.documents import service as documents
 from app.models import Course, CourseReader, Document, Lesson, LessonProgress, Module
+from app.papers import service as papers
+from app.papers.client import PaperSearchError
+
+logger = logging.getLogger(__name__)
 
 PASS_RATIO = 0.7
 EXAM_MODULE_TITLE = "Examen final"
@@ -31,6 +36,7 @@ def new_course(
     level_end_: str,
     document_ids: list[int],
     full_generation: bool,
+    use_papers: bool = False,
 ) -> Course:
     """Crée le cours sans plan (état « planning ») : le plan est généré en arrière-plan."""
     course = Course(
@@ -44,6 +50,7 @@ def new_course(
         provider=provider_name,
         status="planning",
         full_generation=full_generation,
+        use_papers=use_papers,
     )
     session.add(course)
     session.commit()
@@ -61,10 +68,17 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
     extracts = documents.format_passages(
         documents.overview(session, [d.id for d in course.documents])
     )
+    if course.use_papers:
+        try:
+            await papers.attach_to_course(session, provider, course)
+        except (PaperSearchError, AIError) as exc:
+            # Étape facultative : sans papiers, le cours se fait quand même. Une IA en panne
+            # (quota, clé) fera de toute façon échouer le plan juste après, avec son message.
+            logger.warning("Papiers du cours %s : %s", course.id, exc)
     plan = await generate(
         provider,
         prompts.PLAN_SYSTEM,
-        prompts.plan_prompt(course.topic, start, end, extracts),
+        prompts.plan_prompt(course.topic, start, end, extracts, papers.format_for_prompt(course)),
         CoursePlan,
     )
     modules = [
@@ -255,6 +269,7 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
                 lesson.summary,
                 previous,
                 documents.format_passages(passages),
+                papers.format_for_prompt(course),
             ),
             LessonContent,
         )
@@ -262,6 +277,8 @@ async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) 
     lesson.sources = [p.source() for p in passages] or None
     lesson.generated_at = datetime.now(UTC)
     lesson.generation_error = None
+    if lesson.kind == "lesson" and course.papers:
+        papers.record_citations(session, lesson, course)
     # Le contenu change : les anciens scores (de tous les lecteurs) ne valent plus.
     session.execute(delete(LessonProgress).where(LessonProgress.lesson_id == lesson.id))
     session.commit()

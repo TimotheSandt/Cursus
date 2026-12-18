@@ -1,5 +1,6 @@
 """Réponses du tuteur, appuyées sur la leçon en cours et les documents du cours."""
 
+import logging
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -7,7 +8,11 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import Provider, generate
 from app.documents import service as documents
-from app.models import Course, Lesson
+from app.models import Course, Lesson, Paper
+from app.papers import service as papers
+from app.papers.client import PaperSearchError
+
+logger = logging.getLogger(__name__)
 
 SYSTEM = """Tu es le tuteur de Cursus : bienveillant, précis, en français.
 - Réponds à la question de l'élève de façon courte et claire (Markdown, formules en $...$).
@@ -16,7 +21,11 @@ SYSTEM = """Tu es le tuteur de Cursus : bienveillant, précis, en français.
 - Appuie-toi d'abord sur les extraits de documents [S1], [S2]… quand ils sont fournis et cite
   ceux que tu utilises entre crochets. Si les documents ne répondent pas, dis-le puis réponds
   avec tes connaissances.
-- N'invente pas de source et ne cite que des extraits fournis."""
+- N'invente pas de source et ne cite que des extraits fournis.
+- Papiers scientifiques : si l'élève en demande, ou si un papier l'aiderait vraiment à
+  approfondir, remplis `paper_query` (mots-clés en anglais) : l'application cherchera de VRAIS
+  papiers et les affichera sous ta réponse. Ne cite alors aucun titre de papier toi-même ;
+  annonce simplement les suggestions. Sinon, laisse `paper_query` vide."""
 
 
 class ChatMessage(BaseModel):
@@ -27,6 +36,10 @@ class ChatMessage(BaseModel):
 class ChatAnswer(BaseModel):
     answer: str = Field(description="Réponse en Markdown.")
     used_sources: list[int] = Field(description="Numéros des extraits cités, ex. [1, 3].")
+    paper_query: str | None = Field(
+        default=None,
+        description="Mots-clés en anglais pour chercher de vrais papiers, ou null.",
+    )
 
     @model_validator(mode="after")
     def _check(self) -> "ChatAnswer":
@@ -61,7 +74,7 @@ async def answer(
     messages: list[ChatMessage],
     course: Course | None,
     lesson: Lesson | None,
-) -> tuple[str, list[dict[str, Any]]]:
+) -> tuple[str, list[dict[str, Any]], list[Paper]]:
     question = messages[-1].content
     context: list[str] = []
     if course:
@@ -92,4 +105,11 @@ async def answer(
     result = await generate(provider, SYSTEM, prompt, ChatAnswer)
     used = sorted({i for i in result.used_sources if 1 <= i <= len(passages)})
     sources = [{"ref": i, **passages[i - 1].source()} for i in used]
-    return result.answer, sources
+    found: list[Paper] = []
+    if result.paper_query and result.paper_query.strip():
+        level = (lesson.module.level if lesson else None) or (course.level if course else "")
+        try:
+            found = await papers.for_chat(provider, result.paper_query, level or "avance")
+        except PaperSearchError as exc:
+            logger.warning("Papiers pour le tuteur : %s", exc)
+    return result.answer, sources, found

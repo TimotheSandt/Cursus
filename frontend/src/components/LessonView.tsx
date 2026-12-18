@@ -8,6 +8,7 @@ import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
 import { LessonPlayer } from "./LessonPlayer";
+import { LessonReading } from "./LessonReading";
 import { SourcesList } from "./SourcesList";
 import { TutorPanel } from "./TutorPanel";
 
@@ -128,6 +129,7 @@ export function LessonView() {
               </div>
             </details>
           )}
+          {lesson.kind === "lesson" && <LessonReading lesson={lesson} onChange={setData} />}
           <footer className="flex flex-wrap items-center gap-4 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800">
             {lesson.previous_lesson_id && (
               <Link
@@ -137,13 +139,17 @@ export function LessonView() {
                 ← Précédent
               </Link>
             )}
-            <button
-              type="button"
-              className="ml-auto text-zinc-500 hover:underline"
-              onClick={() => start(true)}
-            >
-              {lesson.kind === "lesson" ? "Régénérer la leçon" : "Nouvelles questions"}
-            </button>
+            {lesson.role === "owner" ? (
+              <button
+                type="button"
+                className="ml-auto text-zinc-500 hover:underline"
+                onClick={() => start(true)}
+              >
+                {lesson.kind === "lesson" ? "Régénérer la leçon" : "Nouvelles questions"}
+              </button>
+            ) : (
+              <span className="ml-auto" />
+            )}
             {lesson.next_lesson_id && (
               <Link href={`/lessons/${lesson.next_lesson_id}`} className={buttonClass}>
                 Suivant →

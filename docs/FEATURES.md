@@ -110,6 +110,33 @@
 | PUB-03 | Avant de créer un cours, recherche d'un cours public sur le même sujet, proposé à la place | 8 | ✅ |
 | PUB-04 | Catalogue public : recherche, niveaux, aperçu | 8 | ✅ |
 
+## Papiers scientifiques (jalon 10)
+Demande de Timothe (2026-12-17) : sources scientifiques, lectures proposées, tuteur qui suggère des papiers, cours appuyés sur des papiers surtout à partir du niveau avancé.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| PAP-01 | Recherche de vrais papiers (Semantic Scholar, repli arXiv) : titre, auteurs, année, résumé, lien, PDF libre ; jamais inventés par l'IA | 10 | ✅ |
+| PAP-02 | « Pour aller plus loin » : 2 à 3 papiers choisis pour une leçon, adaptés au niveau (synthèses pour débuter, recherche primaire ensuite), avec la raison | 10 | ✅ |
+| PAP-03 | Tuteur : propose des papiers quand l'élève en demande ou quand un papier aide vraiment | 10 | ✅ |
+| PAP-04 | Cours appuyé sur des papiers (option à la création, cochée par défaut dès « avancé ») : plan et leçons s'appuient sur leurs résumés et les citent | 10 | ✅ |
+
+## Niveaux séparés (jalon 11)
+Demande de Timothe (2026-12-17) : chaque cours va de débutant à expert par défaut, niveaux bien séparés, génération par niveau, résumé rapide d'un niveau. Remplace la plage de niveaux du jalon 7 (LVL-01).
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| NIV-01 | Cours en parties séparées par niveau (débutant → expert par défaut), chacune complète : modules, tests, examen de niveau ; étapes intermédiaires si le sujet le demande | 11 | ⬜ |
+| NIV-02 | Génération par niveau (« Générer tout ce niveau ») et bouton pour générer le cours entier | 11 | ⬜ |
+| NIV-03 | Résumé express d'un niveau (fiche de rappel + petit test) ; réussi, il valide le niveau | 11 | ⬜ |
+
+## Cadrage du cours (jalon 12)
+Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un sujet large.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| CAD-01 | Discussion facultative avec l'IA avant de créer un cours : questions sur le but, ce que l'élève sait déjà, ce qu'il veut (ou pas) voir | 12 | ⬜ |
+| CAD-02 | Résumé du cadrage, modifiable, transmis au plan et aux leçons | 12 | ⬜ |
+
 ## Plus tard
 
 | ID | Fonctionnalité | Jalon | État |

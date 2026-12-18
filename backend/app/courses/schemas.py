@@ -23,6 +23,8 @@ class CourseCreate(BaseModel):
     document_ids: list[int] = []
     # Générer tout le cours (leçons, tests, examen) en arrière-plan, sans attendre l'élève.
     generate_all: bool = False
+    # S'appuyer sur de vrais papiers scientifiques (résumés), cités dans les leçons.
+    use_papers: bool = False
 
     @model_validator(mode="after")
     def _check_range(self) -> "CourseCreate":
@@ -36,6 +38,27 @@ class CourseCreate(BaseModel):
 class DocumentRef(BaseModel):
     id: int
     filename: str
+
+
+class PaperOut(BaseModel):
+    """Papier réel (Semantic Scholar ou arXiv)."""
+
+    id: int | None
+    source: str
+    title: str
+    authors: list[str]
+    year: int | None
+    abstract: str
+    url: str
+    pdf_url: str | None
+    venue: str | None
+    citations: int | None
+    is_review: bool
+
+
+class LessonPaperOut(PaperOut):
+    reason: str
+    cited: bool
 
 
 class Source(BaseModel):
@@ -83,6 +106,7 @@ class CourseSummary(BaseModel):
     status: CourseStatus
     error: str | None
     full_generation: bool
+    use_papers: bool
     # Génération complète en cours (en arrière-plan).
     generating: bool
     lessons_total: int
@@ -94,6 +118,8 @@ class CourseSummary(BaseModel):
 class CourseOut(CourseSummary):
     provider: str
     documents: list[DocumentRef]
+    # Papiers sur lesquels s'appuie le cours, numérotés [P1]… dans les leçons.
+    papers: list[PaperOut]
     modules: list[ModuleOut]
 
 
@@ -113,6 +139,8 @@ class LessonOut(BaseModel):
     generation_error: str | None
     locked: bool
     sources: list[Source]
+    # Lectures : papiers cités dans la leçon, puis « pour aller plus loin ».
+    papers: list[LessonPaperOut]
     completed: bool
     score_correct: int | None
     score_total: int | None

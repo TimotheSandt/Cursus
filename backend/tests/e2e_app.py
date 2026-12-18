@@ -8,8 +8,11 @@ import asyncio
 import os
 from typing import Any
 
+import httpx2
+
 from app.ai.routes import get_provider
 from app.main import app
+from app.papers import client as papers_client
 from tests.conftest import EXAM, LESSON, PLAN, TEST
 
 # Délai simulé de chaque réponse (s), pour voir le suivi de génération dans l'interface.
@@ -26,6 +29,15 @@ class ScriptedProvider:
             personal = "tante" in prompt.lower()
             reason = "Ce cours porte sur une personne privée." if personal else "Sujet général."
             return {"allowed": not personal, "reason": reason}
+        if "query" in properties:  # requête de papiers
+            return {"query": "electric circuits"}
+        if "picks" in properties:  # choix de papiers
+            return {
+                "picks": [
+                    {"number": 2, "reason": "Une synthèse claire."},
+                    {"number": 1, "reason": "Le papier fondateur."},
+                ]
+            }
         if "modules" in properties:
             return PLAN
         if "blocks" in properties:
@@ -33,12 +45,47 @@ class ScriptedProvider:
                 return EXAM
             if "test de fin de module" in prompt:
                 return TEST
+            if "[P1]" in prompt:  # cours appuyé sur des papiers : la leçon en cite un
+                return {
+                    "blocks": [
+                        *LESSON["blocks"],
+                        {"type": "text", "markdown": "D'après [P1], le courant…"},
+                    ]
+                }
             return LESSON
         cited = [1] if "[S1]" in prompt else []
+        wants_papers = "papier" in prompt.lower().rsplit("question :", 1)[-1]
         return {
             "answer": "Réponse du tuteur de test" + (" (voir [S1])." if cited else "."),
             "used_sources": cited,
+            "paper_query": "electric circuits" if wants_papers else None,
         }
+
+
+def _papers(request: httpx2.Request) -> httpx2.Response:
+    """Semantic Scholar simulé : trois vrais-faux papiers, sans réseau."""
+    data = [
+        {
+            "paperId": f"e2e-{n}",
+            "title": title,
+            "authors": [{"name": "Ada Lovelace"}, {"name": "Alan Turing"}],
+            "year": 2018 + n,
+            "abstract": f"Abstract of {title}.",
+            "externalIds": {"DOI": f"10.5555/e2e.{n}"},
+            "url": f"https://www.semanticscholar.org/paper/e2e-{n}",
+            "openAccessPdf": {"url": f"https://example.org/e2e-{n}.pdf"},
+            "citationCount": 100 * n,
+            "venue": "Physics Today",
+            "publicationTypes": ["Review"] if n == 2 else ["JournalArticle"],
+        }
+        for n, title in enumerate(
+            ["Ohm's law revisited", "A review of circuit theory", "Kirchhoff in practice"], 1
+        )
+    ]
+    return httpx2.Response(200, json={"data": data})
+
+
+papers_client.client_factory = lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(_papers))
 
 
 app.dependency_overrides[get_provider] = lambda: ScriptedProvider()

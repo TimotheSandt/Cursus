@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { api, type ChatMessage, type ChatReply } from "@/lib/api";
 import { buttonClass } from "./blocks/Feedback";
 import { Markdown } from "./blocks/Markdown";
+import { PaperCard } from "./PaperCard";
 import { SourcesList } from "./SourcesList";
 
-type Entry = ChatMessage & { sources?: ChatReply["sources"] };
+type Entry = ChatMessage & { sources?: ChatReply["sources"]; papers?: ChatReply["papers"] };
 
 /** Tuteur IA : questions libres sur la leçon en cours et les documents du cours. */
 export function TutorPanel({ lessonId, courseId }: { lessonId?: number; courseId?: number }) {
@@ -35,7 +36,15 @@ export function TutorPanel({ lessonId, courseId }: { lessonId?: number; courseId
         next.map(({ role, content }) => ({ role, content })),
         { lessonId, courseId },
       );
-      setEntries([...next, { role: "assistant", content: reply.answer, sources: reply.sources }]);
+      setEntries([
+        ...next,
+        {
+          role: "assistant",
+          content: reply.answer,
+          sources: reply.sources,
+          papers: reply.papers,
+        },
+      ]);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -74,8 +83,8 @@ export function TutorPanel({ lessonId, courseId }: { lessonId?: number; courseId
       <div className="grid flex-1 content-start gap-3 overflow-y-auto p-4" data-testid="tutor-messages">
         {entries.length === 0 && (
           <p className="text-sm text-zinc-500">
-            Une notion pas claire ? Un exemple en plus ? Demande-moi, je m&apos;appuie sur la leçon et tes
-            documents.
+            Une notion pas claire ? Un exemple en plus ? Un papier scientifique à lire ? Demande-moi, je
+            m&apos;appuie sur la leçon et tes documents.
           </p>
         )}
         {entries.map((entry, i) =>
@@ -89,6 +98,13 @@ export function TutorPanel({ lessonId, courseId }: { lessonId?: number; courseId
               className="mr-4 grid gap-2 rounded-lg bg-zinc-100 px-3 py-2 text-sm dark:bg-zinc-900"
             >
               <Markdown>{entry.content}</Markdown>
+              {entry.papers && entry.papers.length > 0 && (
+                <ul className="grid gap-2" aria-label="Papiers proposés">
+                  {entry.papers.map((p) => (
+                    <PaperCard key={p.url} paper={p} />
+                  ))}
+                </ul>
+              )}
               {entry.sources && entry.sources.length > 0 && (
                 <details>
                   <summary className="cursor-pointer text-xs text-zinc-500">

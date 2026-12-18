@@ -38,6 +38,8 @@ export type CourseSummary = {
   status: CourseStatus;
   error: string | null;
   full_generation: boolean;
+  /** Cours appuyé sur de vrais papiers scientifiques. */
+  use_papers: boolean;
   /** Génération complète en cours. */
   generating: boolean;
   lessons_total: number;
@@ -69,7 +71,25 @@ export type CourseInput = {
   levelEnd: Level;
   documentIds?: number[];
   generateAll?: boolean;
+  usePapers?: boolean;
 };
+
+/** Papier scientifique réel (Semantic Scholar ou arXiv), jamais inventé par l'IA. */
+export type Paper = {
+  id: number | null;
+  source: "semantic_scholar" | "arxiv";
+  title: string;
+  authors: string[];
+  year: number | null;
+  abstract: string;
+  url: string;
+  pdf_url: string | null;
+  venue: string | null;
+  citations: number | null;
+  is_review: boolean;
+};
+/** Lecture d'une leçon : citée dans le texte, ou proposée « pour aller plus loin ». */
+export type LessonPaper = Paper & { reason: string; cited: boolean };
 
 export type DocumentRef = { id: number; filename: string };
 export type Source = { document_id: number; filename: string; page: number | null; excerpt: string };
@@ -84,11 +104,17 @@ export type DocumentInfo = {
   created_at: string;
 };
 export type ChatMessage = { role: "user" | "assistant"; content: string };
-export type ChatReply = { answer: string; sources: (Source & { ref: number })[] };
+export type ChatReply = {
+  answer: string;
+  sources: (Source & { ref: number })[];
+  papers: Paper[];
+};
 
 export type Course = CourseSummary & {
   provider: string;
   documents: DocumentRef[];
+  /** Papiers sur lesquels s'appuie le cours ([P1], [P2]… dans les leçons). */
+  papers: Paper[];
   modules: {
     id: number;
     title: string;
@@ -113,6 +139,7 @@ export type Lesson = {
   generation_error: string | null;
   locked: boolean;
   sources: Source[];
+  papers: LessonPaper[];
   completed: boolean;
   score_correct: number | null;
   score_total: number | null;
@@ -207,7 +234,14 @@ async function request<T>(
 export const api = {
   listCourses: () => request<CourseSummary[]>("/api/courses"),
   /** Crée le cours ; le plan est écrit en arrière-plan (suivre `status`). */
-  createCourse: ({ topic, level, levelEnd, documentIds = [], generateAll = false }: CourseInput) =>
+  createCourse: ({
+    topic,
+    level,
+    levelEnd,
+    documentIds = [],
+    generateAll = false,
+    usePapers = false,
+  }: CourseInput) =>
     request<Course>("/api/courses", {
       method: "POST",
       body: JSON.stringify({
@@ -216,6 +250,7 @@ export const api = {
         level_end: levelEnd,
         document_ids: documentIds,
         generate_all: generateAll,
+        use_papers: usePapers,
       }),
     }),
   /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
@@ -226,6 +261,8 @@ export const api = {
   /** Lance la génération en arrière-plan ; renvoie la leçon (generating: true) ou son contenu. */
   generateLesson: (id: number, force = false) =>
     request<Lesson>(`/api/lessons/${id}/generate${force ? "?force=true" : ""}`, { method: "POST" }),
+  /** Cherche de vrais papiers pour la leçon (« pour aller plus loin »). */
+  suggestPapers: (id: number) => request<Lesson>(`/api/lessons/${id}/papers`, { method: "POST" }),
   recordProgress: (id: number, correct: number, total: number) =>
     request<Lesson>(`/api/lessons/${id}/progress`, {
       method: "POST",
