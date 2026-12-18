@@ -6,7 +6,9 @@ résoudre vers des IP publiques et la connexion se fait à l'IP vérifiée. Les 
 suivies à la main (5 au plus), chacune revérifiée, et la taille lue est plafonnée.
 """
 
+import asyncio
 import re
+import zlib
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Any
@@ -20,11 +22,14 @@ from app.documents.extract import ExtractionError, Page, extract_pages
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 5
-_TIMEOUT = httpx2.Timeout(20.0, connect=10.0)
+TOTAL_SECONDS = 20.0  # pour toute la lecture, redirections comprises
+_TIMEOUT = httpx2.Timeout(15.0, connect=10.0)
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; Cursus/0.1; lecture de page pour un cours)",
     "Accept": "text/html,application/xhtml+xml,text/plain,text/markdown,application/pdf;q=0.9",
     "Accept-Language": "fr,en;q=0.8",
+    # Seulement des compressions que l'on sait décompresser en bornant la taille produite.
+    "Accept-Encoding": "gzip, deflate",
 }
 
 
@@ -60,7 +65,15 @@ class Fetcher:
 
     @classmethod
     async def get(cls, url: str) -> tuple[str, httpx2.Response, bytes]:
-        """Adresse finale, réponse et corps (MAX_BYTES au plus)."""
+        """Adresse finale, réponse et corps (MAX_BYTES au plus), en TOTAL_SECONDS au plus."""
+        try:
+            async with asyncio.timeout(TOTAL_SECONDS):
+                return await cls._get(url)
+        except TimeoutError as exc:
+            raise WebError(f"Page trop lente (plus de {TOTAL_SECONDS:g} s)") from exc
+
+    @classmethod
+    async def _get(cls, url: str) -> tuple[str, httpx2.Response, bytes]:
         for _ in range(MAX_REDIRECTS + 1):
             url = check_page_url(url)
             try:
@@ -88,12 +101,13 @@ class Fetcher:
                             continue
                         if response.status_code != 200:
                             raise WebError(f"La page répond par une erreur {response.status_code}")
-                        body = bytearray()
-                        async for piece in response.aiter_bytes():
-                            body += piece
-                            if len(body) > MAX_BYTES:
+                        raw = bytearray()
+                        async for piece in response.aiter_raw():
+                            raw += piece
+                            if len(raw) > MAX_BYTES:
                                 raise WebError("Page trop volumineuse (5 Mo au plus)")
-                        return url, response, bytes(body)
+                        encoding = response.headers.get("content-encoding", "").strip().lower()
+                        return url, response, _decompress(bytes(raw), encoding)
                     finally:
                         await response.aclose()
             except httpx2.HTTPError as exc:
@@ -101,16 +115,44 @@ class Fetcher:
         raise WebError("Trop de redirections")
 
 
+def _decompress(raw: bytes, encoding: str) -> bytes:
+    """Corps décompressé, MAX_BYTES au plus (une petite archive peut cacher un énorme texte)."""
+    if encoding in ("", "identity"):
+        return raw
+    if encoding not in ("gzip", "x-gzip", "deflate"):
+        raise WebError(f"Compression non prise en charge : {encoding}")
+    # 47 : en-tête gzip ou zlib détecté ; deflate « brut » (sans en-tête) : -15.
+    for wbits in (47, -15):
+        inflater = zlib.decompressobj(wbits)
+        try:
+            body = inflater.decompress(raw, MAX_BYTES + 1)
+        except zlib.error:
+            continue
+        if len(body) > MAX_BYTES or inflater.unconsumed_tail:
+            raise WebError("Page trop volumineuse (5 Mo au plus)")
+        return body
+    raise WebError("Page compressée illisible")
+
+
 async def fetch_page(url: str) -> WebPage:
     final_url, response, body = await Fetcher.get(url)
     content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
+    charset = response.charset_encoding
+    # Lecture du HTML ou du PDF hors de la boucle d'événements (plusieurs secondes possibles).
+    return await asyncio.to_thread(_parse, final_url, content_type, charset, body)
+
+
+def _parse(final_url: str, content_type: str, charset: str | None, body: bytes) -> WebPage:
     host = urlsplit(final_url).hostname or final_url
     if content_type == "application/pdf" or (
         not content_type and urlsplit(final_url).path.lower().endswith(".pdf")
     ):
         name = urlsplit(final_url).path.rsplit("/", 1)[-1] or host
         return WebPage(final_url, name, "pdf", len(body), extract_pages("page.pdf", body))
-    text = body.decode(response.charset_encoding or _meta_charset(body) or "utf-8", "replace")
+    try:
+        text = body.decode(charset or _meta_charset(body) or "utf-8", "replace")
+    except LookupError:  # jeu de caractères inconnu annoncé par la page
+        text = body.decode("utf-8", "replace")
     if content_type in ("text/html", "application/xhtml+xml", ""):
         title, content = html_to_text(text)
     elif content_type in ("text/plain", "text/markdown", "text/x-markdown"):

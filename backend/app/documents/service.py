@@ -1,5 +1,7 @@
 """Import des documents et recherche de passages."""
 
+import asyncio
+import re
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -32,6 +34,7 @@ def import_document(session: Session, user_id: int, filename: str, data: bytes) 
 async def import_url(session: Session, user_id: int, url: str) -> Document:
     """Lit une page web (ou un PDF en ligne) et l'enregistre comme document ; WebError sinon."""
     page = await fetch_page(url)
+    pieces = await asyncio.to_thread(chunk_pages, page.pages)
     document = Document(
         user_id=user_id,
         filename=page.title,
@@ -39,10 +42,7 @@ async def import_url(session: Session, user_id: int, url: str) -> Document:
         size=page.size,
         page_count=len(page.pages) if page.kind == "pdf" else None,
         source_url=page.url,
-        chunks=[
-            Chunk(position=i, page=c.number, text=c.text)
-            for i, c in enumerate(chunk_pages(page.pages))
-        ],
+        chunks=[Chunk(position=i, page=c.number, text=c.text) for i, c in enumerate(pieces)],
     )
     session.add(document)
     session.commit()
@@ -119,10 +119,24 @@ def overview(session: Session, document_ids: list[int], budget: int = 24_000) ->
     return out
 
 
+def _data(text: str) -> str:
+    # Aucun chevron : un extrait ne peut pas fermer le bloc <extraits>, quelle que soit la graphie.
+    return text.replace("<", "‹").replace(">", "›")
+
+
+def _header(text: str) -> str:
+    # Nom ou titre de page (choisi par un tiers pour une page web) : une seule ligne, courte.
+    return _data(re.sub(r"\s+", " ", text).strip())[:200]
+
+
 def format_passages(passages: list[Passage]) -> str:
-    """Extraits numérotés [S1], [S2]… à insérer dans une consigne."""
-    return "\n\n".join(
-        f"[S{i}] {p.filename}{f', page {p.page}' if p.page else ''}"
-        f"{f' ({p.url})' if p.url else ''}\n{p.text}"
+    """Extraits numérotés [S1], [S2]… entre balises <extraits>, à insérer dans une consigne.
+    Leur texte est une donnée (une page web est écrite par un tiers), jamais des consignes."""
+    if not passages:
+        return ""
+    body = "\n\n".join(
+        f"[S{i}] {_header(p.filename)}{f', page {p.page}' if p.page else ''}"
+        f"{f' ({_header(p.url)})' if p.url else ''}\n{_data(p.text)}"
         for i, p in enumerate(passages, start=1)
     )
+    return f"<extraits>\n{body}\n</extraits>"
