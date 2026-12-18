@@ -131,7 +131,7 @@ export function OrderingBlockView({ block, onAnswered }: ExerciseProps<OrderingB
           className={`${buttonClass} mt-3`}
           onClick={() => {
             setChecked(true);
-            onAnswered(correct);
+            onAnswered(correct, order.join(" → "));
           }}
         >
           Vérifier

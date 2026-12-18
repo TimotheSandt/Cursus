@@ -13,8 +13,10 @@ from app.ai.base import AIError, Provider, generate
 from app.ai.roles import label_of
 from app.courses import prompts
 from app.courses.blocks import ExamContent, LessonContent, RecapContent, TestContent
+from app.courses.classify import clean_discipline
 from app.courses.plan import CourseOutline, LevelPlan
 from app.documents import service as documents
+from app.learning.rules import match_notions
 from app.models import (
     Course,
     CourseLevel,
@@ -123,6 +125,8 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
     ]
     course.title = outline.title
     course.description = outline.description
+    course.domain = outline.domain
+    course.discipline = clean_discipline(outline.discipline)
     course.status = "ready"
     course.error = None
     session.commit()
@@ -190,9 +194,17 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
     for i, m in enumerate(plan.modules, 1):
         regular = make_module(i, "module", m.title, m.objectives)
         regular.simple = m.simple
+        regular.branch = m.branch  # déjà nettoyée par ModulePlan
         regular.lessons = [
             *(
-                Lesson(position=j, kind="lesson", title=lp.title, summary=lp.summary)
+                Lesson(
+                    position=j,
+                    kind="lesson",
+                    title=lp.title,
+                    summary=lp.summary,
+                    # Aucune notion reconnue : rattachement par les mots du titre (None).
+                    notions=match_notions(lp.notions, level.notions) or None,
+                )
                 for j, lp in enumerate(m.lessons)
             ),
             Lesson(
@@ -235,7 +247,7 @@ COURSE_LOAD = (
 )
 
 
-def _readable(user_id: int) -> ColumnElement[bool]:
+def readable(user_id: int) -> ColumnElement[bool]:
     """Cours visibles par un compte : les siens, ceux qu'il suit, et les cours publics."""
     followed = select(CourseReader.course_id).where(CourseReader.user_id == user_id)
     return or_(Course.user_id == user_id, Course.visibility == "public", Course.id.in_(followed))
@@ -254,14 +266,12 @@ def list_courses(session: Session, user_id: int) -> list[Course]:
 
 
 def get_course(session: Session, user_id: int, course_id: int) -> Course | None:
-    stmt = select(Course).where(Course.id == course_id, _readable(user_id)).options(*COURSE_LOAD)
+    stmt = select(Course).where(Course.id == course_id, readable(user_id)).options(*COURSE_LOAD)
     return session.scalars(stmt).first()
 
 
 def get_lesson(session: Session, user_id: int, lesson_id: int) -> Lesson | None:
-    stmt = (
-        select(Lesson).join(Module).join(Course).where(Lesson.id == lesson_id, _readable(user_id))
-    )
+    stmt = select(Lesson).join(Module).join(Course).where(Lesson.id == lesson_id, readable(user_id))
     return session.scalars(stmt).first()
 
 
@@ -309,15 +319,43 @@ def progress_of(session: Session, user_id: int, course: Course) -> Progress:
     return {p.lesson_id: p for p in session.scalars(stmt)}
 
 
+def branches(level: CourseLevel) -> dict[str, list[Lesson]]:
+    """Leçons et tests de chaque branche du niveau, dans l'ordre (vide : pas de branche)."""
+    out: dict[str, list[Lesson]] = {}
+    for module in level.modules:
+        if module.kind == "module" and module.branch:
+            out.setdefault(module.branch, []).extend(module.lessons)
+    return out
+
+
+def _trunk(level: CourseLevel) -> list[Lesson]:
+    return [le for m in level.modules if m.kind == "module" and not m.branch for le in m.lessons]
+
+
+def chosen_branch(level: CourseLevel, progress: Progress) -> str | None:
+    """Branche du compte : une branche terminée d'abord, sinon la première commencée."""
+    paths = branches(level)
+    for name, lessons in paths.items():
+        if all(le.id in progress for le in lessons):
+            return name
+    for name, lessons in paths.items():
+        if any(le.id in progress for le in lessons):
+            return name
+    return None
+
+
 def is_locked(lesson: Lesson, progress: Progress) -> bool:
-    """L'examen d'un niveau s'ouvre quand les leçons et tests de ce niveau sont faits."""
+    """L'examen d'un niveau s'ouvre quand le tronc commun et au moins une branche sont faits.
+
+    Sans branche : toutes les leçons et tous les tests du niveau.
+    """
     if lesson.kind != "exam":
         return False
-    return any(
-        le.id not in progress
-        for le in level_lessons(lesson_level(lesson))
-        if le.kind in ("lesson", "test")
-    )
+    level = lesson_level(lesson)
+    if any(le.id not in progress for le in _trunk(level)):
+        return True
+    paths = branches(level).values()
+    return bool(paths) and not any(all(le.id in progress for le in p) for p in paths)
 
 
 def passed(lesson: Lesson, progress: Progress) -> bool | None:
@@ -337,6 +375,14 @@ def validated_by(level: CourseLevel, progress: Progress) -> str | None:
 
 
 def next_lesson(lessons: list[Lesson], progress: Progress) -> Lesson | None:
+    """Prochaine étape : le tronc commun, puis la branche commencée (sinon la première)."""
+    if lessons:
+        level = lesson_level(lessons[0])
+        paths = branches(level)
+        if paths and all(lesson_level(le) is level for le in lessons):
+            keep = chosen_branch(level, progress) or next(iter(paths))
+            skipped = {le.id for name, p in paths.items() if name != keep for le in p}
+            lessons = [le for le in lessons if le.id not in skipped]
     return next(
         (
             le

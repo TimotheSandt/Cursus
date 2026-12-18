@@ -34,6 +34,8 @@ from app.courses.schemas import (
     ProgressIn,
 )
 from app.db import get_session, get_session_factory
+from app.learning import service as learning
+from app.learning.schemas import NotionState
 from app.models import Course, CourseLevel, Lesson, Paper, User
 from app.papers import service as papers
 from app.papers.client import PaperSearchError
@@ -78,6 +80,8 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
         level=course.level,
         level_end=service.level_end(course),
         description=course.description,
+        domain=course.domain,
+        discipline=course.discipline,
         created_at=course.created_at,
         status=status,
         error=error if role == "owner" else None,
@@ -111,6 +115,7 @@ def _lesson_summary(lesson: Lesson, progress: service.Progress) -> LessonSummary
         score_correct=done.score_correct if done else None,
         score_total=done.score_total if done else None,
         passed=service.passed(lesson, progress),
+        notions=learning.lesson_notions(lesson, service.lesson_level(lesson)),
     )
 
 
@@ -133,17 +138,23 @@ def paper_out(paper: Paper) -> PaperOut:
 def course_out(session: Session, course: Course, user: User) -> CourseOut:
     role = service.role(session, course, user.id)
     progress = service.progress_of(session, user.id, course)
+    mastery = learning.course_mastery(session, user.id, course, progress)
     return CourseOut(
         **_summary(course, role, progress).model_dump(),
         provider=course.provider,
         documents=[DocumentRef(id=d.id, filename=d.filename) for d in course.documents],
         brief=course.brief,
         papers=[paper_out(cp.paper) for cp in course.papers],
-        levels=[_level_out(lv, role, progress) for lv in course.levels],
+        levels=[_level_out(lv, role, progress, mastery[lv.id]) for lv in course.levels],
     )
 
 
-def _level_out(level: CourseLevel, role: str, progress: service.Progress) -> LevelOut:
+def _level_out(
+    level: CourseLevel,
+    role: str,
+    progress: service.Progress,
+    mastery: list[NotionState],
+) -> LevelOut:
     lessons = service.level_lessons(level)
     status, error = _level_status(level)
     by = service.validated_by(level, progress)
@@ -170,10 +181,13 @@ def _level_out(level: CourseLevel, role: str, progress: service.Progress) -> Lev
         recap_lesson_id=first("recap"),
         exam_lesson_id=first("exam"),
         next_lesson_id=following.id if following else None,
+        mastery=mastery,
+        chosen_branch=service.chosen_branch(level, progress),
         modules=[
             ModuleOut(
                 id=m.id,
                 kind=m.kind,
+                branch=m.branch,
                 title=m.title,
                 level=m.level,
                 objectives=m.objectives,
@@ -247,6 +261,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         adaptation=None
         if locked
         else adaptation_out(user.id, profile.adaptation_of(session, user.id, lesson.id)),
+        notions=learning.lesson_notions(lesson, step),
     )
 
 
@@ -561,5 +576,29 @@ def record_progress(
         raise HTTPException(
             status_code=422, detail="total doit être le nombre d'exercices de la leçon"
         )
+    blocks = lesson.blocks
+    if body.adapted:
+        if adapted is None or adapted.blocks is None:
+            raise HTTPException(status_code=422, detail="Pas de version adaptée pour ce compte")
+        blocks = adapted.blocks
+    if body.answers and not learning.answers_match(blocks, body.answers, body.correct, body.total):
+        raise HTTPException(
+            status_code=422,
+            detail="Les réponses doivent couvrir chaque exercice une fois et donner le score",
+        )
+    before = learning.before_step(lesson, progress)
     service.record_progress(session, user.id, lesson, body.correct, body.total)
-    return _lesson_out(session, lesson, user)
+    reward = learning.after_step(
+        session,
+        user.id,
+        lesson,
+        before,
+        body.correct,
+        body.total,
+        body.answers,
+        blocks,
+        body.adapted,
+    )
+    out = _lesson_out(session, lesson, user)
+    out.reward = reward
+    return out
