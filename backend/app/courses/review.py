@@ -94,3 +94,11 @@ def as_feedback(review: dict[str, object]) -> str:
         for e in parsed.exercise_ideas
     ]
     return "\n".join(lines)
+
+
+def feedback_for(lesson: Lesson) -> str | None:
+    """Rapport de la dernière relecture et version relue, pour la réécriture par l'IA qui a
+    écrit la leçon (None : pas de relecture)."""
+    if lesson.review is None or lesson.blocks is None:
+        return None
+    return f"{as_feedback(lesson.review)}\n\nVersion relue :\n{numbered_blocks(lesson.blocks)}"

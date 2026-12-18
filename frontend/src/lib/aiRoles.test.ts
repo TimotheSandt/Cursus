@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AIConnection, AppSettings } from "./api";
-import { connectionName, draftFrom, rolesInput } from "./aiRoles";
+import {
+  EMPTY_COURSE_AI,
+  connectionName,
+  courseAIOptions,
+  draftFrom,
+  orderedRange,
+  rolesInput,
+} from "./aiRoles";
 
 const conn = (id: number, kind: string, label = ""): AIConnection => ({
   id,
@@ -30,8 +37,11 @@ const settings: AppSettings = {
   roles: { main: { connection_id: 3, model: null }, light: { connection_id: 3, model: "lite" } },
   active: {},
   errors: {},
+  light_min_level: "debutant",
   light_max_level: "intermediaire",
+  light_auto: true,
   review_auto: false,
+  review_iterations: 2,
   can_store_keys: true,
 };
 
@@ -56,8 +66,40 @@ describe("rôles", () => {
       main: { connection_id: 3, model: null },
       light: { connection_id: 3, model: "lite" },
       review: { connection_id: 1, model: null },
+      light_min_level: "debutant",
       light_max_level: "intermediaire",
+      light_auto: true,
       review_auto: false,
+      review_iterations: 2,
     });
+  });
+});
+
+describe("paramètres avancés d'un cours", () => {
+  it("n'envoie que ce qui change", () => {
+    expect(courseAIOptions(EMPTY_COURSE_AI)).toBeNull();
+    expect(
+      courseAIOptions({
+        ...EMPTY_COURSE_AI,
+        main: { connection: "3", model: " pro " },
+        light: { connection: "off", model: "" },
+        review: { connection: "off", model: "" },
+        lightMaxLevel: "avance",
+        lightAuto: "non",
+        reviewIterations: "0",
+      }),
+    ).toEqual({
+      main: { connection_id: 3, model: "pro" },
+      use_light: false,
+      use_review: false,
+      light_max_level: "avance",
+      light_auto: false,
+      review_iterations: 0,
+    });
+  });
+
+  it("garde une plage dans l'ordre", () => {
+    expect(orderedRange("avance", "debutant")).toEqual(["avance", "avance"]);
+    expect(orderedRange("debutant", "avance")).toEqual(["debutant", "avance"]);
   });
 });

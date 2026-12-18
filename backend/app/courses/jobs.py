@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 
 from sqlalchemy.orm import Session
 
-from app.ai.base import AIError
+from app.ai.base import AIError, Provider
 from app.ai.roles import AISet
 from app.ai.routes import log_ai_failure
 from app.courses import review, service
@@ -100,13 +100,15 @@ class Jobs:
 jobs = Jobs()
 
 
-async def _review_one(session: Session, ai: AISet, lesson: Lesson, user_id: int) -> None:
-    """Relit la leçon avec l'IA de revue ; un échec est noté sur la leçon, sans la toucher."""
+async def _review_one(session: Session, ai: AISet, lesson: Lesson, user_id: int) -> bool:
+    """Relit la leçon avec l'IA de revue ; un échec est noté sur la leçon, sans la toucher.
+    Renvoie True si une relecture a été enregistrée."""
     if ai.review is None or lesson.blocks is None:
-        return
+        return False
     jobs.start_review(lesson.id)
     try:
         await review.review_lesson(session, ai.review, lesson)
+        return True
     except AIError as exc:
         log_ai_failure(exc, ai.review, user_id, f"relecture de « {lesson.title} »")
         session.rollback()
@@ -119,6 +121,60 @@ async def _review_one(session: Session, ai: AISet, lesson: Lesson, user_id: int)
         session.commit()
     finally:
         jobs.end_review(lesson.id)
+    return False
+
+
+def _writer(ai: AISet, lesson: Lesson) -> Provider:
+    """IA qui écrit (et réécrit) cette leçon."""
+    return ai.writer(lesson.kind, service.lesson_level(lesson).level, lesson.module.simple)
+
+
+async def _write(
+    session: Session, provider: Provider, lesson: Lesson, user_id: int, feedback: str | None
+) -> str | None:
+    """Écrit la leçon ; renvoie le message d'erreur éventuel (la leçon reste inchangée)."""
+    jobs.start_lesson(lesson.id)
+    try:
+        await service.generate_lesson(session, provider, lesson, feedback)
+    except AIError as exc:
+        log_ai_failure(exc, provider, user_id, f"génération de « {lesson.title} »")
+        session.rollback()
+        return str(exc)
+    except Exception:
+        logger.exception("Génération de la leçon %s", lesson.id)
+        session.rollback()
+        return INTERNAL_ERROR
+    finally:
+        jobs.end_lesson(lesson.id)
+    return None
+
+
+async def _review_loop(session: Session, ai: AISet, lesson: Lesson, user_id: int) -> None:
+    """Relecture, puis tant que le relecteur n'est pas satisfait et qu'il reste des tours :
+    le rapport va à l'IA qui a écrit la leçon, qui applique les remarques qu'elle juge
+    justes ; la nouvelle version est relue à son tour."""
+    provider = _writer(ai, lesson)
+    rewrites = 0
+    while await _review_one(session, ai, lesson, user_id):
+        if lesson.review is None or lesson.review.get("verdict") == "bon":
+            return
+        if rewrites >= ai.review_iterations:
+            return
+        if lesson.module.course.visibility == "public":
+            # Contenu vérifié avant publication : relecture seule, pas de réécriture.
+            return
+        feedback = review.feedback_for(lesson)
+        kept_review, kept_by = lesson.review, lesson.reviewed_by
+        error = await _write(session, provider, lesson, user_id, feedback)
+        if error:
+            # La leçon relue reste en place, avec sa relecture.
+            lesson.review, lesson.reviewed_by = kept_review, kept_by
+            lesson.review_error = f"Réécriture après relecture impossible : {error}"
+            session.commit()
+            return
+        rewrites += 1
+        lesson.review_rewrites += 1
+        session.commit()
 
 
 async def _generate_one(
@@ -129,33 +185,24 @@ async def _generate_one(
     force: bool,
     apply_review: bool = False,
 ) -> str | None:
-    """Génère une leçon sous son verrou, puis la fait relire si le compte l'a demandé ;
-    renvoie le message d'erreur éventuel de la génération."""
+    """Génère une leçon sous son verrou, puis la fait relire (et réécrire) si le compte l'a
+    demandé ; renvoie le message d'erreur éventuel de la génération."""
     async with jobs.locks.hold(lesson.id):
         session.refresh(lesson)
         if lesson.blocks is not None and not force:
             return None
-        provider = ai.writer(lesson.kind, service.lesson_level(lesson).level)
-        feedback = review.as_feedback(lesson.review) if apply_review and lesson.review else None
-        jobs.start_lesson(lesson.id)
-        try:
-            await service.generate_lesson(session, provider, lesson, feedback)
-        except AIError as exc:
-            log_ai_failure(exc, provider, user_id, f"génération de « {lesson.title} »")
-            session.rollback()
-            lesson.generation_error = str(exc)
+        provider = _writer(ai, lesson)
+        feedback = review.feedback_for(lesson) if apply_review else None
+        rewrites = lesson.review_rewrites + 1 if feedback else 0
+        error = await _write(session, provider, lesson, user_id, feedback)
+        if error:
+            lesson.generation_error = error
             session.commit()
-            return str(exc)
-        except Exception:
-            logger.exception("Génération de la leçon %s", lesson.id)
-            session.rollback()
-            lesson.generation_error = INTERNAL_ERROR
-            session.commit()
-            return INTERNAL_ERROR
-        finally:
-            jobs.end_lesson(lesson.id)
+            return error
+        lesson.review_rewrites = rewrites
+        session.commit()
         if ai.review_auto:
-            await _review_one(session, ai, lesson, user_id)
+            await _review_loop(session, ai, lesson, user_id)
     return None
 
 
@@ -309,6 +356,6 @@ async def run_review(factory: SessionFactory, ai: AISet, lesson_id: int, user_id
             if lesson is not None:
                 async with jobs.locks.hold(lesson_id):  # pas pendant une réécriture
                     session.refresh(lesson)
-                    await _review_one(session, ai, lesson, user_id)
+                    await _review_loop(session, ai, lesson, user_id)
     finally:
         jobs.end_review(lesson_id)  # marque posée par la route

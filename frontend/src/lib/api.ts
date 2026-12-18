@@ -116,6 +116,8 @@ export type CourseInput = {
   documentIds?: number[];
   generateAll?: boolean;
   usePapers?: boolean;
+  /** Paramètres avancés (IA, plage, relecture) ; null : réglages du compte. */
+  aiOptions?: CourseAIOptions | null;
 };
 
 /** Papier scientifique réel (Semantic Scholar ou arXiv), jamais inventé par l'IA. */
@@ -187,6 +189,8 @@ export type Lesson = {
   review: LessonReview | null;
   reviewed_by: string | null;
   review_error: string | null;
+  /** Réécritures faites par l'IA qui a écrit la leçon, après relecture. */
+  review_rewrites: number;
   reviewing: boolean;
   papers: LessonPaper[];
   completed: boolean;
@@ -325,13 +329,34 @@ export type AppSettings = {
   active: Partial<Record<AIRoleName, string>>;
   /** Rôles choisis mais inutilisables, avec la cause. */
   errors: Partial<Record<AIRoleName, string>>;
+  /** Niveaux confiés d'office à l'IA économique : de… à… */
+  light_min_level: Level;
   light_max_level: Level;
+  /** L'IA principale peut confier d'autres modules simples à l'IA économique (jamais expert). */
+  light_auto: boolean;
   review_auto: boolean;
+  /** Tours « relecture → corrections par l'IA qui a écrit » (0 : relecture seule). */
+  review_iterations: number;
   can_store_keys: boolean;
 };
 export type RolesInput = Partial<Record<AIRoleName, AIRoleChoice | null>> & {
+  light_min_level: Level;
   light_max_level: Level;
+  light_auto: boolean;
   review_auto: boolean;
+  review_iterations: number;
+};
+/** Nombre maximal de tours de relecture (comme le serveur). */
+export const MAX_REVIEW_ITERATIONS = 5;
+/** Paramètres avancés d'un cours : un champ absent reprend le réglage du compte. */
+export type CourseAIOptions = Partial<Record<AIRoleName, AIRoleChoice>> & {
+  use_light?: boolean;
+  use_review?: boolean;
+  light_min_level?: Level;
+  light_max_level?: Level;
+  light_auto?: boolean;
+  review_auto?: boolean;
+  review_iterations?: number;
 };
 export type ConnectionTest = { ok: boolean; message: string };
 export type User = { id: number; email: string; is_admin: boolean };
@@ -395,6 +420,7 @@ export const api = {
     documentIds = [],
     generateAll = false,
     usePapers = false,
+    aiOptions = null,
   }: CourseInput) =>
     request<Course>("/api/courses", {
       method: "POST",
@@ -405,6 +431,7 @@ export const api = {
         document_ids: documentIds,
         generate_all: generateAll,
         use_papers: usePapers,
+        ai_options: aiOptions,
       }),
     }),
   /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
