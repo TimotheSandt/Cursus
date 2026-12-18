@@ -4,13 +4,14 @@ export function Feedback({ correct, explanation }: { correct: boolean; explanati
   return (
     <div
       role="status"
-      className={`mt-3 rounded-lg border p-3 text-sm ${
-        correct
-          ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
-          : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
-      }`}
+      className={`pop mt-3 text-sm ${correct ? "panel-ok" : "panel-ko"}`}
     >
-      <p className="mb-1 font-semibold">{correct ? "Bravo, c'est juste !" : "Pas tout à fait."}</p>
+      <div className="mb-1 flex items-center gap-3">
+        {correct && <span className="stamp stamp-in">Juste</span>}
+        <p className="font-display text-lg font-bold">
+          {correct ? "Bravo, c'est juste !" : "Pas encore. Jamais grave : relis l'explication."}
+        </p>
+      </div>
       <Markdown>{explanation}</Markdown>
     </div>
   );
@@ -18,5 +19,5 @@ export function Feedback({ correct, explanation }: { correct: boolean; explanati
 
 export type ExerciseProps<B> = { block: B; onAnswered: (correct: boolean) => void };
 
-export const buttonClass =
-  "rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40";
+/** Bouton principal « en relief » du style carnet (voir `.btn` dans globals.css). */
+export const buttonClass = "btn";

@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useState } from "react";
-import { api, LEVEL_LABELS } from "@/lib/api";
+import { api, type CourseLevel, LEVEL_LABELS, type Role } from "@/lib/api";
 import { courseBusy, findLevel, missingInLevel, splitModules, validatedLabel } from "@/lib/levels";
-import { stepStatus } from "@/lib/steps";
+import { stepGlyph, stepNodeState, stepStatus } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
-import { StepList } from "./StepList";
+import { type PathNode, PathView } from "./PathView";
 
 /** Page d'un niveau : un cours complet (résumé express, modules, examen du niveau). */
 export function LevelView() {
@@ -92,7 +92,7 @@ export function LevelView() {
             </span>
           )}
         </p>
-        <h1 className="text-3xl font-bold tracking-tight">{level.title}</h1>
+        <h1 className="text-4xl leading-tight font-bold">{level.title}</h1>
         {level.description && <p className="text-zinc-600 dark:text-zinc-400">{level.description}</p>}
         {level.notions.length > 0 && (
           <div className="text-sm">
@@ -111,7 +111,7 @@ export function LevelView() {
         )}
         <div className="mt-2 flex flex-wrap items-center gap-3">
           {level.next_lesson_id && !level.validated && (
-            <Link href={`/lessons/${level.next_lesson_id}`} className={buttonClass}>
+            <Link href={`/lessons/${level.next_lesson_id}`} className="btn btn-rust">
               {level.lessons_completed ? "Reprendre ce niveau" : "Commencer ce niveau"}
             </Link>
           )}
@@ -120,7 +120,7 @@ export function LevelView() {
               type="button"
               onClick={generate}
               disabled={level.generating || course.generating}
-              className="rounded-lg px-4 py-2 font-medium text-indigo-600 hover:underline disabled:opacity-50 disabled:hover:no-underline"
+              className="btn btn-ghost"
             >
               Générer tout ce niveau
             </button>
@@ -143,7 +143,7 @@ export function LevelView() {
       {level.status === "planning" && (
         <div
           role="status"
-          className="grid gap-2 rounded-xl border border-dashed border-indigo-300 p-6 text-center dark:border-indigo-800"
+          className="card grid gap-2 border-dashed p-6 text-center"
         >
           <p className="text-lg">✨ L&apos;IA prépare le plan de ce niveau…</p>
           <p className="text-sm text-zinc-500">
@@ -171,68 +171,66 @@ export function LevelView() {
       )}
 
       {level.status === "ready" && (
-        <>
-          <section
-            aria-labelledby="resume-express"
-            className="grid gap-2 rounded-xl border-2 border-amber-300 bg-amber-50 p-5 dark:border-amber-800 dark:bg-amber-950"
-          >
-            <h2 id="resume-express" className="text-lg font-semibold">
-              ⚡ Résumé express
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <section aria-labelledby="etapes">
+            <h2 id="etapes" className="sr-only">
+              Les étapes du niveau
             </h2>
-            <p className="text-sm">
-              Tu connais déjà ce niveau ? Fais la fiche de rappel et le petit test : réussi (70 %), il valide
-              le niveau.
-            </p>
-            {recapLesson ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <Link href={`/lessons/${recapLesson.id}`} className={`${buttonClass} w-fit`}>
-                  {recapLesson.completed ? "Revoir le résumé express" : "Faire le résumé express"}
-                </Link>
-                {recapNote && (
-                  <span className="text-sm italic text-zinc-600 dark:text-zinc-400">{recapNote}</span>
-                )}
-              </div>
-            ) : (
-              <p className="text-sm text-zinc-500">Pas encore de résumé express pour ce niveau.</p>
-            )}
+            <PathView nodes={levelPathNodes(level, course.role)} label="Étapes du niveau" />
           </section>
-
-          <ol className="grid gap-6">
-            {modules.map((m, mi) => (
-              <li key={m.id} className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
-                <h2 className="text-lg font-semibold">
-                  {mi + 1}. {m.title}
-                </h2>
-                <ul className="mt-1 list-disc pl-5 text-sm text-zinc-600 dark:text-zinc-400">
-                  {m.objectives.map((o) => (
-                    <li key={o}>{o}</li>
-                  ))}
-                </ul>
-                <div className="mt-3">
-                  <StepList lessons={m.lessons} role={course.role} />
-                </div>
-              </li>
-            ))}
-          </ol>
-
-          {exam && (
-            <section
-              aria-labelledby="examen-niveau"
-              className="rounded-xl border-2 border-indigo-200 p-4 dark:border-indigo-900"
-            >
-              <h2 id="examen-niveau" className="text-lg font-semibold">
-                🎓 Examen du niveau
+          <aside className="grid content-start gap-4" aria-label="Valider ce niveau">
+            <section aria-labelledby="resume-express" className="card grid gap-2">
+              <p className="eyebrow">⚡ Raccourci</p>
+              <h2 id="resume-express" className="text-xl font-bold">
+                Résumé express
               </h2>
-              <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                S&apos;ouvre quand toutes les leçons et tous les tests du niveau sont faits ; réussi, il
+              <p className="text-sm">
+                Tu connais déjà ce niveau ? Fais la fiche de rappel et le petit test : réussi (70 %), il
                 valide le niveau.
               </p>
-              <div className="mt-3">
-                <StepList lessons={exam.lessons} role={course.role} />
-              </div>
+              {recapLesson ? (
+                <>
+                  <Link href={`/lessons/${recapLesson.id}`} className="btn btn-ghost btn-sm w-fit">
+                    {recapLesson.completed ? "Revoir le résumé express" : "Faire le résumé express"}
+                  </Link>
+                  {recapNote && <span className="text-sm text-zinc-500 italic">{recapNote}</span>}
+                </>
+              ) : (
+                <p className="text-sm text-zinc-500">Pas encore de résumé express pour ce niveau.</p>
+              )}
             </section>
-          )}
-        </>
+            {exam && (
+              <section aria-labelledby="examen-niveau" className="card grid gap-1">
+                <h2 id="examen-niveau" className="font-sans text-base font-bold">
+                  🎓 Examen du niveau
+                </h2>
+                <p className="text-sm text-zinc-500">
+                  S&apos;ouvre quand toutes les leçons et tous les tests du niveau sont faits ; réussi, il
+                  valide le niveau.
+                </p>
+              </section>
+            )}
+            {modules.some((m) => m.objectives.length > 0) && (
+              <details className="card text-sm">
+                <summary className="cursor-pointer font-bold">Objectifs des modules</summary>
+                <ol className="mt-2 grid gap-2">
+                  {modules.map((m, mi) => (
+                    <li key={m.id}>
+                      <p className="font-semibold">
+                        {mi + 1}. {m.title}
+                      </p>
+                      <ul className="list-disc pl-5 text-zinc-600 dark:text-zinc-400">
+                        {m.objectives.map((o) => (
+                          <li key={o}>{o}</li>
+                        ))}
+                      </ul>
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
+          </aside>
+        </div>
       )}
 
       <nav
@@ -257,5 +255,36 @@ export function LevelView() {
         )}
       </nav>
     </>
+  );
+}
+
+const STEP_HEADINGS = { recap: "Résumé express", exam: "Examen du niveau" } as const;
+
+/** Étapes du niveau sur le chemin : résumé express, leçons et tests des modules, examen. */
+function levelPathNodes(level: CourseLevel, role: Role): PathNode[] {
+  const { recap, modules, exam } = splitModules(level);
+  const groups = [
+    ...(recap ? [{ heading: STEP_HEADINGS.recap, lessons: recap.lessons }] : []),
+    ...modules.map((m, i) => ({ heading: `${i + 1}. ${m.title}`, lessons: m.lessons })),
+    ...(exam ? [{ heading: STEP_HEADINGS.exam, lessons: exam.lessons }] : []),
+  ];
+  let number = 0;
+  return groups.flatMap((g) =>
+    g.lessons.map((l, i) => {
+      if (l.kind === "lesson") number += 1;
+      const state = stepNodeState(l, level.next_lesson_id);
+      const { note } = stepStatus(l, role);
+      return {
+        key: l.id,
+        state,
+        glyph: stepGlyph(l, state, number),
+        href: l.locked ? undefined : `/lessons/${l.id}`,
+        shape: l.kind === "recap" ? "chest" : l.kind === "lesson" ? "round" : "test",
+        heading: i === 0 ? g.heading : undefined,
+        ariaLabel: l.title,
+        label: l.title,
+        detail: note ?? l.summary,
+      } satisfies PathNode;
+    }),
   );
 }
