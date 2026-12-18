@@ -104,6 +104,13 @@ def test_search_falls_back_to_arxiv_and_cleans_entries(bases: FakeBases) -> None
     with pytest.raises(papers_client.PaperSearchError):
         asyncio.run(papers_client.search("tunnelling"))
 
+    # Entités XML refusées avant l'analyse.
+    bases.arxiv = ARXIV.replace(
+        "<feed", '<!DOCTYPE f [<!ENTITY x SYSTEM "file:///etc/passwd">]>\n<feed', 1
+    )
+    with pytest.raises(papers_client.PaperSearchError):
+        asyncio.run(papers_client.search("tunnelling"))
+
 
 def test_reviews_first_for_beginners_and_papers_without_abstract_skipped(
     bases: FakeBases,

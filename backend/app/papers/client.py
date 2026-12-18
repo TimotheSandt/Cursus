@@ -117,6 +117,10 @@ async def _arxiv(http: httpx2.AsyncClient, query: str, limit: int) -> list[Found
     }
     response = await http.get(ARXIV_URL, params=params)
     response.raise_for_status()
+    # Flux Atom simple : aucune déclaration DOCTYPE ni entité attendue. Refusées avant l'analyse
+    # (entités externes, expansion d'entités en chaîne).
+    if re.search(r"<!(DOCTYPE|ENTITY)", response.text, re.IGNORECASE):
+        raise ET.ParseError("DOCTYPE ou entité refusé dans la réponse d'arXiv")
     root = ET.fromstring(response.text)
     found = []
     for entry in root.findall("a:entry", _ATOM):

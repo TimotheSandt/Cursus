@@ -62,6 +62,9 @@
 | DEP-05 | Intégration au nginx déjà installé sur le serveur (autres sites intacts) | 5 | ✅ |
 | DEP-06 | Mise à jour sans questions (`deploy/update.sh`) | 6 | ✅ |
 | DEP-07 | Images publiées sur un registre par la CI ; le serveur télécharge la version voulue | 9 | ✅ |
+| DEP-08 | Serveur sans le dépôt : fichiers de déploiement seuls, tirés de l'image `deploy` | 9 | ✅ |
+| DEP-09 | Instance de staging sur le même serveur (nom d'instance : base, conteneurs, site nginx séparés) | 9 | ✅ |
+| DEP-11 | Copie des données de la prod dans la staging (`deploy/copie-prod.sh`), prod seulement lue | 9 | ✅ |
 
 ## ACC : comptes
 | ID | Fonctionnalité | Jalon | État |

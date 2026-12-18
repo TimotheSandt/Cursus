@@ -5,15 +5,21 @@
 # Usage :
 #   ./deploy/install.sh                 # questions interactives, puis démarrage
 #   ./deploy/install.sh --no-start      # écrit la configuration sans lancer les conteneurs
+#   ./deploy/install.sh --keep          # garde sans les reposer les réponses déjà enregistrées ;
+#                                       # seules les questions sans réponse sont posées
 #   ./deploy/install.sh --non-interactive
 #       (réponses lues dans les variables d'environnement : CURSUS_DOMAIN, SSL_CERT_PATH,
 #        SSL_KEY_PATH, CLOUDFLARE_ONLY (oui/non), ADMIN_EMAIL, ALLOW_REGISTRATION (oui/non),
 #        SITE_PASSWORD (oui/non), CURSUS_USER, CURSUS_PASSWORD, NGINX_MODE (hote/conteneur),
-#        BACKEND_PORT, FRONTEND_PORT)
+#        BACKEND_PORT, FRONTEND_PORT, CURSUS_INSTANCE, REPLACE_INSTANCE (oui/non))
 #       HTTP_PORT / HTTPS_PORT (80 / 443 par défaut) : ports du serveur, sans question.
-#       REGISTRY_IMAGES (ex. registre.exemple.fr/cursus, « aucun » pour construire ici),
+#       REGISTRY_IMAGES (dépôt d'images, ex. docker.io/moi/cursus, « aucun » pour construire ici),
 #       REGISTRY_USERNAME / REGISTRY_TOKEN (connexion au registre, gardée par Docker),
 #       CURSUS_VERSION (dev, main, v0.2.0... : version des images ; par défaut celle du code)
+#
+# Instance : nom des conteneurs, de la base et du site nginx (« cursus » par défaut). Une
+# deuxième instance (ex. « cursus-staging », dans un autre dossier) a sa propre base et ses
+# propres ports, sans toucher à la première. Voir docs/DEPLOIEMENT.md.
 #
 # Relancer le script est sans risque : les réponses précédentes sont proposées par défaut et
 # le mot de passe de la base est conservé.
@@ -24,24 +30,17 @@ DEPLOY_ENV="$ROOT/deploy/.env"
 BACKEND_ENV="$ROOT/backend/.env"
 NGINX_DIR="$ROOT/deploy/nginx"
 COMPOSE_BASE=(docker compose --env-file "$DEPLOY_ENV" -f "$ROOT/compose.prod.yaml")
-# nginx du serveur : vhost et fichiers inclus.
-HOST_INC=/etc/nginx/cursus
-if [ -d /etc/nginx/sites-available ]; then
-  HOST_SITE=/etc/nginx/sites-available/cursus.conf
-  HOST_LINK=/etc/nginx/sites-enabled/cursus.conf
-else
-  HOST_SITE=/etc/nginx/conf.d/cursus.conf
-  HOST_LINK=""
-fi
 
 INTERACTIVE=1
 START=1
+KEEP=0
 for arg in "$@"; do
   case "$arg" in
     --non-interactive) INTERACTIVE=0 ;;
     --no-start) START=0 ;;
+    --keep | -y) KEEP=1 ;;
     -h | --help)
-      sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,/^[^#]/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -57,6 +56,9 @@ fail() {
   exit 1
 }
 
+# Avec --keep, seulement pour une installation existante (deploy/.env présent).
+if [ "$KEEP" -eq 1 ] && [ ! -f "$DEPLOY_ENV" ]; then KEEP=0; fi
+
 # Valeur d'une clé dans un fichier KEY=valeur (guillemets simples retirés), vide sinon.
 get_kv() {
   local file="$1" key="$2"
@@ -66,11 +68,20 @@ get_kv() {
 
 # ask VAR "Question" défaut [secret]
 # Ordre de priorité : variable d'environnement, réponse saisie, défaut.
+# ask VAR question [défaut] [secret] [vide_ok] : avec --keep, une réponse déjà connue
+# (défaut non vide) est gardée sans question ; vide_ok : une réponse vide garde l'existant
+# (mot de passe, connexion au registre), donc rien à demander non plus.
 ask() {
-  local var="$1" question="$2" default="${3:-}" secret="${4:-}" answer=""
+  local var="$1" question="$2" default="${3:-}" secret="${4:-}" empty_ok="${5:-}" answer=""
   local current="${!var:-}"
   if [ -n "$current" ]; then default="$current"; fi
-  if [ "$INTERACTIVE" -eq 1 ]; then
+  if [ "$INTERACTIVE" -eq 1 ] && [ "$KEEP" -eq 1 ] && { [ -n "$default" ] || [ -n "$empty_ok" ]; }; then
+    if [ -n "$secret" ] || [ -z "$default" ]; then
+      echo "$question : inchangé"
+    else
+      echo "$question : $default"
+    fi
+  elif [ "$INTERACTIVE" -eq 1 ]; then
     local hint=""
     if [ -n "$default" ]; then
       if [ -n "$secret" ]; then hint=" [déjà défini, Entrée pour garder]"; else hint=" [$default]"; fi
@@ -96,6 +107,56 @@ say "Installation de Cursus"
 echo "Les réponses entre crochets sont les valeurs par défaut (Entrée pour les garder)."
 echo
 
+# --- Instance ------------------------------------------------------------------------------
+echo "Nom de l'instance : « cursus » pour le site principal ; un autre nom (ex. cursus-staging)"
+echo "pour une instance de test séparée sur le même serveur (sa base, ses conteneurs, son site)."
+INSTANCE_DEFAULT="$(get_kv "$DEPLOY_ENV" CURSUS_INSTANCE)"
+ask CURSUS_INSTANCE "Nom de l'instance" "${INSTANCE_DEFAULT:-cursus}"
+CURSUS_INSTANCE="$(printf '%s' "$CURSUS_INSTANCE" | tr '[:upper:]' '[:lower:]')"
+[[ "$CURSUS_INSTANCE" =~ ^[a-z][a-z0-9-]{0,29}$ ]] ||
+  fail "Nom d'instance : lettres minuscules, chiffres et tirets, 30 caractères au plus."
+# Identifiant pour nginx (zones, variables) : les tirets y sont interdits.
+NGINX_ID="${CURSUS_INSTANCE//-/_}"
+# nginx du serveur : vhost et fichiers inclus, propres à l'instance.
+HOST_INC="/etc/nginx/$CURSUS_INSTANCE"
+if [ -d /etc/nginx/sites-available ]; then
+  HOST_SITE="/etc/nginx/sites-available/$CURSUS_INSTANCE.conf"
+  HOST_LINK="/etc/nginx/sites-enabled/$CURSUS_INSTANCE.conf"
+else
+  HOST_SITE="/etc/nginx/conf.d/$CURSUS_INSTANCE.conf"
+  HOST_LINK=""
+fi
+# Jamais prendre sans le dire les conteneurs (et la base) d'une instance du même nom lancée
+# depuis un autre dossier. Cas normal : réinstallation de la même instance dans un nouveau
+# dossier, en gardant sa base.
+if command -v docker >/dev/null 2>&1; then
+  # Chemins résolus des deux côtés : un dossier atteint par un lien symbolique reste le même.
+  ROOT_REAL="$(cd "$ROOT" && pwd -P)"
+  OTHER_DIR=""
+  while IFS= read -r dir; do
+    [ -n "$dir" ] || continue
+    if [ "$(realpath -m "$dir" 2>/dev/null || echo "$dir")" != "$ROOT_REAL" ]; then
+      OTHER_DIR="$dir"
+      break
+    fi
+  done < <(docker ps -a --filter "label=com.docker.compose.project=$CURSUS_INSTANCE" \
+    --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | sort -u || true)
+  if [ -n "$OTHER_DIR" ]; then
+    echo "L'instance « $CURSUS_INSTANCE » tourne déjà depuis $OTHER_DIR."
+    echo "« oui » : ce dossier la remplace (mêmes conteneurs, même base de données)."
+    echo "« non » : arrêt ; relance avec un autre nom d'instance pour une instance séparée."
+    KEEP_SAVED="$KEEP"
+    KEEP=0
+    ask REPLACE_INSTANCE "Remplacer l'instance de $OTHER_DIR (oui/non)" "non"
+    KEEP="$KEEP_SAVED"
+    case "$(printf '%s' "$REPLACE_INSTANCE" | tr '[:upper:]' '[:lower:]')" in
+      o | oui | y | yes) ;;
+      *) fail "instance « $CURSUS_INSTANCE » déjà utilisée par $OTHER_DIR : choisis un autre nom." ;;
+    esac
+  fi
+fi
+
+echo
 # --- Domaine -------------------------------------------------------------------------------
 ask CURSUS_DOMAIN "Adresse du site (ex. cursus.mondomaine.fr)" "$(get_kv "$DEPLOY_ENV" CURSUS_DOMAIN)"
 # Accepte aussi une URL complète : on garde seulement le nom d'hôte.
@@ -162,31 +223,114 @@ esac
 if [ "$NGINX_MODE" = hote ]; then
   [ "$HOST_NGINX" -eq 1 ] || fail "nginx n'est pas installé sur ce serveur : choisir conteneur."
   echo "Ports locaux (127.0.0.1) des conteneurs, à choisir libres sur ce serveur."
-  ask BACKEND_PORT "Port local de l'API" "$(get_kv "$DEPLOY_ENV" BACKEND_PORT)"
-  ask FRONTEND_PORT "Port local du site" "$(get_kv "$DEPLOY_ENV" FRONTEND_PORT)"
-  BACKEND_PORT="${BACKEND_PORT:-8000}"
-  FRONTEND_PORT="${FRONTEND_PORT:-3000}"
+  # Autre instance : ports suivants par défaut, ceux de l'instance principale étant pris.
+  if [ "$CURSUS_INSTANCE" = cursus ]; then PORTS=(8000 3000); else PORTS=(8001 3001); fi
+  SAVED_PORT="$(get_kv "$DEPLOY_ENV" BACKEND_PORT)"
+  ask BACKEND_PORT "Port local de l'API" "${SAVED_PORT:-${PORTS[0]}}"
+  SAVED_PORT="$(get_kv "$DEPLOY_ENV" FRONTEND_PORT)"
+  ask FRONTEND_PORT "Port local du site" "${SAVED_PORT:-${PORTS[1]}}"
   [[ "$BACKEND_PORT$FRONTEND_PORT" =~ ^[0-9]+$ ]] || fail "Les ports doivent être des nombres."
   [ "$BACKEND_PORT" != "$FRONTEND_PORT" ] || fail "L'API et le site ont besoin de deux ports."
   if [ "$(id -u)" -eq 0 ]; then SUDO=(); else SUDO=(sudo); fi
 fi
 
 # --- Images ---------------------------------------------------------------------------------
-# Version des images : celle du code présent ici (tag exact, sinon branche). Les « / » d'une
-# branche deviennent « - », comme dans les noms d'images publiés par la CI.
+# Version des images : celle du code présent ici, comme la CI les nomme : le tag de version
+# s'il y en a un sur ce commit, sinon le commit (7 premiers caractères).
+# Sans dépôt git (fichiers de déploiement seuls) : la version notée dans deploy/VERSION.
 code_version() {
-  local ref
-  ref="$(git -C "$ROOT" describe --tags --exact-match 2>/dev/null ||
-    git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-  if [ -z "$ref" ] || [ "$ref" = HEAD ]; then ref=local; fi
-  printf '%s' "${ref//\//-}"
+  local ref=""
+  if [ -d "$ROOT/.git" ]; then
+    # Échec de git (absent, dossier d'un autre utilisateur : « dubious ownership »...) : arrêt,
+    # jamais de repli silencieux sur des images « local » qui n'existent pas sur le registre.
+    ref="$(git -C "$ROOT" describe --tags --exact-match --match 'v*' 2>/dev/null ||
+      git -C "$ROOT" rev-parse HEAD | cut -c1-7)" ||
+      fail "version du code illisible avec git dans $ROOT (voir l'erreur ci-dessus) ; ou donner CURSUS_VERSION."
+  elif [ -f "$ROOT/deploy/VERSION" ]; then
+    ref="$(tr -d '[:space:]' <"$ROOT/deploy/VERSION")"
+  fi
+  printf '%s' "${ref:-local}"
 }
 
 echo
 echo "Images : la CI peut les construire et les publier sur ton registre ; ce serveur les"
-echo "télécharge alors au lieu de les construire. Laisser vide (ou « aucun ») pour construire ici."
-ask REGISTRY_IMAGES "Registre des images (ex. registre.exemple.fr/cursus)" \
-  "$(get_kv "$DEPLOY_ENV" REGISTRY_IMAGES)"
+echo "télécharge alors au lieu de les construire (ou « aucun » : construction ici)."
+# Réponse vide enregistrée (« aucun » : construction ici) : c'est une réponse, gardée aussi.
+SAVED_IMAGES="$(get_kv "$DEPLOY_ENV" REGISTRY_IMAGES)"
+SAVED_REGISTRY=""
+if grep -q '^REGISTRY_IMAGES=' "$DEPLOY_ENV" 2>/dev/null; then SAVED_REGISTRY=1; fi
+
+# Registres connus : nom proposé → hôte. L'adresse du dépôt d'images est recréée à partir de
+# l'identifiant (compte ou organisation) et du nom du dépôt : <hôte>/<identifiant>/<dépôt>.
+registry_host() {
+  case "$1" in
+    dockerhub) echo docker.io ;;
+    github) echo ghcr.io ;;
+    gitlab) echo registry.gitlab.com ;;
+    quay) echo quay.io ;;
+  esac
+}
+registry_kind() {
+  case "${1%%/*}" in
+    docker.io | index.docker.io) echo dockerhub ;;
+    ghcr.io) echo github ;;
+    registry.gitlab.com) echo gitlab ;;
+    quay.io) echo quay ;;
+    *) echo autre ;;
+  esac
+}
+
+if [ -n "${REGISTRY_IMAGES:-}" ] || [ "$INTERACTIVE" -eq 0 ] ||
+  { [ "$KEEP" -eq 1 ] && [ -n "$SAVED_REGISTRY" ]; }; then
+  # Adresse complète donnée (variable, --non-interactive) ou réponse gardée (--keep).
+  ask REGISTRY_IMAGES "Dépôt des images (ex. docker.io/moi/cursus)" "$SAVED_IMAGES" "" \
+    "$SAVED_REGISTRY"
+else
+  if [ -n "$SAVED_IMAGES" ]; then
+    KIND_DEFAULT="$(registry_kind "$SAVED_IMAGES")"
+  elif [ -n "$SAVED_REGISTRY" ]; then
+    KIND_DEFAULT=aucun
+  else
+    KIND_DEFAULT=dockerhub
+  fi
+  echo "  dockerhub : Docker Hub (hub.docker.com)      github : GitHub (ghcr.io)"
+  echo "  gitlab    : GitLab (registry.gitlab.com)     quay   : Quay (quay.io)"
+  echo "  autre     : un autre registre (adresse complète)"
+  echo "  aucun     : pas de registre, images construites sur ce serveur"
+  ask REGISTRY_KIND "Registre des images" "$KIND_DEFAULT"
+  REGISTRY_KIND="$(printf '%s' "$REGISTRY_KIND" | tr '[:upper:]' '[:lower:]')"
+  case "$REGISTRY_KIND" in
+    docker | "docker hub" | hub) REGISTRY_KIND=dockerhub ;;
+    ghcr) REGISTRY_KIND=github ;;
+    non | none | -) REGISTRY_KIND=aucun ;;
+  esac
+  case "$REGISTRY_KIND" in
+    dockerhub | github | gitlab | quay)
+      HOST="$(registry_host "$REGISTRY_KIND")"
+      OWNER_DEFAULT="" REPO_DEFAULT=cursus
+      if [ "$(registry_kind "$SAVED_IMAGES")" = "$REGISTRY_KIND" ]; then
+        REST="${SAVED_IMAGES#*/}"
+        OWNER_DEFAULT="${REST%%/*}"
+        REPO_DEFAULT="${REST#*/}"
+      fi
+      ask REGISTRY_OWNER "Identifiant sur ce registre (compte ou organisation)" "$OWNER_DEFAULT"
+      [ -n "$REGISTRY_OWNER" ] || fail "Identifiant du registre manquant."
+      ask REGISTRY_REPO "Nom du dépôt d'images" "$REPO_DEFAULT"
+      REGISTRY_IMAGES="$HOST/$REGISTRY_OWNER/$REGISTRY_REPO"
+      REGISTRY_IMAGES="$(printf '%s' "$REGISTRY_IMAGES" | tr '[:upper:]' '[:lower:]')"
+      echo "  Dépôt d'images : $REGISTRY_IMAGES"
+      ;;
+    autre)
+      URL_DEFAULT=""
+      if [ "$(registry_kind "$SAVED_IMAGES")" = autre ]; then URL_DEFAULT="$SAVED_IMAGES"; fi
+      ask REGISTRY_IMAGES "Adresse complète du dépôt d'images (ex. registre.mondomaine.fr/cursus)" \
+        "$URL_DEFAULT"
+      [ -n "$REGISTRY_IMAGES" ] || fail "Adresse du dépôt d'images manquante (ou choisir « aucun »)."
+      ;;
+    aucun) REGISTRY_IMAGES="" ;;
+    *) fail "Registre inconnu : $REGISTRY_KIND (dockerhub, github, gitlab, quay, autre ou aucun)." ;;
+  esac
+fi
 case "$(printf '%s' "$REGISTRY_IMAGES" | tr '[:upper:]' '[:lower:]')" in
   aucun | non | none | -) REGISTRY_IMAGES="" ;;
 esac
@@ -194,16 +338,27 @@ REGISTRY_IMAGES="${REGISTRY_IMAGES#https://}"
 REGISTRY_IMAGES="${REGISTRY_IMAGES%/}"
 if [ -n "$REGISTRY_IMAGES" ]; then
   [[ "$REGISTRY_IMAGES" =~ ^[a-z0-9.:-]+(/[a-z0-9._-]+)+$ ]] ||
-    fail "Registre invalide (forme attendue : registre.exemple.fr/cursus) : $REGISTRY_IMAGES"
+    fail "Dépôt d'images invalide (forme attendue : docker.io/moi/cursus) : $REGISTRY_IMAGES"
+  # Un seul dépôt : backend, frontend et deploy y sont des étiquettes (backend-v0.2.0...).
+  # Hôte : la première partie si c'est un nom de serveur, sinon Docker Hub (moi/cursus).
   REGISTRY_HOST="${REGISTRY_IMAGES%%/*}"
+  if [[ "$REGISTRY_HOST" != *.* && "$REGISTRY_HOST" != *:* && "$REGISTRY_HOST" != localhost ]]; then
+    REGISTRY_HOST=docker.io
+  fi
   if [ "$INTERACTIVE" -eq 1 ] && [ -z "${REGISTRY_USERNAME:-}" ]; then
     echo "Connexion au registre (gardée par Docker sur ce serveur ; vide pour garder l'actuelle)."
   fi
-  ask REGISTRY_USERNAME "Identifiant du registre" ""
+  # Même registre qu'avant : la connexion gardée par Docker reste valable.
+  SAME_REGISTRY=""
+  if [ "$REGISTRY_IMAGES" = "$(get_kv "$DEPLOY_ENV" REGISTRY_IMAGES)" ]; then SAME_REGISTRY=1; fi
+  ask REGISTRY_USERNAME "Identifiant du registre" "" "" "$SAME_REGISTRY"
   if [ -n "$REGISTRY_USERNAME" ]; then
     ask REGISTRY_TOKEN "Mot de passe ou jeton du registre" "" secret
     [ -n "$REGISTRY_TOKEN" ] || fail "Jeton du registre manquant."
   fi
+fi
+if [ -z "$REGISTRY_IMAGES" ] && [ ! -d "$ROOT/backend/app" ]; then
+  fail "Pas de code source ici (fichiers de déploiement seuls) : un registre d'images est nécessaire."
 fi
 CURSUS_VERSION="${CURSUS_VERSION:-$(code_version)}"
 [[ "$CURSUS_VERSION" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] ||
@@ -220,8 +375,8 @@ if [ -n "$REGISTRY_IMAGES" ] && [ "$START" -eq 1 ]; then
   fi
   say "Téléchargement des images $REGISTRY_IMAGES (version $CURSUS_VERSION)"
   for image in backend frontend; do
-    docker pull -q "$REGISTRY_IMAGES/$image:$CURSUS_VERSION" >/dev/null ||
-      fail "image $REGISTRY_IMAGES/$image:$CURSUS_VERSION introuvable : la CI l'a-t-elle publiée (onglet Actions) ? Connexion : relance ./deploy/install.sh. Pour construire ici : REGISTRY_IMAGES=aucun ./deploy/install.sh. Rien n'a été modifié."
+    docker pull -q "$REGISTRY_IMAGES:$image-$CURSUS_VERSION" >/dev/null ||
+      fail "image $REGISTRY_IMAGES:$image-$CURSUS_VERSION introuvable : la CI l'a-t-elle publiée (onglet Actions) ? Connexion : relance ./deploy/install.sh. Pour construire ici : REGISTRY_IMAGES=aucun ./deploy/install.sh. Rien n'a été modifié."
   done
 fi
 
@@ -261,7 +416,9 @@ oui_non SITE_PASSWORD
 if [ "$SITE_PASSWORD" = oui ]; then
   ask CURSUS_USER "Identifiant" "$(cut -d: -f1 "$HTPASSWD" 2>/dev/null | head -n 1)"
   [[ "$CURSUS_USER" =~ ^[A-Za-z0-9._-]+$ ]] || fail "Identifiant invalide (lettres, chiffres, . _ -)."
-  ask CURSUS_PASSWORD "Mot de passe (laisser vide pour garder l'actuel)" "" secret
+  KNOWN_USER=""
+  if grep -q "^$CURSUS_USER:" "$HTPASSWD" 2>/dev/null; then KNOWN_USER=1; fi
+  ask CURSUS_PASSWORD "Mot de passe (laisser vide pour garder l'actuel)" "" secret "$KNOWN_USER"
   if [ -z "$CURSUS_PASSWORD" ] && ! grep -q "^$CURSUS_USER:" "$HTPASSWD" 2>/dev/null; then
     fail "Un mot de passe est nécessaire pour un nouvel identifiant."
   fi
@@ -286,6 +443,7 @@ POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(openssl rand -hex 24)}"
 
 cat >"$DEPLOY_ENV" <<ENV
 # Généré par deploy/install.sh ; relancer le script pour modifier.
+CURSUS_INSTANCE=$CURSUS_INSTANCE
 CURSUS_DOMAIN=$CURSUS_DOMAIN
 SSL_CERT_PATH='$SSL_CERT_PATH'
 SSL_KEY_PATH='$SSL_KEY_PATH'
@@ -311,6 +469,7 @@ SECRET_KEY="$(get_kv "$BACKEND_ENV" SECRET_KEY)"
 SECRET_KEY="${SECRET_KEY:-$(openssl rand 32 | openssl base64 -A | tr '+/' '-_')}"
 if [ "$ALLOW_REGISTRATION" = oui ]; then REGISTRATION=true; else REGISTRATION=false; fi
 
+mkdir -p "$(dirname "$BACKEND_ENV")" # absent sans le dépôt (fichiers de déploiement seuls)
 MANAGED='^(SECRET_KEY|ADMIN_EMAIL|ALLOW_REGISTRATION|DATABASE_URL|CORS_ORIGINS|COOKIE_SECURE'
 # Anciennes variables d'IA du serveur, retirées du fichier.
 MANAGED+='|DEFAULT_AI_PROVIDER|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_MODEL|GEMINI_API_KEY|GEMINI_MODEL)='
@@ -361,8 +520,9 @@ sed -e "s|__DOMAIN__|$CURSUS_DOMAIN|g" -e "s|__INC__|$INC|g" \
   -e "s|__SSL_CERT__|$CERT|g" -e "s|__SSL_KEY__|$KEY|g" \
   -e "s|__LISTEN_HTTP__|$LISTEN_HTTP|g" -e "s|__LISTEN_HTTPS__|$LISTEN_HTTPS|g" \
   -e "s|__HTTP2_LISTEN__|$HTTP2_LISTEN|g" -e "s|__HTTP2_ON__|$HTTP2_ON|g" \
+  -e "s|__ID__|$NGINX_ID|g" \
   "$NGINX_DIR/cursus.conf.template" >"$NGINX_DIR/cursus.conf"
-echo "  deploy/nginx/cursus.conf (domaine : $CURSUS_DOMAIN, nginx : $NGINX_MODE)"
+echo "  deploy/nginx/cursus.conf (instance : $CURSUS_INSTANCE, domaine : $CURSUS_DOMAIN, nginx : $NGINX_MODE)"
 
 # Plages Cloudflare à jour si possible, sinon la liste fournie.
 IPS="$(
@@ -379,8 +539,7 @@ printf '%s\n' "$IPS" | sed 's/.*/set_real_ip_from &;/' >"$NGINX_DIR/cloudflare-i
 printf '%s\n' "$IPS" | sed 's/.*/& 1;/' >"$NGINX_DIR/cloudflare-geo.inc"
 if [ "$CLOUDFLARE_ONLY" = oui ]; then
   # 444 : nginx ferme la connexion sans rien répondre.
-  # shellcheck disable=SC2016 # variable nginx, pas shell
-  echo 'if ($cursus_from_cloudflare = 0) { return 444; }' >"$NGINX_DIR/cloudflare-only.inc"
+  echo "if (\$${NGINX_ID}_from_cloudflare = 0) { return 444; }" >"$NGINX_DIR/cloudflare-only.inc"
 else
   echo '# Accès direct autorisé (CLOUDFLARE_ONLY=non).' >"$NGINX_DIR/cloudflare-only.inc"
 fi
@@ -413,6 +572,8 @@ if [ "$NGINX_MODE" = hote ]; then
 else
   COMPOSE=("${COMPOSE_BASE[@]}" --profile nginx)
 fi
+# Sans registre : construction ici, depuis le code du dépôt.
+if [ -z "$REGISTRY_IMAGES" ]; then COMPOSE+=(-f "$ROOT/compose.build.yaml"); fi
 
 if [ "$START" -eq 0 ]; then
   echo

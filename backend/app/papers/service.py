@@ -118,7 +118,8 @@ def store(session: Session, found: FoundPaper) -> Paper:
             return paper
         except IntegrityError:
             continue  # même papier enregistré au même moment par une autre requête
-    raise RuntimeError("enregistrement du papier impossible")
+    # Même traitement qu'une base injoignable : les papiers sont facultatifs partout.
+    raise client.PaperSearchError("enregistrement du papier impossible")
 
 
 def _set_lesson_papers(

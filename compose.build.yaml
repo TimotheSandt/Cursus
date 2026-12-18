@@ -1,0 +1,12 @@
+# Construction des images sur le serveur, quand aucun registre n'est configuré (dépôt complet
+# nécessaire). Ajouté par deploy/install.sh à compose.prod.yaml ; inutile avec un registre.
+services:
+  backend:
+    build: ./backend
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # Vide : l'API est appelée sur la même origine que la page (nginx envoie /api/ vers le
+        # backend). L'image ne dépend donc pas du domaine et sert telle quelle sur tout serveur.
+        NEXT_PUBLIC_API_URL: ""

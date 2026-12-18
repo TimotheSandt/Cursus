@@ -4,10 +4,11 @@
 #   docker compose --env-file deploy/.env -f compose.prod.yaml --profile nginx up -d --build
 # (ou, avec le nginx du serveur : -f compose.prod.yaml -f compose.host-nginx.yaml, sans profil).
 #
-# Images : avec REGISTRY_IMAGES (ex. registre.exemple.fr/cursus), deploy/install.sh télécharge
-# les images publiées par la CI pour la version CURSUS_VERSION (dev, main, v0.2.0...) au lieu
-# de les construire sur le serveur.
-name: cursus
+# Images : avec REGISTRY_IMAGES (un dépôt d'images, ex. docker.io/moi/cursus), deploy/install.sh télécharge
+# les images publiées par la CI pour la version CURSUS_VERSION (v0.2.0, commit...). Sans
+# registre, il les construit ici avec compose.build.yaml (dépôt complet nécessaire).
+# Nom du projet = instance (deploy/.env) : conteneurs et volume de base séparés par instance.
+name: ${CURSUS_INSTANCE:-cursus}
 
 services:
   db:
@@ -25,8 +26,7 @@ services:
       retries: 10
 
   backend:
-    image: ${REGISTRY_IMAGES:-cursus}/backend:${CURSUS_VERSION:-local}
-    build: ./backend
+    image: ${REGISTRY_IMAGES:-cursus}:backend-${CURSUS_VERSION:-local}
     restart: unless-stopped
     env_file:
       - ./backend/.env
@@ -48,13 +48,7 @@ services:
         condition: service_healthy
 
   frontend:
-    image: ${REGISTRY_IMAGES:-cursus}/frontend:${CURSUS_VERSION:-local}
-    build:
-      context: ./frontend
-      args:
-        # Vide : l'API est appelée sur la même origine que la page (nginx envoie /api/ vers le
-        # backend). L'image ne dépend donc pas du domaine et sert telle quelle sur tout serveur.
-        NEXT_PUBLIC_API_URL: ""
+    image: ${REGISTRY_IMAGES:-cursus}:frontend-${CURSUS_VERSION:-local}
     restart: unless-stopped
     depends_on:
       - backend
