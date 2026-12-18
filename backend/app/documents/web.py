@@ -9,6 +9,7 @@ suivies à la main (5 au plus), chacune revérifiée, et la taille lue est plafo
 import asyncio
 import re
 import zlib
+from collections import Counter
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Any
@@ -203,16 +204,18 @@ class _TextParser(HTMLParser):
         self.main: list[str] = []  # contenu de <main> / <article>
         self.title = ""
         self._stack: list[str] = []
+        self._open: Counter[str] = Counter()  # balises de la pile, pour des tests en O(1)
         self._skip_at: int | None = None  # profondeur de la balise qui a ouvert la zone ignorée
         self._in_title = False
 
     def _emit(self, text: str) -> None:
         self.parts.append(text)
-        if "main" in self._stack or "article" in self._stack:
+        if self._open["main"] or self._open["article"]:
             self.main.append(text)
 
     def _pop(self) -> str:
         tag = self._stack.pop()
+        self._open[tag] -= 1
         if self._skip_at is not None and len(self._stack) <= self._skip_at:
             self._skip_at = None
         return tag
@@ -236,6 +239,7 @@ class _TextParser(HTMLParser):
         if self._skip_at is None and (tag in _SKIP or ("hidden", None) in attrs):
             self._skip_at = len(self._stack)
         self._stack.append(tag)
+        self._open[tag] += 1
         if self._skip_at is not None:
             return
         if tag in _HEADINGS:
@@ -250,7 +254,7 @@ class _TextParser(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
             self._in_title = False
-        if tag in _VOID or tag not in self._stack:
+        if tag in _VOID or not self._open[tag]:
             return  # balise fermante orpheline : sans effet
         skipped = self._skip_at is not None
         while self._pop() != tag:
@@ -264,7 +268,7 @@ class _TextParser(HTMLParser):
             return
         if self._skip_at is not None:
             return
-        self._emit(data if "pre" in self._stack else re.sub(r"\s+", " ", data))
+        self._emit(data if self._open["pre"] else re.sub(r"\s+", " ", data))
 
 
 def html_to_text(html: str) -> tuple[str, str]:

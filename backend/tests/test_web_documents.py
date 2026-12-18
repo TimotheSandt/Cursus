@@ -267,3 +267,12 @@ def test_hidden_item_hides_only_itself() -> None:
     assert text.split() == ["-", "B", "-", "C", "Texte"]
     _, text = html_to_text("<p hidden>x<p>y")
     assert text.strip() == "y"
+
+
+def test_deeply_nested_page_is_read_in_linear_time() -> None:
+    import time
+
+    start = time.monotonic()
+    _, text = html_to_text("<i>a" * 200_000 + "</i>")
+    assert time.monotonic() - start < 10
+    assert text.count("a") == 200_000
