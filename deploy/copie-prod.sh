@@ -122,9 +122,18 @@ main() {
   done
   # L'API est arrêtée pendant le remplacement (plus aucune connexion à la base).
   "${dst[@]}" stop backend >/dev/null 2>&1 || true
-  "${dst[@]}" exec -T db psql -U cursus -d postgres -q -v ON_ERROR_STOP=1 \
-    -c "DROP DATABASE IF EXISTS cursus WITH (FORCE)" -c "CREATE DATABASE cursus OWNER cursus"
-  "${dst[@]}" exec -T db pg_restore -U cursus -d cursus --no-owner --exit-on-error <"$tmp/prod.dump"
+  if ! "${dst[@]}" exec -T db psql -U cursus -d postgres -q -v ON_ERROR_STOP=1 \
+    -c "DROP DATABASE IF EXISTS cursus WITH (FORCE)" -c "CREATE DATABASE cursus OWNER cursus"; then
+    echo "Recréation de la base de « $dst_name » impossible (voir ci-dessus) : elle peut être" \
+      "inchangée ou absente. Corriger la cause puis relancer la copie." >&2
+    return 1
+  fi
+  if ! "${dst[@]}" exec -T db pg_restore -U cursus -d cursus --no-owner --exit-on-error \
+    <"$tmp/prod.dump"; then
+    echo "Restauration échouée : la base de « $dst_name » est incomplète. Corriger la cause" \
+      "(voir ci-dessus) puis relancer la copie." >&2
+    return 1
+  fi
 
   # Sessions jamais reprises ; clés d'IA effacées avec --sans-cles.
   local sql="DELETE FROM auth_sessions;"
