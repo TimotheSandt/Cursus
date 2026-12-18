@@ -3,25 +3,26 @@
 # à partir de ce modèle (__DOMAIN__ : domaine saisi ; __INC__ : dossier des fichiers inclus ;
 # __BACKEND__ / __FRONTEND__ : adresses des conteneurs ; __SSL_CERT__ / __SSL_KEY__ ;
 # __LISTEN_HTTP__ / __LISTEN_HTTPS__ / __HTTP2_* : écoute ; HTTP/2 s'écrit
-# différemment avant nginx 1.25.1).
+# différemment avant nginx 1.25.1 ; __ID__ : nom de l'instance, sans tiret).
 #
 # Le fichier sert tel quel au nginx du conteneur ou au nginx déjà installé sur le serveur :
-# tout ce qui est au niveau « http » porte un nom propre à Cursus, et rien ne change le
+# tout ce qui est au niveau « http » porte un nom propre à l'instance de Cursus (deux
+# instances peuvent tourner sur le même nginx), et rien ne change le
 # comportement des autres sites.
 
 # Connexions venues de Cloudflare ($realip_remote_addr = adresse avant remplacement par
 # CF-Connecting-IP). Si l'accès est réservé à Cloudflare (choix de install.sh), toute autre
 # source est coupée : impossible de contourner Cloudflare en visant l'IP du serveur.
-geo $realip_remote_addr $cursus_from_cloudflare {
+geo $realip_remote_addr $__ID___from_cloudflare {
     default 0;
     include __INC__/cloudflare-geo.inc;
 }
 
 # Limite de débit par visiteur (contre les abus ; ne remplace pas un mot de passe fort).
-limit_req_zone $binary_remote_addr zone=cursus:10m rate=20r/s;
+limit_req_zone $binary_remote_addr zone=__ID__:10m rate=20r/s;
 
 # En-têtes WebSocket (rechargement Next.js, futurs flux en direct).
-map $http_upgrade $cursus_connection_upgrade {
+map $http_upgrade $__ID___connection_upgrade {
     default upgrade;
     ''      close;
 }
@@ -49,7 +50,7 @@ server {
     ssl_protocols       TLSv1.2 TLSv1.3;
 
     include __INC__/cloudflare-only.inc;
-    limit_req zone=cursus burst=100 nodelay;
+    limit_req zone=__ID__ burst=100 nodelay;
     limit_req_status 429;
 
     add_header X-Content-Type-Options nosniff always;
@@ -80,7 +81,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $cursus_connection_upgrade;
+        proxy_set_header Connection $__ID___connection_upgrade;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto https;
