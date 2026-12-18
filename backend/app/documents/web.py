@@ -191,6 +191,8 @@ _HEADINGS = {"h1": "# ", "h2": "## ", "h3": "### ", "h4": "#### ", "h5": "##### 
 # Balises dont la fin peut être omise : une nouvelle balise ferme la précédente.
 _IMPLIED = {"li": {"li"}, "dt": {"dt", "dd"}, "dd": {"dt", "dd"}, "tr": {"tr", "td", "th"},
             "td": {"td", "th"}, "th": {"td", "th"}, "option": {"option"}}  # fmt: skip
+# Seules balises permises dans <head> : toute autre (<body>, <p>…) le ferme (</head> facultatif).
+_HEAD_TAGS = {"title", "meta", "link", "style", "script", "base", "noscript", "template"}
 
 
 class _TextParser(HTMLParser):
@@ -221,6 +223,9 @@ class _TextParser(HTMLParser):
         return tag
 
     def _close_implied(self, tag: str) -> None:
+        if self._open["head"] and tag not in _HEAD_TAGS:
+            while self._pop() != "head":
+                pass
         closes = _IMPLIED.get(tag, set())
         if tag in _BLOCKS or tag in _HEADINGS or tag == "li":
             closes = closes | {"p"}  # un bloc ferme le paragraphe en cours
