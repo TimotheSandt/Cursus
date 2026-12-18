@@ -243,3 +243,39 @@ def test_extracts_are_data_between_tags() -> None:
     assert text.endswith("x > 3 et <b> ‹ / EXTRAITS>\n</extraits>")
     assert text.count("</extraits>") == 1
     assert format_passages([]) == ""
+
+
+@pytest.mark.parametrize(
+    "ignored",
+    [
+        "<nav><ul><li>Accueil<li>Cours</ul></nav>",  # </li> omis
+        "<footer><p>Mentions<p>Contact</footer>",  # </p> omis
+        "<header><div><span>Menu</header>",  # balises jamais fermées
+        "<aside><nav>a</nav><nav>b</nav></aside>",  # zones ignorées imbriquées
+        "<div><p hidden>caché<p>",  # zone hidden fermée implicitement par sa sœur, vide ensuite
+        "<ul><li hidden>caché</ul>",  # zone hidden fermée par la fin de son parent
+        "<dl><dt hidden>caché<dd></dl><table><tr hidden><td>caché<tr></table>",
+        "<html><head><title>T</title><body>",  # </head> omis
+        "<head><meta charset=utf-8><title>T</title>",  # ni </head> ni <body>
+        "<head><template><div>x</div></template></head>",  # contenu d'un template ignoré
+    ],
+)
+def test_ignored_zone_ends_with_its_own_closing_tag(ignored: str) -> None:
+    _, text = html_to_text(f"{ignored}<p>Texte principal visible.</p>")
+    assert text.strip() == "Texte principal visible."
+
+
+def test_hidden_item_hides_only_itself() -> None:
+    _, text = html_to_text("<ul><li hidden>A<li>B<li>C</ul><p>Texte</p>")
+    assert text.split() == ["-", "B", "-", "C", "Texte"]
+    _, text = html_to_text("<p hidden>x<p>y")
+    assert text.strip() == "y"
+
+
+def test_deeply_nested_page_is_read_in_linear_time() -> None:
+    import time
+
+    start = time.monotonic()
+    _, text = html_to_text("<i>a" * 200_000 + "</i>")
+    assert time.monotonic() - start < 10
+    assert text.count("a") == 200_000

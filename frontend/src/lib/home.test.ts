@@ -12,6 +12,8 @@ function course(id: number, extra: Partial<CourseSummary> = {}): CourseSummary {
     level: "debutant",
     level_end: "expert",
     description: "",
+    domain: null,
+    discipline: null,
     created_at: "2026-12-18T00:00:00Z",
     status: "ready",
     error: null,

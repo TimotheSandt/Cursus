@@ -20,7 +20,7 @@ export function NumericBlockView({ block, onAnswered }: ExerciseProps<NumericBlo
           e.preventDefault();
           if (checked || parseNumber(value) === null) return;
           setChecked(true);
-          onAnswered(correct);
+          onAnswered(correct, block.unit ? `${value.trim()} ${block.unit}` : value.trim());
         }}
       >
         <input

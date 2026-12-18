@@ -187,7 +187,7 @@ function AdvancedFields({ draft, onChange, disabled }: Props) {
             </select>
           </label>
           <label className="flex flex-wrap items-center gap-2" htmlFor="course-review-iterations">
-            Allers-retours avec l&apos;IA qui a écrit la leçon
+            Nombre d&apos;allers-retours max avec l&apos;IA qui a écrit la leçon
             <input
               id="course-review-iterations"
               type="number"

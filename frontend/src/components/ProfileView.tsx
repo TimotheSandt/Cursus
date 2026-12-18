@@ -7,6 +7,7 @@ import { NOTE_LABELS, SOURCE_LABELS, groupNotes, trustLabel } from "@/lib/profil
 import { useResource } from "@/lib/useResource";
 import { useAuth } from "./AuthProvider";
 import { buttonClass } from "./blocks/Feedback";
+import { BadgesSection } from "./BadgesSection";
 import { ErrorBox } from "./ErrorBox";
 import { SuggestPanel, SuggestionItem } from "./SuggestPanel";
 
@@ -67,6 +68,8 @@ export function ProfileView() {
         </p>
       </header>
       {error && <ErrorBox message={error} />}
+
+      <BadgesSection />
 
       <section className="grid gap-3">
         <h2 className="text-xl font-semibold">🧠 Mémoire</h2>

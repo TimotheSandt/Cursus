@@ -8,6 +8,7 @@ import {
   KIND_LABELS,
   levelsProgress,
   missingInLevel,
+  splitBranches,
   splitModules,
   validatedLabel,
 } from "./levels";
@@ -26,6 +27,7 @@ const lesson: LessonSummary = {
   score_total: null,
   passed: null,
   updated: false,
+  notions: [],
 };
 
 function mod(id: number, kind: CourseModule["kind"], lessons: LessonSummary[] = []): CourseModule {
@@ -40,6 +42,7 @@ function level(id: number, extra: Partial<CourseLevel> = {}): CourseLevel {
     title: `Niveau ${id}`,
     description: "",
     notions: [],
+    mastery: [],
     status: "ready",
     error: null,
     generating: false,
@@ -158,5 +161,20 @@ describe("levelNodeState", () => {
     expect(levelNodeState(level(3), current)).toBe("open");
     expect(levelNodeState(level(4, { status: "planning" }), current)).toBe("lock");
     expect(levelNodeState(level(5, { status: "failed" }), null)).toBe("lock");
+  });
+});
+
+describe("splitBranches", () => {
+  it("sépare le tronc commun des branches, dans l'ordre", () => {
+    const a = { ...mod(1, "module"), branch: null };
+    const b = { ...mod(2, "module"), branch: "Physique" };
+    const c = { ...mod(3, "module"), branch: "Physique" };
+    const d = { ...mod(4, "module"), branch: "Optimisation" };
+    const { trunk, branches } = splitBranches([a, b, c, d]);
+    expect(trunk.map((m) => m.id)).toEqual([1]);
+    expect(branches.map((x) => [x.name, x.modules.map((m) => m.id)])).toEqual([
+      ["Physique", [2, 3]],
+      ["Optimisation", [4]],
+    ]);
   });
 });

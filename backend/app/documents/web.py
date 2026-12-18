@@ -9,6 +9,7 @@ suivies à la main (5 au plus), chacune revérifiée, et la taille lue est plafo
 import asyncio
 import re
 import zlib
+from collections import Counter
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Any
@@ -187,36 +188,65 @@ _BLOCKS = {
 _HEADINGS = {"h1": "# ", "h2": "## ", "h3": "### ", "h4": "#### ", "h5": "##### ", "h6": "###### "}
 
 
+# Balises dont la fin peut être omise : une nouvelle balise ferme la précédente.
+_IMPLIED = {"li": {"li"}, "dt": {"dt", "dd"}, "dd": {"dt", "dd"}, "tr": {"tr", "td", "th"},
+            "td": {"td", "th"}, "th": {"td", "th"}, "option": {"option"}}  # fmt: skip
+# Seules balises permises dans <head> : toute autre (<body>, <p>…) le ferme (</head> facultatif).
+_HEAD_TAGS = {"title", "meta", "link", "style", "script", "base", "noscript", "template"}
+
+
 class _TextParser(HTMLParser):
+    """Texte lisible d'une page. Une pile des balises ouvertes suit la structure, fins omises
+    comprises (</li>, </p>… sont facultatives en HTML) : une zone ignorée (menu, élément
+    `hidden`…) se termine quand la balise qui l'a ouverte est fermée, explicitement ou non."""
+
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []  # toute la page
         self.main: list[str] = []  # contenu de <main> / <article>
         self.title = ""
-        self._skip = 0
-        self._main = 0
+        self._stack: list[str] = []
+        self._open: Counter[str] = Counter()  # balises de la pile, pour des tests en O(1)
+        self._skip_at: int | None = None  # profondeur de la balise qui a ouvert la zone ignorée
         self._in_title = False
-        self._pre = 0
 
     def _emit(self, text: str) -> None:
         self.parts.append(text)
-        if self._main:
+        if self._open["main"] or self._open["article"]:
             self.main.append(text)
+
+    def _pop(self) -> str:
+        tag = self._stack.pop()
+        self._open[tag] -= 1
+        if self._skip_at is not None and len(self._stack) <= self._skip_at:
+            self._skip_at = None
+        return tag
+
+    def _close_implied(self, tag: str) -> None:
+        if self._open["head"] and not self._open["template"] and tag not in _HEAD_TAGS:
+            while self._pop() != "head":
+                pass
+        closes = _IMPLIED.get(tag, set())
+        if tag in _BLOCKS or tag in _HEADINGS or tag == "li":
+            closes = closes | {"p"}  # un bloc ferme le paragraphe en cours
+        while self._stack and self._stack[-1] in closes:
+            self._pop()
+            closes = closes - {"p"}  # au plus un paragraphe, puis la balise sœur
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "title":
             self._in_title = True
         if tag in _VOID:
-            if tag == "br" and not self._skip:
+            if tag == "br" and self._skip_at is None:
                 self._emit("\n")
             return
-        if self._skip or tag in _SKIP or ("hidden", None) in attrs:
-            self._skip += 1
+        self._close_implied(tag)
+        if self._skip_at is None and (tag in _SKIP or ("hidden", None) in attrs):
+            self._skip_at = len(self._stack)
+        self._stack.append(tag)
+        self._open[tag] += 1
+        if self._skip_at is not None:
             return
-        if tag in ("main", "article"):
-            self._main += 1
-        if tag == "pre":
-            self._pre += 1
         if tag in _HEADINGS:
             self._emit("\n\n" + _HEADINGS[tag])
         elif tag == "li":
@@ -229,25 +259,21 @@ class _TextParser(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
             self._in_title = False
-        if tag in _VOID:
-            return
-        if self._skip:
-            self._skip -= 1
-            return
-        if tag in _HEADINGS or tag in _BLOCKS:
+        if tag in _VOID or not self._open[tag]:
+            return  # balise fermante orpheline : sans effet
+        skipped = self._skip_at is not None
+        while self._pop() != tag:
+            pass
+        if not skipped and (tag in _HEADINGS or tag in _BLOCKS):
             self._emit("\n\n")
-        if tag in ("main", "article") and self._main:
-            self._main -= 1
-        if tag == "pre" and self._pre:
-            self._pre -= 1
 
     def handle_data(self, data: str) -> None:
         if self._in_title:
             self.title += data
             return
-        if self._skip:
+        if self._skip_at is not None:
             return
-        self._emit(data if self._pre else re.sub(r"\s+", " ", data))
+        self._emit(data if self._open["pre"] else re.sub(r"\s+", " ", data))
 
 
 def html_to_text(html: str) -> tuple[str, str]:

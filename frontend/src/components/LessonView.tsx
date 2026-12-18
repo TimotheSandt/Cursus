@@ -197,6 +197,7 @@ export function LessonView() {
           <LessonPlayer
             key={`${lesson.id}-${attempt}-${showAdapted && lesson.adaptation?.status === "ready"}`}
             lesson={displayedLesson(lesson, showAdapted)}
+            adapted={showAdapted && lesson.adaptation?.status === "ready"}
             onCompleted={setData}
           />
           {lesson.sources.length > 0 && (

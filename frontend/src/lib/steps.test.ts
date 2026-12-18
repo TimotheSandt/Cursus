@@ -16,6 +16,7 @@ const base: LessonSummary = {
   score_total: null,
   passed: null,
   updated: false,
+  notions: [],
 };
 
 describe("stepStatus", () => {
@@ -31,7 +32,7 @@ describe("stepStatus", () => {
   it("ferme l'examen du niveau tant que le reste du niveau n'est pas fait", () => {
     expect(stepStatus({ ...base, kind: "exam", locked: true })).toEqual({
       icon: "🔒",
-      note: "ouvert une fois les leçons et tests du niveau terminés",
+      note: "ouvert une fois les étapes du niveau terminées",
     });
   });
 

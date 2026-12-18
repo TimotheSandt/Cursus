@@ -12,7 +12,7 @@ const STEP_ICONS: Record<LessonSummary["kind"], string> = {
 export function stepStatus(l: LessonSummary, role: Role = "owner"): { icon: string; note: string | null } {
   if (l.generating) return { icon: "⏳", note: "en cours d'écriture" };
   if (l.kind === "exam" && l.locked)
-    return { icon: "🔒", note: "ouvert une fois les leçons et tests du niveau terminés" };
+    return { icon: "🔒", note: "ouvert une fois les étapes du niveau terminées" };
   if (l.completed && l.updated)
     return { icon: "🆕", note: "mise à jour depuis ton passage, à refaire si tu veux" };
   if (l.kind !== "lesson" && l.completed) {

@@ -31,6 +31,24 @@ from tests.conftest import EXAM, LESSON, LEVEL_PLAN, RECAP, TEST
 DELAY = float(os.environ.get("E2E_DELAY", "0"))
 
 
+def _module(title: str, lessons: list[str], branch: str | None = None) -> dict[str, Any]:
+    return {
+        "title": title,
+        "objectives": [f"Savoir {title.lower()}"],
+        "lessons": [{"title": t, "summary": f"{t}, pas à pas."} for t in lessons],
+        "branch": branch,
+    }
+
+
+BRANCHED_PLAN = {
+    "modules": [
+        _module("Les bases", ["Le courant", "La tension"]),
+        _module("Électronique", ["La diode", "Le transistor"], "Électronique"),
+        _module("Réseau électrique", ["Le transformateur", "Les lignes"], "Énergie"),
+    ]
+}
+
+
 class ScriptedProvider:
     name = "e2e"
 
@@ -114,6 +132,8 @@ class ScriptedProvider:
             return {
                 "title": "Les circuits électriques",
                 "description": "Comprendre tension, courant et résistance.",
+                "domain": "sciences",
+                "discipline": "Physique",
                 "levels": [
                     {
                         "level": lv,
@@ -125,6 +145,9 @@ class ScriptedProvider:
                 ],
             }
         if "modules" in properties:
+            # Sujet qui contient « branche » : tronc commun puis deux spécialisations.
+            if re.search(r"Sujet : [^\n]*branche", prompt):
+                return BRANCHED_PLAN
             return LEVEL_PLAN
         if "verdict" in properties:  # relecture d'une suggestion
             wrong = "ampère" in prompt.lower()

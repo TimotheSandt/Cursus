@@ -187,11 +187,27 @@ Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validé
 | UI-05 | Accueil (M02) : reprendre là où on en était, progression (cours, étapes, niveaux), mes cours avec barres | refonte-ui | ✅ |
 | UI-06 | Connexion (M01) : page en deux colonnes avec la carte du savoir | refonte-ui | ✅ |
 | UI-07 | Leçon (M07, M08) : barre de leçon (quitter, fil d'Ariane), avancement en segments, retours « Juste » avec tampon et « Pas encore » sans punition, fin de leçon tamponnée | refonte-ui | ✅ |
-| UI-08 | XP, série de jours, objectif du jour, badges et tampons de récompense (M02, M12) | plus tard | ⬜ |
-| UI-09 | Carte du savoir domaine › discipline › cours › notions (M03) et maîtrise par notion (M05) | plus tard | ⬜ |
-| UI-10 | Branches du chemin (tronc commun puis spécialisations, « Générer cette branche ») (M05) | plus tard | ⬜ |
-| UI-11 | Carnet d'erreurs et révisions (M10, M13) | plus tard | ⬜ |
+| UI-08 | XP, série de jours, objectif du jour, badges et tampons de récompense (M02, M12) : voir MEC-01 à 04 et MEC-07 | mecaniques | ✅ |
+| UI-09 | Carte du savoir domaine › discipline › cours › notions (M03) et maîtrise par notion (M05) : voir MEC-05 et MEC-08 | mecaniques | ✅ |
+| UI-10 | Branches du chemin (tronc commun puis spécialisations) (M05, voir MEC-09) ; pas de bouton « Générer cette branche » séparé | mecaniques | 🟨 |
+| UI-11 | Carnet d'erreurs et révisions (M13, voir MEC-06) ; cartes de mémorisation (M10) pas encore faites | mecaniques | 🟨 |
 | UI-12 | Écrans dédiés : exercice de code (M09), examen (M11), documents (M15), réglages (M16), partage (M17) au détail des maquettes | plus tard | 🟨 |
+
+## Mécaniques d'apprentissage
+
+Demandées par Timothe le 2026-12-17 (oui : retour vivant, série, XP, chemin visible avec branches, maîtrise par notion, revenir sur ses erreurs, badges ; non : chrono). Rien ne punit l'erreur.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| MEC-01 | XP : étape terminée (10), exercice juste (5), sans faute (10), test/résumé/examen réussi (20), niveau validé (50), erreur revue (2) ou corrigée (10) ; une étape refaite ne rapporte que le score gagné et 5 XP une fois par jour | mecaniques | ✅ |
+| MEC-02 | Série de jours (au moins un gain d'XP dans la journée locale) ; un gel gagné tous les 7 jours d'affilée (2 au plus) protège un jour manqué | mecaniques | ✅ |
+| MEC-03 | Objectif du jour en XP (50 par défaut, réglable de 10 à 200) et fuseau horaire dans Réglages | mecaniques | ✅ |
+| MEC-04 | Badges (16) : premières leçons, sans faute, séries, objectif, premier niveau, cours fini, erreurs corrigées, notions maîtrisées, 1 000 XP ; attribués aussi pour la progression d'avant | mecaniques | ✅ |
+| MEC-05 | Maîtrise par notion (à venir, découverte, compétent, maîtrisé) : notions de chaque leçon choisies par l'IA dans le plan, sinon devinées par les mots du titre ; affichée sur le cours, le niveau et en fin d'étape | mecaniques | ✅ |
+| MEC-06 | Carnet d'erreurs `/erreurs` : chaque exercice raté (avec la réponse donnée) revient le lendemain, puis 3 jours plus tard ; juste deux fois de suite, il est corrigé ; révision une par une, regroupement par notion (« pourquoi je me trompe ») | mecaniques | ✅ |
+| MEC-07 | Récompenses de fin d'étape (M12) : XP détaillés, série, objectif, notions, nouveaux badges, erreurs ajoutées ; barre du haut (série, XP, objectif, erreurs à revoir) et cartes de l'accueil (M02) | mecaniques | ✅ |
+| MEC-08 | Carte du savoir `/carte` domaine › discipline › cours › notions (M03) : domaine et discipline choisis par l'IA au découpage du cours, corrigeables par l'auteur ; cours publics de la discipline comptés | mecaniques | ✅ |
+| MEC-09 | Branches du chemin (M05) : l'IA peut finir un niveau par 2 ou 3 spécialisations après le tronc commun ; on en suit une seule, puis l'examen s'ouvre ; une colonne par branche sur la page du niveau | mecaniques | ✅ |
 
 ## Plus tard
 

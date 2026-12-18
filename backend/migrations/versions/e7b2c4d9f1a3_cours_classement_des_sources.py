@@ -1,7 +1,7 @@
 """cours : classement des sources par l'IA
 
 Revision ID: e7b2c4d9f1a3
-Revises: d5e8a1f3b207
+Revises: 05be0853b2c5
 Create Date: 2026-12-18 07:00:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'e7b2c4d9f1a3'
-down_revision: Union[str, Sequence[str], None] = 'd5e8a1f3b207'
+down_revision: Union[str, Sequence[str], None] = '05be0853b2c5'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

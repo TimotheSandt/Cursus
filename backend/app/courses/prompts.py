@@ -101,6 +101,17 @@ def with_brief(prompt: str, brief: str | None) -> str:
     )
 
 
+BRANCHES_RULES = (
+    "Branches : si l'étape s'ouvre naturellement sur plusieurs directions (applications, "
+    "spécialités), termine-la par 2 ou 3 branches de spécialisation après un tronc commun : "
+    "chaque module de branche porte le nom court de sa branche (`branch`), les modules du "
+    "tronc commun ont `branch` à null et viennent en premier, les modules d'une même branche "
+    "se suivent. L'élève suit le tronc puis UNE branche au choix avant l'examen : chaque "
+    "branche doit donc suffire seule. Sinon, mets `branch` à null partout (le cas le plus "
+    "fréquent pour une étape débutante)."
+)
+
+
 def outline_prompt(
     topic: str, level: str, level_end: str, extracts: str = "", papers: str = ""
 ) -> str:
@@ -120,7 +131,9 @@ def outline_prompt(
         "par exemple deux étapes « intermediaire » quand l'écart est grand. "
         f"{LEVEL_SEPARATION} Pour chaque étape : un titre court et parlant, une description "
         "de 1 à 2 phrases (ce qu'on sait faire à la fin), et 3 à 8 notions clés propres à "
-        "cette étape."
+        "cette étape. Place aussi le cours sur la carte du savoir : son grand domaine "
+        "(`domain`) et sa discipline en un ou deux mots (`discipline`, par exemple "
+        "« Mathématiques », « Physique », « Python », « Anglais »)."
         + (
             " Les étapes avancées doivent faire une place aux apports de ces papiers."
             + _papers_part(papers)
@@ -156,9 +169,11 @@ def level_plan_prompt(
         "Propose le plan de cette étape : 2 à 6 modules, chacun avec 2 à 5 leçons, dans un "
         "ordre progressif, qui couvrent toutes ses notions. Pour chaque module, 2 à 4 "
         "objectifs concrets (« savoir… », « être capable de… »). Pour chaque leçon, un titre "
-        "accrocheur et un résumé d'une phrase. Ne prévois ni test, ni résumé, ni examen : ils "
-        "sont ajoutés automatiquement. Pour chaque module, indique `simple` : true s'il est "
-        "assez simple pour être bien écrit par une IA moins puissante." + _papers_part(papers)
+        "accrocheur, un résumé d'une phrase et les 1 à 3 notions de l'étape qu'elle travaille "
+        "(recopiées telles quelles depuis la liste ci-dessus). Ne prévois ni test, ni résumé, "
+        "ni examen : ils sont ajoutés automatiquement. Pour chaque module, indique `simple` : "
+        "true s'il est assez simple pour être bien écrit par une IA moins puissante. "
+        f"{BRANCHES_RULES}" + _papers_part(papers)
     )
 
 
