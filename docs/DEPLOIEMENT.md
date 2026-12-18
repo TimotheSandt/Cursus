@@ -242,9 +242,21 @@ cd /opt/cursus-staging && ./deploy/update.sh 5e6f7a8    # ou : ./deploy/update.s
 ```
 
 La prod (`/opt/cursus`) ne change pas. La base de staging est vide au départ (créer un compte
-dessus) ; pour y copier les données de la prod, utiliser la sauvegarde ci-dessus : `pg_dump`
-depuis `/opt/cursus`, puis `pg_restore` depuis `/opt/cursus-staging`. Les clés d'IA copiées
-ne seront lisibles que si `backend/.env` a la même `SECRET_KEY` (sinon, les ressaisir).
+dessus), ou bien on y copie les données de la prod pour tester sur du réel :
+
+```bash
+cd /opt/cursus-staging && ./deploy/copie-prod.sh /opt/cursus
+```
+
+La base de la staging est remplacée par une copie de celle de la prod (comptes, cours,
+progression, documents importés). La prod n'est que lue (`pg_dump`). Les sessions ne sont pas
+copiées : il faut se reconnecter sur la staging, avec le même mot de passe que sur la prod.
+Les clés d'IA des comptes restent utilisables : la `SECRET_KEY` de la prod est reprise dans
+`backend/.env` de la staging. Avec `--sans-cles`, elles sont effacées de la copie (à ressaisir
+sur la staging). Options : `-y` (sans confirmation), `--no-start` (sans redémarrer). Le code
+de la staging doit être au moins aussi récent que celui de la prod (les migrations ne reviennent
+pas en arrière) : le script le vérifie avant de rien modifier, et demande sinon de mettre la
+staging à jour (`update.sh`).
 Supprimer la staging : `docker compose --env-file deploy/.env -f compose.prod.yaml down -v`
 dans son dossier, puis retirer `cursus-staging.conf` de `sites-enabled` et
 `sites-available`, et `sudo systemctl reload nginx`.
