@@ -30,6 +30,7 @@ class ChatSource(BaseModel):
     filename: str
     page: int | None
     excerpt: str
+    url: str | None = None  # page web d'origine
 
 
 class ChatOut(BaseModel):

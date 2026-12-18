@@ -11,6 +11,7 @@ import { CostEstimateBox } from "./CostEstimateBox";
 import { CourseAIAdvanced } from "./CourseAIAdvanced";
 import { ErrorBox } from "./ErrorBox";
 import { FramingChat } from "./FramingChat";
+import { UrlImport } from "./UrlImport";
 
 const SUGGESTIONS = [
   "L'électricité",
@@ -43,7 +44,9 @@ function useSimilar(topic: string): CourseSummary[] {
 /** Création d'un cours (maquette M04). */
 export function NewCourseView() {
   const router = useRouter();
-  const { data: documents } = useResource(useCallback(() => api.listDocuments(), []));
+  const { data: documents, reload: reloadDocuments } = useResource(
+    useCallback(() => api.listDocuments(), []),
+  );
   const [selected, setSelected] = useState<number[]>([]);
   const [topic, setTopic] = useState("");
   const [level, setLevel] = useState<Level>("debutant");
@@ -188,10 +191,10 @@ export function NewCourseView() {
               </button>
             </p>
           )}
-          {documents && documents.length > 0 && (
+          {documents && (
             <fieldset className="grid gap-1 text-sm">
               <legend className="mb-1 text-zinc-600 dark:text-zinc-400">
-                Partir de mes documents (facultatif) :
+                Partir de mes documents ou d&apos;une page web (facultatif) :
               </legend>
               {documents.map((d) => (
                 <label key={d.id} className="flex items-center gap-2">
@@ -204,9 +207,16 @@ export function NewCourseView() {
                     }
                     className="accent-indigo-600"
                   />
-                  📄 {d.filename}
+                  {d.source_url ? "🌐" : "📄"} {d.filename}
                 </label>
               ))}
+              <UrlImport
+                disabled={creating}
+                onImported={(doc) => {
+                  setSelected((s) => [...s, doc.id]);
+                  reloadDocuments();
+                }}
+              />
             </fieldset>
           )}
           <div className="flex flex-wrap items-center gap-2 text-sm">

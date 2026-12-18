@@ -15,9 +15,15 @@ const base: LessonSummary = {
   score_correct: null,
   score_total: null,
   passed: null,
+  updated: false,
 };
 
 describe("stepStatus", () => {
+  it("signale une étape faite puis bien modifiée, à refaire", () => {
+    expect(stepStatus({ ...base, completed: true, updated: true }).icon).toBe("🆕");
+    expect(stepStatus({ ...base, updated: true }).icon).toBe("⚪"); // pas encore faite : rien à signaler
+  });
+
   it("montre une leçon en cours d'écriture avant tout le reste", () => {
     expect(stepStatus({ ...base, generating: true, completed: true }).icon).toBe("⏳");
   });

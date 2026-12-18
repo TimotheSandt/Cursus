@@ -70,6 +70,8 @@ export type LessonSummary = {
   score_total: number | null;
   /** Tests, résumés express et examens : réussi (≥ 70 %), raté, ou null si pas encore fait. */
   passed: boolean | null;
+  /** Mise à jour importante depuis que tu l'as faite (ton score est gardé) : tu peux la refaire. */
+  updated: boolean;
 };
 
 /** planning : l'IA prépare le plan du niveau ; failed : voir error. */
@@ -153,13 +155,22 @@ export type Paper = {
 export type LessonPaper = Paper & { reason: string; cited: boolean };
 
 export type DocumentRef = { id: number; filename: string };
-export type Source = { document_id: number; filename: string; page: number | null; excerpt: string };
+export type Source = {
+  document_id: number;
+  filename: string;
+  page: number | null;
+  excerpt: string;
+  /** Page web d'origine, quand le document vient d'une adresse. */
+  url?: string | null;
+};
 export type DocumentInfo = {
   id: number;
   filename: string;
   kind: string;
   size: number;
   page_count: number | null;
+  /** Page web d'origine (document importé depuis une adresse), sinon null. */
+  source_url: string | null;
   chunk_count: number;
   characters: number;
   created_at: string;
@@ -212,6 +223,8 @@ export type Lesson = {
   score_correct: number | null;
   score_total: number | null;
   passed: boolean | null;
+  /** Mise à jour importante depuis que tu l'as faite (ton score est gardé) : tu peux la refaire. */
+  updated: boolean;
   /** Pour un résumé express : null, et la suivante est la première leçon du niveau suivant. */
   previous_lesson_id: number | null;
   next_lesson_id: number | null;
@@ -563,6 +576,9 @@ export const api = {
     // Pas de Content-Type JSON : le navigateur pose lui-même l'en-tête multipart.
     return request<DocumentInfo>("/api/documents", { method: "POST", body: form, headers: {} }, fetch, false);
   },
+  /** Lit une page web (https) et l'enregistre comme document. */
+  importUrl: (url: string) =>
+    request<DocumentInfo>("/api/documents/url", { method: "POST", body: JSON.stringify({ url }) }),
   deleteDocument: (id: number) => request<void>(`/api/documents/${id}`, { method: "DELETE" }),
   chat: (messages: ChatMessage[], context: { lessonId?: number; courseId?: number }) =>
     request<ChatReply>("/api/chat", {

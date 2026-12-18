@@ -111,6 +111,12 @@ export function LessonView() {
             </span>
           )}
         </h1>
+        {lesson.completed && lesson.updated && (
+          <p className="rounded-xl border-[1.5px] border-teal-200 bg-teal-100 p-3 text-sm dark:border-teal-700 dark:bg-teal-700/20">
+            🆕 Cette leçon a été bien modifiée depuis ton passage. Ton score est gardé ; refais-la pour voir
+            la nouvelle version.
+          </p>
+        )}
         {lesson.kind !== "lesson" && lesson.completed && (
           <p className="text-sm">
             Dernier score : {lesson.score_correct}/{lesson.score_total} ·{" "}

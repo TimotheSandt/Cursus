@@ -246,9 +246,12 @@ class Lesson(Base):
     # Liste de blocs (voir app/courses/blocks.py), None tant que la leçon n'est pas générée.
     blocks: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Dernière réécriture importante : ceux qui avaient fait la leçon avant peuvent la refaire
+    # (leurs scores sont gardés).
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # Extraits de documents utilisés pour écrire la leçon :
-    # [{document_id, filename, page, excerpt}].
+    # [{document_id, filename, page, excerpt, url}] (url : page web d'origine, si c'en est une).
     sources: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     # IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »).
     generated_by: Mapped[str | None] = mapped_column(String(300), nullable=True)
@@ -299,7 +302,7 @@ class LessonProgress(Base):
 
 
 class Document(Base):
-    """Document importé (PDF, DOCX, texte). On garde le texte découpé, pas le fichier."""
+    """Document importé (PDF, DOCX, texte, page web). On garde le texte découpé, pas le fichier."""
 
     __tablename__ = "documents"
 
@@ -311,6 +314,8 @@ class Document(Base):
     kind: Mapped[str] = mapped_column(String(10))
     size: Mapped[int] = mapped_column(Integer)
     page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Adresse de la page web d'origine (document créé depuis une URL), sinon None.
+    source_url: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     chunks: Mapped[list["Chunk"]] = relationship(

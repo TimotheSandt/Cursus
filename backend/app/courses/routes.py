@@ -106,6 +106,7 @@ def _lesson_summary(lesson: Lesson, progress: service.Progress) -> LessonSummary
         generating=jobs.jobs.lesson_running(lesson.id),
         generation_error=lesson.generation_error,
         completed=done is not None,
+        updated=service.updated_since(lesson, done),
         locked=service.is_locked(lesson, progress),
         score_correct=done.score_correct if done else None,
         score_total=done.score_total if done else None,
@@ -237,6 +238,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
             for lp in lesson.papers
         ],
         completed=done is not None,
+        updated=service.updated_since(lesson, done),
         score_correct=done.score_correct if done else None,
         score_total=done.score_total if done else None,
         passed=service.passed(lesson, progress),
