@@ -3,8 +3,22 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useState } from "react";
-import { api, type CourseLevel, LEVEL_LABELS, type Role } from "@/lib/api";
-import { courseBusy, findLevel, missingInLevel, splitModules, validatedLabel } from "@/lib/levels";
+import {
+  api,
+  type CourseLevel,
+  type CourseModule,
+  type LessonSummary,
+  LEVEL_LABELS,
+  type Role,
+} from "@/lib/api";
+import {
+  courseBusy,
+  findLevel,
+  missingInLevel,
+  splitBranches,
+  splitModules,
+  validatedLabel,
+} from "@/lib/levels";
 import { stepGlyph, stepNodeState, stepStatus } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
@@ -164,7 +178,7 @@ export function LevelView() {
             <h2 id="etapes" className="sr-only">
               Les étapes du niveau
             </h2>
-            <PathView nodes={levelPathNodes(level, course.role)} label="Étapes du niveau" />
+            <LevelPath level={level} role={course.role} />
           </section>
           <aside className="grid content-start gap-4" aria-label="Valider ce niveau">
             <section aria-labelledby="resume-express" className="card grid gap-2">
@@ -193,7 +207,7 @@ export function LevelView() {
                   🎓 Examen du niveau
                 </h2>
                 <p className="text-sm text-zinc-500">
-                  S&apos;ouvre quand toutes les leçons et tous les tests du niveau sont faits ; réussi, il
+                  S&apos;ouvre quand le tronc commun et une branche (s&apos;il y en a) sont faits ; réussi, il
                   valide le niveau.
                 </p>
               </section>
@@ -248,15 +262,11 @@ export function LevelView() {
 
 const STEP_HEADINGS = { recap: "Résumé express", exam: "Examen du niveau" } as const;
 
-/** Étapes du niveau sur le chemin : résumé express, leçons et tests des modules, examen. */
-function levelPathNodes(level: CourseLevel, role: Role): PathNode[] {
-  const { recap, modules, exam } = splitModules(level);
-  const groups = [
-    ...(recap ? [{ heading: STEP_HEADINGS.recap, lessons: recap.lessons }] : []),
-    ...modules.map((m, i) => ({ heading: `${i + 1}. ${m.title}`, lessons: m.lessons })),
-    ...(exam ? [{ heading: STEP_HEADINGS.exam, lessons: exam.lessons }] : []),
-  ];
-  let number = 0;
+type Group = { heading: string; lessons: LessonSummary[] };
+
+/** Nœuds du chemin pour des groupes d'étapes ; `first` : numéro de la leçon précédente. */
+function pathNodes(groups: Group[], level: CourseLevel, role: Role, first = 0): PathNode[] {
+  let number = first;
   return groups.flatMap((g) =>
     g.lessons.map((l, i) => {
       if (l.kind === "lesson") number += 1;
@@ -274,5 +284,65 @@ function levelPathNodes(level: CourseLevel, role: Role): PathNode[] {
         detail: note ?? l.summary,
       } satisfies PathNode;
     }),
+  );
+}
+
+function lessonCount(modules: CourseModule[]): number {
+  return modules.reduce((n, m) => n + m.lessons.filter((l) => l.kind === "lesson").length, 0);
+}
+
+const BRANCH_LETTERS = "ABCDEFGH";
+
+/**
+ * Chemin du niveau (M05) : résumé express et tronc commun, puis une colonne par branche
+ * (on en suit une seule avant l'examen), puis l'examen du niveau.
+ */
+function LevelPath({ level, role }: { level: CourseLevel; role: Role }) {
+  const { recap, modules, exam } = splitModules(level);
+  const { trunk, branches } = splitBranches(modules);
+  const head: Group[] = [
+    ...(recap ? [{ heading: STEP_HEADINGS.recap, lessons: recap.lessons }] : []),
+    ...trunk.map((m, i) => ({ heading: `${i + 1}. ${m.title}`, lessons: m.lessons })),
+  ];
+  const tail: Group[] = exam ? [{ heading: STEP_HEADINGS.exam, lessons: exam.lessons }] : [];
+  if (branches.length === 0)
+    return <PathView nodes={pathNodes([...head, ...tail], level, role)} label="Étapes du niveau" />;
+  const trunkLessons = lessonCount(trunk);
+  return (
+    <div className="grid gap-6">
+      <PathView nodes={pathNodes(head, level, role)} label="Tronc commun" />
+      <div className="grid gap-3">
+        <p className="note-hand">Le tronc donne les bases ; ensuite, à toi de choisir la direction.</p>
+        <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+          {branches.map((b, bi) => {
+            const chosen = level.chosen_branch === b.name;
+            const other = level.chosen_branch != null && !chosen;
+            return (
+              <section
+                key={b.name}
+                aria-label={`Branche ${b.name}`}
+                className={`card grid content-start gap-2 !p-3 ${chosen ? "ring-2 ring-indigo-400" : ""} ${other ? "opacity-70" : ""}`}
+              >
+                <p className="text-sm font-bold">
+                  Branche {BRANCH_LETTERS[bi]} · {b.name}
+                  {chosen && <span className="tag tag-moss ml-2">ta branche</span>}
+                </p>
+                <PathView
+                  nodes={pathNodes(
+                    b.modules.map((m) => ({ heading: m.title, lessons: m.lessons })),
+                    level,
+                    role,
+                    trunkLessons,
+                  )}
+                  label={`Étapes de la branche ${b.name}`}
+                  compact
+                />
+              </section>
+            );
+          })}
+        </div>
+      </div>
+      {tail.length > 0 && <PathView nodes={pathNodes(tail, level, role)} label="Examen du niveau" />}
+    </div>
   );
 }

@@ -88,6 +88,9 @@ export function HomeView() {
             <Link href="/catalogue" className="btn btn-ghost btn-sm w-fit">
               Ouvrir le catalogue
             </Link>
+            <Link href="/carte" className="text-sm font-semibold text-indigo-600">
+              Ouvrir la carte du savoir
+            </Link>
             <p className="note-hand">Une question en passant ? L&apos;assistant connaît tes cours.</p>
             <Link href="/assistant" className="text-sm font-semibold text-indigo-600">
               Parler à l&apos;assistant

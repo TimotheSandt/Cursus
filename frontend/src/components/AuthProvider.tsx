@@ -87,6 +87,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 <NavLink href="/" current={pathname}>
                   Accueil
                 </NavLink>
+                <NavLink href="/carte" current={pathname}>
+                  Carte
+                </NavLink>
                 <NavLink href="/erreurs" current={pathname}>
                   Révisions
                 </NavLink>
@@ -113,8 +116,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                   onClick={logout}
                   title={`Connecté : ${user.email}`}
                   className="text-sm font-semibold text-zinc-500 hover:text-red-600"
+                  aria-label="Se déconnecter"
                 >
-                  Se déconnecter
+                  <span className="hidden 2xl:inline">Se déconnecter</span>
+                  <span className="2xl:hidden" aria-hidden>
+                    ⏻
+                  </span>
                 </button>
                 <Link href="/profil" className="avatar" aria-label="Mon profil" title="Mon profil">
                   {user.email.charAt(0).toUpperCase()}
@@ -139,6 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 export function pageWidth(pathname: string): string {
   if (pathname === "/" || pathname.startsWith("/courses/")) return "max-w-6xl";
   if (pathname === "/couts" || pathname === "/catalogue" || pathname === "/erreurs") return "max-w-5xl";
+  if (pathname === "/carte") return "max-w-6xl";
   return "max-w-3xl";
 }
 

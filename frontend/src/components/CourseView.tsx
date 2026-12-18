@@ -10,6 +10,7 @@ import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
 import { PaperCard } from "./PaperCard";
 import { type PathNode, PathView } from "./PathView";
+import { MapPlacement } from "./MapPlacement";
 import { SharePanel } from "./SharePanel";
 import { NotionsMastery } from "./NotionsMastery";
 
@@ -255,6 +256,7 @@ export function CourseView() {
             </details>
           )}
         </div>
+        <MapPlacement course={course} onChange={setData} />
         {owner && <SharePanel course={course} onChange={setData} />}
       </aside>
     </div>

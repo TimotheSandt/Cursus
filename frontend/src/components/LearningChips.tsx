@@ -28,7 +28,7 @@ export function LearningChips() {
         🔥 {streak.current}
       </span>
       <span className="chip text-amber-700" title="XP gagnés en tout">
-        ⭐ {formatXp(data.total_xp)} XP
+        ⭐ {formatXp(data.total_xp)}
       </span>
       <Link
         href="/erreurs"

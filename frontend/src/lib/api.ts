@@ -34,6 +34,9 @@ export type CourseSummary = {
   level: Level;
   level_end: Level;
   description: string;
+  /** Carte du savoir : domaine (voir DOMAIN_LABELS) et discipline ; null : pas classé. */
+  domain: Domain | null;
+  discipline: string | null;
   created_at: string;
   /** planning : l'IA prépare le plan ; failed : voir error. */
   status: CourseStatus;
@@ -83,6 +86,8 @@ export type ModuleKind = "module" | "recap" | "exam";
 export type CourseModule = {
   id: number;
   kind: ModuleKind;
+  /** Branche du chemin ; null : tronc commun. */
+  branch?: string | null;
   title: string;
   level: Level | null;
   objectives: string[];
@@ -113,6 +118,8 @@ export type CourseLevel = {
   next_lesson_id: number | null;
   /** Maîtrise de chaque notion du niveau, pour toi. */
   mastery: NotionState[];
+  /** Branche que tu as commencée (null : aucune, ou niveau sans branche). */
+  chosen_branch?: string | null;
   /** Dans l'ordre : le résumé express, les modules de leçons, l'examen. */
   modules: CourseModule[];
 };
@@ -248,6 +255,35 @@ export const MASTERY_LABELS: Record<Mastery, string> = {
   maitrise: "Maîtrisé",
 };
 export type NotionState = { notion: string; mastery: Mastery };
+
+/** Grands domaines de la carte du savoir (M03). */
+export type Domain =
+  "sciences" | "ingenierie" | "programmation" | "arts" | "langues" | "sciences_humaines" | "autre";
+export const DOMAIN_LABELS: Record<Domain, string> = {
+  sciences: "Sciences",
+  ingenierie: "Ingénierie",
+  programmation: "Programmation",
+  arts: "Arts",
+  langues: "Langues",
+  sciences_humaines: "Sciences humaines",
+  autre: "Autres savoirs",
+};
+
+export type MapCourse = {
+  id: number;
+  title: string;
+  role: string;
+  level: Level;
+  level_end: Level;
+  lessons_completed: number;
+  lessons_total: number;
+  next_lesson_id: number | null;
+  notions: NotionState[];
+};
+export type MapDiscipline = { name: string; courses: MapCourse[]; public_courses: number };
+/** `key` : un Domain, ou « non_classe » pour les cours d'avant la carte. */
+export type MapDomain = { key: string; label: string; courses: number; disciplines: MapDiscipline[] };
+export type KnowledgeMap = { domains: MapDomain[] };
 
 export type DayGoal = { day: string; xp: number; goal: number; reached: boolean };
 export type Streak = { current: number; best: number; freezes: number; active_today: boolean };
@@ -675,6 +711,13 @@ export const api = {
       body: JSON.stringify({ correct, total, answers, adapted }),
     }),
   getLearning: () => request<LearningStats>("/api/learning"),
+  getMap: () => request<KnowledgeMap>("/api/map"),
+  /** L'auteur range son cours sur la carte du savoir. */
+  classifyCourse: (id: number, domain: Domain, discipline: string) =>
+    request<{ domain: Domain; discipline: string }>(`/api/courses/${id}/classification`, {
+      method: "PUT",
+      body: JSON.stringify({ domain, discipline }),
+    }),
   getLearnerSettings: () => request<LearnerSettings>("/api/learning/settings"),
   saveLearnerSettings: (settings: LearnerSettings) =>
     request<LearnerSettings>("/api/learning/settings", { method: "PUT", body: JSON.stringify(settings) }),
