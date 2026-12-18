@@ -99,7 +99,7 @@ def test_reader_can_leave_a_course(
     assert other.get("/api/courses").json() == []
 
 
-def test_regenerating_a_lesson_resets_every_readers_score(
+def test_regenerating_a_lesson_keeps_readers_scores_and_marks_it_updated(
     client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
 ) -> None:
     course = _course(client, fake_provider, full=True)
@@ -111,7 +111,16 @@ def test_regenerating_a_lesson_resets_every_readers_score(
 
     fake_provider.responses.append(LESSON)
     client.post(f"/api/lessons/{lesson_id}/generate?force=true")
-    assert other.get(f"/api/lessons/{lesson_id}").json()["completed"] is False
+    got = other.get(f"/api/lessons/{lesson_id}").json()
+    # Score gardé ; leçon réécrite de zéro : signalée au lecteur, qui peut la refaire.
+    assert got["completed"] is True and got["score_correct"] == 1 and got["updated"] is True
+    course_view = other.get(f"/api/courses/{course['id']}").json()
+    summaries = [le for lv in course_view["levels"] for m in lv["modules"] for le in m["lessons"]]
+    assert next(le for le in summaries if le["id"] == lesson_id)["updated"] is True
+    # Pas pour l'auteur, qui ne l'avait pas faite.
+    assert client.get(f"/api/lessons/{lesson_id}").json()["updated"] is False
+    other.post(f"/api/lessons/{lesson_id}/progress", json={"correct": 1, "total": 1})
+    assert other.get(f"/api/lessons/{lesson_id}").json()["updated"] is False
 
 
 def test_publication_requires_a_complete_general_course(

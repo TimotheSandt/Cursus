@@ -24,6 +24,7 @@ const lesson: LessonSummary = {
   score_correct: null,
   score_total: null,
   passed: null,
+  updated: false,
 };
 
 function mod(id: number, kind: CourseModule["kind"], lessons: LessonSummary[] = []): CourseModule {

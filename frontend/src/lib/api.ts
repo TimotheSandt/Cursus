@@ -70,6 +70,8 @@ export type LessonSummary = {
   score_total: number | null;
   /** Tests, résumés express et examens : réussi (≥ 70 %), raté, ou null si pas encore fait. */
   passed: boolean | null;
+  /** Mise à jour importante depuis que tu l'as faite (ton score est gardé) : tu peux la refaire. */
+  updated: boolean;
 };
 
 /** planning : l'IA prépare le plan du niveau ; failed : voir error. */
@@ -212,6 +214,8 @@ export type Lesson = {
   score_correct: number | null;
   score_total: number | null;
   passed: boolean | null;
+  /** Mise à jour importante depuis que tu l'as faite (ton score est gardé) : tu peux la refaire. */
+  updated: boolean;
   /** Pour un résumé express : null, et la suivante est la première leçon du niveau suivant. */
   previous_lesson_id: number | null;
   next_lesson_id: number | null;
