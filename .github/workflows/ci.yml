@@ -335,6 +335,37 @@ jobs:
           curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
           docker ps --format '{{.Names}}' | grep -q '^cursus-backend-1$'
           docker ps --format '{{.Names}}' | grep -q '^cursus-staging-backend-1$'
+      - name: Données de la prod copiées dans la staging (prod seulement lue)
+        env:
+          SITE_PASSWORD: non
+          CLOUDFLARE_ONLY: non
+          NGINX_MODE: hote
+          REGISTRY_IMAGES: localhost:5000/cursus
+          CURSUS_VERSION: ci
+          HTTP_PORT: "8080"
+          HTTPS_PORT: "8443"
+        run: |
+          cd /tmp/staging
+          # Même instance des deux côtés : refus.
+          if ./deploy/copie-prod.sh /tmp/staging -y; then exit 1; fi
+          ./deploy/copie-prod.sh /tmp/sans-depot -y
+          R=(--resolve staging.cursus.test:8443:127.0.0.1 -H "Origin: https://staging.cursus.test")
+          J=(-H "Content-Type: application/json")
+          # Le compte créé sur la prod existe sur la staging, et sa clé d'IA reste lisible.
+          curl -skf "${R[@]}" "${J[@]}" -c /tmp/jar-staging \
+            -d '{"email":"admin@cursus.test","password":"mot-de-passe-ci"}' \
+            https://staging.cursus.test:8443/api/auth/login >/dev/null
+          curl -skf "${R[@]}" -b /tmp/jar-staging https://staging.cursus.test:8443/api/settings |
+            grep -q '"secret_hint":"rete"'
+          # Sessions non copiées ; la prod garde les siennes.
+          C=(docker compose --env-file /tmp/sans-depot/deploy/.env -f /tmp/sans-depot/compose.prod.yaml)
+          test "$("${C[@]}" exec -T db psql -U cursus -tAc 'select count(*) from auth_sessions')" -gt 0
+          curl -skf --resolve cursus.test:8443:127.0.0.1 https://cursus.test:8443/api/health |
+            grep -q '"database":true'
+          # --sans-cles : clés effacées de la copie.
+          ./deploy/copie-prod.sh /tmp/sans-depot -y --sans-cles
+          D=(docker compose --env-file deploy/.env -f compose.prod.yaml)
+          test -z "$("${D[@]}" exec -T db psql -U cursus -tAc 'select secret from ai_connections where secret is not null')"
 
   # Images publiées sur le registre de Timothe, seulement quand tout est vert, sur un push (pas
   # sur une PR). Réglages du dépôt : variable REGISTRY_IMAGES (un dépôt d'images, ex. docker.io/moi/cursus),
