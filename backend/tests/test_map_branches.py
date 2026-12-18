@@ -98,6 +98,12 @@ def test_path_follows_trunk_then_one_branch_then_exam(
     assert client.get(f"/api/lessons/{exam_id}").json()["locked"] is False
     assert level["next_lesson_id"] == exam_id
 
+    # Une étape dans l'autre branche ne détourne pas le chemin : la branche finie reste choisie.
+    _done(client, fake_provider, modules["Vitesse"]["lessons"][0])
+    level = client.get(f"/api/courses/{course['id']}").json()["levels"][0]
+    assert level["chosen_branch"] == "Optimisation"
+    assert level["next_lesson_id"] == exam_id
+
 
 def test_outline_places_the_course_on_the_map(
     client: TestClient, fake_provider: FakeProvider
@@ -173,6 +179,13 @@ def test_public_courses_are_counted_on_others_maps(
     # L'auteur ne compte pas son propre cours comme « public à découvrir ».
     mine = client.get("/api/map").json()["domains"][0]["disciplines"][0]
     assert mine["public_courses"] == 0 and len(mine["courses"]) == 1
+
+    # Un domaine inconnu en base n'est pas compté (ni ajouté à la carte).
+    found.domain = "mars"
+    session.commit()
+    domains = other.get("/api/map").json()["domains"]
+    assert "mars" not in {d["key"] for d in domains}
+    assert all(d["disciplines"] == [] for d in domains)
 
 
 def test_blank_branch_names_are_trunk_modules() -> None:

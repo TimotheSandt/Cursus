@@ -333,8 +333,12 @@ def _trunk(level: CourseLevel) -> list[Lesson]:
 
 
 def chosen_branch(level: CourseLevel, progress: Progress) -> str | None:
-    """Branche commencée par le compte (la première où il a fait une étape)."""
-    for name, lessons in branches(level).items():
+    """Branche du compte : une branche terminée d'abord, sinon la première commencée."""
+    paths = branches(level)
+    for name, lessons in paths.items():
+        if all(le.id in progress for le in lessons):
+            return name
+    for name, lessons in paths.items():
         if any(le.id in progress for le in lessons):
             return name
     return None

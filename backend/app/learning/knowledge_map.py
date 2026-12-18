@@ -54,7 +54,7 @@ def _public_counts(session: Session, user_id: int) -> Counter[tuple[str, str]]:
             Course.visibility == "public",
             Course.user_id != user_id,
             Course.id.not_in(followed),
-            Course.domain.is_not(None),
+            Course.domain.in_(list(DOMAINS)),
         )
     )
     return Counter((domain or "", _key(discipline)) for domain, discipline in rows)
