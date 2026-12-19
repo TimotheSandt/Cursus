@@ -195,7 +195,7 @@ export function SimulationView({ block }: { block: SimulationBlock }) {
             if (!playing && shown >= last) setFrame(0);
             setPlaying((p) => !p);
           }}
-          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500"
+          className="btn btn-sm"
         >
           {playing ? "⏸ Pause" : shown >= last && shown > 0 ? "↺ Rejouer" : "▶ Lancer"}
         </button>

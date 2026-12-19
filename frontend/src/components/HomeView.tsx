@@ -1,154 +1,183 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
-import { api, type Level, LEVEL_LABELS } from "@/lib/api";
-import { useResource } from "@/lib/useResource";
-import { buttonClass } from "./blocks/Feedback";
+import { useCallback } from "react";
+import { api, type CourseSummary, levelRange } from "@/lib/api";
+import { homeStats, resumeCourse } from "@/lib/home";
+import { usePolling, useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
+import { LastBadge, TodayCard } from "./LearningCards";
 
-const SUGGESTIONS = [
-  "L'électricité",
-  "La théorie des couleurs",
-  "Les bases de Blender",
-  "La mécanique newtonienne",
-];
-
+/** Accueil (maquette M02) : reprendre où on en était, sa progression et ses cours. */
 export function HomeView() {
-  const router = useRouter();
   const {
     data: courses,
     error: loadError,
     reload: load,
   } = useResource(useCallback(() => api.listCourses(), []));
-  const { data: documents } = useResource(useCallback(() => api.listDocuments(), []));
-  const [selected, setSelected] = useState<number[]>([]);
-  const [topic, setTopic] = useState("");
-  const [level, setLevel] = useState<Level>("debutant");
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
-
-  const create = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setCreating(true);
-    setCreateError(null);
-    try {
-      const course = await api.createCourse(topic.trim(), level, selected);
-      router.push(`/courses/${course.id}`);
-    } catch (err) {
-      setCreateError(err instanceof Error ? err.message : String(err));
-      setCreating(false);
-    }
-  };
+  const { data: learning } = useResource(useCallback(() => api.getBadges(), []));
+  usePolling(Boolean(courses?.some((c) => c.status === "planning" || c.generating)), load, 4000);
+  const resume = courses ? resumeCourse(courses) : null;
+  const stats = courses ? homeStats(courses) : null;
+  const today = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" }).format(
+    new Date(),
+  );
 
   return (
     <>
-      <section className="grid gap-4">
-        <h1 className="text-3xl font-bold tracking-tight">Qu&apos;as-tu envie d&apos;apprendre ?</h1>
-        <form
-          onSubmit={create}
-          className="grid gap-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800"
-        >
-          <input
-            aria-label="Sujet"
-            placeholder="Ex. : la loi d'Ohm, l'histoire de l'art, les shaders…"
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            disabled={creating}
-            className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
-          />
-          <div className="flex flex-wrap gap-2 text-sm">
-            {SUGGESTIONS.map((s) => (
-              <button
-                key={s}
-                type="button"
-                disabled={creating}
-                onClick={() => setTopic(s)}
-                className="rounded-full border border-zinc-300 px-3 py-1 hover:border-indigo-400 dark:border-zinc-700"
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-          {documents && documents.length > 0 && (
-            <fieldset className="grid gap-1 text-sm">
-              <legend className="mb-1 text-zinc-600 dark:text-zinc-400">
-                Partir de mes documents (facultatif) :
-              </legend>
-              {documents.map((d) => (
-                <label key={d.id} className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    disabled={creating}
-                    checked={selected.includes(d.id)}
-                    onChange={(e) =>
-                      setSelected((s) => (e.target.checked ? [...s, d.id] : s.filter((id) => id !== d.id)))
-                    }
-                    className="accent-indigo-600"
-                  />
-                  📄 {d.filename}
-                </label>
-              ))}
-            </fieldset>
-          )}
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              aria-label="Niveau"
-              value={level}
-              onChange={(e) => setLevel(e.target.value as Level)}
-              disabled={creating}
-              className="rounded-lg border-2 border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
-            >
-              {Object.entries(LEVEL_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <button type="submit" className={buttonClass} disabled={creating || topic.trim().length < 2}>
-              {creating ? "L'IA prépare ton parcours…" : "Créer le cours"}
-            </button>
-          </div>
-          {creating && <p className="text-sm text-zinc-500">Ça peut prendre une minute.</p>}
-          {createError && <ErrorBox message={createError} />}
-        </form>
-      </section>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="grid gap-2">
+          <p className="eyebrow">{today}</p>
+          <h1 className="text-4xl font-bold sm:text-5xl">Bon retour, explorateur</h1>
+        </div>
+      </div>
 
-      <section className="grid gap-3">
-        <h2 className="text-xl font-semibold">Mes cours</h2>
-        {loadError && <ErrorBox message={loadError} onRetry={load} />}
-        {courses === null && !loadError && <p className="text-zinc-500">Chargement…</p>}
-        {courses?.length === 0 && (
-          <p className="text-zinc-500">Aucun cours pour l&apos;instant. Lance-toi !</p>
-        )}
-        <ul className="grid gap-3">
-          {courses?.map((c) => {
-            const pct = c.lessons_total ? Math.round((c.lessons_completed / c.lessons_total) * 100) : 0;
-            return (
-              <li key={c.id} className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
-                <Link href={`/courses/${c.id}`} className="text-lg font-semibold hover:text-indigo-600">
-                  {c.title}
-                </Link>
+      {loadError && <ErrorBox message={loadError} onRetry={load} />}
+      {courses === null && !loadError && <p className="text-zinc-500">Chargement…</p>}
+
+      {resume && <ResumeCard course={resume} />}
+
+      {courses && courses.length > 0 && learning && <TodayCard data={learning} />}
+
+      {courses && (
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <section className="grid content-start gap-5" aria-labelledby="mes-cours">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h2 id="mes-cours" className="text-2xl font-bold">
+                Mes cours
+              </h2>
+              {stats && stats.courses > 0 && (
                 <p className="text-sm text-zinc-500">
-                  {LEVEL_LABELS[c.level]} · {c.lessons_completed}/{c.lessons_total} leçons
+                  {stats.courses} cours · {stats.lessonsCompleted}/{stats.lessonsTotal} étapes ·{" "}
+                  {stats.levelsValidated}/{stats.levelsTotal} niveau{stats.levelsTotal > 1 ? "x" : ""} validé
+                  {stats.levelsValidated > 1 ? "s" : ""}
                 </p>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                  <div className="h-full bg-indigo-600" style={{ width: `${pct}%` }} />
-                </div>
-                {c.next_lesson_id && (
+              )}
+            </div>
+            {courses.length === 0 ? (
+              <div className="card grid justify-items-start gap-4">
+                <p className="reading">
+                  Ton carnet est encore vierge. Choisis un sujet : l&apos;IA trace le chemin.
+                </p>
+                <Link href="/nouveau" className="btn">
+                  Créer mon premier cours
+                </Link>
+              </div>
+            ) : (
+              <ul className="grid gap-3">
+                {courses.map((c) => (
+                  <CourseRow key={c.id} course={c} />
+                ))}
+                <li>
                   <Link
-                    href={`/lessons/${c.next_lesson_id}`}
-                    className="mt-3 inline-block text-sm font-medium text-indigo-600 hover:underline"
+                    href="/nouveau"
+                    className="flex items-center justify-center gap-2 rounded-[18px] border-2 border-dashed border-zinc-300 px-6 py-5 font-bold text-zinc-500 hover:border-red-400 dark:border-zinc-700"
                   >
-                    {c.lessons_completed ? "Reprendre →" : "Commencer →"}
+                    + Nouveau cours
                   </Link>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+                </li>
+              </ul>
+            )}
+          </section>
+          <aside className="grid content-start gap-6" aria-label="Explorer">
+            {learning && courses.length > 0 && (
+              <div className="card">
+                <LastBadge data={learning} />
+              </div>
+            )}
+            <div className="card grid content-start gap-3">
+              <h2 className="text-xl font-bold">Explorer</h2>
+              <p className="text-sm text-zinc-500">
+                Les cours publics des autres explorateurs : suis-en un, ou inspire-toi pour créer le tien.
+              </p>
+              <Link href="/catalogue" className="btn btn-ghost btn-sm w-fit">
+                Ouvrir le catalogue
+              </Link>
+              <Link href="/carte" className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">
+                Ouvrir la carte du savoir →
+              </Link>
+              <p className="note-hand mt-2">Une question en passant ? L&apos;assistant connaît tes cours.</p>
+              <Link href="/assistant" className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">
+                Parler à l&apos;assistant →
+              </Link>
+            </div>
+          </aside>
+        </div>
+      )}
     </>
+  );
+}
+
+/** Carte « Reprendre » : un aperçu du chemin et la prochaine étape. */
+function ResumeCard({ course }: { course: CourseSummary }) {
+  const done = Math.min(course.levels_validated, 2);
+  return (
+    <div className="card flex flex-wrap items-center gap-x-8 gap-y-5 px-7 py-7">
+      <div className="hidden items-center gap-3 sm:flex" aria-hidden>
+        {Array.from({ length: done }, (_, i) => (
+          <span key={i} className="flex items-center gap-3">
+            <span className="node node-done !h-11 !w-11">✓</span>
+            <span className="h-[3px] w-6 bg-indigo-600" />
+          </span>
+        ))}
+        <span className="node node-now">▶</span>
+        <span className="w-6 border-t-[3px] border-dashed border-zinc-400" />
+        <span className="node node-lock !h-11 !w-11">?</span>
+      </div>
+      <div className="grid min-w-56 flex-1 gap-1.5">
+        <span className="eyebrow">
+          {course.lessons_completed ? "Reprendre" : "Commencer"} ·{" "}
+          {levelRange(course.level, course.level_end)}
+        </span>
+        <strong className="font-display text-3xl text-indigo-600 dark:text-indigo-300">{course.title}</strong>
+        <span className="text-sm text-zinc-500">
+          {course.lessons_completed}/{course.lessons_total} étapes · {course.levels_validated}/
+          {course.levels_total} niveaux validés
+        </span>
+      </div>
+      <Link
+        href={course.next_lesson_id ? `/lessons/${course.next_lesson_id}` : `/courses/${course.id}`}
+        className="btn btn-rust"
+      >
+        Continuer →
+      </Link>
+    </div>
+  );
+}
+
+function CourseRow({ course: c }: { course: CourseSummary }) {
+  const pct = c.lessons_total ? Math.round((c.lessons_completed / c.lessons_total) * 100) : 0;
+  const status =
+    c.status === "planning"
+      ? "✨ l'IA prépare le plan…"
+      : c.status === "failed"
+        ? "⚠️ création échouée"
+        : c.generating
+          ? `✨ génération ${c.lessons_generated}/${c.lessons_total}`
+          : `${c.lessons_completed}/${c.lessons_total} étapes`;
+  return (
+    <li>
+      <Link
+        href={`/courses/${c.id}`}
+        className="card flex flex-wrap items-center gap-x-6 gap-y-3 transition-colors hover:border-zinc-400"
+      >
+        <span className="grid min-w-48 flex-1 gap-1.5">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="tag">{levelRange(c.level, c.level_end)}</span>
+            {c.visibility === "public" && <span className="tag tag-teal">public</span>}
+            {c.role === "reader" && <span className="tag">partagé avec toi</span>}
+          </span>
+          <span className="font-display text-xl font-bold text-indigo-600 dark:text-indigo-300">
+            {c.title}
+          </span>
+        </span>
+        <span className="grid w-full gap-1.5 sm:w-48">
+          <span className="bar" aria-hidden>
+            <span style={{ width: `${pct}%` }} />
+          </span>
+          <span className="text-sm text-zinc-500">{status}</span>
+        </span>
+      </Link>
+    </li>
   );
 }

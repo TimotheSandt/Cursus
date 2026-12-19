@@ -1,0 +1,57 @@
+import type { NodeState } from "./path";
+import type { LessonSummary, Role } from "./api";
+
+const STEP_ICONS: Record<LessonSummary["kind"], string> = {
+  lesson: "⚪",
+  test: "📝",
+  exam: "🎓",
+  recap: "⚡",
+};
+
+/** Icône et état d'une étape du parcours (leçon, test de module, résumé express, examen du niveau). */
+export function stepStatus(l: LessonSummary, role: Role = "owner"): { icon: string; note: string | null } {
+  if (l.generating) return { icon: "⏳", note: "en cours d'écriture" };
+  if (l.kind === "exam" && l.locked)
+    return { icon: "🔒", note: "ouvert une fois les étapes du niveau terminées" };
+  if (l.completed && l.updated)
+    return { icon: "🆕", note: "mise à jour depuis ton passage, à refaire si tu veux" };
+  if (l.kind !== "lesson" && l.completed) {
+    const score = `${l.score_correct}/${l.score_total}`;
+    return l.passed
+      ? { icon: "✅", note: `réussi (${score})` }
+      : { icon: "🔁", note: `à retenter (${score}, 70 % requis)` };
+  }
+  if (l.completed) return { icon: "✅", note: null };
+  if (l.generation_error && role === "owner")
+    return { icon: "⚠️", note: "échec de l'écriture, ouvre-la pour réessayer" };
+  const icon = STEP_ICONS[l.kind];
+  if (l.generated) return { icon, note: null };
+  return { icon, note: role === "owner" ? "pas encore écrite" : "pas encore écrite par l'auteur" };
+}
+
+/** Signe affiché dans le nœud d'une étape sur le chemin (M05). */
+const STEP_GLYPHS: Record<LessonSummary["kind"], string> = {
+  lesson: "",
+  test: "T",
+  exam: "E",
+  recap: "⚡",
+};
+
+/**
+ * État d'une étape sur le chemin : faite, en cours (la prochaine à faire), fermée (examen pas
+ * encore ouvert ou étape pas encore écrite), ou ouverte.
+ */
+export function stepNodeState(l: LessonSummary, nextLessonId: number | null): NodeState {
+  if (l.completed && (l.kind === "lesson" || l.passed)) return "done";
+  if (l.id === nextLessonId) return "now";
+  if (l.locked || (!l.generated && !l.generating)) return "lock";
+  return "open";
+}
+
+/** Signe du nœud : ✓ si fait, ▶ si en cours, sinon le numéro de la leçon ou le type d'étape. */
+export function stepGlyph(l: LessonSummary, state: NodeState, number: number): string {
+  if (state === "done") return "✓";
+  if (state === "now") return "▶";
+  if (l.completed && l.passed === false) return "↻";
+  return STEP_GLYPHS[l.kind] || String(number);
+}

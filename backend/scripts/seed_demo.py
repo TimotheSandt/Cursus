@@ -13,7 +13,7 @@ from sqlalchemy import select
 from app.auth.service import normalize_email
 from app.courses.blocks import LessonContent
 from app.db import get_sessionmaker
-from app.models import Course, Lesson, Module, User
+from app.models import Course, CourseLevel, Lesson, Module, User
 
 DEMO_BLOCKS = LessonContent.model_validate(
     {
@@ -235,40 +235,67 @@ def main() -> None:
             title="Démo : la loi d'Ohm",
             description="Cours de démonstration écrit à la main pour essayer chaque type de bloc.",
             provider="demo",
-            modules=[
-                Module(
-                    position=0,
-                    title="Tension, courant, résistance",
-                    objectives=["Savoir appliquer U = R·I"],
-                    lessons=[
-                        Lesson(
-                            position=0,
-                            title="La loi d'Ohm en action",
-                            summary="Manipuler U = R·I.",
-                            blocks=[b.model_dump(mode="json") for b in DEMO_BLOCKS.blocks],
-                        ),
-                        Lesson(
-                            position=1,
-                            title="Résistances en série",
-                            summary="Additionner des résistances.",
-                        ),
-                    ],
-                ),
-                Module(
-                    position=1,
-                    title="Simulations et 3D",
-                    objectives=["Manipuler une simulation, une scène 3D et un mini-jeu"],
-                    lessons=[
-                        Lesson(
-                            position=0,
-                            title="Pendule, orbite et projectile",
-                            summary="Trois blocs du jalon 2.",
-                            blocks=[b.model_dump(mode="json") for b in DEMO_SIM_BLOCKS.blocks],
-                        ),
-                    ],
-                ),
-            ],
         )
+        level = CourseLevel(
+            position=0,
+            level="debutant",
+            title="Premiers circuits",
+            description="Tension, courant, résistance, puis simulations et 3D.",
+            notions=["loi d'Ohm", "résistances en série", "simulations"],
+            status="ready",
+        )
+        modules = [
+            Module(
+                position=0,
+                kind="recap",
+                title="Résumé express",
+                objectives=["Revoir l'essentiel du niveau en quelques minutes"],
+                lessons=[
+                    Lesson(
+                        position=0,
+                        kind="recap",
+                        title="Résumé express : Premiers circuits",
+                        summary="Fiche de rappel et petit test (à générer avec une IA).",
+                    )
+                ],
+            ),
+            Module(
+                position=1,
+                title="Tension, courant, résistance",
+                objectives=["Savoir appliquer U = R·I"],
+                lessons=[
+                    Lesson(
+                        position=0,
+                        title="La loi d'Ohm en action",
+                        summary="Manipuler U = R·I.",
+                        blocks=[b.model_dump(mode="json") for b in DEMO_BLOCKS.blocks],
+                    ),
+                    Lesson(
+                        position=1,
+                        title="Résistances en série",
+                        summary="Additionner des résistances.",
+                    ),
+                ],
+            ),
+            Module(
+                position=2,
+                title="Simulations et 3D",
+                objectives=["Manipuler une simulation, une scène 3D et un mini-jeu"],
+                lessons=[
+                    Lesson(
+                        position=0,
+                        title="Pendule, orbite et projectile",
+                        summary="Trois blocs du jalon 2.",
+                        blocks=[b.model_dump(mode="json") for b in DEMO_SIM_BLOCKS.blocks],
+                    ),
+                ],
+            ),
+        ]
+        for module in modules:
+            module.course = course
+            module.level = "debutant"
+        level.modules = modules
+        course.levels = [level]
         session.add(course)
         session.commit()
         print(f"Cours de démonstration créé (id {course.id}).")

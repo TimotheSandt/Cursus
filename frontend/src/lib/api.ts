@@ -1,69 +1,496 @@
 import type { Block } from "./blocks";
 
 export type Health = { status: string; database: boolean };
-export type Level = "debutant" | "intermediaire" | "avance";
+export type Level = "debutant" | "intermediaire" | "avance" | "expert";
 
 export const LEVEL_LABELS: Record<Level, string> = {
   debutant: "Débutant",
   intermediaire: "Intermédiaire",
   avance: "Avancé",
+  expert: "Expert",
 };
+
+/** « Débutant », ou « Débutant → Avancé » pour une plage. */
+export function levelRange(start: Level, end: Level): string {
+  return start === end ? LEVEL_LABELS[start] : `${LEVEL_LABELS[start]} → ${LEVEL_LABELS[end]}`;
+}
+
+/** recap : résumé express d'un niveau (fiche + petit test) ; exam : examen du niveau. */
+export type LessonKind = "lesson" | "test" | "exam" | "recap";
+export type CourseStatus = "planning" | "ready" | "failed";
+/** owner : auteur ; reader : suit le cours ; visitor : cours public ouvert sans le suivre. */
+export type Role = "owner" | "reader" | "visitor";
+export type Visibility = "private" | "public";
+
+export type Reader = { id: number; email: string | null; via: "account" | "link" | "public" };
+export type Sharing = { link_token: string | null; visibility: Visibility; readers: Reader[] };
+
+/** parcours : de débutant à expert en niveaux ; cours : un seul niveau, en chapitres. */
+export type CourseFormat = "parcours" | "cours";
 
 export type CourseSummary = {
   id: number;
+  role: Role;
+  visibility: Visibility;
   title: string;
   topic: string;
+  format: CourseFormat;
   level: Level;
+  level_end: Level;
   description: string;
+  /** Carte du savoir : domaine (voir DOMAIN_LABELS) et discipline ; null : pas classé. */
+  domain: Domain | null;
+  discipline: string | null;
   created_at: string;
+  /** planning : l'IA prépare le plan ; failed : voir error. */
+  status: CourseStatus;
+  error: string | null;
+  full_generation: boolean;
+  /** Cours appuyé sur de vrais papiers scientifiques. */
+  use_papers: boolean;
+  /** Résumé de la discussion de cadrage (ce que le cours doit couvrir), ou null. */
+  brief: string | null;
+  /** Génération complète en cours. */
+  generating: boolean;
   lessons_total: number;
+  lessons_generated: number;
   lessons_completed: number;
+  /** Niveaux (étapes) du parcours, et combien sont validés (examen ou résumé express réussi). */
+  levels_total: number;
+  levels_validated: number;
+  /** Prochaine étape à faire, en sautant les niveaux validés et les résumés express. */
   next_lesson_id: number | null;
 };
 
 export type LessonSummary = {
   id: number;
+  kind: LessonKind;
   title: string;
   summary: string;
   generated: boolean;
+  generating: boolean;
+  generation_error: string | null;
   completed: boolean;
+  /** Examen du niveau fermé tant que les leçons et tests du niveau ne sont pas faits. */
+  locked: boolean;
+  score_correct: number | null;
+  score_total: number | null;
+  /** Tests, résumés express et examens : réussi (≥ 70 %), raté, ou null si pas encore fait. */
+  passed: boolean | null;
+  /** Mise à jour importante depuis que tu l'as faite (ton score est gardé) : tu peux la refaire. */
+  updated: boolean;
+  /** Notions de l'étape travaillées (leçon) ou vérifiées (test). */
+  notions: string[];
 };
 
+/** planning : l'IA prépare le plan du niveau ; failed : voir error. */
+/** todo : chapitre « pour aller plus loin » pas encore préparé (à la demande). */
+export type LevelStatus = "planning" | "ready" | "failed" | "todo";
+/** Mini-niveau d'un chapitre (cours en chapitres), ou partie « pour aller plus loin ». */
+export type LevelPart = "bases" | "coeur" | "approfondi" | "plus_loin";
+/** recap : le résumé express ; module : un module de leçons ; exam : l'examen du niveau. */
+export type ModuleKind = "module" | "recap" | "exam";
+export type CourseModule = {
+  id: number;
+  kind: ModuleKind;
+  /** Branche du chemin ; null : tronc commun. */
+  branch?: string | null;
+  title: string;
+  level: Level | null;
+  objectives: string[];
+  lessons: LessonSummary[];
+};
+/** Un niveau (étape) du parcours : un cours complet, validé par son examen ou son résumé express. */
+export type CourseLevel = {
+  id: number;
+  position: number;
+  /** Niveau de base (plusieurs étapes peuvent partager le même). */
+  level: Level;
+  /** Cours en chapitres : mini-niveau ou « plus_loin » ; null pour un parcours. */
+  part?: LevelPart | null;
+  title: string;
+  description: string;
+  /** Notions clés couvertes par ce niveau. */
+  notions: string[];
+  status: LevelStatus;
+  /** null pour un non-auteur. */
+  error: string | null;
+  /** Génération de contenu en cours dans ce niveau. */
+  generating: boolean;
+  lessons_total: number;
+  lessons_generated: number;
+  lessons_completed: number;
+  validated: boolean;
+  validated_by: "exam" | "recap" | null;
+  recap_lesson_id: number | null;
+  exam_lesson_id: number | null;
+  next_lesson_id: number | null;
+  /** Maîtrise de chaque notion du niveau, pour toi. */
+  mastery: NotionState[];
+  /** Branche que tu as commencée (null : aucune, ou niveau sans branche). */
+  chosen_branch?: string | null;
+  /** Dans l'ordre : le résumé express, les modules de leçons, l'examen. */
+  modules: CourseModule[];
+};
+
+export type CourseInput = {
+  topic: string;
+  /** « parcours » par défaut. Un cours en chapitres a un seul niveau (levelEnd = level). */
+  format?: CourseFormat;
+  level: Level;
+  levelEnd: Level;
+  documentIds?: number[];
+  generateAll?: boolean;
+  usePapers?: boolean;
+  /** Résumé de la discussion de cadrage, transmis au plan et aux leçons. */
+  brief?: string;
+  /** Paramètres avancés (IA, plage, relecture) ; null : réglages du compte. */
+  aiOptions?: CourseAIOptions | null;
+};
+
+/** Idée de sujet : liste de départ, ou tirée des cours du compte (proche, un peu / très à côté). */
+export type CourseIdea = { topic: string; kind: "depart" | "proche" | "a_cote" | "loin"; reason: string };
+export type CourseIdeas = {
+  ideas: CourseIdea[];
+  personalized: boolean;
+  by: string | null;
+  /** Pourquoi la liste de départ est montrée malgré des cours (pas d'IA, échec). */
+  error: string | null;
+};
+
+/** Discussion de cadrage avant la création (rien n'est enregistré côté serveur). */
+export type FramingMessage = { role: "user" | "assistant"; content: string };
+export type FramingTurn = {
+  reply: string;
+  choices: string[];
+  ready: boolean;
+  brief: string | null;
+  level: Level | null;
+  level_end: Level | null;
+};
+
+/** Papier scientifique réel (Semantic Scholar ou arXiv), jamais inventé par l'IA. */
+export type Paper = {
+  id: number | null;
+  source: "semantic_scholar" | "arxiv";
+  title: string;
+  authors: string[];
+  year: number | null;
+  abstract: string;
+  url: string;
+  pdf_url: string | null;
+  venue: string | null;
+  citations: number | null;
+  is_review: boolean;
+};
+/** Lecture d'une leçon : citée dans le texte, ou proposée « pour aller plus loin ». */
+export type LessonPaper = Paper & { reason: string; cited: boolean };
+
 export type DocumentRef = { id: number; filename: string };
-export type Source = { document_id: number; filename: string; page: number | null; excerpt: string };
+
+/** Source d'un cours : papier, document importé ou page web, classée. */
+export type SourceTier = "essentielle" | "pepite" | "autre";
+export type CourseSource = {
+  key: string;
+  kind: "paper" | "document" | "web";
+  title: string;
+  url: string | null;
+  paper: Paper | null;
+  /** « essentielle », « pepite » (intéressante même si moins importante) ou « autre ». */
+  tier: SourceTier;
+  /** Pourquoi la lire, d'après le classement de l'IA. */
+  note: string | null;
+  /** Le cours entier s'appuie dessus. */
+  base: boolean;
+  cited_in: { id: number; title: string }[];
+  suggested_in: { id: number; title: string }[];
+  reasons: string[];
+};
+export type CourseSources = {
+  sources: CourseSource[];
+  /** IA qui a fait le classement ; null : classement par nombre de leçons qui s'en servent. */
+  ranked_by: string | null;
+  ranked_at: string | null;
+};
+export type Source = {
+  document_id: number;
+  filename: string;
+  page: number | null;
+  excerpt: string;
+  /** Page web d'origine, quand le document vient d'une adresse. */
+  url?: string | null;
+};
 export type DocumentInfo = {
   id: number;
   filename: string;
   kind: string;
   size: number;
   page_count: number | null;
+  /** Page web d'origine (document importé depuis une adresse), sinon null. */
+  source_url: string | null;
   chunk_count: number;
   characters: number;
   created_at: string;
+  /** Nombre de cours qui s'appuient déjà sur ce document. */
+  course_count: number;
 };
 export type ChatMessage = { role: "user" | "assistant"; content: string };
-export type ChatReply = { answer: string; sources: (Source & { ref: number })[] };
+export type ChatReply = {
+  answer: string;
+  sources: (Source & { ref: number })[];
+  papers: Paper[];
+};
 
 export type Course = CourseSummary & {
   provider: string;
   documents: DocumentRef[];
-  modules: { id: number; title: string; objectives: string[]; lessons: LessonSummary[] }[];
+  /** Papiers sur lesquels s'appuie le cours ([P1], [P2]… dans les leçons). */
+  papers: Paper[];
+  /** Niveaux du parcours, dans l'ordre (débutant → expert par défaut). */
+  levels: CourseLevel[];
+  /** Auteur seulement : étapes qu'il doit encore faire avant de pouvoir publier (null sinon). */
+  author_steps_left?: number | null;
 };
 
 export type Lesson = {
   id: number;
+  role: Role;
   course_id: number;
   course_title: string;
+  level_id: number;
+  level_title: string;
+  level: Level;
   module_title: string;
+  kind: LessonKind;
   title: string;
   summary: string;
+  /** null tant que la leçon n'est pas générée, ou tant que l'examen est fermé. */
   blocks: Block[] | null;
+  generating: boolean;
+  generation_error: string | null;
+  locked: boolean;
   sources: Source[];
+  /** IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »). */
+  generated_by: string | null;
+  /** Relecture par l'IA de revue : visible par l'auteur seulement. */
+  review: LessonReview | null;
+  reviewed_by: string | null;
+  review_error: string | null;
+  /** Réécritures faites par l'IA qui a écrit la leçon, après relecture. */
+  review_rewrites: number;
+  reviewing: boolean;
+  papers: LessonPaper[];
   completed: boolean;
   score_correct: number | null;
   score_total: number | null;
+  passed: boolean | null;
+  /** Mise à jour importante depuis que tu l'as faite (ton score est gardé) : tu peux la refaire. */
+  updated: boolean;
+  /** Pour un résumé express : null, et la suivante est la première leçon du niveau suivant. */
   previous_lesson_id: number | null;
   next_lesson_id: number | null;
+  /** Version réécrite pour ce compte (« Adapter pour moi »), null s'il n'en a pas. */
+  adaptation: Adaptation | null;
+  notions: string[];
+  /** Récompenses de l'étape qui vient d'être enregistrée (réponse de recordProgress). */
+  reward?: Reward | null;
+};
+
+/** Maîtrise d'une notion, de « à venir » à « maîtrisé » (comme Khan Academy). */
+export type Mastery = "a_venir" | "decouverte" | "competent" | "maitrise";
+export const MASTERY_LABELS: Record<Mastery, string> = {
+  a_venir: "À venir",
+  decouverte: "Découverte",
+  competent: "Compétent",
+  maitrise: "Maîtrisé",
+};
+export type NotionState = { notion: string; mastery: Mastery };
+
+/** Grands domaines de la carte du savoir (M03). */
+export type Domain =
+  "sciences" | "ingenierie" | "programmation" | "arts" | "langues" | "sciences_humaines" | "autre";
+export const DOMAIN_LABELS: Record<Domain, string> = {
+  sciences: "Sciences",
+  ingenierie: "Ingénierie",
+  programmation: "Programmation",
+  arts: "Arts",
+  langues: "Langues",
+  sciences_humaines: "Sciences humaines",
+  autre: "Autres savoirs",
+};
+
+export type MapCourse = {
+  id: number;
+  title: string;
+  role: string;
+  level: Level;
+  level_end: Level;
+  lessons_completed: number;
+  lessons_total: number;
+  next_lesson_id: number | null;
+  notions: NotionState[];
+};
+export type MapDiscipline = { name: string; courses: MapCourse[]; public_courses: number };
+/** `key` : un Domain, ou « non_classe » pour les cours d'avant la carte. */
+export type MapDomain = { key: string; label: string; courses: number; disciplines: MapDiscipline[] };
+export type KnowledgeMap = { domains: MapDomain[] };
+
+export type DayGoal = { day: string; xp: number; goal: number; reached: boolean };
+export type Streak = { current: number; best: number; freezes: number; active_today: boolean };
+export type Badge = {
+  code: string;
+  title: string;
+  description: string;
+  icon: string;
+  /** null : pas encore obtenu. */
+  earned_at: string | null;
+};
+export type XPGain = { reason: string; label: string; amount: number };
+
+/** Ce que rapporte une étape terminée ou une erreur revue (maquette M12). */
+export type Reward = {
+  xp: number;
+  gains: XPGain[];
+  total_xp: number;
+  today: DayGoal;
+  goal_just_reached: boolean;
+  streak: Streak;
+  /** Premier gain du jour : la série monte. */
+  streak_extended: boolean;
+  new_badges: Badge[];
+  notions: NotionState[];
+  new_mistakes: number;
+  mistakes_fixed: number;
+};
+
+/** Barre du haut et accueil. */
+export type LearningStats = {
+  total_xp: number;
+  today: DayGoal;
+  streak: Streak;
+  badges: Badge[];
+  mistakes_due: number;
+  mistakes_open: number;
+  /** Seulement avec getBadges (calcul sur tous les cours suivis). */
+  notions_mastered: number | null;
+};
+
+export type LearnerSettings = { daily_goal: number; timezone: string };
+
+/** Résultat d'un exercice, pour le carnet d'erreurs. */
+export type AnswerResult = { index: number; correct: boolean; given: string };
+
+export type Mistake = {
+  id: number;
+  course_id: number;
+  course_title: string;
+  level_title: string;
+  lesson_id: number;
+  lesson_title: string;
+  lesson_kind: LessonKind;
+  notions: string[];
+  /** Copie de l'exercice raté. */
+  block: Block;
+  given: string;
+  status: "open" | "fixed";
+  /** Bonnes réponses d'affilée en révision (2 : corrigée). */
+  streak: number;
+  times_wrong: number;
+  /** Jour (AAAA-MM-JJ) où l'erreur revient. */
+  due: string;
+  due_today: boolean;
+  created_at: string;
+};
+
+/** Carnet d'erreurs (maquette M13). */
+export type MistakeBook = {
+  due: Mistake[];
+  later: Mistake[];
+  fixed: Mistake[];
+  fixed_total: number;
+  by_notion: { notion: string; count: number }[];
+};
+
+export type MistakeReview = { mistake: Mistake; practice: boolean; reward: Reward | null };
+
+export type Adaptation = {
+  /** running : réécriture en cours ; ready : `blocks` ; failed : voir `error`. */
+  status: "running" | "ready" | "failed";
+  request: string;
+  error: string | null;
+  blocks: Block[] | null;
+  generated_at: string | null;
+};
+
+export type NoteKind = "preference" | "skill" | "difficulty" | "pedagogy" | "content";
+export type MemoryNote = {
+  id: number;
+  kind: NoteKind;
+  domain: string | null;
+  text: string;
+  /** user : écrit par le compte ; suggestion : suggestion acceptée ; assistant. */
+  source: "user" | "suggestion" | "assistant";
+  created_at: string;
+};
+export type SuggestionKind = "content" | "pedagogy";
+export type SuggestionStatus = "pending" | "accepted" | "partial" | "rejected" | "failed";
+export type Suggestion = {
+  id: number;
+  kind: SuggestionKind;
+  text: string;
+  course_id: number | null;
+  lesson_id: number | null;
+  domain: string | null;
+  status: SuggestionStatus;
+  reason: string | null;
+  created_at: string;
+};
+export type Trust = { domain: string | null; score: number; reviewed: number; accepted: number };
+export type CourseStats = {
+  course_id: number;
+  title: string;
+  topic: string;
+  level: Level;
+  level_end: Level;
+  role: Role;
+  lessons_done: number;
+  lessons_total: number;
+  tests: { title: string; percent: number; passed: boolean }[];
+};
+export type Profile = {
+  notes: MemoryNote[];
+  courses: CourseStats[];
+  trust: Trust[];
+  trust_overall: Trust;
+  suggestions: Suggestion[];
+};
+export type SuggestionInput = {
+  kind: SuggestionKind;
+  text: string;
+  lessonId?: number;
+  courseId?: number;
+};
+export type AssistantMessage = {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+};
+export type AssistantReply = { message: AssistantMessage; remembered: MemoryNote[] };
+
+export type ReviewIssue = {
+  severity: "grave" | "moyen" | "mineur";
+  /** Numéro du bloc concerné (à partir de 1), ou null pour toute la leçon. */
+  block: number | null;
+  problem: string;
+  fix: string;
+};
+export type LessonReview = {
+  verdict: "bon" | "a_ameliorer" | "a_reecrire";
+  summary: string;
+  issues: ReviewIssue[];
+  suggestions: string[];
+  exercise_ideas: { title: string; description: string; block_type: string }[];
 };
 
 /** Type de fournisseur d'IA qu'un compte peut configurer. */
@@ -80,9 +507,15 @@ export type ProviderKind = {
   default_model: string;
   help_url: string | null;
   hint: string;
+  /** Modèles connus, proposés à la saisie. */
+  models: string[];
 };
 export type AIConnection = {
+  id: number;
   kind: string;
+  /** Nom choisi par l'utilisateur ("" : nom du fournisseur). */
+  label: string;
+  /** Modèle par défaut ; un rôle peut en choisir un autre avec la même clé. */
   model: string;
   base_url: string | null;
   /** 4 derniers caractères du secret enregistré. */
@@ -90,15 +523,151 @@ export type AIConnection = {
   complete: boolean;
 };
 /** Secret absent : inchangé ; chaîne vide : supprimé. */
-export type ConnectionInput = { model: string; base_url?: string | null; secret?: string };
+export type ConnectionInput = {
+  label?: string;
+  model: string;
+  base_url?: string | null;
+  secret?: string;
+};
+/** Rôles : main (plan, examen, tuteur), light (leçons simples), review (relecture). */
+export type AIRoleName = "main" | "light" | "review";
+export type AIRoleChoice = { connection_id: number; model: string | null };
 export type AppSettings = {
-  provider: string | null;
   kinds: ProviderKind[];
   connections: AIConnection[];
+  roles: Partial<Record<AIRoleName, AIRoleChoice>>;
+  /** IA réellement utilisée par rôle : « Connexion · modèle ». */
+  active: Partial<Record<AIRoleName, string>>;
+  /** Rôles choisis mais inutilisables, avec la cause. */
+  errors: Partial<Record<AIRoleName, string>>;
+  /** Niveaux confiés d'office à l'IA économique : de… à… */
+  light_min_level: Level;
+  light_max_level: Level;
+  /** L'IA principale peut confier d'autres modules simples à l'IA économique (jamais expert). */
+  light_auto: boolean;
+  review_auto: boolean;
+  /** Tours « relecture → corrections par l'IA qui a écrit » (0 : relecture seule). */
+  review_iterations: number;
   can_store_keys: boolean;
 };
+export type RolesInput = Partial<Record<AIRoleName, AIRoleChoice | null>> & {
+  light_min_level: Level;
+  light_max_level: Level;
+  light_auto: boolean;
+  review_auto: boolean;
+  review_iterations: number;
+};
+/** Nombre maximal de tours de relecture (comme le serveur). */
+export const MAX_REVIEW_ITERATIONS = 5;
+/** Paramètres avancés d'un cours : un champ absent reprend le réglage du compte. */
+export type CourseAIOptions = Partial<Record<AIRoleName, AIRoleChoice>> & {
+  use_light?: boolean;
+  use_review?: boolean;
+  light_min_level?: Level;
+  light_max_level?: Level;
+  light_auto?: boolean;
+  review_auto?: boolean;
+  review_iterations?: number;
+};
 export type ConnectionTest = { ok: boolean; message: string };
+/** Modèles donnés par le fournisseur ; `error` : pourquoi la liste manque. */
+export type ProviderModels = { models: string[]; error: string | null };
 export type User = { id: number; email: string; is_admin: boolean };
+
+/** Coûts des IA (montants en dollars, comme les fournisseurs les facturent). */
+export type CostTotals = {
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  /** Dépensé avec des clés API. */
+  cost_usd: number;
+  /** Inclus dans un abonnement (équivalent au tarif de l'API, déjà payé). */
+  included_usd: number;
+  /** Appels d'un modèle sans tarif connu (jetons comptés, pas le prix). */
+  unpriced_calls: number;
+  /** Estimation (ordre de grandeur) de l'énergie et des émissions, voir CarbonInfo. */
+  energy_wh: number;
+  co2_g: number;
+};
+/** Hypothèses de l'estimation carbone (backend/app/usage/carbon.py). */
+export type CarbonInfo = {
+  method_date: string;
+  /** Intensité carbone de l'électricité (g CO2e par kWh). */
+  grid_g_per_kwh: number;
+  /** Énergie par millier de jetons écrits, selon la taille du modèle. */
+  wh_per_ktok: Record<"small" | "medium" | "large", number>;
+  /** Part d'un jeton écrit que coûte un jeton lu. */
+  input_share: number;
+  sources: { title: string; url: string }[];
+};
+export type CostPurpose = { purpose: string; label: string; totals: CostTotals };
+export type CostSummary = {
+  currency: "USD";
+  prices_date: string;
+  days: number | null;
+  /** Date du jour (UTC), fin du graphique par jour. */
+  today: string;
+  total: CostTotals;
+  outside_courses: CostTotals;
+  providers: {
+    kind: string;
+    connection: string;
+    subscription: boolean;
+    totals: CostTotals;
+    models: { model: string; totals: CostTotals }[];
+  }[];
+  courses: {
+    course_id: number;
+    title: string;
+    exists: boolean;
+    totals: CostTotals;
+    levels: { level_id: number | null; title: string; level: Level | null; totals: CostTotals }[];
+    purposes: CostPurpose[];
+  }[];
+  purposes: CostPurpose[];
+  daily: { day: string; totals: CostTotals }[];
+  unpriced_models: string[];
+  carbon: CarbonInfo;
+};
+export type AIRoleKey = "main" | "light" | "review";
+export type CostEstimateLine = {
+  role: AIRoleKey;
+  label: string;
+  model: string;
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  /** null : modèle sans tarif connu. */
+  cost_usd: number | null;
+  included: boolean;
+  co2_g: number;
+};
+export type CostEstimatePart = {
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  included_usd: number;
+  energy_wh: number;
+  co2_g: number;
+  unpriced_models: string[];
+  lines: CostEstimateLine[];
+};
+export type CostEstimate = {
+  currency: "USD";
+  prices_date: string;
+  /** Découpage et plans des niveaux (lancés à la création). */
+  plan: CostEstimatePart;
+  /** Tout le cours (leçons, tests, résumés, examens, relectures). */
+  full: CostEstimatePart;
+  /** Ce que la création lance avec les options choisies. */
+  now: CostEstimatePart;
+  levels: number;
+  steps_per_level: Record<string, number>;
+  basis: "history" | "mixed" | "defaults";
+  carbon: CarbonInfo;
+};
+export type ModelPrice = { model: string; input_per_mtok: number; output_per_mtok: number };
+export type ModelPrices = { prices_date: string; builtin: ModelPrice[]; custom: ModelPrice[] };
 
 /** Événement émis quand l'API répond 401 : la session a expiré ou n'existe pas. */
 export const UNAUTHORIZED_EVENT = "cursus:unauthorized";
@@ -151,20 +720,110 @@ async function request<T>(
 
 export const api = {
   listCourses: () => request<CourseSummary[]>("/api/courses"),
-  createCourse: (topic: string, level: Level, documentIds: number[] = []) =>
+  /** Crée le cours ; le plan est écrit en arrière-plan (suivre `status`). */
+  createCourse: ({
+    topic,
+    format = "parcours",
+    level,
+    levelEnd,
+    documentIds = [],
+    generateAll = false,
+    usePapers = false,
+    brief,
+    aiOptions = null,
+  }: CourseInput) =>
     request<Course>("/api/courses", {
       method: "POST",
-      body: JSON.stringify({ topic, level, document_ids: documentIds }),
+      body: JSON.stringify({
+        topic,
+        format,
+        level,
+        level_end: levelEnd,
+        document_ids: documentIds,
+        generate_all: generateAll,
+        use_papers: usePapers,
+        brief: brief?.trim() || null,
+        ai_options: aiOptions,
+      }),
     }),
+  /** Un tour de la discussion de cadrage ; `finish` demande le résumé tout de suite. */
+  frameCourse: (topic: string, messages: FramingMessage[], finish = false) =>
+    request<FramingTurn>("/api/courses/framing", {
+      method: "POST",
+      body: JSON.stringify({ topic, messages, finish }),
+    }),
+  /** Un tour de la discussion pour réorienter un cours existant (rien n'est enregistré). */
+  reframeCourse: (id: number, messages: FramingMessage[], finish = false) =>
+    request<FramingTurn>(`/api/courses/${id}/reframe`, {
+      method: "POST",
+      body: JSON.stringify({ messages, finish }),
+    }),
+  /** Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées. */
+  reorientCourse: (
+    id: number,
+    body: { brief: string; level: Level; level_end: Level; generate_all: boolean },
+  ) => request<Course>(`/api/courses/${id}/reorient`, { method: "POST", body: JSON.stringify(body) }),
+  /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
+  generateCourse: (id: number) => request<Course>(`/api/courses/${id}/generate`, { method: "POST" }),
+  /** Génère tout ce qui manque dans un niveau (ou relance son plan raté), en arrière-plan. */
+  generateLevel: (courseId: number, levelId: number) =>
+    request<Course>(`/api/courses/${courseId}/levels/${levelId}/generate`, { method: "POST" }),
   getCourse: (id: number) => request<Course>(`/api/courses/${id}`),
+  /** Idées de sujets d'après les cours du compte ; `refresh` : en demander d'autres. */
+  courseIdeas: (refresh = false) =>
+    request<CourseIdeas>(`/api/courses/ideas${refresh ? "?refresh=true" : ""}`),
+  /** Complète un cours en chapitres par un nouveau chapitre (en arrière-plan). */
+  addChapter: (courseId: number, subject: string, further = false) =>
+    request<Course>(`/api/courses/${courseId}/chapters`, {
+      method: "POST",
+      body: JSON.stringify({ subject, further }),
+    }),
+  getCourseSources: (id: number) => request<CourseSources>(`/api/courses/${id}/sources`),
+  rankCourseSources: (id: number) =>
+    request<CourseSources>(`/api/courses/${id}/sources/rank`, { method: "POST" }),
   deleteCourse: (id: number) => request<void>(`/api/courses/${id}`, { method: "DELETE" }),
   getLesson: (id: number) => request<Lesson>(`/api/lessons/${id}`),
+  /** Lance la génération en arrière-plan ; renvoie la leçon (generating: true) ou son contenu. */
   generateLesson: (id: number, force = false) =>
     request<Lesson>(`/api/lessons/${id}/generate${force ? "?force=true" : ""}`, { method: "POST" }),
-  recordProgress: (id: number, correct: number, total: number) =>
+  /** Réécrit la leçon en tenant compte de sa dernière relecture. */
+  rewriteWithReview: (id: number) =>
+    request<Lesson>(`/api/lessons/${id}/generate?apply_review=true`, { method: "POST" }),
+  /** Lance la relecture par l'IA de revue (en arrière-plan : suivre `reviewing`). */
+  reviewLesson: (id: number) => request<Lesson>(`/api/lessons/${id}/review`, { method: "POST" }),
+  /** Cherche de vrais papiers pour la leçon (« pour aller plus loin »). */
+  suggestPapers: (id: number) => request<Lesson>(`/api/lessons/${id}/papers`, { method: "POST" }),
+  /** Enregistre le score ; `answers` alimente le carnet d'erreurs. Renvoie `reward`. */
+  recordProgress: (
+    id: number,
+    correct: number,
+    total: number,
+    answers: AnswerResult[] = [],
+    adapted = false,
+  ) =>
     request<Lesson>(`/api/lessons/${id}/progress`, {
       method: "POST",
-      body: JSON.stringify({ correct, total }),
+      body: JSON.stringify({ correct, total, answers, adapted }),
+    }),
+  getLearning: () => request<LearningStats>("/api/learning"),
+  /** Comme getLearning, avec les badges mérités recalculés et les notions maîtrisées. */
+  getBadges: () => request<LearningStats>("/api/learning/badges"),
+  getMap: () => request<KnowledgeMap>("/api/map"),
+  /** L'auteur range son cours sur la carte du savoir. */
+  classifyCourse: (id: number, domain: Domain, discipline: string) =>
+    request<{ domain: Domain; discipline: string }>(`/api/courses/${id}/classification`, {
+      method: "PUT",
+      body: JSON.stringify({ domain, discipline }),
+    }),
+  getLearnerSettings: () => request<LearnerSettings>("/api/learning/settings"),
+  saveLearnerSettings: (settings: LearnerSettings) =>
+    request<LearnerSettings>("/api/learning/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  getMistakes: (courseId?: number) =>
+    request<MistakeBook>(`/api/mistakes${courseId ? `?course_id=${courseId}` : ""}`),
+  reviewMistake: (id: number, correct: boolean, given = "") =>
+    request<MistakeReview>(`/api/mistakes/${id}/review`, {
+      method: "POST",
+      body: JSON.stringify({ correct, given }),
     }),
   listDocuments: () => request<DocumentInfo[]>("/api/documents"),
   uploadDocument: (file: File) => {
@@ -173,6 +832,9 @@ export const api = {
     // Pas de Content-Type JSON : le navigateur pose lui-même l'en-tête multipart.
     return request<DocumentInfo>("/api/documents", { method: "POST", body: form, headers: {} }, fetch, false);
   },
+  /** Lit une page web (https) et l'enregistre comme document. */
+  importUrl: (url: string) =>
+    request<DocumentInfo>("/api/documents/url", { method: "POST", body: JSON.stringify({ url }) }),
   deleteDocument: (id: number) => request<void>(`/api/documents/${id}`, { method: "DELETE" }),
   chat: (messages: ChatMessage[], context: { lessonId?: number; courseId?: number }) =>
     request<ChatReply>("/api/chat", {
@@ -180,21 +842,113 @@ export const api = {
       body: JSON.stringify({ messages, lesson_id: context.lessonId, course_id: context.courseId }),
     }),
   getSettings: () => request<AppSettings>("/api/settings"),
-  updateSettings: (provider: string) =>
-    request<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify({ provider }) }),
-  saveConnection: (kind: string, input: ConnectionInput) =>
-    request<AppSettings>(`/api/settings/connections/${encodeURIComponent(kind)}`, {
+  updateRoles: (roles: RolesInput) =>
+    request<AppSettings>("/api/settings/roles", { method: "PUT", body: JSON.stringify(roles) }),
+  createConnection: (kind: string, input: ConnectionInput) =>
+    request<AppSettings>("/api/settings/connections", {
+      method: "POST",
+      body: JSON.stringify({ kind, ...input }),
+    }),
+  saveConnection: (id: number, input: ConnectionInput) =>
+    request<AppSettings>(`/api/settings/connections/${id}`, {
       method: "PUT",
       body: JSON.stringify(input),
     }),
-  deleteConnection: (kind: string) =>
-    request<AppSettings>(`/api/settings/connections/${encodeURIComponent(kind)}`, {
-      method: "DELETE",
-    }),
-  testConnection: (kind: string) =>
-    request<ConnectionTest>(`/api/settings/connections/${encodeURIComponent(kind)}/test`, {
+  deleteConnection: (id: number) =>
+    request<AppSettings>(`/api/settings/connections/${id}`, { method: "DELETE" }),
+  /** `model` : tester un autre modèle avec la même clé. */
+  connectionModels: (id: number) => request<ProviderModels>(`/api/settings/connections/${id}/models`),
+  testConnection: (id: number, model?: string) =>
+    request<ConnectionTest>(
+      `/api/settings/connections/${id}/test${model ? `?model=${encodeURIComponent(model)}` : ""}`,
+      { method: "POST" },
+    ),
+  getSharing: (id: number) => request<Sharing>(`/api/courses/${id}/sharing`),
+  enableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "POST" }),
+  disableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "DELETE" }),
+  shareWithAccount: (id: number, email: string) =>
+    request<Sharing>(`/api/courses/${id}/sharing/accounts`, {
       method: "POST",
+      body: JSON.stringify({ email }),
     }),
+  removeReader: (id: number, readerId: number) =>
+    request<Sharing>(`/api/courses/${id}/sharing/readers/${readerId}`, { method: "DELETE" }),
+  publish: (id: number) => request<Course>(`/api/courses/${id}/publish`, { method: "POST" }),
+  unpublish: (id: number) => request<Course>(`/api/courses/${id}/publish`, { method: "DELETE" }),
+  /** Ouvre un lien de partage : le cours rejoint « Mes cours ». */
+  openShared: (token: string) =>
+    request<Course>(`/api/shared/${encodeURIComponent(token)}`, { method: "POST" }),
+  follow: (id: number) => request<Course>(`/api/courses/${id}/follow`, { method: "POST" }),
+  unfollow: (id: number) => request<void>(`/api/courses/${id}/follow`, { method: "DELETE" }),
+  catalog: (q = "", level: Level | "" = "") => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (level) params.set("level", level);
+    return request<CourseSummary[]>(`/api/catalog?${params}`);
+  },
+  similar: (topic: string) =>
+    request<{ course: CourseSummary; score: number }[]>(
+      `/api/catalog/similar?${new URLSearchParams({ topic })}`,
+    ),
+  getProfile: () => request<Profile>("/api/profile"),
+  addNote: (kind: "preference" | "skill" | "difficulty", text: string, domain?: string) =>
+    request<MemoryNote>("/api/profile/notes", {
+      method: "POST",
+      body: JSON.stringify({ kind, text, domain: domain || null }),
+    }),
+  deleteNote: (id: number) => request<void>(`/api/profile/notes/${id}`, { method: "DELETE" }),
+  /** Mémoire commune à tous les comptes (administrateur seulement). */
+  globalMemory: () => request<MemoryNote[]>("/api/memory/global"),
+  deleteGlobalNote: (id: number) => request<void>(`/api/memory/global/${id}`, { method: "DELETE" }),
+  /** Envoie une suggestion ; l'IA la relit en arrière-plan (suivre `status`). */
+  suggest: ({ kind, text, lessonId, courseId }: SuggestionInput) =>
+    request<Suggestion>("/api/suggestions", {
+      method: "POST",
+      body: JSON.stringify({ kind, text, lesson_id: lessonId ?? null, course_id: courseId ?? null }),
+    }),
+  listSuggestions: (lessonId?: number) =>
+    request<Suggestion[]>(`/api/suggestions${lessonId ? `?lesson_id=${lessonId}` : ""}`),
+  retrySuggestion: (id: number) => request<Suggestion>(`/api/suggestions/${id}/review`, { method: "POST" }),
+  deleteSuggestion: (id: number) => request<void>(`/api/suggestions/${id}`, { method: "DELETE" }),
+  /** Lance la réécriture de la leçon pour ce compte, en arrière-plan. */
+  adaptLesson: (id: number, wish = "") =>
+    request<Adaptation>(`/api/lessons/${id}/adapt`, {
+      method: "POST",
+      body: JSON.stringify({ request: wish }),
+    }),
+  removeAdaptation: (id: number) => request<void>(`/api/lessons/${id}/adapt`, { method: "DELETE" }),
+  /** Discussion globale, ou celle d'un cours (séparée) avec `courseId`. */
+  assistantHistory: (courseId?: number) =>
+    request<AssistantMessage[]>(`/api/assistant${courseId ? `?course_id=${courseId}` : ""}`),
+  askAssistant: (content: string) =>
+    request<AssistantReply>("/api/assistant", { method: "POST", body: JSON.stringify({ content }) }),
+  clearAssistant: (courseId?: number) =>
+    request<void>(`/api/assistant${courseId ? `?course_id=${courseId}` : ""}`, { method: "DELETE" }),
+  /** Coûts des IA du compte, sur les `days` derniers jours (tout l'historique sans). */
+  costs: (days?: number) => request<CostSummary>(`/api/usage${days ? `?days=${days}` : ""}`),
+  /** Coût probable d'un cours avant sa création, avec les IA du compte. */
+  estimateCourse: ({
+    format = "parcours",
+    level,
+    levelEnd,
+    generateAll = false,
+    usePapers = false,
+  }: Pick<CourseInput, "format" | "level" | "levelEnd" | "generateAll" | "usePapers">) =>
+    request<CostEstimate>("/api/usage/estimate", {
+      method: "POST",
+      body: JSON.stringify({
+        format,
+        level,
+        level_end: levelEnd,
+        generate_all: generateAll,
+        use_papers: usePapers,
+      }),
+    }),
+  prices: () => request<ModelPrices>("/api/usage/prices"),
+  savePrice: (price: ModelPrice) =>
+    request<ModelPrices>("/api/usage/prices", { method: "PUT", body: JSON.stringify(price) }),
+  deletePrice: (model: string) =>
+    request<ModelPrices>(`/api/usage/prices?${new URLSearchParams({ model })}`, { method: "DELETE" }),
   me: () => request<User>("/api/auth/me"),
   login: (email: string, password: string) =>
     request<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
@@ -231,4 +985,9 @@ export async function fetchHealth({
   } catch {
     return null;
   }
+}
+
+/** Adresse complète d'un lien de partage, sur ce site. */
+export function shareUrl(token: string, origin: string): string {
+  return `${origin}/partage/${encodeURIComponent(token)}`;
 }

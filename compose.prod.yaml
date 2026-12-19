@@ -3,7 +3,12 @@
 # backend/.env et la configuration nginx. Ensuite :
 #   docker compose --env-file deploy/.env -f compose.prod.yaml --profile nginx up -d --build
 # (ou, avec le nginx du serveur : -f compose.prod.yaml -f compose.host-nginx.yaml, sans profil).
-name: cursus
+#
+# Images : avec REGISTRY_IMAGES (un dépôt d'images, ex. docker.io/moi/cursus), deploy/install.sh télécharge
+# les images publiées par la CI pour la version CURSUS_VERSION (v0.2.0, commit...). Sans
+# registre, il les construit ici avec compose.build.yaml (dépôt complet nécessaire).
+# Nom du projet = instance (deploy/.env) : conteneurs et volume de base séparés par instance.
+name: ${CURSUS_INSTANCE:-cursus}
 
 services:
   db:
@@ -21,7 +26,7 @@ services:
       retries: 10
 
   backend:
-    build: ./backend
+    image: ${REGISTRY_IMAGES:-cursus}:backend-${CURSUS_VERSION:-local}
     restart: unless-stopped
     env_file:
       - ./backend/.env
@@ -43,11 +48,7 @@ services:
         condition: service_healthy
 
   frontend:
-    build:
-      context: ./frontend
-      args:
-        # Même origine que la page : nginx envoie /api/ vers le backend.
-        NEXT_PUBLIC_API_URL: https://${CURSUS_DOMAIN}
+    image: ${REGISTRY_IMAGES:-cursus}:frontend-${CURSUS_VERSION:-local}
     restart: unless-stopped
     depends_on:
       - backend

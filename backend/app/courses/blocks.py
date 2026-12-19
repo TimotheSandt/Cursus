@@ -5,7 +5,7 @@ par type. Les blocs sont des données : rien n'est exécuté côté serveur.
 """
 
 import re
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -312,4 +312,39 @@ class LessonContent(BaseModel):
             raise ValueError("une leçon doit contenir au moins 3 blocs")
         if not any(b.type in INTERACTIVE_TYPES for b in self.blocks):
             raise ValueError("une leçon doit contenir au moins un bloc interactif")
+        return self
+
+
+class TestContent(BaseModel):
+    """Test de fin de module : des questions notées, avec une courte introduction."""
+
+    MIN_EXERCISES: ClassVar[int] = 5
+
+    blocks: list[Block]
+
+    @model_validator(mode="after")
+    def _check(self) -> "TestContent":
+        found = exercise_count([b.model_dump() for b in self.blocks])
+        if found < self.MIN_EXERCISES:
+            raise ValueError(
+                f"il faut au moins {self.MIN_EXERCISES} questions notées ({found} trouvées)"
+            )
+        return self
+
+
+class ExamContent(TestContent):
+    """Examen final : couvre tout le cours."""
+
+    MIN_EXERCISES: ClassVar[int] = 10
+
+
+class RecapContent(TestContent):
+    """Résumé express d'un niveau : une fiche de rappel, puis un petit test qui le valide."""
+
+    MIN_EXERCISES: ClassVar[int] = 4
+
+    @model_validator(mode="after")
+    def _check_sheet(self) -> "RecapContent":
+        if not any(b.type == "text" for b in self.blocks):
+            raise ValueError("le résumé doit commencer par une fiche de rappel (bloc text)")
         return self

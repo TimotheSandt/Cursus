@@ -3,15 +3,84 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-Level = Literal["debutant", "intermediaire", "avance"]
+from app.ai.options import CourseAIOptions
+from app.learning.schemas import AnswerIn, NotionState, Reward
+from app.profile.schemas import AdaptationOut
+
+Level = Literal["debutant", "intermediaire", "avance", "expert"]
+LEVEL_ORDER: list[str] = ["debutant", "intermediaire", "avance", "expert"]
+LessonKind = Literal["lesson", "test", "exam", "recap"]
+ModuleKind = Literal["module", "recap", "exam"]
+# todo : chapitre « pour aller plus loin » pas encore préparé (à la demande de l'élève).
+LevelStatus = Literal["planning", "ready", "failed", "todo"]
+# Mini-niveau d'un chapitre (cours en chapitres) ou partie « pour aller plus loin ».
+LevelPart = Literal["bases", "coeur", "approfondi", "plus_loin"]
+CourseStatus = Literal["planning", "ready", "failed"]
+# owner : auteur ; reader : suit le cours (partagé, lien, catalogue) ; visitor : cours public
+# ouvert sans le suivre.
+Role = Literal["owner", "reader", "visitor"]
+Visibility = Literal["private", "public"]
+# « parcours » : de débutant à expert en niveaux séparés ; « cours » : un seul niveau, en
+# chapitres comme un cours classique, complétable par de nouveaux chapitres.
+CourseFormat = Literal["parcours", "cours"]
 
 
 class CourseCreate(BaseModel):
     topic: str = Field(min_length=2, max_length=300)
+    format: CourseFormat = "parcours"
+    # Plage de niveaux : de `level` à `level_end` (même niveau si absent).
     level: Level = "debutant"
+    level_end: Level | None = None
     document_ids: list[int] = []
+    # Générer tout le cours (leçons, tests, examen) en arrière-plan, sans attendre l'élève.
+    generate_all: bool = False
+    # S'appuyer sur de vrais papiers scientifiques (résumés), cités dans les leçons.
+    use_papers: bool = False
+    # Résumé de la discussion de cadrage (modifiable par l'élève), transmis au plan et aux leçons.
+    brief: str | None = Field(default=None, max_length=3000)
+    # Paramètres avancés : IA et modèles par rôle, plage de l'IA économique, relecture…
+    # (absent : réglages du compte).
+    ai_options: CourseAIOptions | None = None
+
+    @model_validator(mode="after")
+    def _check_range(self) -> "CourseCreate":
+        if self.level_end is not None and LEVEL_ORDER.index(self.level_end) < LEVEL_ORDER.index(
+            self.level
+        ):
+            raise ValueError("le niveau d'arrivée doit être au moins le niveau de départ")
+        if self.format == "cours" and self.level_end not in (None, self.level):
+            raise ValueError("un cours en chapitres a un seul niveau (level_end = level)")
+        return self
+
+
+class CourseReorient(BaseModel):
+    """Nouvelles attentes après la discussion de réorientation (CAD-03) : nouveau plan."""
+
+    brief: str = Field(min_length=1, max_length=3000)
+    level: Level = "debutant"
+    level_end: Level | None = None
+    # Générer tout le nouveau cours en arrière-plan.
+    generate_all: bool = False
+
+    @model_validator(mode="after")
+    def _check_range(self) -> "CourseReorient":
+        if not self.brief.strip():
+            raise ValueError("attentes vides")
+        if self.level_end is not None and LEVEL_ORDER.index(self.level_end) < LEVEL_ORDER.index(
+            self.level
+        ):
+            raise ValueError("le niveau d'arrivée doit être au moins le niveau de départ")
+        return self
+
+
+class ChapterCreate(BaseModel):
+    """Nouveau chapitre d'un cours en chapitres : ce qu'il doit traiter, en quelques mots."""
+
+    subject: str = Field(min_length=2, max_length=300)
+    # Dans la partie « pour aller plus loin » (hors du cours), et non dans le cours.
+    further: bool = False
 
 
 class DocumentRef(BaseModel):
@@ -19,62 +88,242 @@ class DocumentRef(BaseModel):
     filename: str
 
 
+class PaperOut(BaseModel):
+    """Papier réel (Semantic Scholar ou arXiv)."""
+
+    id: int | None
+    source: str
+    title: str
+    authors: list[str]
+    year: int | None
+    abstract: str
+    url: str
+    pdf_url: str | None
+    venue: str | None
+    citations: int | None
+    is_review: bool
+
+
+class LessonPaperOut(PaperOut):
+    reason: str
+    cited: bool
+
+
 class Source(BaseModel):
     document_id: int
     filename: str
     page: int | None
     excerpt: str
+    url: str | None = None  # page web d'origine
+
+
+class SourceLesson(BaseModel):
+    id: int
+    title: str
+
+
+class CourseSourceOut(BaseModel):
+    """Source du cours (papier, document importé ou page web), classée."""
+
+    key: str
+    kind: Literal["paper", "document", "web"]
+    title: str
+    url: str | None
+    # Papier réel (Semantic Scholar ou arXiv) ; None pour un document.
+    paper: PaperOut | None
+    # « essentielle », « pepite » (intéressante même si moins importante) ou « autre ».
+    tier: Literal["essentielle", "pepite", "autre"]
+    # Pourquoi la lire, d'après le classement de l'IA.
+    note: str | None
+    # Le cours entier s'appuie dessus (papiers du cours, documents importés).
+    base: bool
+    cited_in: list[SourceLesson]
+    suggested_in: list[SourceLesson]
+    # Raisons données quand elle a été proposée en lecture dans une leçon.
+    reasons: list[str]
+
+
+class CourseSourcesOut(BaseModel):
+    sources: list[CourseSourceOut]
+    # Classement fait par l'IA (sinon : par nombre de leçons qui s'en servent).
+    ranked_by: str | None
+    ranked_at: datetime | None
 
 
 class LessonSummary(BaseModel):
     id: int
+    kind: LessonKind
     title: str
     summary: str
     generated: bool
+    generating: bool
+    generation_error: str | None
     completed: bool
+    # Examen final : fermé tant que les autres leçons et tests ne sont pas faits.
+    locked: bool
+    score_correct: int | None
+    score_total: int | None
+    # Tests et examen : réussi à partir de 70 % de bonnes réponses (None : pas encore fait).
+    passed: bool | None
+    # Mise à jour importante depuis que ce compte l'a faite : il peut la refaire.
+    updated: bool = False
+    # Notions de l'étape travaillées (leçon) ou vérifiées (test).
+    notions: list[str] = []
 
 
 class ModuleOut(BaseModel):
     id: int
+    kind: ModuleKind
+    # Branche du chemin (None : tronc commun).
+    branch: str | None = None
     title: str
+    level: Level | None
     objectives: list[str]
     lessons: list[LessonSummary]
 
 
 class CourseSummary(BaseModel):
     id: int
+    role: Role
+    visibility: Visibility
     title: str
     topic: str
+    format: CourseFormat = "parcours"
     level: Level
+    level_end: Level
     description: str
+    # Carte du savoir (None : pas encore classé).
+    domain: str | None = None
+    discipline: str | None = None
     created_at: datetime
+    status: CourseStatus
+    error: str | None
+    full_generation: bool
+    use_papers: bool
+    # Génération complète en cours (en arrière-plan).
+    generating: bool
     lessons_total: int
+    lessons_generated: int
     lessons_completed: int
+    levels_total: int
+    levels_validated: int
     next_lesson_id: int | None
+
+
+class LevelOut(BaseModel):
+    """Niveau (étape) du cours : une partie complète, avec son résumé express et son examen."""
+
+    id: int
+    position: int
+    level: Level
+    # Cours en chapitres : mini-niveau ou « plus_loin » ; None pour un parcours.
+    part: LevelPart | None = None
+    title: str
+    description: str
+    notions: list[str]
+    status: LevelStatus
+    error: str | None
+    generating: bool
+    lessons_total: int
+    lessons_generated: int
+    lessons_completed: int
+    # Validé par l'examen du niveau ou par le résumé express, réussis (≥ 70 %).
+    validated: bool
+    validated_by: Literal["exam", "recap"] | None
+    recap_lesson_id: int | None
+    exam_lesson_id: int | None
+    next_lesson_id: int | None
+    # Maîtrise de chaque notion du niveau pour ce compte.
+    mastery: list[NotionState] = []
+    # Branche commencée par ce compte (None : aucune, ou niveau sans branche).
+    chosen_branch: str | None = None
+    # Dans l'ordre : résumé express, modules, examen du niveau.
+    modules: list[ModuleOut]
 
 
 class CourseOut(CourseSummary):
     provider: str
     documents: list[DocumentRef]
-    modules: list[ModuleOut]
+    brief: str | None
+    # Papiers sur lesquels s'appuie le cours, numérotés [P1]… dans les leçons.
+    papers: list[PaperOut]
+    levels: list[LevelOut]
+    # Auteur seulement : étapes qu'il doit encore faire avant de pouvoir publier (None pour
+    # les autres comptes).
+    author_steps_left: int | None = None
 
 
 class LessonOut(BaseModel):
     id: int
+    # Rôle du compte sur le cours : seul l'auteur (owner) fait écrire ou régénérer.
+    role: Role
     course_id: int
     course_title: str
+    level_id: int
+    level_title: str
+    level: Level
     module_title: str
+    kind: LessonKind
     title: str
     summary: str
+    # None tant que la leçon n'est pas générée, ou tant que l'examen est fermé.
     blocks: list[dict[str, Any]] | None
+    generating: bool
+    generation_error: str | None
+    locked: bool
     sources: list[Source]
+    # IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »).
+    generated_by: str | None
+    # Relecture par l'IA de revue (voir app/courses/review.py) : auteur seulement.
+    review: dict[str, Any] | None
+    reviewed_by: str | None
+    review_error: str | None
+    # Réécritures faites par l'IA qui a écrit la leçon, après relecture.
+    review_rewrites: int = 0
+    reviewing: bool
+    # Lectures : papiers cités dans la leçon, puis « pour aller plus loin ».
+    papers: list[LessonPaperOut]
+    # Mise à jour importante depuis que ce compte l'a faite (ses scores sont gardés).
+    updated: bool = False
     completed: bool
     score_correct: int | None
     score_total: int | None
+    passed: bool | None
     previous_lesson_id: int | None
     next_lesson_id: int | None
+    # Version réécrite pour ce compte (« Adapter pour moi »), None s'il n'en a pas.
+    adaptation: AdaptationOut | None = None
+    notions: list[str] = []
+    # Récompenses de l'étape qui vient d'être enregistrée (réponse de /progress seulement).
+    reward: Reward | None = None
 
 
 class ProgressIn(BaseModel):
     correct: int = Field(ge=0)
     total: int = Field(ge=0)
+    # Résultat de chaque exercice (carnet d'erreurs) ; vide pour un ancien client.
+    answers: list[AnswerIn] = Field(default_factory=list, max_length=200)
+    # Exercices de la version adaptée au compte (sinon : version d'origine).
+    adapted: bool = False
+
+
+class ReaderOut(BaseModel):
+    id: int
+    # E-mail seulement pour les comptes ajoutés par l'auteur (il le connaît déjà).
+    email: str | None
+    via: Literal["account", "link", "public"]
+
+
+class SharingOut(BaseModel):
+    link_token: str | None
+    visibility: Visibility
+    readers: list[ReaderOut]
+
+
+class ShareAccountIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+
+class SimilarCourse(BaseModel):
+    course: CourseSummary
+    score: float

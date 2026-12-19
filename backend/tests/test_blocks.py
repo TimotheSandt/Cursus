@@ -189,11 +189,72 @@ def _check_required_props(node: object) -> None:
 
 def test_schema_keeps_fields_named_like_dropped_keywords() -> None:
     """Un champ « title » est une propriété, pas le mot-clé de schéma à retirer."""
-    from app.courses.plan import CoursePlan
+    from app.courses.plan import CourseOutline, LevelPlan
 
-    for model in (CoursePlan, LessonContent):
+    for model in (CourseOutline.for_range("debutant", "expert"), LevelPlan, LessonContent):
         schema = to_json_schema(model)
         _check_required_props(schema)
-    plan = to_json_schema(CoursePlan)
-    assert "title" in plan["properties"]
+    outline = to_json_schema(CourseOutline.for_range("debutant", "avance"))
+    assert "title" in outline["properties"]
+    assert "title" in outline["properties"]["levels"]["items"]["properties"]
+    plan = to_json_schema(LevelPlan)
     assert "title" in plan["properties"]["modules"]["items"]["properties"]
+
+
+def test_recap_needs_a_sheet_and_four_questions() -> None:
+    from app.courses.blocks import RecapContent
+
+    quiz = {
+        "type": "quiz",
+        "question": "?",
+        "choices": ["a", "b"],
+        "correct_index": 0,
+        "explanation": ".",
+    }
+    sheet = {"type": "text", "markdown": "- À retenir"}
+    RecapContent.model_validate({"blocks": [sheet, quiz, quiz, quiz, quiz]})
+    with pytest.raises(ValidationError, match="fiche de rappel"):
+        RecapContent.model_validate({"blocks": [quiz, quiz, quiz, quiz]})
+    with pytest.raises(ValidationError, match="au moins 4"):
+        RecapContent.model_validate({"blocks": [sheet, quiz, quiz, quiz]})
+
+
+def test_outline_must_cover_the_requested_levels_in_order() -> None:
+    from app.courses.plan import CourseOutline
+
+    def step(level: str) -> dict[str, object]:
+        return {"level": level, "title": level, "description": ".", "notions": ["a", "b"]}
+
+    model = CourseOutline.for_range("debutant", "avance")
+    ok = ["debutant", "intermediaire", "intermediaire", "avance"]  # étape intermédiaire en plus
+    model.model_validate({"title": "t", "description": "d", "levels": [step(lv) for lv in ok]})
+    cases = {
+        "il manque": ["debutant", "avance"],
+        "hors de la plage": ["debutant", "intermediaire", "avance", "expert"],
+        "plus simple au plus difficile": ["intermediaire", "debutant", "avance"],
+        "au plus 6": ["debutant"] * 4 + ["intermediaire", "avance", "avance"],
+    }
+    for message, levels in cases.items():
+        with pytest.raises(ValidationError, match=message):
+            model.model_validate(
+                {"title": "t", "description": "d", "levels": [step(lv) for lv in levels]}
+            )
+
+
+def test_notions_drop_source_markers() -> None:
+    """Les notions s'affichent sur la carte : sans les renvois [S1] aux extraits de documents."""
+    from app.courses.plan import LessonPlan, LevelOutline
+
+    level = LevelOutline(
+        level="debutant",
+        title="Bases",
+        description="d",
+        notions=[
+            "Installer avec install.sh [S1]",
+            "Une scène : start et update [S4] [S2]",
+            "Vulkan [S1, S3]",
+        ],
+    )
+    assert level.notions == ["Installer avec install.sh", "Une scène : start et update", "Vulkan"]
+    plan = LessonPlan(title="t", summary="s", notions=["Vulkan [S1]"])
+    assert plan.notions == ["Vulkan"]

@@ -14,16 +14,32 @@ from app.ai.routes import get_provider
 from app.auth import security
 from app.auth.routes import login_attempts
 from app.config import Settings, get_settings
-from app.db import Base, get_session
+from app.courses import ideas, sources
+from app.courses.jobs import jobs
+from app.db import Base, get_session, get_session_factory
 from app.main import app
+from app.profile.jobs import jobs as profile_jobs
 
 # Clé Fernet de test (32 octets en base64 url).
 TEST_SECRET_KEY = "Y2xlLWRlLXRlc3QtY2hpZmZyZW1lbnQtY3Vyc3VzLTE="
 PASSWORD = "mot-de-passe-solide"
 
-PLAN = {
+# Découpage du cours en niveaux (ici un seul : le cours par défaut est « débutant »).
+OUTLINE = {
     "title": "Les circuits électriques",
     "description": "Comprendre tension, courant et résistance.",
+    "levels": [
+        {
+            "level": "debutant",
+            "title": "Premiers circuits",
+            "description": "Savoir ce que sont courant, tension et résistance.",
+            "notions": ["courant", "tension", "loi d'Ohm"],
+        }
+    ],
+}
+
+# Plan détaillé d'un niveau.
+LEVEL_PLAN = {
     "modules": [
         {
             "title": "Les bases",
@@ -40,6 +56,21 @@ PLAN = {
         },
     ],
 }
+
+# Réponses de l'IA pour créer un cours d'un niveau : découpage, puis plan du niveau.
+PLAN = [OUTLINE, LEVEL_PLAN]
+
+
+def outline(*levels: str) -> dict[str, Any]:
+    """Découpage en une étape par niveau donné."""
+    return {
+        **OUTLINE,
+        "levels": [
+            {"level": lv, "title": f"Étape {lv}", "description": "…", "notions": ["a", "b"]}
+            for lv in levels
+        ],
+    }
+
 
 LESSON = {
     "blocks": [
@@ -68,6 +99,34 @@ LESSON = {
 }
 
 
+def _quiz(i: int) -> dict[str, Any]:
+    return {
+        "type": "quiz",
+        "question": f"Question {i} ?",
+        "choices": ["a", "b", "c"],
+        "correct_index": 0,
+        "explanation": "Parce que.",
+    }
+
+
+# Test de module : une introduction et 5 questions notées (le minimum).
+TEST = {
+    "blocks": [{"type": "text", "markdown": "Ce test vérifie le module."}]
+    + [_quiz(i) for i in range(5)]
+}
+# Examen de niveau : 10 questions (le minimum).
+EXAM = {
+    "blocks": [{"type": "text", "markdown": "Examen du niveau."}] + [_quiz(i) for i in range(10)]
+}
+# Résumé express : une fiche de rappel et 4 questions (le minimum).
+RECAP = {
+    "blocks": [{"type": "text", "markdown": "- Courant : débit de charges."}]
+    + [_quiz(i) for i in range(4)]
+}
+# Tout le contenu d'un niveau de LEVEL_PLAN, dans l'ordre de génération.
+LEVEL_CONTENT = [RECAP, LESSON, LESSON, TEST, LESSON, TEST, EXAM]
+
+
 class FakeProvider:
     """Fournisseur de test : renvoie des réponses préparées, dans l'ordre."""
 
@@ -76,8 +135,17 @@ class FakeProvider:
     def __init__(self, responses: list[Any] | None = None) -> None:
         self.responses = list(responses or [])
         self.prompts: list[str] = []
+        # Classements des sources (automatiques ou demandés), à part : ils se glissent entre
+        # les autres appels. Sans réponse préparée, le classement échoue (sans conséquence).
+        self.rankings: list[Any] = []
+        self.ranking_prompts: list[str] = []
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        if system == sources.RANK_SYSTEM:
+            self.ranking_prompts.append(prompt)
+            if not self.rankings:
+                raise AIError("plus de classement préparé")
+            return self.rankings.pop(0)
         self.prompts.append(prompt)
         if not self.responses:
             raise AIError("plus de réponse préparée")
@@ -111,11 +179,17 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(security, "_N", 2**10)
     # Pas d'attente entre deux tests de connexion (sauf test dédié).
     monkeypatch.setattr(ai_routes, "TEST_INTERVAL", 0.0)
+    monkeypatch.setattr(ai_routes, "MODELS_INTERVAL", 0.0)
     login_attempts._failures.clear()
     ai_routes._last_test.clear()
+    ai_routes._last_models.clear()
+    jobs.clear()
+    profile_jobs.clear()
+    ideas.cache.clear()
     yield
     login_attempts._failures.clear()
     ai_routes._last_test.clear()
+    ai_routes._last_models.clear()
 
 
 @pytest.fixture
@@ -137,6 +211,7 @@ def anonymous_client(
             yield s
 
     app.dependency_overrides[get_session] = _session
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
     app.dependency_overrides[get_settings] = lambda: settings
     yield TestClient(app)
     app.dependency_overrides.clear()
@@ -163,3 +238,21 @@ def client(anonymous_client: TestClient, fake_provider: FakeProvider) -> TestCli
     """Client connecté (premier compte, donc administrateur), avec le faux fournisseur."""
     app.dependency_overrides[get_provider] = lambda: fake_provider
     return register(anonymous_client, "eleve@example.com")
+
+
+def finish_course(client: TestClient, course_id: int) -> None:
+    """Le compte fait sans faute toutes les étapes du parcours (pas les résumés express) :
+    ce qu'il faut à l'auteur pour publier."""
+    from app.courses.blocks import exercise_count
+
+    course = client.get(f"/api/courses/{course_id}").json()
+    for level in course["levels"]:
+        for module in level["modules"]:
+            for le in module["lessons"]:
+                if le["kind"] == "recap":
+                    continue
+                blocks = client.get(f"/api/lessons/{le['id']}").json()["blocks"]
+                total = exercise_count(blocks)
+                body = {"correct": total, "total": total}
+                done = client.post(f"/api/lessons/{le['id']}/progress", json=body)
+                assert done.status_code == 200, done.text

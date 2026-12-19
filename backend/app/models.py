@@ -8,12 +8,15 @@ from sqlalchemy import (
     Boolean,
     Column,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
     Table,
     Text,
     UniqueConstraint,
+    false,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -51,30 +54,64 @@ class AuthSession(Base):
 
 
 class UserSettings(Base):
-    """Fournisseur d'IA choisi par un compte (un des types de ses connexions)."""
+    """Options d'IA d'un compte (les IA choisies par rôle sont dans ai_roles)."""
 
     __tablename__ = "user_settings"
 
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
-    provider: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    # L'IA économique écrit les leçons et tests des niveaux de `light_min_level` à
+    # `light_max_level` (compris).
+    light_min_level: Mapped[str] = mapped_column(
+        String(20), default="debutant", server_default="debutant"
+    )
+    light_max_level: Mapped[str] = mapped_column(
+        String(20), default="debutant", server_default="debutant"
+    )
+    # L'IA principale peut confier à l'IA économique des modules simples hors de la plage
+    # (jamais au niveau expert).
+    light_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # L'IA de revue relit chaque leçon dès qu'elle est écrite (sinon : à la demande).
+    review_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Tours « relecture → réécriture par l'IA qui a écrit la leçon » (0 : relecture seule).
+    review_iterations: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
 
 
 class AIConnection(Base):
     """Fournisseur d'IA configuré par un compte : modèle, adresse éventuelle et secret
-    (clé API ou token) chiffré (voir app/auth/crypto.py). Une connexion par type et par compte."""
+    (clé API ou token) chiffré (voir app/auth/crypto.py). Un compte peut avoir plusieurs
+    connexions du même type (deux clés, deux tunnels…) ; `model` est le modèle par défaut, un
+    rôle (ai_roles) peut en choisir un autre avec la même clé."""
 
     __tablename__ = "ai_connections"
-    __table_args__ = (UniqueConstraint("user_id", "kind"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(30))
+    # Nom choisi par l'utilisateur pour reconnaître la connexion (« Gemini perso »).
+    label: Mapped[str] = mapped_column(String(100), default="", server_default="")
     model: Mapped[str] = mapped_column(String(200))
     base_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     secret: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AIRole(Base):
+    """IA choisie par un compte pour un rôle : « main » (plan, leçons, tuteur…), « light »
+    (leçons simples, facultative), « review » (relecture, facultative)."""
+
+    __tablename__ = "ai_roles"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    role: Mapped[str] = mapped_column(String(10), primary_key=True)
+    connection_id: Mapped[int] = mapped_column(
+        ForeignKey("ai_connections.id", ondelete="CASCADE"), index=True
+    )
+    # Modèle à utiliser avec cette connexion ; None : le modèle par défaut de la connexion.
+    model: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
 
 course_documents = Table(
@@ -94,17 +131,88 @@ class Course(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
     )
     topic: Mapped[str] = mapped_column(String(300))
+    # Plage de niveaux : de `level` à `level_end` (None pour les anciens cours : même niveau).
     level: Mapped[str] = mapped_column(String(20))
+    level_end: Mapped[str | None] = mapped_column(String(20), nullable=True)
     title: Mapped[str] = mapped_column(String(300))
     description: Mapped[str] = mapped_column(Text)
     provider: Mapped[str] = mapped_column(String(30))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # « planning » : plan en cours de génération (en arrière-plan) ; « ready » ; « failed ».
+    status: Mapped[str] = mapped_column(String(20), default="ready", server_default="ready")
+    # Dernière erreur de génération (plan ou génération complète), vidée à la relance.
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Génération complète demandée : toutes les leçons et tous les tests.
+    full_generation: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Paramètres avancés d'IA choisis à la création (voir ai.options.CourseAIOptions) ; None :
+    # réglages du compte.
+    ai_options: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # « private » ou « public » (catalogue). Public : seulement un cours complet, vérifié.
+    visibility: Mapped[str] = mapped_column(String(10), default="private", server_default="private")
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Lien de partage (jeton aléatoire), None si désactivé.
+    share_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    # Cours appuyé sur des papiers scientifiques (choisis avant le plan, cités dans les leçons).
+    use_papers: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Attentes de l'élève, résumées après la discussion de cadrage (facultative).
+    brief: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Classement des sources par l'IA (voir app/courses/sources.py) :
+    # {"items": [{key, tier, reason}], "by": IA, "at": date}. None : classement par poids.
+    sources_ranking: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # Carte du savoir : grand domaine (liste fixe, voir courses/classify.py) et discipline
+    # (texte libre, choisi par l'IA au découpage ; modifiable par l'auteur). None : non classé.
+    domain: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    discipline: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # « parcours » : de débutant à expert, découpé en niveaux ; « cours » : un seul niveau,
+    # découpé en chapitres comme un cours classique, et complétable par de nouveaux chapitres.
+    # Les chapitres sont des CourseLevel (même modèle : résumé express, modules, examen).
+    format: Mapped[str] = mapped_column(String(10), default="parcours", server_default="parcours")
 
     documents: Mapped[list["Document"]] = relationship(secondary=course_documents)
+    papers: Mapped[list["CoursePaper"]] = relationship(
+        order_by="CoursePaper.position", cascade="all, delete-orphan"
+    )
     modules: Mapped[list["Module"]] = relationship(
         back_populates="course",
         order_by="Module.position",
         cascade="all, delete-orphan",
+    )
+    # Niveaux (étapes) du cours, chacun complet : résumé express, modules, examen du niveau.
+    levels: Mapped[list["CourseLevel"]] = relationship(
+        back_populates="course",
+        order_by="CourseLevel.position",
+        cascade="all, delete-orphan",
+    )
+
+
+class CourseLevel(Base):
+    """Niveau (étape) d'un cours : une partie complète, planifiée et générée à part.
+
+    Plusieurs étapes peuvent avoir le même niveau de base (ex. deux étapes « intermédiaire »).
+    """
+
+    __tablename__ = "course_levels"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    # Niveau de base : debutant, intermediaire, avance ou expert.
+    level: Mapped[str] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str] = mapped_column(Text, default="")
+    # Notions propres à ce niveau (les autres niveaux ne les reprennent pas).
+    notions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # « planning » : plan du niveau en cours ; « ready » ; « failed » (voir error).
+    status: Mapped[str] = mapped_column(String(20), default="planning", server_default="planning")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Cours en chapitres : mini-niveau du chapitre (« bases », « coeur », « approfondi ») ou
+    # « plus_loin » (partie facultative hors du cours). None : niveau d'un parcours.
+    part: Mapped[str | None] = mapped_column(String(12), nullable=True)
+
+    course: Mapped[Course] = relationship(back_populates="levels")
+    modules: Mapped[list["Module"]] = relationship(
+        back_populates="course_level",
+        order_by="Module.position",
     )
 
 
@@ -116,8 +224,21 @@ class Module(Base):
     position: Mapped[int] = mapped_column(Integer)
     title: Mapped[str] = mapped_column(String(300))
     objectives: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Niveau visé par le module, dans la plage du cours (None pour les anciens cours).
+    level: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Niveau (étape) du cours auquel appartient le module.
+    level_id: Mapped[int | None] = mapped_column(
+        ForeignKey("course_levels.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    # « module » (leçons + test), « recap » (résumé express du niveau) ou « exam ».
+    kind: Mapped[str] = mapped_column(String(10), default="module", server_default="module")
+    # L'IA principale a jugé le module assez simple pour l'IA économique (voir ai/roles.py).
+    simple: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Branche du chemin : None pour le tronc commun, sinon le nom de la spécialisation.
+    branch: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     course: Mapped[Course] = relationship(back_populates="modules")
+    course_level: Mapped[CourseLevel | None] = relationship(back_populates="modules")
     lessons: Mapped[list["Lesson"]] = relationship(
         back_populates="module",
         order_by="Lesson.position",
@@ -131,26 +252,77 @@ class Lesson(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
     position: Mapped[int] = mapped_column(Integer)
+    # « lesson », « test » (fin de module), « exam » (examen du niveau) ou « recap » (résumé
+    # express du niveau : fiche de rappel + petit test, qui valide le niveau s'il est réussi).
+    kind: Mapped[str] = mapped_column(String(10), default="lesson", server_default="lesson")
     title: Mapped[str] = mapped_column(String(300))
     summary: Mapped[str] = mapped_column(Text)
+    # Dernière erreur de génération de cette leçon, vidée à la relance.
+    generation_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Liste de blocs (voir app/courses/blocks.py), None tant que la leçon n'est pas générée.
     blocks: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Dernière réécriture importante : ceux qui avaient fait la leçon avant peuvent la refaire
+    # (leurs scores sont gardés).
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # Extraits de documents utilisés pour écrire la leçon :
-    # [{document_id, filename, page, excerpt}].
+    # [{document_id, filename, page, excerpt, url}] (url : page web d'origine, si c'en est une).
     sources: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    # IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »).
+    generated_by: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
-    # Progression (le cours appartient à un seul compte).
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    score_correct: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    score_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Relecture par l'IA de revue (voir app/courses/review.py), vidée quand la leçon change.
+    review: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # Réécritures faites par l'IA qui a écrit la leçon après une relecture.
+    review_rewrites: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    review_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Notions de l'étape travaillées dans cette leçon (choisies par l'IA dans le plan) ;
+    # vide pour les cours d'avant le jalon « mécaniques » (rattachement par mots, voir
+    # learning/mastery.py).
+    notions: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
 
     module: Mapped[Module] = relationship(back_populates="lessons")
+    papers: Mapped[list["LessonPaper"]] = relationship(
+        order_by="LessonPaper.position", cascade="all, delete-orphan"
+    )
+
+
+class CourseReader(Base):
+    """Compte qui suit le cours d'un autre : partagé avec lui, par lien, ou public."""
+
+    __tablename__ = "course_readers"
+
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    # « account » (ajouté par l'auteur), « link » (lien de partage) ou « public » (catalogue).
+    via: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class LessonProgress(Base):
+    """Progression d'un compte sur une leçon (chaque lecteur a la sienne)."""
+
+    __tablename__ = "lesson_progress"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    lesson_id: Mapped[int] = mapped_column(
+        ForeignKey("lessons.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    score_correct: Mapped[int] = mapped_column(Integer)
+    score_total: Mapped[int] = mapped_column(Integer)
 
 
 class Document(Base):
-    """Document importé (PDF, DOCX, texte). On garde le texte découpé, pas le fichier."""
+    """Document importé (PDF, DOCX, texte, page web). On garde le texte découpé, pas le fichier."""
 
     __tablename__ = "documents"
 
@@ -162,6 +334,8 @@ class Document(Base):
     kind: Mapped[str] = mapped_column(String(10))
     size: Mapped[int] = mapped_column(Integer)
     page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Adresse de la page web d'origine (document créé depuis une URL), sinon None.
+    source_url: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     chunks: Mapped[list["Chunk"]] = relationship(
@@ -183,3 +357,274 @@ class Chunk(Base):
     text: Mapped[str] = mapped_column(Text)
 
     document: Mapped[Document] = relationship(back_populates="chunks")
+
+
+class Paper(Base):
+    """Papier scientifique réel, tel que renvoyé par Semantic Scholar ou arXiv (cache)."""
+
+    __tablename__ = "papers"
+    __table_args__ = (UniqueConstraint("source", "external_id", name="papers_source_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(20))
+    external_id: Mapped[str] = mapped_column(String(100))
+    title: Mapped[str] = mapped_column(Text)
+    authors: Mapped[list[str]] = mapped_column(JSON)
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    abstract: Mapped[str] = mapped_column(Text)
+    url: Mapped[str] = mapped_column(Text)
+    pdf_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    doi: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    venue: Mapped[str | None] = mapped_column(Text, nullable=True)
+    citations: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_review: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class CoursePaper(Base):
+    """Papier sur lequel s'appuie un cours ; numéroté [P1], [P2]… dans les leçons."""
+
+    __tablename__ = "course_papers"
+
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True
+    )
+    paper_id: Mapped[int] = mapped_column(
+        ForeignKey("papers.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+
+    paper: Mapped[Paper] = relationship(lazy="joined")
+
+
+class LessonPaper(Base):
+    """Lecture proposée à la fin d'une leçon (« Pour aller plus loin »), avec la raison."""
+
+    __tablename__ = "lesson_papers"
+
+    lesson_id: Mapped[int] = mapped_column(
+        ForeignKey("lessons.id", ondelete="CASCADE"), primary_key=True
+    )
+    paper_id: Mapped[int] = mapped_column(
+        ForeignKey("papers.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text)
+    # Cité dans le texte de la leçon (cours appuyé sur des papiers) ou simple lecture proposée.
+    cited: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+    paper: Mapped[Paper] = relationship(lazy="joined")
+
+
+# --- Profil d'apprenant : suggestions, mémoire, adaptations, assistant -----------------------
+
+
+class Suggestion(Base):
+    """Remarque d'un compte : sur le contenu (erreur, oubli) ou sur la pédagogie (façon
+    d'enseigner, d'apprendre). Relue par l'IA, qui l'accepte ou non ; l'historique des
+    verdicts donne la confiance accordée à ce compte, par domaine (voir app/profile)."""
+
+    __tablename__ = "suggestions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[int | None] = mapped_column(
+        ForeignKey("courses.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    lesson_id: Mapped[int | None] = mapped_column(
+        ForeignKey("lessons.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    # « content » (sur le contenu) ou « pedagogy » (sur la façon d'enseigner).
+    kind: Mapped[str] = mapped_column(String(10))
+    text: Mapped[str] = mapped_column(Text)
+    # Domaine choisi par l'IA à la relecture (« électricité », « probabilités »…).
+    domain: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    # « pending », « accepted », « partial », « rejected » ou « failed » (relecture ratée).
+    status: Mapped[str] = mapped_column(String(10), default="pending")
+    # Explication du verdict, adressée à l'auteur de la suggestion (ou erreur de relecture).
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MemoryNote(Base):
+    """Ce que l'IA garde en mémoire pour les prochains cours.
+
+    `user_id` vide : mémoire globale (bonnes pratiques pédagogiques, corrections de contenu
+    venues de comptes fiables), utilisée pour tout le monde. Sinon : mémoire d'un compte
+    (comment il aime apprendre, ce qu'il sait, ce qui lui résiste)."""
+
+    __tablename__ = "memory_notes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    # « preference », « skill », « difficulty », « pedagogy » ou « content ».
+    kind: Mapped[str] = mapped_column(String(12))
+    domain: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    text: Mapped[str] = mapped_column(Text)
+    # « user » (écrit par le compte), « suggestion » (suggestion acceptée), « assistant ».
+    source: Mapped[str] = mapped_column(String(12))
+    suggestion_id: Mapped[int | None] = mapped_column(
+        ForeignKey("suggestions.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class LessonAdaptation(Base):
+    """Version d'une leçon réécrite pour un compte (ses préférences, son niveau, sa demande).
+    La leçon d'origine ne change pas ; chaque compte a au plus une adaptation par leçon."""
+
+    __tablename__ = "lesson_adaptations"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    lesson_id: Mapped[int] = mapped_column(
+        ForeignKey("lessons.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    request: Mapped[str] = mapped_column(Text, default="")
+    blocks: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AssistantMessage(Base):
+    """Conversation d'un compte avec l'assistant (gardée d'une visite à l'autre).
+
+    Sans cours : l'assistant global. Avec un cours : la discussion propre à ce cours (tuteur),
+    séparée de la discussion globale.
+    """
+
+    __tablename__ = "assistant_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[int | None] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    # « user » ou « assistant ».
+    role: Mapped[str] = mapped_column(String(10))
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AIUsage(Base):
+    """Un appel à une IA : jetons consommés et coût, pour le suivi des coûts (page Coûts).
+
+    Le cours et le niveau sont gardés sans clé étrangère, avec leur titre : le coût d'un
+    cours supprimé reste compté (il a bien été payé)."""
+
+    __tablename__ = "ai_usage"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    # Type de fournisseur (registry.KINDS), nom de la connexion et modèle utilisé.
+    provider_kind: Mapped[str] = mapped_column(String(30))
+    connection: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    model: Mapped[str] = mapped_column(String(200))
+    # Usage : plan, lesson, test, exam, recap, review, framing, tutor, assistant…
+    purpose: Mapped[str] = mapped_column(String(30), default="other", server_default="other")
+    course_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    course_title: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    level_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    level_title: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    level: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    # Coût en dollars : donné par le fournisseur, ou calculé avec le tarif connu au moment de
+    # l'appel ; None : tarif inconnu (calculé à l'affichage si un tarif est saisi depuis).
+    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cost_source: Mapped[str] = mapped_column(String(10), default="none", server_default="none")
+
+
+class AIPrice(Base):
+    """Tarif d'un modèle saisi par un compte (prioritaire sur les tarifs intégrés)."""
+
+    __tablename__ = "ai_prices"
+    __table_args__ = (UniqueConstraint("user_id", "model"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    model: Mapped[str] = mapped_column(String(200))
+    # Dollars par million de jetons.
+    input_per_mtok: Mapped[float] = mapped_column(Float)
+    output_per_mtok: Mapped[float] = mapped_column(Float)
+
+
+# --- Mécaniques d'apprentissage (XP, série, badges, carnet d'erreurs) -----------------
+
+
+class LearnerSettings(Base):
+    """Réglages d'apprentissage d'un compte : objectif du jour et fuseau horaire."""
+
+    __tablename__ = "learner_settings"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    daily_goal: Mapped[int] = mapped_column(Integer, default=50, server_default="50")
+    # Fuseau IANA : le « jour » de la série et de l'objectif est celui de l'apprenant.
+    timezone: Mapped[str] = mapped_column(
+        String(64), default="Europe/Paris", server_default="Europe/Paris"
+    )
+
+
+class XPEvent(Base):
+    """Points gagnés : une ligne par gain, avec le jour local de l'apprenant."""
+
+    __tablename__ = "xp_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # Jour local (AAAA-MM-JJ) au moment du gain : série et objectif du jour.
+    day: Mapped[str] = mapped_column(String(10), index=True)
+    amount: Mapped[int] = mapped_column(Integer)
+    # lesson, replay, perfect, test, exam, recap, level, mistake_review, mistake_fixed
+    reason: Mapped[str] = mapped_column(String(20))
+    lesson_id: Mapped[int | None] = mapped_column(
+        ForeignKey("lessons.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class UserBadge(Base):
+    """Badge obtenu (les règles sont dans learning/rules.py)."""
+
+    __tablename__ = "user_badges"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    code: Mapped[str] = mapped_column(String(40), primary_key=True)
+    earned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Mistake(Base):
+    """Exercice raté, à revoir : copie de l'exercice (la leçon peut être réécrite)."""
+
+    __tablename__ = "mistakes"
+    __table_args__ = (UniqueConstraint("user_id", "lesson_id", "block_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    lesson_id: Mapped[int] = mapped_column(ForeignKey("lessons.id", ondelete="CASCADE"))
+    # Repère de l'exercice dans la leçon : « 3 » ou « a3 » (version adaptée au compte).
+    block_key: Mapped[str] = mapped_column(String(10))
+    block: Mapped[dict[str, Any]] = mapped_column(JSON)
+    # Réponse donnée, en texte (vide si l'exercice ne la décrit pas, comme un mini-jeu).
+    given: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # open (à revoir) ou fixed (corrigée : juste deux fois de suite).
+    status: Mapped[str] = mapped_column(String(10), default="open", server_default="open")
+    # Bonnes réponses d'affilée en révision.
+    streak: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    times_wrong: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # Jour local à partir duquel l'erreur revient (AAAA-MM-JJ).
+    due: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    lesson: Mapped[Lesson] = relationship()

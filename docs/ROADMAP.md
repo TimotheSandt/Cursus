@@ -9,7 +9,18 @@
 | 4. Déploiement | `milestone/deploiement` | nginx + Cloudflare, script d'installation interactif | DEP-* |
 | 5. Comptes | `milestone/comptes` | Inscription ouverte, données par compte, clés d'IA de chacun chiffrées, intégration au nginx du serveur | ACC-*, DEP-05 |
 | 6. Fournisseurs d'IA | `milestone/fournisseurs-ia` | Chaque compte configure ses IA dans l'app : abonnement Claude (admin), clé Claude, Gemini, OpenAI, Mistral, OpenRouter, Ollama via tunnel, service compatible OpenAI | AIP-* |
+| 7. Niveaux et tests | `milestone/niveaux-tests` | Plage de niveaux (débutant → expert), tests de module et examen final, génération complète en arrière-plan avec suivi | LVL-*, TST-*, GEN-* |
+| 8. Partage et publication | `milestone/partage-publication` | Partage par lien ou compte, catalogue public (cours complets seulement, sujets personnels refusés), recherche d'un cours existant avant création | SHR-*, PUB-* |
+| 9. Images publiées | `milestone/images-registre` | La CI publie les images sur le registre ; le serveur télécharge la version voulue (`update.sh v0.2.0`) | DEP-07 |
+| 10. Papiers scientifiques | `milestone/papiers-scientifiques` | Vrais papiers (Semantic Scholar, arXiv) : lectures par leçon, suggestions du tuteur, cours appuyés sur des papiers | PAP-* |
+| 11. Niveaux séparés | `milestone/niveaux-separes` | Débutant → expert par défaut en parties séparées, génération par niveau, résumé express d'un niveau | NIV-* |
+| 12. Cadrage du cours | `milestone/cadrage` | Discussion facultative avant la création pour préciser le sujet, résumé transmis au plan | CAD-* |
+| 13. IA par rôle | `milestone/ia-roles` | Plusieurs connexions et modèles par fournisseur ; IA principale (plan), IA économique (leçons simples), IA de revue (problèmes, suggestions, idées d'exercices, réécriture) | AIP-07 à 12 |
+| Coûts des IA | `milestone/couts-ia` | Jetons et coût de chaque appel par fournisseur, modèle, cours, niveau et usage ; page Coûts ; estimation avant création ; tarifs saisis | CST-* |
+| Refonte de l'interface | `milestone/refonte-ui` | Style « Carnet lumineux » des maquettes M00-M17 : système visuel, chemin ondulé, accueil, connexion, création, leçon | UI-01 à 07 |
+| Profil d'apprenant | `milestone/profil-apprenant` | Suggestions relues par l'IA avec confiance par domaine, mémoire globale et par compte reprise dans les générations, leçon adaptée à soi, assistant global, page Profil | PRF-* |
+| Mécaniques d'apprentissage | `milestone/mecaniques-apprentissage` | XP, série, objectif du jour, badges, maîtrise par notion, carnet d'erreurs, récompenses de fin d'étape ; puis carte du savoir et branches du chemin | MEC-* |
 
-Ensuite, à planifier : gamification (XP, séries, badges), modes Explorer et S'informer, réinitialisation du mot de passe par e-mail.
+Ensuite, à planifier : aide à la révision et planning (REV-*), paiement (PAY-01), modes Explorer et S'informer, réinitialisation du mot de passe par e-mail.
 
 À la fin de chaque jalon : notes de version, PR `dev` → `main` préparée ; Timothe fusionne (merge commit) et pose le tag.

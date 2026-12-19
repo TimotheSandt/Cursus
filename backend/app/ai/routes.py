@@ -1,26 +1,51 @@
-"""Réglages d'IA de chaque compte : connexions aux fournisseurs (secrets chiffrés), choix du
-fournisseur utilisé, test de connexion ; et fournisseur des requêtes d'IA."""
+"""Réglages d'IA de chaque compte : connexions aux fournisseurs (secrets chiffrés, plusieurs
+par type), choix d'une IA et d'un modèle par rôle (voir roles.py), test de connexion ; et IA
+des requêtes."""
 
 import asyncio
 import logging
+import re
 import time
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
 from app.ai.http import check_url_format
-from app.ai.registry import Connection, Kind, build_provider, get_kind, kinds_for
+from app.ai.options import CourseAIOptions, RoleIn, check_levels
+from app.ai.registry import (
+    Connection,
+    Kind,
+    build_provider,
+    get_kind,
+    kinds_for,
+    list_models,
+)
+from app.ai.roles import (
+    LEVELS,
+    MAX_REVIEW_ITERATIONS,
+    ROLES,
+    AISet,
+    LabeledProvider,
+    LevelName,
+    level_range,
+)
 from app.auth import crypto
 from app.auth.routes import UserDep
 from app.config import Settings, get_settings
-from app.db import get_session
-from app.models import AIConnection, User, UserSettings
+from app.db import get_session, get_session_factory
+from app.models import AIConnection, AIRole, User, UserSettings
+from app.usage.meter import Meter
 
 router = APIRouter(prefix="/api/settings")
+
+# Connexions par compte : de quoi couvrir plusieurs clés et tunnels, sans table sans fin.
+MAX_CONNECTIONS = 20
 logger = logging.getLogger("cursus.ai")
 
 # Échec d'un fournisseur d'IA. Pas 502/504 : derrière Cloudflare, ces réponses de l'origine
@@ -28,29 +53,42 @@ logger = logging.getLogger("cursus.ai")
 AI_FAILURE_STATUS = 424
 
 
+def log_ai_failure(exc: AIError, provider: Provider, user_id: int, action: str) -> None:
+    """Journalise l'échec d'un appel à l'IA (aussi pour les générations en arrière-plan)."""
+    logger.warning(
+        "Échec IA (%s, compte %s, fournisseur %s) : %s", action, user_id, provider.name, exc
+    )
+
+
 def ai_failure(exc: AIError, provider: Provider, user: User, action: str) -> HTTPException:
     """Journalise l'échec d'un appel à l'IA et le renvoie à l'utilisateur avec sa cause."""
-    logger.warning(
-        "Échec IA (%s, compte %s, fournisseur %s) : %s", action, user.id, provider.name, exc
-    )
+    log_ai_failure(exc, provider, user.id, action)
     return HTTPException(status_code=AI_FAILURE_STATUS, detail=str(exc))
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
+FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]
 
 
 def _user_settings(session: Session, user: User) -> UserSettings:
     found = session.get(UserSettings, user.id)
     if found is None:
-        found = UserSettings(user_id=user.id)
+        found = UserSettings(
+            user_id=user.id,
+            light_min_level="debutant",
+            light_max_level="debutant",
+            light_auto=True,
+            review_auto=True,
+            review_iterations=1,
+        )
         session.add(found)
     return found
 
 
-def _rows(session: Session, user: User) -> dict[str, AIConnection]:
-    rows = session.scalars(select(AIConnection).where(AIConnection.user_id == user.id))
-    return {row.kind: row for row in rows}
+def _rows(session: Session, user: User) -> list[AIConnection]:
+    stmt = select(AIConnection).where(AIConnection.user_id == user.id).order_by(AIConnection.id)
+    return list(session.scalars(stmt))
 
 
 def _connection(settings: Settings, row: AIConnection) -> Connection:
@@ -63,41 +101,145 @@ def _connection(settings: Settings, row: AIConnection) -> Connection:
     return Connection(row.kind, row.model, row.base_url, secret)
 
 
-def _connections(session: Session, settings: Settings, user: User) -> dict[str, Connection]:
-    """Connexions du compte, dans l'ordre du catalogue. Une connexion devenue interdite (un
-    abonnement sur un compte qui n'est plus administrateur) est ignorée."""
-    rows = _rows(session, user)
+def _connections(session: Session, settings: Settings, user: User) -> dict[int, Connection]:
+    """Connexions du compte par id, dans l'ordre de création. Une connexion devenue interdite
+    (un abonnement sur un compte qui n'est plus administrateur) est ignorée."""
+    allowed = {k.name for k in kinds_for(user.is_admin)}
     return {
-        k.name: _connection(settings, rows[k.name])
-        for k in kinds_for(user.is_admin)
-        if k.name in rows
+        row.id: _connection(settings, row) for row in _rows(session, user) if row.kind in allowed
     }
 
 
-def _active(stored: UserSettings, connections: dict[str, Connection], is_admin: bool) -> str | None:
-    """Fournisseur choisi, ou à défaut la première connexion complète."""
-    chosen = connections.get(stored.provider or "")
-    if chosen is not None and chosen.is_complete(is_admin):
-        return chosen.kind
-    for name, conn in connections.items():
-        if conn.is_complete(is_admin):
-            return name
-    return None
+def _labels(session: Session, user: User) -> dict[int, str]:
+    return {row.id: row.label for row in _rows(session, user)}
 
 
-def get_provider(user: UserDep, session: SessionDep, settings: SettingsDep) -> Provider:
-    """Fournisseur d'IA du compte qui fait la requête, avec ses propres secrets."""
+def _roles(session: Session, user: User) -> dict[str, AIRole]:
+    rows = session.scalars(select(AIRole).where(AIRole.user_id == user.id))
+    return {row.role: row for row in rows}
+
+
+@dataclass(frozen=True)
+class _Choice:
+    connection_id: int
+    model: str
+
+
+def _resolve(
+    roles: dict[str, AIRole], connections: dict[int, Connection], is_admin: bool
+) -> dict[str, _Choice]:
+    """IA réellement utilisée pour chaque rôle. Un rôle qui vise une connexion incomplète
+    n'est pas utilisé ; à défaut, l'IA principale est la première connexion complète."""
+    out: dict[str, _Choice] = {}
+    for name, row in roles.items():
+        conn = connections.get(row.connection_id)
+        if conn is not None and conn.is_complete(is_admin):
+            out[name] = _Choice(row.connection_id, row.model or conn.model)
+    if "main" not in out:
+        for conn_id, conn in connections.items():
+            if conn.is_complete(is_admin):
+                out["main"] = _Choice(conn_id, conn.model)
+                break
+    return out
+
+
+def _build(
+    choice: _Choice,
+    connections: dict[int, Connection],
+    labels: dict[int, str],
+    user: User,
+    factory: Callable[[], Session] | None = None,
+) -> Provider:
+    conn = replace(connections[choice.connection_id], model=choice.model)
+    kind = get_kind(conn.kind, user.is_admin)
+    name = labels.get(choice.connection_id) or (kind.label if kind else conn.kind)
+    usage = Meter(factory, user.id, conn.kind, name, choice.model) if factory else None
+    return LabeledProvider(build_provider(conn, user.is_admin), f"{name} · {choice.model}", usage)
+
+
+def _build_roles(
+    chosen: dict[str, _Choice],
+    connections: dict[int, Connection],
+    labels: dict[int, str],
+    user: User,
+    factory: Callable[[], Session] | None = None,
+) -> tuple[dict[str, Provider], dict[str, str]]:
+    """IA construites par rôle, et erreur des rôles inutilisables. Une IA secondaire
+    inutilisable est ignorée : elle ne bloque pas l'IA principale (tuteur, publication…)."""
+    built: dict[str, Provider] = {}
+    errors: dict[str, str] = {}
+    for role, choice in chosen.items():
+        try:
+            built[role] = _build(choice, connections, labels, user, factory)
+        except AIError as exc:
+            errors[role] = str(exc)
+            logger.warning("IA « %s » inutilisable (compte %s) : %s", role, user.id, exc)
+    return built, errors
+
+
+def _ai_set(
+    session: Session,
+    settings: Settings,
+    user: User,
+    factory: Callable[[], Session] | None = None,
+) -> AISet | None:
     connections = _connections(session, settings, user)
-    name = _active(_user_settings(session, user), connections, user.is_admin)
-    if name is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Aucun fournisseur d'IA configuré : ajoute-en un dans Réglages.",
-        )
+    chosen = _resolve(_roles(session, user), connections, user.is_admin)
+    if "main" not in chosen:
+        return None
+    stored = _user_settings(session, user)
+    built, errors = _build_roles(chosen, connections, _labels(session, user), user, factory)
+    if "main" in errors:
+        raise AIError(errors["main"])
+    return AISet(
+        main=built["main"],
+        light=built.get("light"),
+        review=built.get("review"),
+        light_levels=_levels(stored.light_min_level, stored.light_max_level),
+        light_auto=stored.light_auto,
+        review_auto=stored.review_auto,
+        review_iterations=stored.review_iterations,
+    )
+
+
+def _levels(start: str | None, end: str | None) -> frozenset[str]:
+    """Plage enregistrée ; une valeur inconnue (base modifiée à la main) vaut « débutant »."""
+    return level_range(start if start in LEVELS else LEVELS[0], end if end in LEVELS else LEVELS[0])
+
+
+def _no_ai() -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail="Aucun fournisseur d'IA configuré : ajoute-en un dans Réglages.",
+    )
+
+
+def _account_ai(
+    user: UserDep, session: SessionDep, settings: SettingsDep, factory: FactoryDep
+) -> AISet | None:
+    """IA du compte par rôle (None : aucune connexion prête), qui enregistrent leur usage
+    (page Coûts). Calculé une fois par requête : FastAPI garde le résultat d'une dépendance
+    pour toute la requête."""
     try:
-        return build_provider(connections[name], user.is_admin)
+        return _ai_set(session, settings, user, factory)
     except AIError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+AccountAIDep = Annotated[AISet | None, Depends(_account_ai)]
+
+
+def get_provider(ai: AccountAIDep) -> Provider:
+    """IA principale du compte qui fait la requête, avec ses propres secrets."""
+    if ai is None:
+        raise _no_ai()
+    return ai.main
+
+
+def get_ai(ai: AccountAIDep, main: Annotated[Provider, Depends(get_provider)]) -> AISet:
+    """Toutes les IA du compte par rôle. L'IA principale passe par get_provider (que les
+    tests remplacent par un faux fournisseur)."""
+    return replace(ai, main=main) if ai is not None else AISet(main=main)
 
 
 class KindOut(BaseModel):
@@ -110,33 +252,82 @@ class KindOut(BaseModel):
     default_model: str
     help_url: str | None
     hint: str
+    # Modèles connus, proposés à la saisie.
+    models: list[str]
 
 
 class ConnectionOut(BaseModel):
+    id: int
     kind: str
+    label: str
     model: str
     base_url: str | None
     secret_hint: str | None  # 4 derniers caractères, pour reconnaître la clé
     complete: bool
 
 
+class RoleOut(BaseModel):
+    connection_id: int
+    # Modèle choisi pour ce rôle ; None : modèle par défaut de la connexion.
+    model: str | None
+
+
 class SettingsOut(BaseModel):
-    provider: str | None
     kinds: list[KindOut]
     connections: list[ConnectionOut]
+    # Choix enregistrés par rôle (main, light, review).
+    roles: dict[str, RoleOut]
+    # IA réellement utilisées : « Connexion · modèle » par rôle (absent : rôle inactif).
+    active: dict[str, str]
+    # Rôles choisis mais inutilisables, avec la cause (absents de `active`).
+    errors: dict[str, str]
+    light_min_level: str
+    light_max_level: str
+    light_auto: bool
+    review_auto: bool
+    review_iterations: int
     can_store_keys: bool
 
 
-class SettingsIn(BaseModel):
-    provider: str
+class RolesIn(BaseModel):
+    """Choix des IA par rôle ; un rôle absent ou None n'est pas utilisé."""
+
+    main: RoleIn | None = None
+    light: RoleIn | None = None
+    review: RoleIn | None = None
+    # Niveaux confiés d'office à l'IA économique : de `light_min_level` à `light_max_level`.
+    light_min_level: LevelName = "debutant"
+    light_max_level: LevelName = "debutant"
+    # L'IA principale peut confier à l'IA économique d'autres modules simples (jamais expert).
+    light_auto: bool = True
+    review_auto: bool = True
+    # Tours « relecture → corrections par l'IA qui a écrit » ; 0 : relecture seule.
+    review_iterations: int = Field(default=1, ge=0, le=MAX_REVIEW_ITERATIONS)
+
+    @model_validator(mode="after")
+    def _check_range(self) -> "RolesIn":
+        check_levels(self.light_min_level, self.light_max_level)
+        return self
 
 
 class ConnectionIn(BaseModel):
-    """Connexion à créer ou modifier. secret absent : inchangé ; chaîne vide : supprimé."""
+    """Connexion à modifier. secret absent : inchangé ; chaîne vide : supprimé."""
 
+    label: str = Field(default="", max_length=100)
     model: str = Field(min_length=1, max_length=200, pattern=r"^\S+$")
     base_url: str | None = Field(default=None, max_length=500)
     secret: str | None = Field(default=None, max_length=4000, pattern=r"^\S*$")
+
+
+class ConnectionCreate(ConnectionIn):
+    kind: str
+
+
+class ModelsOut(BaseModel):
+    # Modèles donnés par le fournisseur (vide si la liste n'a pas pu être lue).
+    models: list[str]
+    # Pourquoi la liste du fournisseur manque (les modèles connus restent proposés).
+    error: str | None
 
 
 class TestOut(BaseModel):
@@ -145,24 +336,49 @@ class TestOut(BaseModel):
 
 
 def _kind_out(kind: Kind) -> KindOut:
-    return KindOut(**{field: getattr(kind, field) for field in KindOut.model_fields})
+    values = {field: getattr(kind, field) for field in KindOut.model_fields}
+    return KindOut(**{**values, "models": list(kind.models)})
 
 
 def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
     connections = _connections(session, settings, user)
+    labels = _labels(session, user)
+    roles = _roles(session, user)
+    stored = _user_settings(session, user)
+    chosen = _resolve(roles, connections, user.is_admin)
+    _, errors = _build_roles(chosen, connections, labels, user)
+    kinds = {k.name: k for k in kinds_for(user.is_admin)}
     return SettingsOut(
-        provider=_active(_user_settings(session, user), connections, user.is_admin),
-        kinds=[_kind_out(k) for k in kinds_for(user.is_admin)],
+        kinds=[_kind_out(k) for k in kinds.values()],
         connections=[
             ConnectionOut(
+                id=conn_id,
                 kind=c.kind,
+                label=labels.get(conn_id, ""),
                 model=c.model,
                 base_url=c.base_url,
                 secret_hint=c.secret[-4:] if c.secret else None,
                 complete=c.is_complete(user.is_admin),
             )
-            for c in connections.values()
+            for conn_id, c in connections.items()
         ],
+        roles={
+            name: RoleOut(connection_id=row.connection_id, model=row.model)
+            for name, row in roles.items()
+            if row.connection_id in connections
+        },
+        active={
+            role: f"{labels.get(c.connection_id) or kinds[connections[c.connection_id].kind].label}"
+            f" · {c.model}"
+            for role, c in chosen.items()
+            if role not in errors
+        },
+        errors=errors,
+        light_min_level=stored.light_min_level,
+        light_max_level=stored.light_max_level,
+        light_auto=stored.light_auto,
+        review_auto=stored.review_auto,
+        review_iterations=stored.review_iterations,
         can_store_keys=bool(settings.secret_key),
     )
 
@@ -174,27 +390,124 @@ def _kind_or_404(name: str, user: User) -> Kind:
     return kind
 
 
+def _row_or_404(session: Session, user: User, connection_id: int) -> AIConnection:
+    row = session.get(AIConnection, connection_id)
+    if row is None or row.user_id != user.id or get_kind(row.kind, user.is_admin) is None:
+        raise HTTPException(status_code=404, detail="Connexion introuvable")
+    return row
+
+
+def check_course_options(
+    options: CourseAIOptions, session: Session, settings: Settings, user: User
+) -> dict[str, object]:
+    """Vérifie que les connexions choisies pour un cours sont celles du compte ; renvoie les
+    options à garder avec le cours (sans les champs absents)."""
+    connections = _connections(session, settings, user)
+    for name in ROLES:
+        choice: RoleIn | None = getattr(options, name)
+        if choice is not None and choice.connection_id not in connections:
+            raise HTTPException(status_code=422, detail="Configure d'abord cette connexion.")
+    return options.model_dump(exclude_none=True)
+
+
+def course_ai(
+    ai: AISet,
+    stored: dict[str, object] | None,
+    session: Session,
+    settings: Settings,
+    user: User,
+    factory: Callable[[], Session] | None = None,
+) -> AISet:
+    """IA d'un cours : celles du compte, remplacées par les paramètres avancés du cours.
+    Une connexion supprimée depuis la création du cours : on reprend l'IA du compte."""
+    if not stored:
+        return ai
+    try:
+        options = CourseAIOptions.model_validate(stored)
+    except ValueError:
+        logger.warning("Paramètres IA illisibles pour un cours du compte %s", user.id)
+        return ai
+    built: dict[str, Provider] = {}
+    if any(getattr(options, name) is not None for name in ROLES):
+        connections = _connections(session, settings, user)
+        labels = _labels(session, user)
+        for name in ROLES:
+            choice: RoleIn | None = getattr(options, name)
+            conn = connections.get(choice.connection_id) if choice is not None else None
+            if choice is None or conn is None or not conn.is_complete(user.is_admin):
+                continue
+            pick = _Choice(choice.connection_id, choice.model or conn.model)
+            try:
+                built[name] = _build(pick, connections, labels, user, factory)
+            except AIError as exc:
+                if name == "main":
+                    raise
+                logger.warning(
+                    "IA « %s » du cours inutilisable (compte %s) : %s", name, user.id, exc
+                )
+    light = built.get("light", ai.light)
+    review = built.get("review", ai.review)
+    if options.use_light is False:
+        light = None
+    if options.use_review is False:
+        review = None
+    levels = ai.light_levels
+    if options.light_min_level is not None or options.light_max_level is not None:
+        current = sorted(levels, key=LEVELS.index)
+        start = options.light_min_level or (current[0] if current else LEVELS[0])
+        end = options.light_max_level or (current[-1] if current else start)
+        levels = level_range(start, end) if LEVELS.index(end) >= LEVELS.index(start) else levels
+    return AISet(
+        main=built.get("main", ai.main),
+        light=light,
+        review=review,
+        light_levels=levels,
+        light_auto=ai.light_auto if options.light_auto is None else options.light_auto,
+        review_auto=ai.review_auto if options.review_auto is None else options.review_auto,
+        review_iterations=(
+            ai.review_iterations if options.review_iterations is None else options.review_iterations
+        ),
+    )
+
+
 @router.get("", response_model=SettingsOut)
 def read_settings(user: UserDep, session: SessionDep, settings: SettingsDep) -> SettingsOut:
     return _out(session, settings, user)
 
 
-@router.put("", response_model=SettingsOut)
-def update_settings(
-    body: SettingsIn, user: UserDep, session: SessionDep, settings: SettingsDep
+@router.put("/roles", response_model=SettingsOut)
+def update_roles(
+    body: RolesIn, user: UserDep, session: SessionDep, settings: SettingsDep
 ) -> SettingsOut:
-    if body.provider not in _connections(session, settings, user):
-        raise HTTPException(status_code=422, detail="Configure d'abord ce fournisseur.")
-    _user_settings(session, user).provider = body.provider
+    connections = _connections(session, settings, user)
+    current = _roles(session, user)
+    for name in ROLES:
+        choice: RoleIn | None = getattr(body, name)
+        row = current.get(name)
+        if choice is None:
+            if row is not None:
+                session.delete(row)
+            continue
+        if choice.connection_id not in connections:
+            raise HTTPException(status_code=422, detail="Configure d'abord cette connexion.")
+        if row is None:
+            row = AIRole(user_id=user.id, role=name)
+            session.add(row)
+        row.connection_id = choice.connection_id
+        row.model = choice.model or None
+    stored = _user_settings(session, user)
+    stored.light_min_level = body.light_min_level
+    stored.light_max_level = body.light_max_level
+    stored.light_auto = body.light_auto
+    stored.review_auto = body.review_auto
+    stored.review_iterations = body.review_iterations
     session.commit()
     return _out(session, settings, user)
 
 
-@router.put("/connections/{name}", response_model=SettingsOut)
-def save_connection(
-    name: str, body: ConnectionIn, user: UserDep, session: SessionDep, settings: SettingsDep
-) -> SettingsOut:
-    kind = _kind_or_404(name, user)
+def _apply(
+    row: AIConnection, kind: Kind, body: ConnectionIn, user: User, settings: Settings
+) -> None:
     base_url = None
     if kind.url_label:
         if not body.base_url:
@@ -203,12 +516,7 @@ def save_connection(
             base_url = check_url_format(body.base_url, public_only=not user.is_admin)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-    row = _rows(session, user).get(name)
-    if row is None:
-        if kind.secret == "required" and not body.secret:
-            raise HTTPException(status_code=422, detail=f"{kind.secret_label} obligatoire.")
-        row = AIConnection(user_id=user.id, kind=name)
-        session.add(row)
+    row.label = body.label.strip()
     row.model = body.model
     row.base_url = base_url
     if body.secret == "":
@@ -220,21 +528,51 @@ def save_connection(
             row.secret = crypto.encrypt(settings.secret_key, body.secret)
         except crypto.KeyStoreError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/connections", response_model=SettingsOut, status_code=201)
+def create_connection(
+    body: ConnectionCreate, user: UserDep, session: SessionDep, settings: SettingsDep
+) -> SettingsOut:
+    kind = _kind_or_404(body.kind, user)
+    if kind.secret == "required" and not body.secret:
+        raise HTTPException(status_code=422, detail=f"{kind.secret_label} obligatoire.")
+    if len(_rows(session, user)) >= MAX_CONNECTIONS:
+        raise HTTPException(
+            status_code=422, detail=f"{MAX_CONNECTIONS} connexions au plus par compte."
+        )
+    row = AIConnection(user_id=user.id, kind=kind.name)
+    _apply(row, kind, body, user, settings)
+    session.add(row)
     session.commit()
     return _out(session, settings, user)
 
 
-@router.delete("/connections/{name}", response_model=SettingsOut)
-def delete_connection(
-    name: str, user: UserDep, session: SessionDep, settings: SettingsDep
+@router.put("/connections/{connection_id}", response_model=SettingsOut)
+def save_connection(
+    connection_id: int,
+    body: ConnectionIn,
+    user: UserDep,
+    session: SessionDep,
+    settings: SettingsDep,
 ) -> SettingsOut:
-    row = _rows(session, user).get(name)
-    if row is None:
-        raise HTTPException(status_code=404, detail="Connexion introuvable")
+    row = _row_or_404(session, user, connection_id)
+    _apply(row, _kind_or_404(row.kind, user), body, user, settings)
+    session.commit()
+    return _out(session, settings, user)
+
+
+@router.delete("/connections/{connection_id}", response_model=SettingsOut)
+def delete_connection(
+    connection_id: int, user: UserDep, session: SessionDep, settings: SettingsDep
+) -> SettingsOut:
+    row = _row_or_404(session, user, connection_id)
+    # Les rôles qui visaient cette connexion disparaissent avec elle.
+    for role in _roles(session, user).values():
+        if role.connection_id == row.id:
+            session.delete(role)
+    session.flush()  # rôles d'abord : l'ordre des DELETE n'est pas garanti sinon
     session.delete(row)
-    stored = _user_settings(session, user)
-    if stored.provider == name:
-        stored.provider = None
     session.commit()
     return _out(session, settings, user)
 
@@ -253,15 +591,22 @@ _TEST_SCHEMA = {
 }
 
 
-@router.post("/connections/{name}/test", response_model=TestOut)
+@router.post("/connections/{connection_id}/test", response_model=TestOut)
 async def test_connection(
-    name: str, user: UserDep, session: SessionDep, settings: SettingsDep
+    connection_id: int,
+    user: UserDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    model: str | None = None,
 ) -> TestOut:
-    """Petite requête réelle au fournisseur, pour vérifier secret, adresse et modèle."""
-    _kind_or_404(name, user)
-    conn = _connections(session, settings, user).get(name)
-    if conn is None:
-        raise HTTPException(status_code=404, detail="Connexion introuvable")
+    """Petite requête réelle au fournisseur, pour vérifier secret, adresse et modèle (celui de
+    la connexion, ou `model` pour tester un autre modèle avec la même clé)."""
+    row = _row_or_404(session, user, connection_id)
+    conn = _connection(settings, row)
+    if model:
+        if not re.fullmatch(r"\S{1,200}", model):
+            raise HTTPException(status_code=422, detail="Nom de modèle invalide.")
+        conn = replace(conn, model=model)
     now = time.monotonic()
     if now - _last_test.get(user.id, -TEST_INTERVAL) < TEST_INTERVAL:
         raise HTTPException(
@@ -286,3 +631,32 @@ async def test_connection(
     if not isinstance(data, dict) or "reponse" not in data:
         return TestOut(ok=False, message="Réponse reçue, mais pas au format JSON demandé.")
     return TestOut(ok=True, message=f"Connexion réussie avec {conn.model}.")
+
+
+# Liste des modèles : un appel réel au fournisseur, donc limité comme les tests.
+MODELS_INTERVAL = 3.0
+_last_models: dict[int, float] = {}
+
+
+@router.get("/connections/{connection_id}/models", response_model=ModelsOut)
+async def connection_models(
+    connection_id: int, user: UserDep, session: SessionDep, settings: SettingsDep
+) -> ModelsOut:
+    """Modèles que le fournisseur propose pour cette connexion (sa clé, son adresse)."""
+    row = _row_or_404(session, user, connection_id)
+    conn = _connection(settings, row)
+    now = time.monotonic()
+    if now - _last_models.get(user.id, -MODELS_INTERVAL) < MODELS_INTERVAL:
+        raise HTTPException(
+            status_code=429, detail="Patiente quelques secondes avant de redemander la liste."
+        )
+    for user_id in [u for u, t in _last_models.items() if now - t >= MODELS_INTERVAL]:
+        del _last_models[user_id]
+    _last_models[user.id] = now
+    try:
+        models = await asyncio.wait_for(list_models(conn, user.is_admin), TEST_TIMEOUT)
+    except AIError as exc:
+        return ModelsOut(models=[], error=str(exc))
+    except TimeoutError:
+        return ModelsOut(models=[], error=f"Pas de réponse en {TEST_TIMEOUT:.0f} s.")
+    return ModelsOut(models=models, error=None)

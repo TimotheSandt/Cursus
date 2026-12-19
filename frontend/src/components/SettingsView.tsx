@@ -2,11 +2,35 @@
 
 import { useSearchParams } from "next/navigation";
 import { useCallback, useState, type FormEvent } from "react";
-import { api, type AIConnection, type AppSettings, type ConnectionTest, type ProviderKind } from "@/lib/api";
+import {
+  api,
+  LEVEL_LABELS,
+  MAX_REVIEW_ITERATIONS,
+  type AIConnection,
+  type AIRoleName,
+  type AppSettings,
+  type ConnectionInput,
+  type ConnectionTest,
+  type Level,
+  type ProviderKind,
+  type RolesInput,
+} from "@/lib/api";
+import {
+  connectionName,
+  draftFrom,
+  LEVEL_ORDER,
+  orderedRange,
+  ROLE_NAMES,
+  rolesInput,
+  type RoleDraft,
+  type RolesDraft,
+} from "@/lib/aiRoles";
 import { useResource } from "@/lib/useResource";
 import { ApiStatus } from "./ApiStatus";
 import { useAuth } from "./AuthProvider";
+import { LearnerSettingsSection } from "./LearnerSettingsForm";
 import { ErrorBox } from "./ErrorBox";
+import { ModelPicker } from "./ModelPicker";
 
 const input =
   "min-w-0 rounded-lg border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900";
@@ -21,6 +45,7 @@ export function SettingsView() {
     setData: setSettings,
   } = useResource(useCallback(() => api.getSettings(), []));
   const [saveError, setError] = useState<string | null>(null);
+  const [adding, setAdding] = useState("");
   const error = loadError ?? saveError;
   const { user } = useAuth();
   const welcome = useSearchParams().get("welcome") === "1";
@@ -37,8 +62,8 @@ export function SettingsView() {
     }
   };
 
-  const labels = new Map(settings?.kinds.map((k) => [k.name, k.label]));
-  const byKind = new Map(settings?.connections.map((c) => [c.kind, c]));
+  const kinds = new Map(settings?.kinds.map((k) => [k.name, k]));
+  const addingKind = kinds.get(adding);
 
   return (
     <>
@@ -54,66 +79,92 @@ export function SettingsView() {
       {error && <ErrorBox message={error} onRetry={load} />}
 
       {settings && (
-        <section className="grid gap-3">
-          <h2 className="text-xl font-semibold">IA utilisée pour tes cours</h2>
-          {settings.connections.length === 0 ? (
-            <p className="text-sm text-amber-600">
-              Aucun fournisseur configuré : ajoute-en un ci-dessous pour créer des cours.
-            </p>
-          ) : (
-            <fieldset className="grid gap-2">
-              <legend className="sr-only">Fournisseur d&apos;IA utilisé</legend>
-              {settings.connections.map((c) => (
-                <label
-                  key={c.kind}
-                  className="flex items-start gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
-                >
-                  <input
-                    type="radio"
-                    name="provider"
-                    value={c.kind}
-                    checked={settings.provider === c.kind}
-                    onChange={() => run(() => api.updateSettings(c.kind))}
-                    className="mt-1 accent-indigo-600"
-                  />
-                  <span>
-                    <span className="font-medium">{labels.get(c.kind) ?? c.kind}</span>
-                    <span className="block text-sm text-zinc-500">
-                      Modèle : {c.model} · {c.complete ? "✅ prêt" : "⚠️ configuration incomplète"}
-                    </span>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-          )}
-        </section>
-      )}
-
-      {settings && (
-        <section className="grid gap-3">
-          <h2 className="text-xl font-semibold">Tes fournisseurs d&apos;IA</h2>
+        <section className="sheet">
+          <h2 className="sheet-title">Tes connexions aux IA</h2>
+          <p className="text-sm text-zinc-500">
+            Une connexion = une clé (ou une adresse) chez un fournisseur. Tu peux en avoir plusieurs chez le
+            même fournisseur, et utiliser plusieurs modèles avec la même clé (choix par rôle ci-dessous).
+          </p>
           {!settings.can_store_keys && (
             <p className="text-sm text-amber-600">
               Le serveur n&apos;a pas de SECRET_KEY : impossible d&apos;enregistrer une clé pour
               l&apos;instant.
             </p>
           )}
-          {settings.kinds.map((kind) => (
-            <ConnectionForm
-              key={kind.name}
-              kind={kind}
-              connection={byKind.get(kind.name)}
+          {settings.connections.map((c) => {
+            const kind = kinds.get(c.kind);
+            return (
+              kind && (
+                <ConnectionForm
+                  key={c.id}
+                  kind={kind}
+                  connection={c}
+                  name={connectionName(c, settings)}
+                  disabled={!settings.can_store_keys}
+                  onSave={(value) => run(() => api.saveConnection(c.id, value))}
+                  onDelete={() => run(() => api.deleteConnection(c.id))}
+                />
+              )
+            );
+          })}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-sm" htmlFor="ia-ajout">
+              Ajouter une connexion :
+            </label>
+            <select
+              id="ia-ajout"
+              value={adding}
               disabled={!settings.can_store_keys}
-              onSave={(value) => run(() => api.saveConnection(kind.name, value))}
-              onDelete={() => run(() => api.deleteConnection(kind.name))}
+              onChange={(e) => setAdding(e.target.value)}
+              className={input}
+            >
+              <option value="">choisir un fournisseur…</option>
+              {settings.kinds.map((k) => (
+                <option key={k.name} value={k.name}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          {addingKind && (
+            <ConnectionForm
+              key={`nouvelle-${addingKind.name}`}
+              kind={addingKind}
+              name={`Nouvelle connexion : ${addingKind.label}`}
+              disabled={!settings.can_store_keys}
+              onSave={async (value) => {
+                const ok = await run(() => api.createConnection(addingKind.name, value));
+                if (ok) setAdding("");
+                return ok;
+              }}
+              onCancel={() => setAdding("")}
             />
-          ))}
+          )}
         </section>
       )}
 
+      {settings && (
+        <section className="sheet">
+          <h2 className="sheet-title">Tes IA par rôle</h2>
+          {settings.connections.length === 0 ? (
+            <p className="text-sm text-amber-600">
+              Aucun fournisseur configuré : ajoute une connexion ci-dessus pour créer des cours.
+            </p>
+          ) : (
+            <RolesForm
+              key={JSON.stringify(draftFrom(settings))}
+              settings={settings}
+              onSave={(roles) => run(() => api.updateRoles(roles))}
+            />
+          )}
+        </section>
+      )}
+
+      <LearnerSettingsSection />
+
       {user?.is_admin && (
-        <section className="grid gap-2">
-          <h2 className="text-xl font-semibold">État du système</h2>
+        <section className="sheet">
+          <h2 className="sheet-title">État du système</h2>
           <ApiStatus />
         </section>
       )}
@@ -121,25 +172,250 @@ export function SettingsView() {
   );
 }
 
+const ROLE_TEXT: Record<AIRoleName, { title: string; help: string; none: string }> = {
+  main: {
+    title: "🧠 IA principale",
+    help: "Écrit toujours le plan du cours et l'examen final, et les leçons qui ne sont pas confiées à l'IA économique. Répond aussi dans le tuteur.",
+    none: "automatique (première connexion prête)",
+  },
+  light: {
+    title: "🪶 IA économique (facultative)",
+    help: "Écrit les leçons et tests des modules simples, pour dépenser moins. Le plan et l'examen restent à l'IA principale.",
+    none: "aucune (tout par l'IA principale)",
+  },
+  review: {
+    title: "🔎 IA de revue (facultative)",
+    help: "Relit les leçons : signale les erreurs et ce qui gêne l'apprentissage, propose des améliorations et des idées d'exercices sympas.",
+    none: "aucune (pas de relecture)",
+  },
+};
+
+function RolesForm({
+  settings,
+  onSave,
+}: {
+  settings: AppSettings;
+  onSave: (roles: RolesInput) => Promise<boolean>;
+}) {
+  const [draft, setDraft] = useState<RolesDraft>(() => draftFrom(settings));
+  const [busy, setBusy] = useState(false);
+  const [test, setTest] = useState<Partial<Record<AIRoleName, ConnectionTest>>>({});
+  const changed = JSON.stringify(rolesInput(draft)) !== JSON.stringify(rolesInput(draftFrom(settings)));
+  const levels = Object.keys(LEVEL_LABELS) as Level[];
+
+  const setRole = (name: AIRoleName, value: Partial<RoleDraft>) =>
+    setDraft((d) => ({ ...d, [name]: { ...d[name], ...value } }));
+
+  const runTest = async (name: AIRoleName) => {
+    const { connection, model } = draft[name];
+    if (!connection) return;
+    setTest((t) => ({ ...t, [name]: { ok: true, message: "Test en cours…" } }));
+    let result: ConnectionTest;
+    try {
+      result = await api.testConnection(Number(connection), model.trim() || undefined);
+    } catch (e) {
+      result = { ok: false, message: e instanceof Error ? e.message : String(e) };
+    }
+    setTest((t) => ({ ...t, [name]: result }));
+  };
+
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setBusy(true);
+        await onSave(rolesInput(draft));
+        setBusy(false);
+      }}
+    >
+      {ROLE_NAMES.map((name) => {
+        const text = ROLE_TEXT[name];
+        const role = draft[name];
+        const conn = settings.connections.find((c) => String(c.id) === role.connection);
+        const result = test[name];
+        return (
+          <fieldset
+            key={name}
+            className="grid gap-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
+          >
+            <legend className="px-1 font-medium">{text.title}</legend>
+            <p className="text-sm text-zinc-500">{text.help}</p>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="grid gap-1 text-sm" htmlFor={`role-${name}`}>
+                Connexion
+                <select
+                  id={`role-${name}`}
+                  value={role.connection}
+                  onChange={(e) => setRole(name, { connection: e.target.value })}
+                  className={input}
+                >
+                  <option value="">{text.none}</option>
+                  {settings.connections.map((c) => (
+                    <option key={c.id} value={c.id} disabled={!c.complete}>
+                      {connectionName(c, settings)}
+                      {c.complete ? "" : " (à compléter)"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {conn && (
+                <>
+                  <label className="grid gap-1 text-sm" htmlFor={`role-${name}-model`}>
+                    Modèle (vide : celui de la connexion)
+                    <ModelPicker
+                      key={conn.id}
+                      id={`role-${name}-model`}
+                      known={settings.kinds.find((k) => k.name === conn.kind)?.models ?? []}
+                      connectionId={conn.id}
+                      placeholder={conn.model}
+                      value={role.model}
+                      onChange={(model) => setRole(name, { model })}
+                      className={`${input} font-mono`}
+                    />
+                  </label>
+                  <button type="button" onClick={() => runTest(name)} className={secondaryButton}>
+                    Tester
+                  </button>
+                </>
+              )}
+            </div>
+            {name === "light" && conn && (
+              <>
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <label htmlFor="role-light-min">Leçons et tests des niveaux de</label>
+                  <select
+                    id="role-light-min"
+                    value={draft.lightMinLevel}
+                    onChange={(e) => {
+                      const [min, max] = orderedRange(e.target.value as Level, draft.lightMaxLevel);
+                      setDraft((d) => ({ ...d, lightMinLevel: min, lightMaxLevel: max }));
+                    }}
+                    className={input}
+                  >
+                    {levels.map((level) => (
+                      <option key={level} value={level}>
+                        {LEVEL_LABELS[level]}
+                      </option>
+                    ))}
+                  </select>
+                  <label htmlFor="role-light-max">à</label>
+                  <select
+                    id="role-light-max"
+                    value={draft.lightMaxLevel}
+                    onChange={(e) => setDraft((d) => ({ ...d, lightMaxLevel: e.target.value as Level }))}
+                    className={input}
+                  >
+                    {levels
+                      .filter(
+                        (level) => LEVEL_ORDER.indexOf(level) >= LEVEL_ORDER.indexOf(draft.lightMinLevel),
+                      )
+                      .map((level) => (
+                        <option key={level} value={level}>
+                          {LEVEL_LABELS[level]}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={draft.lightAuto}
+                    onChange={(e) => setDraft((d) => ({ ...d, lightAuto: e.target.checked }))}
+                    className="accent-indigo-600"
+                  />
+                  L&apos;IA principale peut aussi lui confier des modules plus avancés qu&apos;elle juge
+                  simples (jamais le niveau expert)
+                </label>
+              </>
+            )}
+            {name === "review" && conn && (
+              <>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={draft.reviewAuto}
+                    onChange={(e) => setDraft((d) => ({ ...d, reviewAuto: e.target.checked }))}
+                    className="accent-indigo-600"
+                  />
+                  Relire chaque leçon dès qu&apos;elle est écrite (sinon : bouton « Faire relire » dans la
+                  leçon)
+                </label>
+                <label className="flex flex-wrap items-center gap-2 text-sm" htmlFor="role-review-iterations">
+                  Nombre d&apos;allers-retours max avec l&apos;IA qui a écrit la leçon
+                  <input
+                    id="role-review-iterations"
+                    type="number"
+                    min={0}
+                    max={MAX_REVIEW_ITERATIONS}
+                    value={draft.reviewIterations}
+                    onChange={(e) =>
+                      setDraft((d) => ({
+                        ...d,
+                        reviewIterations: Math.min(
+                          MAX_REVIEW_ITERATIONS,
+                          Math.max(0, Math.trunc(Number(e.target.value) || 0)),
+                        ),
+                      }))
+                    }
+                    className={`${input} w-20`}
+                  />
+                </label>
+                <p className="text-xs text-zinc-500">
+                  Le rapport de relecture va à l&apos;IA qui a écrit la leçon : elle applique les remarques
+                  qu&apos;elle juge justes, puis la leçon est relue à nouveau, jusqu&apos;à ce nombre de fois.
+                  0 : relecture seule.
+                </p>
+              </>
+            )}
+            {result && (
+              <p role="status" className={`text-sm ${result.ok ? "text-emerald-600" : "text-red-600"}`}>
+                {result.ok ? "✅" : "❌"} {result.message}
+              </p>
+            )}
+            {settings.errors[name] && (
+              <p className="text-sm text-red-600">
+                ⚠️ Inutilisable pour l&apos;instant : {settings.errors[name]}
+              </p>
+            )}
+            {settings.active[name] && (
+              <p className="text-xs text-zinc-500">Utilisée maintenant : {settings.active[name]}</p>
+            )}
+          </fieldset>
+        );
+      })}
+      <button type="submit" disabled={busy || !changed} className="w-fit btn btn-sm">
+        Enregistrer les rôles
+      </button>
+    </form>
+  );
+}
+
 function ConnectionForm({
   kind,
   connection,
+  name,
   disabled,
   onSave,
   onDelete,
+  onCancel,
 }: {
   kind: ProviderKind;
-  connection: AIConnection | undefined;
+  /** Absente : nouvelle connexion. */
+  connection?: AIConnection;
+  name: string;
   disabled: boolean;
-  onSave: (value: { model: string; base_url?: string; secret?: string }) => Promise<boolean>;
-  onDelete: () => Promise<boolean>;
+  onSave: (value: ConnectionInput) => Promise<boolean>;
+  onDelete?: () => Promise<boolean>;
+  onCancel?: () => void;
 }) {
+  const [label, setLabel] = useState(connection?.label ?? "");
   const [model, setModel] = useState(connection?.model ?? kind.default_model);
   const [url, setUrl] = useState(connection?.base_url ?? "");
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState<ConnectionTest | null>(null);
-  const id = `ia-${kind.name}`;
+  const id = `ia-${connection?.id ?? `nouvelle-${kind.name}`}`;
   const needsSecret = kind.secret === "required" && !connection?.secret_hint;
   const ready = model.trim() && (!kind.url_label || url.trim()) && (!needsSecret || secret.trim());
 
@@ -148,7 +424,7 @@ function ConnectionForm({
     if (!ready) return;
     setBusy(true);
     setTest(null);
-    const value: { model: string; base_url?: string; secret?: string } = { model: model.trim() };
+    const value: ConnectionInput = { label: label.trim(), model: model.trim() };
     if (kind.url_label) value.base_url = url.trim();
     if (secret.trim()) value.secret = secret.trim();
     if (await onSave(value)) setSecret("");
@@ -159,7 +435,7 @@ function ConnectionForm({
     setBusy(true);
     setTest({ ok: true, message: "Test en cours…" });
     try {
-      setTest(await api.testConnection(kind.name));
+      if (connection) setTest(await api.testConnection(connection.id));
     } catch (e) {
       setTest({ ok: false, message: e instanceof Error ? e.message : String(e) });
     }
@@ -168,20 +444,25 @@ function ConnectionForm({
 
   return (
     <details
-      open={Boolean(connection)}
+      open={!connection || !connection.complete}
       className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
     >
       <summary className="flex cursor-pointer flex-wrap items-baseline justify-between gap-2">
-        <span className="font-medium">{kind.label}</span>
+        <span className="font-medium">
+          {name}
+          {connection && (
+            <span className="ml-2 font-mono text-sm font-normal text-zinc-500">{connection.model}</span>
+          )}
+        </span>
         <span className="text-sm text-zinc-500">
           {!connection
-            ? "non configuré"
+            ? "à configurer"
             : connection.complete
               ? `✅ configuré${connection.secret_hint ? ` (…${connection.secret_hint})` : ""}`
               : "⚠️ à compléter"}
         </span>
       </summary>
-      <form onSubmit={submit} className="mt-3 grid gap-2" aria-label={kind.label}>
+      <form onSubmit={submit} className="mt-3 grid gap-2" aria-label={name}>
         {(kind.hint || kind.help_url) && (
           <p className="text-sm text-zinc-500">
             {kind.hint}{" "}
@@ -213,15 +494,28 @@ function ConnectionForm({
             />
           </label>
         )}
-        <label className="grid gap-1 text-sm" htmlFor={`${id}-model`}>
-          Modèle
+        <label className="grid gap-1 text-sm" htmlFor={`${id}-label`}>
+          Nom (facultatif, pour la reconnaître)
           <input
+            id={`${id}-label`}
+            maxLength={100}
+            placeholder={`ex. ${kind.label} perso`}
+            value={label}
+            disabled={disabled}
+            onChange={(e) => setLabel(e.target.value)}
+            className={input}
+          />
+        </label>
+        <label className="grid gap-1 text-sm" htmlFor={`${id}-model`}>
+          Modèle par défaut
+          <ModelPicker
             id={`${id}-model`}
-            spellCheck={false}
+            known={kind.models}
+            connectionId={connection?.id}
             placeholder={kind.name === "ollama" ? "ex. qwen3" : "nom du modèle"}
             value={model}
             disabled={disabled}
-            onChange={(e) => setModel(e.target.value)}
+            onChange={setModel}
             className={`${input} font-mono`}
           />
         </label>
@@ -240,40 +534,44 @@ function ConnectionForm({
           />
         </label>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="submit"
-            disabled={disabled || busy || !ready}
-            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-          >
+          <button type="submit" disabled={disabled || busy || !ready} className="btn btn-sm">
             Enregistrer
           </button>
           {connection && (
-            <>
-              <button type="button" disabled={busy} onClick={runTest} className={secondaryButton}>
-                Tester
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  setTest(null);
-                  if (await onDelete()) {
-                    setModel(kind.default_model);
-                    setUrl("");
-                  }
-                }}
-                className={secondaryButton}
-              >
-                Supprimer
-              </button>
-            </>
+            <button type="button" disabled={busy} onClick={runTest} className={secondaryButton}>
+              Tester
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                if (!window.confirm(`Supprimer la connexion « ${name} » ?`)) return;
+                setTest(null);
+                await onDelete();
+              }}
+              className={secondaryButton}
+            >
+              Supprimer
+            </button>
+          )}
+          {onCancel && (
+            <button type="button" disabled={busy} onClick={onCancel} className={secondaryButton}>
+              Annuler
+            </button>
           )}
           {kind.secret === "optional" && connection?.secret_hint && (
             <button
               type="button"
               disabled={busy}
               onClick={() =>
-                onSave({ model: connection.model, base_url: connection.base_url ?? undefined, secret: "" })
+                onSave({
+                  label: connection.label,
+                  model: connection.model,
+                  base_url: connection.base_url ?? undefined,
+                  secret: "",
+                })
               }
               className={secondaryButton}
             >

@@ -1,55 +1,417 @@
 """Logique métier des cours : génération et progression."""
 
+import logging
 from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import select
+from pydantic import BaseModel
+from sqlalchemy import ColumnElement, delete, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app.ai.base import Provider, generate
+from app.ai.base import AIError, Provider, generate
+from app.ai.roles import label_of
 from app.courses import prompts
-from app.courses.blocks import LessonContent
-from app.courses.plan import CoursePlan
+from app.courses.blocks import ExamContent, LessonContent, RecapContent, TestContent
+from app.courses.classify import clean_discipline
+from app.courses.plan import FURTHER, ChaptersOutline, CourseOutline, LevelPlan, NewChapter
 from app.documents import service as documents
-from app.models import Course, Document, Lesson, Module
+from app.learning.rules import match_notions
+from app.models import (
+    Course,
+    CourseLevel,
+    CourseReader,
+    Document,
+    Lesson,
+    LessonAdaptation,
+    LessonProgress,
+    Mistake,
+    Module,
+)
+from app.papers import service as papers
+from app.papers.client import PaperSearchError
+from app.profile.memory import memory_prompt
+from app.usage import meter
+
+logger = logging.getLogger(__name__)
+
+PASS_RATIO = 0.7
+EXAM_TITLE = "Examen du niveau"
+CHAPTER_EXAM_TITLE = "Examen du chapitre"
+RECAP_TITLE = "Résumé express"
 
 
-async def create_course(
+def _with_memory(prompt: str, memory: str) -> str:
+    """Ajoute la mémoire (préférences de l'auteur, remarques validées) à la consigne."""
+    return f"{prompt}\n\n{memory}" if memory else prompt
+
+
+def level_end(course: Course) -> str:
+    return course.level_end or course.level
+
+
+def new_course(
     session: Session,
-    provider: Provider,
+    provider_name: str,
     user_id: int,
     topic: str,
     level: str,
-    document_ids: list[int] | None = None,
+    level_end_: str,
+    document_ids: list[int],
+    full_generation: bool,
+    use_papers: bool = False,
+    brief: str | None = None,
+    ai_options: dict[str, Any] | None = None,
+    format_: str = "parcours",
 ) -> Course:
-    docs = _documents(session, user_id, document_ids or [])
-    extracts = documents.format_passages(documents.overview(session, [d.id for d in docs]))
-    plan = await generate(
-        provider, prompts.PLAN_SYSTEM, prompts.plan_prompt(topic, level, extracts), CoursePlan
-    )
+    """Crée le cours sans plan (état « planning ») : le plan est généré en arrière-plan."""
     course = Course(
         user_id=user_id,
-        documents=docs,
+        format=format_,
+        documents=_documents(session, user_id, document_ids),
         topic=topic,
         level=level,
-        title=plan.title,
-        description=plan.description,
-        provider=provider.name,
-        modules=[
-            Module(
-                position=i,
-                title=m.title,
-                objectives=m.objectives,
-                lessons=[
-                    Lesson(position=j, title=lp.title, summary=lp.summary)
-                    for j, lp in enumerate(m.lessons)
-                ],
-            )
-            for i, m in enumerate(plan.modules)
-        ],
+        level_end=level_end_,
+        title=topic,
+        description="",
+        provider=provider_name,
+        status="planning",
+        full_generation=full_generation,
+        use_papers=use_papers,
+        brief=(brief or "").strip() or None,
+        ai_options=ai_options or None,
     )
     session.add(course)
     session.commit()
-    return get_course(session, user_id, course.id) or course
+    return course
+
+
+class ReorientRefused(Exception):
+    """Réorientation impossible ; le message dit pourquoi (montré à l'auteur)."""
+
+
+def reorient(
+    session: Session,
+    course: Course,
+    brief: str,
+    level: str,
+    level_end_: str,
+    generate_all: bool,
+) -> None:
+    """Prépare un nouveau plan selon les nouvelles attentes (CAD-03).
+
+    Le plan, les leçons et la progression de tous sur ce cours sont remplacés au prochain
+    plan (lancé par la route, en arrière-plan). Interdit sur un cours public : la
+    réorientation se fait avant de publier."""
+    if course.visibility == "public":
+        raise ReorientRefused(
+            "Ce cours est dans le catalogue : réoriente-le avant de le publier (ou retire-le "
+            "d'abord du catalogue)."
+        )
+    course.brief = brief.strip() or None
+    course.level = level
+    # Un cours en chapitres n'a qu'un niveau.
+    course.level_end = level if is_chapters(course) else level_end_
+    course.full_generation = generate_all
+    course.status = "planning"
+    course.error = None
+    # Le classement visait des leçons qui vont disparaître.
+    course.sources_ranking = None
+    session.commit()
+
+
+async def plan_course(session: Session, provider: Provider, course: Course) -> None:
+    """Découpe le cours en niveaux (étapes), chacun « planning » jusqu'à son plan détaillé."""
+    start, end = course.level, level_end(course)
+    extracts = documents.format_passages(
+        documents.overview(session, [d.id for d in course.documents])
+    )
+    if course.use_papers:
+        try:
+            await papers.attach_to_course(session, provider, course)
+        except (PaperSearchError, AIError) as exc:
+            # Étape facultative : sans papiers, le cours se fait quand même. Une IA en panne
+            # (quota, clé) fera de toute façon échouer le plan juste après, avec son message.
+            logger.warning("Papiers du cours %s : %s", course.id, exc)
+    if is_chapters(course):
+        await _plan_chapters(session, provider, course, extracts)
+        return
+    with meter.context(purpose="plan", **meter.of(course)):
+        outline = await generate(
+            provider,
+            prompts.PLAN_SYSTEM,
+            _with_memory(
+                prompts.with_brief(
+                    prompts.outline_prompt(
+                        course.topic, start, end, extracts, papers.format_for_prompt(course)
+                    ),
+                    course.brief,
+                ),
+                memory_prompt(session, course.user_id, course.topic),
+            ),
+            CourseOutline.for_range(start, end),
+        )
+    _drop_old_plan(session, course)
+    course.levels = [
+        CourseLevel(
+            position=i,
+            level=lv.level,
+            title=lv.title,
+            description=lv.description,
+            notions=lv.notions,
+            status="planning",
+        )
+        for i, lv in enumerate(outline.levels)
+    ]
+    course.title = outline.title
+    course.description = outline.description
+    course.domain = outline.domain
+    course.discipline = clean_discipline(outline.discipline)
+    course.status = "ready"
+    course.error = None
+    session.commit()
+
+
+def _drop_old_plan(session: Session, course: Course) -> None:
+    """Ancien plan (relance après échec, réorientation) : ses leçons disparaissent, et la
+    progression de chacun sur elles aussi (explicite : toutes les bases n'appliquent pas
+    ON DELETE CASCADE)."""
+    old_ids = [le.id for m in course.modules for le in m.lessons]
+    if old_ids:
+        for table in (LessonProgress, LessonAdaptation, Mistake):
+            session.execute(delete(table).where(table.lesson_id.in_(old_ids)))
+    for module in list(course.modules):
+        session.delete(module)
+
+
+def is_chapters(course: Course) -> bool:
+    """Cours « classique » en chapitres (un seul niveau), et non parcours en niveaux."""
+    return course.format == "cours"
+
+
+# Chapitre « pour aller plus loin » pas encore préparé : son plan se fait à la demande.
+TODO = "todo"
+
+
+def is_further(level: CourseLevel) -> bool:
+    """Chapitre de la partie « pour aller plus loin » (facultative, hors du cours)."""
+    return level.part == FURTHER
+
+
+def core_levels(course: Course) -> list[CourseLevel]:
+    """Niveaux (ou chapitres) du cours lui-même, sans la partie « pour aller plus loin » : ce
+    qui compte pour finir le cours, et ce que « Tout générer » écrit."""
+    return [lv for lv in course.levels if not is_further(lv)]
+
+
+async def _plan_chapters(
+    session: Session, provider: Provider, course: Course, extracts: str
+) -> None:
+    """Découpe un cours en chapitres, tous au niveau du cours (à partir de deux documents,
+    chacun garde ses propres chapitres), plus la partie « pour aller plus loin »."""
+    names = [d.filename for d in course.documents]
+    schema = ChaptersOutline.for_documents(names) if len(names) >= 2 else ChaptersOutline
+    with meter.context(purpose="plan", **meter.of(course)):
+        outline = await generate(
+            provider,
+            prompts.PLAN_SYSTEM,
+            _with_memory(
+                prompts.with_brief(
+                    prompts.chapters_outline_prompt(
+                        course.topic,
+                        course.level,
+                        extracts,
+                        papers.format_for_prompt(course),
+                        names,
+                    ),
+                    course.brief,
+                ),
+                memory_prompt(session, course.user_id, course.topic),
+            ),
+            schema,
+        )
+    _drop_old_plan(session, course)
+    core = [
+        CourseLevel(
+            level=course.level,
+            title=ch.title,
+            description=ch.description,
+            notions=ch.notions,
+            part=ch.part,
+            status="planning",
+        )
+        for ch in outline.chapters
+    ]
+    further = [
+        CourseLevel(
+            level=course.level,
+            title=ch.title,
+            description=ch.description,
+            notions=ch.notions,
+            part=FURTHER,
+            status=TODO,
+        )
+        for ch in outline.further
+    ]
+    course.levels = core + further
+    for i, level in enumerate(course.levels):
+        level.position = i
+    course.title = outline.title
+    course.description = outline.description
+    course.domain = outline.domain
+    course.discipline = clean_discipline(outline.discipline)
+    course.status = "ready"
+    course.error = None
+    session.commit()
+
+
+async def new_chapter(
+    session: Session, provider: Provider, course: Course, subject: str, further: bool = False
+) -> CourseLevel:
+    """Ajoute un chapitre à un cours en chapitres : à la fin du cours, ou à la fin de la
+    partie « pour aller plus loin » (son plan reste à faire)."""
+    with meter.context(purpose="plan", **meter.of(course)):
+        chapter = await generate(
+            provider,
+            prompts.PLAN_SYSTEM,
+            _with_memory(
+                prompts.with_brief(
+                    prompts.new_chapter_prompt(
+                        course.topic,
+                        course.title,
+                        course.level,
+                        [(lv.title, lv.notions) for lv in course.levels],
+                        subject,
+                        further,
+                    ),
+                    course.brief,
+                ),
+                memory_prompt(session, course.user_id, course.topic),
+            ),
+            NewChapter,
+        )
+    level = CourseLevel(
+        level=course.level,
+        title=chapter.title,
+        description=chapter.description,
+        notions=chapter.notions,
+        part=FURTHER if further else chapter.part,
+        status="planning",
+    )
+    levels = list(course.levels)
+    # Un chapitre du cours se place avant la partie « pour aller plus loin ».
+    index = len(levels) if further else len(core_levels(course))
+    levels.insert(index, level)
+    course.levels = levels
+    for i, lv in enumerate(levels):
+        lv.position = i
+    session.commit()
+    return level
+
+
+def _steps(course: Course) -> list[tuple[str, str, list[str]]]:
+    return [(lv.level, lv.title, lv.notions) for lv in course.levels]
+
+
+async def plan_level(session: Session, provider: Provider, level: CourseLevel) -> None:
+    """Plan détaillé d'un niveau : résumé express, modules (leçons + test), examen du niveau."""
+    course = level.course
+    extracts = documents.format_passages(
+        documents.search(
+            session, [d.id for d in course.documents], f"{level.title} {' '.join(level.notions)}"
+        )
+    )
+    with meter.context(purpose="plan", **meter.of(course, level)):
+        plan = await generate(
+            provider,
+            prompts.PLAN_SYSTEM,
+            _with_memory(
+                prompts.with_brief(
+                    prompts.level_plan_prompt(
+                        course.topic,
+                        course.title,
+                        _steps(course),
+                        course.levels.index(level),
+                        extracts,
+                        papers.format_for_prompt(course),
+                        chapters=is_chapters(course),
+                    ),
+                    course.brief,
+                ),
+                memory_prompt(session, course.user_id, course.topic),
+            ),
+            LevelPlan,
+        )
+    for module in list(level.modules):
+        session.delete(module)
+    session.flush()
+
+    def make_module(position: int, kind: str, title: str, objectives: list[str]) -> Module:
+        return Module(
+            course=course,
+            course_level=level,
+            position=position,
+            kind=kind,
+            title=title,
+            objectives=objectives,
+            level=level.level,
+        )
+
+    unit = "chapitre" if is_chapters(course) else "niveau"
+    recap = make_module(
+        0, "recap", RECAP_TITLE, [f"Revoir l'essentiel du {unit} en quelques minutes"]
+    )
+    recap.lessons = [
+        Lesson(
+            position=0,
+            kind="recap",
+            title=f"{RECAP_TITLE} : {level.title}",
+            summary=f"Fiche de rappel et petit test : réussi, il valide le {unit}.",
+        )
+    ]
+    modules = [recap]
+    for i, m in enumerate(plan.modules, 1):
+        regular = make_module(i, "module", m.title, m.objectives)
+        regular.simple = m.simple
+        regular.branch = m.branch  # déjà nettoyée par ModulePlan
+        regular.lessons = [
+            *(
+                Lesson(
+                    position=j,
+                    kind="lesson",
+                    title=lp.title,
+                    summary=lp.summary,
+                    # Aucune notion reconnue : rattachement par les mots du titre (None).
+                    notions=match_notions(lp.notions, level.notions) or None,
+                )
+                for j, lp in enumerate(m.lessons)
+            ),
+            Lesson(
+                position=len(m.lessons),
+                kind="test",
+                title=f"Test : {m.title}",
+                summary="Vérifie que les objectifs du module sont acquis.",
+            ),
+        ]
+        modules.append(regular)
+    exam_title = CHAPTER_EXAM_TITLE if is_chapters(course) else EXAM_TITLE
+    exam = make_module(
+        len(modules), "exam", exam_title, [f"Mobiliser toutes les notions du {unit}"]
+    )
+    exam.lessons = [
+        Lesson(
+            position=0,
+            kind="exam",
+            title=f"{exam_title} : {level.title}",
+            summary=f"Toutes les notions du {unit}.",
+        )
+    ]
+    modules.append(exam)
+    session.add_all(modules)
+    level.status = "ready"
+    level.error = None
+    session.commit()
+    session.refresh(level)
 
 
 def _documents(session: Session, user_id: int, ids: list[int]) -> list[Document]:
@@ -61,78 +423,386 @@ def _documents(session: Session, user_id: int, ids: list[int]) -> list[Document]
     return found
 
 
+# Chargement d'un cours avec ses niveaux, modules et leçons (évite une requête par module).
+COURSE_LOAD = (
+    selectinload(Course.levels).selectinload(CourseLevel.modules).selectinload(Module.lessons),
+)
+
+
+def readable(user_id: int) -> ColumnElement[bool]:
+    """Cours visibles par un compte : les siens, ceux qu'il suit, et les cours publics."""
+    followed = select(CourseReader.course_id).where(CourseReader.user_id == user_id)
+    return or_(Course.user_id == user_id, Course.visibility == "public", Course.id.in_(followed))
+
+
 def list_courses(session: Session, user_id: int) -> list[Course]:
+    """« Mes cours » : ceux du compte et ceux qu'il suit."""
+    followed = select(CourseReader.course_id).where(CourseReader.user_id == user_id)
     stmt = (
         select(Course)
-        .where(Course.user_id == user_id)
-        .options(selectinload(Course.modules).selectinload(Module.lessons))
+        .where(or_(Course.user_id == user_id, Course.id.in_(followed)))
+        .options(*COURSE_LOAD)
         .order_by(Course.created_at.desc())
     )
     return list(session.scalars(stmt))
 
 
 def get_course(session: Session, user_id: int, course_id: int) -> Course | None:
-    stmt = (
-        select(Course)
-        .where(Course.id == course_id, Course.user_id == user_id)
-        .options(selectinload(Course.modules).selectinload(Module.lessons))
-    )
+    stmt = select(Course).where(Course.id == course_id, readable(user_id)).options(*COURSE_LOAD)
     return session.scalars(stmt).first()
 
 
 def get_lesson(session: Session, user_id: int, lesson_id: int) -> Lesson | None:
-    stmt = (
-        select(Lesson)
-        .join(Module)
-        .join(Course)
-        .where(Lesson.id == lesson_id, Course.user_id == user_id)
-    )
+    stmt = select(Lesson).join(Module).join(Course).where(Lesson.id == lesson_id, readable(user_id))
     return session.scalars(stmt).first()
 
 
+def role(session: Session, course: Course, user_id: int) -> str:
+    """« owner » (auteur), « reader » (suit le cours) ou « visitor » (cours public non suivi)."""
+    if course.user_id == user_id:
+        return "owner"
+    if session.get(CourseReader, (course.id, user_id)) is not None:
+        return "reader"
+    return "visitor"
+
+
+def level_lessons(level: CourseLevel) -> list[Lesson]:
+    """Tout le contenu d'un niveau, dans l'ordre : résumé express, modules, examen."""
+    return [lesson for module in level.modules for lesson in module.lessons]
+
+
 def ordered_lessons(course: Course) -> list[Lesson]:
-    return [lesson for module in course.modules for lesson in module.lessons]
+    """Tout le contenu du cours, niveau par niveau (résumés express compris)."""
+    return [lesson for level in course.levels for lesson in level_lessons(level)]
 
 
-async def generate_lesson(session: Session, provider: Provider, lesson: Lesson) -> Lesson:
+def outline_text(course: Course) -> str:
+    """Plan du cours en texte : niveaux, modules et leçons (pour l'IA)."""
+    lines = [f"Sujet : {course.topic}", f"Titre : {course.title}", course.description]
+    for lv in course.levels:
+        lines.append(f"Niveau « {lv.title} » ({lv.level})")
+        for m in lv.modules:
+            lines.append(f"- {m.title} : " + " ; ".join(le.title for le in m.lessons))
+    return "\n".join(lines)
+
+
+def author_steps_left(course: Course, progress: "Progress") -> int:
+    """Étapes que l'auteur doit encore faire avant de publier : toutes les leçons, tous les
+    tests et examens, de chaque branche (pas les résumés express, qui ne font que reprendre
+    le niveau), sauf les chapitres facultatifs « pour aller plus loin ». Une étape mise à jour
+    depuis qu'il l'a faite est à refaire."""
+    return sum(
+        1
+        for le in path_lessons(course)
+        if not is_further(lesson_level(le))
+        and (le.id not in progress or updated_since(le, progress[le.id]))
+    )
+
+
+def path_lessons(course: Course) -> list[Lesson]:
+    """Le parcours normal, sans les résumés express (on y accède depuis la page du niveau)."""
+    return [le for le in ordered_lessons(course) if le.kind != "recap"]
+
+
+def lesson_level(lesson: Lesson) -> CourseLevel:
+    level = lesson.module.course_level
+    assert level is not None, "toute leçon appartient à un niveau"
+    return level
+
+
+Progress = dict[int, LessonProgress]
+
+
+def progress_of(session: Session, user_id: int, course: Course) -> Progress:
+    """Progression du compte sur les leçons du cours, par id de leçon."""
+    ids = [le.id for le in ordered_lessons(course)]
+    if not ids:
+        return {}
+    stmt = select(LessonProgress).where(
+        LessonProgress.user_id == user_id, LessonProgress.lesson_id.in_(ids)
+    )
+    return {p.lesson_id: p for p in session.scalars(stmt)}
+
+
+def branches(level: CourseLevel) -> dict[str, list[Lesson]]:
+    """Leçons et tests de chaque branche du niveau, dans l'ordre (vide : pas de branche)."""
+    out: dict[str, list[Lesson]] = {}
+    for module in level.modules:
+        if module.kind == "module" and module.branch:
+            out.setdefault(module.branch, []).extend(module.lessons)
+    return out
+
+
+def _trunk(level: CourseLevel) -> list[Lesson]:
+    return [le for m in level.modules if m.kind == "module" and not m.branch for le in m.lessons]
+
+
+def chosen_branch(level: CourseLevel, progress: Progress) -> str | None:
+    """Branche du compte : une branche terminée d'abord, sinon la première commencée."""
+    paths = branches(level)
+    for name, lessons in paths.items():
+        if all(le.id in progress for le in lessons):
+            return name
+    for name, lessons in paths.items():
+        if any(le.id in progress for le in lessons):
+            return name
+    return None
+
+
+def is_locked(lesson: Lesson, progress: Progress) -> bool:
+    """L'examen d'un niveau s'ouvre quand le tronc commun et au moins une branche sont faits.
+
+    Sans branche : toutes les leçons et tous les tests du niveau.
+    """
+    if lesson.kind != "exam":
+        return False
+    level = lesson_level(lesson)
+    if any(le.id not in progress for le in _trunk(level)):
+        return True
+    paths = branches(level).values()
+    return bool(paths) and not any(all(le.id in progress for le in p) for p in paths)
+
+
+def passed(lesson: Lesson, progress: Progress) -> bool | None:
+    done = progress.get(lesson.id)
+    if lesson.kind == "lesson" or done is None or not done.score_total:
+        return None
+    return done.score_correct >= PASS_RATIO * done.score_total
+
+
+def validated_by(level: CourseLevel, progress: Progress) -> str | None:
+    """Niveau validé par son examen réussi, sinon par son résumé express réussi."""
+    lessons = level_lessons(level)
+    for kind in ("exam", "recap"):
+        if any(le.kind == kind and passed(le, progress) for le in lessons):
+            return kind
+    return None
+
+
+def next_lesson(lessons: list[Lesson], progress: Progress) -> Lesson | None:
+    """Prochaine étape : le tronc commun, puis la branche commencée (sinon la première)."""
+    if lessons:
+        level = lesson_level(lessons[0])
+        paths = branches(level)
+        if paths and all(lesson_level(le) is level for le in lessons):
+            keep = chosen_branch(level, progress) or next(iter(paths))
+            skipped = {le.id for name, p in paths.items() if name != keep for le in p}
+            lessons = [le for le in lessons if le.id not in skipped]
+    return next(
+        (
+            le
+            for le in lessons
+            if le.kind != "recap" and le.id not in progress and not is_locked(le, progress)
+        ),
+        None,
+    )
+
+
+def course_next_lesson(course: Course, progress: Progress) -> Lesson | None:
+    """Prochaine étape : dans le premier niveau pas encore validé (sinon n'importe où dans le
+    cours, sans la partie « pour aller plus loin », facultative)."""
+    for level in core_levels(course):
+        if validated_by(level, progress) is None:
+            found = next_lesson(level_lessons(level), progress)
+            if found is not None:
+                return found
+    core = {lv.id for lv in core_levels(course)}
+    return next_lesson([le for le in path_lessons(course) if lesson_level(le).id in core], progress)
+
+
+async def generate_lesson(
+    session: Session, provider: Provider, lesson: Lesson, feedback: str | None = None
+) -> Lesson:
+    """Écrit la leçon. `feedback` : remarques d'une relecture à prendre en compte."""
+    # Décidé avant d'écrire : generate_lesson efface la relecture.
+    major = lesson.blocks is not None and is_major_rewrite(lesson.review, feedback)
+
     module = lesson.module
     course = module.course
-    lessons = ordered_lessons(course)
-    previous = [lesson_.title for lesson_ in lessons[: lessons.index(lesson)]]
-    passages = documents.search(
-        session,
-        [d.id for d in course.documents],
-        f"{lesson.title} {lesson.summary} {module.title} {' '.join(module.objectives)}",
-    )
-    content = await generate(
-        provider,
-        prompts.LESSON_SYSTEM,
-        prompts.lesson_prompt(
-            course.title,
-            course.level,
-            module.title,
-            module.objectives,
-            lesson.title,
-            lesson.summary,
-            previous,
-            documents.format_passages(passages),
-        ),
-        LessonContent,
-    )
+    # Mémoire du compte qui fait écrire le cours (l'auteur) et remarques validées.
+    memory = memory_prompt(session, course.user_id, course.topic, lesson.id)
+
+    step = lesson_level(lesson)
+
+    async def write[T: BaseModel](system: str, prompt: str, model: type[T]) -> T:
+        prompt = _with_memory(prompt, memory)
+        with meter.context(purpose=lesson.kind, **meter.of(course, step)):
+            return await generate(
+                provider,
+                system,
+                prompts.with_review(prompt, feedback) if feedback else prompt,
+                model,
+            )
+
+    doc_ids = [d.id for d in course.documents]
+    level = step.level
+    regular = [(m.title, m.objectives) for m in step.modules if m.kind == "module"]
+    passages: list[documents.Passage] = []
+    content: LessonContent | TestContent
+    if lesson.kind in ("exam", "recap"):
+        passages = documents.search(session, doc_ids, f"{step.title} {' '.join(step.notions)}")
+        if lesson.kind == "exam":
+            content = await write(
+                prompts.TEST_SYSTEM,
+                prompts.with_brief(
+                    prompts.exam_prompt(
+                        course.title,
+                        level,
+                        step.title,
+                        regular,
+                        documents.format_passages(passages),
+                    ),
+                    course.brief,
+                ),
+                ExamContent,
+            )
+        else:
+            content = await write(
+                prompts.RECAP_SYSTEM,
+                prompts.with_brief(
+                    prompts.recap_prompt(
+                        course.title,
+                        level,
+                        step.title,
+                        step.notions,
+                        regular,
+                        documents.format_passages(passages),
+                    ),
+                    course.brief,
+                ),
+                RecapContent,
+            )
+    elif lesson.kind == "test":
+        passages = documents.search(
+            session, doc_ids, f"{module.title} {' '.join(module.objectives)}"
+        )
+        content = await write(
+            prompts.TEST_SYSTEM,
+            prompts.with_brief(
+                prompts.test_prompt(
+                    course.title,
+                    level,
+                    module.title,
+                    module.objectives,
+                    [le.title for le in module.lessons if le.kind == "lesson"],
+                    documents.format_passages(passages),
+                ),
+                course.brief,
+            ),
+            TestContent,
+        )
+    else:
+        # Leçons déjà vues : celles du même niveau (les niveaux sont séparés).
+        lessons = level_lessons(step)
+        previous = [le.title for le in lessons[: lessons.index(lesson)] if le.kind == "lesson"]
+        passages = documents.search(
+            session,
+            doc_ids,
+            f"{lesson.title} {lesson.summary} {module.title} {' '.join(module.objectives)}",
+        )
+        content = await write(
+            prompts.LESSON_SYSTEM,
+            prompts.with_brief(
+                prompts.lesson_prompt(
+                    f"{course.title}, étape « {step.title} »",
+                    level,
+                    module.title,
+                    module.objectives,
+                    lesson.title,
+                    lesson.summary,
+                    previous,
+                    documents.format_passages(passages),
+                    papers.format_for_prompt(course),
+                ),
+                course.brief,
+            ),
+            LessonContent,
+        )
     lesson.blocks = [b.model_dump(mode="json") for b in content.blocks]
     lesson.sources = [p.source() for p in passages] or None
     lesson.generated_at = datetime.now(UTC)
-    # Le contenu change : l'ancien score ne correspond plus aux nouveaux exercices.
-    lesson.completed_at = None
-    lesson.score_correct = None
-    lesson.score_total = None
+    if major:
+        lesson.updated_at = lesson.generated_at
+    lesson.generation_error = None
+    lesson.generated_by = label_of(provider)
+    # L'ancienne relecture portait sur l'ancien contenu.
+    lesson.review = lesson.reviewed_by = lesson.review_error = None
+    if lesson.kind == "lesson" and course.papers:
+        papers.record_citations(session, lesson, course)
+    # Les scores des lecteurs sont gardés (choix de Timothe, 2026-12-18) : une réécriture
+    # importante marque seulement la leçon « mise à jour » pour ceux qui l'avaient faite.
+    # Les versions adaptées partaient de l'ancien contenu : elles ne valent plus non plus.
+    session.execute(delete(LessonAdaptation).where(LessonAdaptation.lesson_id == lesson.id))
     session.commit()
     return lesson
 
 
-def record_progress(session: Session, lesson: Lesson, correct: int, total: int) -> Lesson:
-    lesson.completed_at = datetime.now(UTC)
-    lesson.score_correct = correct
-    lesson.score_total = total
-    session.commit()
-    return lesson
+def is_major_rewrite(review: dict[str, Any] | None, feedback: str | None) -> bool:
+    """Réécriture importante : leçon réécrite de zéro (sans relecture), ou relecture qui
+    demandait de la réécrire ou signalait un problème grave. Des retouches ne le sont pas."""
+    if feedback is None or not review:
+        return True
+    if review.get("verdict") == "a_reecrire":
+        return True
+    return any(issue.get("severity") == "grave" for issue in review.get("issues") or [])
+
+
+def updated_since(lesson: Lesson, done: LessonProgress | None) -> bool:
+    """La leçon a été mise à jour depuis que ce compte l'a faite."""
+    if done is None or lesson.updated_at is None:
+        return False
+    return _utc(lesson.updated_at) > _utc(done.completed_at)
+
+
+def _utc(moment: datetime) -> datetime:
+    # SQLite rend des dates sans fuseau (écrites en UTC) ; PostgreSQL, avec.
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+# Du plus faible au plus fort : un accès explicite n'est jamais remplacé par un plus faible
+# (un lecteur venu du catalogue qui reçoit le lien le garde si le cours est dépublié).
+_VIA_RANK = {"public": 0, "link": 1, "account": 2}
+
+
+def add_reader(session: Session, course: Course, user_id: int, via: str) -> None:
+    """Ajoute (ou renforce) l'accès d'un lecteur ; sûr face à deux requêtes simultanées."""
+    if course.user_id == user_id:
+        return
+    for attempt in range(2):
+        reader = session.get(CourseReader, (course.id, user_id))
+        if reader is None:
+            session.add(CourseReader(course_id=course.id, user_id=user_id, via=via))
+        elif _VIA_RANK[via] > _VIA_RANK.get(reader.via, 0):
+            reader.via = via
+        try:
+            session.commit()
+            return
+        except IntegrityError:
+            # Une autre requête vient d'insérer la même ligne : on relit et on recommence.
+            session.rollback()
+            if attempt:
+                raise
+
+
+def record_progress(
+    session: Session, user_id: int, lesson: Lesson, correct: int, total: int
+) -> None:
+    course = lesson.module.course
+    if role(session, course, user_id) == "visitor":
+        # Commencer un cours public, c'est le suivre : il apparaît dans « Mes cours ».
+        add_reader(session, course, user_id, "public")
+    for attempt in range(2):
+        done = session.get(LessonProgress, (user_id, lesson.id))
+        if done is None:
+            done = LessonProgress(user_id=user_id, lesson_id=lesson.id)
+            session.add(done)
+        done.completed_at = datetime.now(UTC)
+        done.score_correct = correct
+        done.score_total = total
+        try:
+            session.commit()
+            return
+        except IntegrityError:
+            session.rollback()
+            if attempt:
+                raise

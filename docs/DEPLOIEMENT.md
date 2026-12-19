@@ -92,16 +92,195 @@ nginx pour libérer les ports 80 et 443.
 ## Mettre à jour
 
 ```bash
-./deploy/update.sh          # récupère le code de la branche actuelle, sans aucune question
+./deploy/update.sh          # version actuelle : dernier état de la branche, sans question
 ./deploy/update.sh dev      # passe sur une autre branche (ex. dev) puis met à jour
+./deploy/update.sh v0.2.0   # passe sur une version publiée (tag)
+./deploy/update.sh 1a2b3c4  # passe sur un commit précis, pour le tester
+./deploy/update.sh --keep # pose seulement les questions qui n'ont pas encore de réponse
 ```
 
 Le script reprend les réponses déjà enregistrées (`deploy/.env`, `backend/.env`, mot de passe
-du site), reconstruit les conteneurs et recharge nginx. Il s'arrête si des fichiers du dépôt
-ont été modifiés à la main. Pour changer une réponse (domaine, certificats, ports…), relancer
-`./deploy/install.sh`.
+du site), récupère ou construit les images, redémarre les conteneurs et recharge nginx. Il
+s'arrête si des fichiers du dépôt ont été modifiés à la main. Pour changer une réponse
+(domaine, certificats, ports, registre…), relancer `./deploy/install.sh`.
+
+Option `--keep` (`-y`), pour `install.sh` comme pour `update.sh` : toutes les réponses déjà
+enregistrées sont reprises sans les redemander, et seules celles qui manquent sont posées (par
+exemple une question ajoutée par une nouvelle version). Sans elle, `update.sh` ne pose aucune
+question et s'arrête s'il manque une réponse ; `install.sh` repose toutes les questions, avec
+les réponses précédentes proposées par défaut.
 
 Les migrations de la base sont appliquées au démarrage de l'API.
+
+## Images publiées par la CI (registre)
+
+Au lieu de construire les images sur le serveur, la CI peut les publier sur un registre
+Docker ; le serveur les télécharge alors pour la version voulue. Tout tient dans **un seul
+dépôt d'images** (Docker Hub gratuit n'en permet qu'un privé) : le backend, le frontend et les
+fichiers de déploiement y sont des étiquettes, `backend-v0.2.0`, `frontend-v0.2.0`,
+`deploy-v0.2.0`.
+
+1. Créer le dépôt d'images, par exemple sur Docker Hub : *Repositories → Create repository*,
+   nom `cursus`, visibilité *Private*. Puis un jeton : *Account settings → Personal access
+   tokens → Generate new token*, droits *Read & Write*.
+2. Dans GitHub, *Settings → Secrets and variables → Actions* :
+   - onglet *Variables* : `REGISTRY_IMAGES` = le dépôt d'images, par exemple
+     `docker.io/moi/cursus` (Docker Hub) ou `registre.mondomaine.fr/cursus` ;
+   - onglet *Secrets* : `REGISTRY_USERNAME` (l'identifiant Docker Hub) et `REGISTRY_TOKEN`
+     (le jeton).
+3. À chaque push sur `main`, `dev` ou une branche de jalon `milestone/…`, et seulement si tous
+   les tests passent, la CI publie
+   les trois images du **dernier commit du push**, étiquetées avec ce commit (7 premiers
+   caractères : `backend-1a2b3c4`, `frontend-1a2b3c4`, `deploy-1a2b3c4`). Les branches
+   `fix/…` et les PR ne publient rien. Un tag de version
+   poussé (`v0.2.0`) publie `backend-v0.2.0`, `frontend-v0.2.0` et `deploy-v0.2.0`, seulement si
+   ce commit est sur `main`. Aucune étiquette qui bouge (ni `latest`, ni nom de branche) :
+   chaque étiquette désigne une seule version. Sans la variable, cette étape est sautée.
+   **Images d'un commit précis, à la demande** (par exemple pour essayer une branche `fix/…`
+   sur la staging) : GitHub, *Actions → CI → Run workflow*, champ *Commit* (un commit ou un
+   nom de branche), ou en ligne de commande :
+   `gh workflow run CI --ref dev -f commit=1a2b3c4`. La CI teste ce commit puis publie
+   `backend-1a2b3c4`, `frontend-1a2b3c4` et `deploy-1a2b3c4`. Le commit doit être sur une
+   branche du dépôt (pas un commit d'un fork ou d'une PR externe) ; une branche est résolue en
+   commit une seule fois, au début, pour que les images soient celles du commit testé.
+   (GitHub n'offre ce bouton qu'une fois ce fichier de CI arrivé sur `main`.)
+4. Sur le serveur, `./deploy/install.sh` demande le registre : `dockerhub` (par défaut),
+   `github` (ghcr.io), `gitlab` (registry.gitlab.com), `quay` (quay.io), `autre` ou `aucun`.
+   Pour un registre connu, il suffit de donner l'identifiant (compte ou organisation) et le nom
+   du dépôt d'images (`cursus` par défaut) : le script recrée l'adresse, par exemple
+   `docker.io/moi/cursus`, qui doit être la même que `REGISTRY_IMAGES` dans GitHub. Avec
+   `autre`, il demande l'adresse complète. Viennent ensuite l'identifiant et le jeton de
+   connexion, gardés par Docker (`docker login`), pas dans le dépôt. `aucun` construit les
+   images sur le serveur.
+
+Ensuite, `./deploy/update.sh v0.2.0` récupère les fichiers de déploiement de cette version et
+télécharge ses images, sans rien construire. La version des images suit le code : le tag de
+version quand le dépôt est dessus, sinon le commit. `./deploy/update.sh dev` cherche le dernier
+commit de `dev` et prend les images de ce commit. Si les images d'une version
+n'existent pas (CI pas finie ou en échec), le script s'arrête avant d'écrire la configuration :
+rien n'est modifié, ni fichiers ni conteneurs.
+
+L'image du frontend ne dépend pas du domaine : elle appelle l'API sur la même adresse que la
+page, et nginx envoie `/api/` vers le backend.
+
+### Serveur sans le dépôt (fichiers de déploiement seuls)
+
+Avec un registre, le serveur n'a pas besoin du code : l'image `<REGISTRY_IMAGES>:deploy-<version>`
+contient seulement `compose.prod.yaml`, `compose.host-nginx.yaml`, `compose.build.yaml`,
+`deploy/install.sh`, `deploy/update.sh`, le modèle nginx et `deploy/VERSION` (la version des
+images à utiliser). Installation de zéro :
+
+```bash
+sudo mkdir -p /opt/cursus && sudo chown "$USER" /opt/cursus && cd /opt/cursus
+docker login -u moi                            # Docker Hub (jeton comme mot de passe)
+docker run --rm docker.io/moi/cursus:deploy-v0.2.0 tar -C /bundle -c . | tar -x
+./deploy/install.sh                            # dépôt d'images : docker.io/moi/cursus
+```
+
+Mise à jour : `./deploy/update.sh v0.3.0` (ou un commit, ex. `1a2b3c4`, ou `dev` : le script
+lit sur GitHub le dernier commit de `dev` et prend ses images, si la CI les a publiées ; le dépôt du code doit être public pour cette recherche, sinon donner le commit) remplace les fichiers de déploiement par ceux de cette version,
+puis relance l'installation avec les réponses gardées. Sans argument, il réapplique la version
+actuelle. Les réponses (`deploy/.env`, `backend/.env`, configuration nginx générée) ne sont
+pas dans l'image et restent en place. Seuls les fichiers du paquet sont remplacés ; un fichier du paquet modifié à la
+main depuis la mise à jour précédente est d'abord copié dans `deploy/ancien-<date>/`.
+
+## Données et sauvegarde
+
+La base PostgreSQL est dans le volume Docker `cursus_db-data` : elle reste après un
+`docker compose down`, un redémarrage du serveur ou une mise à jour. Elle n'est effacée que
+par `docker compose down -v` ou `docker volume rm cursus_db-data`. Les documents importés sont
+stockés dans la base. Les clés d'IA des comptes y sont chiffrées avec `SECRET_KEY` de
+`backend/.env` : garder ce fichier avec la sauvegarde.
+
+```bash
+DC="docker compose --env-file deploy/.env -f compose.prod.yaml"
+$DC exec -T db pg_dump -U cursus -Fc cursus > cursus.dump          # sauvegarde
+# Restauration dans une installation neuve (après ./deploy/install.sh) :
+$DC exec -T db pg_restore -U cursus -d cursus --clean --if-exists < cursus.dump
+$DC restart backend
+```
+
+**Réinstaller ailleurs en gardant les données** : copier l'ancien `deploy/.env` (mot de passe
+de la base) et l'ancien `backend/.env` (`SECRET_KEY`) dans le nouveau dossier *avant*
+`./deploy/install.sh`. Le volume porte le nom du projet (`cursus`), pas celui du dossier : la
+nouvelle installation retrouve donc la base. Sans l'ancien `deploy/.env`, un nouveau mot de
+passe serait généré et l'API ne pourrait plus se connecter à la base existante.
+Si l'ancienne installation tourne encore, le script le voit (« L'instance « cursus » tourne
+déjà depuis … ») et demande s'il faut la remplacer : répondre `oui` (sans questions :
+`REPLACE_INSTANCE=oui`). Les anciens conteneurs sont alors repris par le nouveau dossier.
+
+## Instance de staging (tests sur le même serveur)
+
+Une deuxième instance, par exemple pour essayer un commit de `dev` avant la prod, tourne à
+côté de la prod sans y toucher : son propre dossier, son nom d'instance, sa base (volume
+`cursus-staging_db-data`), ses conteneurs (`cursus-staging-…`), ses ports locaux et son site
+dans le nginx du serveur (`/etc/nginx/sites-available/cursus-staging.conf`). Mode nginx
+`hote` obligatoire (la prod occupe déjà 80/443).
+
+**Nom de domaine et certificats** : exemple `staging.cursus.gasshog.fr`.
+- Côté serveur : un certificat d'origine Cloudflare qui couvre ce nom (ex. `*.cursus.gasshog.fr`),
+  avec ses propres chemins (celui de la prod, `*.gasshog.fr`, ne couvre qu'un niveau).
+- Côté visiteurs : le certificat gratuit de Cloudflare (Universal SSL) ne couvre que
+  `gasshog.fr` et `*.gasshog.fr`. Pour `staging.cursus.gasshog.fr` en nuage orange, il faut
+  un certificat de bord qui couvre ce nom (Advanced Certificate Manager, payant), sinon le
+  navigateur affiche une erreur SSL. Alternative gratuite : un nom à un seul niveau, comme
+  `cursus-staging.gasshog.fr`, avec le certificat de la prod.
+- DNS chez Cloudflare : enregistrement A (`staging.cursus`) vers le serveur, nuage orange.
+
+```bash
+sudo mkdir -p /opt/cursus-staging && sudo chown "$USER" /opt/cursus-staging && cd /opt/cursus-staging
+docker run --rm docker.io/moi/cursus:deploy-1a2b3c4 tar -C /bundle -c . | tar -x
+./deploy/install.sh
+#   Nom de l'instance : cursus-staging
+#   Adresse du site : staging.cursus.gasshog.fr
+#   Certificat et clé : ceux de *.cursus.gasshog.fr
+#   nginx : hote ; ports locaux proposés 8001 / 3001 (libres, la prod a 8000 / 3000)
+```
+
+Ensuite, pour passer la staging sur un autre commit ou sur le dernier état de `dev` :
+
+```bash
+cd /opt/cursus-staging && ./deploy/update.sh 5e6f7a8    # ou : ./deploy/update.sh dev
+```
+
+La prod (`/opt/cursus`) ne change pas. La base de staging est vide au départ (créer un compte
+dessus), ou bien on y copie les données de la prod pour tester sur du réel :
+
+```bash
+cd /opt/cursus-staging && ./deploy/copie-prod.sh /opt/cursus
+```
+
+La base de la staging est remplacée par une copie de celle de la prod (comptes, cours,
+progression, documents importés). La prod n'est que lue (`pg_dump`). Les sessions ne sont pas
+copiées : il faut se reconnecter sur la staging, avec le même mot de passe que sur la prod.
+Les clés d'IA des comptes restent utilisables : la `SECRET_KEY` de la prod est reprise dans
+`backend/.env` de la staging. Avec `--sans-cles`, elles sont effacées de la copie (à ressaisir
+sur la staging). Options : `-y` (sans confirmation), `--no-start` (sans redémarrer). Le code
+de la staging doit être au moins aussi récent que celui de la prod (les migrations ne reviennent
+pas en arrière) : le script le vérifie avant de rien modifier, et demande sinon de mettre la
+staging à jour (`update.sh`).
+La copie est d'abord restaurée dans une base temporaire (`cursus_copie`) ; la staging ne bascule
+dessus qu'une fois la copie complète. Si quelque chose échoue avant, sa base reste intacte.
+L'ancienne base de la staging est gardée sous le nom `cursus_avant_copie` jusqu'à la copie
+suivante. Pour y revenir :
+
+```bash
+DC="docker compose --env-file deploy/.env -f compose.prod.yaml"
+$DC stop backend
+$DC exec -T db psql -U cursus -d postgres -1 -c "ALTER DATABASE cursus RENAME TO cursus_copie_rejetee" \
+  -c "ALTER DATABASE cursus_avant_copie RENAME TO cursus"
+./deploy/install.sh --non-interactive
+```
+
+(La `SECRET_KEY` reprise de la prod reste dans `backend/.env` : remettre l'ancienne si les clés
+d'IA de la staging doivent redevenir lisibles.)
+Supprimer la staging : `docker compose --env-file deploy/.env -f compose.prod.yaml down -v`
+dans son dossier, puis retirer `cursus-staging.conf` de `sites-enabled` et
+`sites-available`, et `sudo systemctl reload nginx`.
+
+Le script refuse de prendre le nom d'une instance qui tourne depuis un autre dossier (sauf
+réponse `oui` à la question de remplacement) : une staging mal nommée ne peut pas écraser la
+prod.
 
 ## Commandes utiles
 

@@ -1,29 +1,164 @@
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
 
+/*
+ * Style « Carnet lumineux » (maquettes M00 à M17) : le carnet de la DA 3, la clarté de la DA 2,
+ * le chemin et le vivant de la DA 1.
+ *
+ * Les palettes Tailwind utilisées partout dans l'app sont redéfinies ici : zinc devient le gris
+ * chaud du papier, indigo l'encre, emerald la mousse, amber le soleil, red la rouille et teal la
+ * sarcelle. Toutes les pages prennent ainsi le style sans changer leurs classes.
+ */
+@theme {
+  --color-zinc-50: #faf6ee;
+  --color-zinc-100: #efe7d6;
+  --color-zinc-200: #ddd3bf;
+  --color-zinc-300: #c9bda5;
+  --color-zinc-400: #a89f8e;
+  --color-zinc-500: #7a7163;
+  --color-zinc-600: #5f574c;
+  --color-zinc-700: #4a443b;
+  --color-zinc-800: #2f2b25;
+  --color-zinc-900: #22201c;
+  --color-zinc-950: #171512;
+
+  --color-indigo-50: #eef2f8;
+  --color-indigo-100: #dbe3ef;
+  --color-indigo-200: #b8c7dd;
+  --color-indigo-300: #8ea6c6;
+  --color-indigo-400: #5f80a8;
+  --color-indigo-500: #2f5682;
+  --color-indigo-600: #1f3a5f;
+  --color-indigo-700: #19304f;
+  --color-indigo-800: #132740;
+  --color-indigo-900: #0e1d31;
+  --color-indigo-950: #091322;
+
+  --color-emerald-50: #f1f6ec;
+  --color-emerald-100: #e5eedb;
+  --color-emerald-200: #cfe0bf;
+  --color-emerald-300: #b9cfa6;
+  --color-emerald-400: #8fb27a;
+  --color-emerald-500: #6a9656;
+  --color-emerald-600: #4d7a3e;
+  --color-emerald-700: #3f6533;
+  --color-emerald-800: #36592b;
+  --color-emerald-900: #273f20;
+  --color-emerald-950: #162413;
+
+  --color-amber-50: #fdf8e8;
+  --color-amber-100: #fbf0cf;
+  --color-amber-200: #f6e09c;
+  --color-amber-300: #f0cd66;
+  --color-amber-400: #e8b730;
+  --color-amber-500: #d19f1c;
+  --color-amber-600: #a87d10;
+  --color-amber-700: #7a5a06;
+  --color-amber-800: #5e4505;
+  --color-amber-900: #463404;
+  --color-amber-950: #2a1f02;
+
+  --color-red-50: #fbf1eb;
+  --color-red-100: #f9e6da;
+  --color-red-200: #f0cbb6;
+  --color-red-300: #e6bea6;
+  --color-red-400: #d4875f;
+  --color-red-500: #c4633a;
+  --color-red-600: #b4532a;
+  --color-red-700: #8a3d1d;
+  --color-red-800: #6e3017;
+  --color-red-900: #522411;
+  --color-red-950: #331609;
+
+  --color-teal-50: #effaf7;
+  --color-teal-100: #dff3ef;
+  --color-teal-200: #a7d8cf;
+  --color-teal-600: #0d8a80;
+  --color-teal-700: #0f766e;
+
+  /* Lisibilité : petits textes un peu plus grands et plus aérés que ceux de Tailwind. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.55;
+  --text-base: 1rem;
+  --text-base--line-height: 1.6;
+
+  --font-sans: var(--font-jakarta), system-ui, sans-serif;
+  --font-serif: var(--font-newsreader), Georgia, serif;
+  --font-display: var(--font-fraunces), Georgia, serif;
+  --font-hand: var(--font-caveat), cursive;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+}
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --paper: #f6f1e6;
+  --card: #fffdf8;
+  --ink: #1c1917;
+  --navy: #1f3a5f;
+  --navy-d: #132740;
+  --rust: #b4532a;
+  --rust-d: #8a3d1d;
+  --moss: #4d7a3e;
+  --moss-d: #36592b;
+  --moss-l: #e5eedb;
+  --teal: #0f766e;
+  --teal-l: #dff3ef;
+  --sun: #e8b730;
+  --sun-l: #fbf0cf;
+  --line: #ddd3bf;
+  --muted: #5f574c;
+  --soft: #efe7d6;
+  --lock: #a89f8e;
+  --heading: var(--navy);
+  /* Traits du chemin et liens : l'encre, éclaircie la nuit. */
+  --ink-line: #1f3a5f;
+  --link: #1f3a5f;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
+/* Carnet de nuit : mêmes repères, papier sombre. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --paper: #171512;
+    --card: #22201c;
+    --ink: #ede6d8;
+    /* Fond des boutons et nœuds : assez sombre pour que le texte blanc reste lisible. */
+    --navy: #2f5682;
+    --navy-d: #132740;
+    --rust: #cd7a52;
+    --rust-d: #8a3d1d;
+    --moss: #8fb27a;
+    --moss-d: #3f6533;
+    --moss-l: #273f20;
+    --teal-l: #12322e;
+    --sun-l: #463404;
+    --line: #3a352d;
+    --muted: #b3a994;
+    --soft: #2f2b25;
+    --lock: #7a7163;
+    --heading: #dbe3ef;
+    --ink-line: #5f80a8;
+    --link: #8ea6c6;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
+/* En couche « base » : les classes utilitaires de Tailwind restent prioritaires. */
+@layer base {
+  body {
+    accent-color: var(--rust);
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    color: var(--heading);
+  }
+  a:hover {
+    color: var(--rust);
+  }
 }
 
 @keyframes fadein {
@@ -36,10 +171,444 @@ body {
     transform: none;
   }
 }
+@keyframes pulse-node {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 0 rgb(180 83 42 / 0.45),
+      0 5px 0 var(--rust-d);
+  }
+  50% {
+    box-shadow:
+      0 0 0 12px rgb(180 83 42 / 0),
+      0 5px 0 var(--rust-d);
+  }
+}
+@keyframes pop {
+  from {
+    transform: scale(0.88);
+    opacity: 0.3;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes stampin {
+  from {
+    transform: rotate(-16deg) scale(1.6);
+    opacity: 0;
+  }
+  to {
+    transform: rotate(-7deg) scale(1);
+    opacity: 1;
+  }
+}
 
-/* Texte généré par l'IA (Markdown). */
+@layer components {
+  /* Barre du haut (M02). */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    min-height: 64px;
+    padding: 0.5rem 1.5rem;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--card) 92%, transparent);
+    backdrop-filter: blur(8px);
+  }
+  .brand {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 22px;
+    color: var(--heading);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .brand i {
+    color: var(--rust);
+    font-weight: 500;
+  }
+  .navlink {
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 15px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    white-space: nowrap;
+  }
+  .navlink[aria-current="page"] {
+    color: var(--heading);
+    background: var(--soft);
+  }
+  .avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--navy);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    flex: none;
+    cursor: pointer;
+    border: 0;
+  }
+  .avatar[data-current],
+  .avatar[aria-expanded="true"] {
+    box-shadow:
+      0 0 0 3px var(--card),
+      0 0 0 5px var(--rust);
+  }
+
+  /* Menu du compte (avatar). */
+  .menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 10px);
+    z-index: 30;
+    display: grid;
+    gap: 2px;
+    min-width: 260px;
+    padding: 10px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: 0 12px 32px rgb(31 58 95 / 0.16);
+  }
+  .menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-weight: 600;
+    font-size: 15px;
+    text-align: left;
+    cursor: pointer;
+    background: none;
+    border: 0;
+  }
+  .menu-item:hover,
+  .menu-item[aria-current="page"] {
+    background: var(--soft);
+  }
+
+  /* Barre du bas sur téléphone : les entrées principales à portée de pouce. */
+  .tabbar {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    background: var(--card);
+    border-top: 1px solid var(--line);
+  }
+  .tab {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    padding: 6px 2px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .tab[aria-current="page"] {
+    color: var(--heading);
+    background: var(--soft);
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 22px 24px;
+  }
+  /* Section d'une page de réglages ou de profil : un trait, un vrai titre, de l'air. */
+  .sheet {
+    display: grid;
+    align-content: start;
+    gap: 14px;
+    padding-top: 32px;
+    border-top: 1px solid var(--line);
+  }
+  .sheet-title {
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    line-height: 1.25;
+    font-weight: 700;
+    color: var(--heading);
+  }
+
+  .eyebrow {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--rust);
+  }
+  .note-hand {
+    font-family: var(--font-hand);
+    font-size: 22px;
+    line-height: 1.15;
+    color: var(--rust);
+  }
+  .reading {
+    font-family: var(--font-serif);
+    font-size: 19px;
+    line-height: 1.6;
+  }
+
+  /* Boutons « en relief » (M00). */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    border: 0;
+    border-radius: 14px;
+    padding: 10px 20px;
+    font-weight: 800;
+    font-size: 15px;
+    color: #fff;
+    background: var(--navy);
+    box-shadow: 0 4px 0 var(--navy-d);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: transform 0.05s;
+  }
+  .btn:hover {
+    color: #fff;
+    filter: brightness(1.08);
+  }
+  .btn:active:not(:disabled) {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 var(--navy-d);
+  }
+  .btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+  .btn-rust {
+    background: var(--rust);
+    box-shadow: 0 4px 0 var(--rust-d);
+  }
+  .btn-moss {
+    background: var(--moss);
+    box-shadow: 0 4px 0 var(--moss-d);
+  }
+  .btn-ghost {
+    background: var(--card);
+    color: var(--heading);
+    border: 2px solid var(--line);
+    box-shadow: 0 4px 0 var(--line);
+  }
+  .btn-ghost:hover {
+    color: var(--rust);
+  }
+  .btn-sm {
+    padding: 6px 14px;
+    font-size: 13px;
+    border-radius: 11px;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1.5px solid var(--line);
+    background: var(--card);
+    border-radius: 99px;
+    padding: 4px 12px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .chip[aria-pressed="true"] {
+    border-color: var(--navy);
+    background: var(--navy);
+    color: #fff;
+  }
+  .tag {
+    display: inline-block;
+    border-radius: 7px;
+    padding: 2px 8px;
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--soft);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .tag-moss {
+    background: var(--moss-l);
+    color: var(--moss);
+  }
+  .tag-teal {
+    background: var(--teal-l);
+    color: var(--teal);
+  }
+  .tag-sun {
+    background: var(--sun-l);
+    color: #a87d10;
+  }
+  .tag-rust {
+    background: #f6e1d6;
+    color: var(--rust-d);
+  }
+
+  .bar {
+    height: 10px;
+    border-radius: 99px;
+    background: var(--soft);
+    overflow: hidden;
+  }
+  .bar > span {
+    display: block;
+    height: 100%;
+    border-radius: 99px;
+    background: var(--moss);
+    transition: width 0.3s;
+  }
+
+  .input {
+    font: inherit;
+    font-weight: 500;
+    border: 2px solid var(--line);
+    background: var(--card);
+    border-radius: 12px;
+    padding: 10px 14px;
+    color: var(--ink);
+  }
+
+  /* Nœuds du chemin (M05). */
+  .node {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 18px;
+    flex: none;
+    text-decoration: none;
+  }
+  .node-done {
+    background: var(--navy);
+    color: #fff;
+    box-shadow: 0 5px 0 var(--navy-d);
+  }
+  .node-now {
+    width: 64px;
+    height: 64px;
+    background: var(--rust);
+    color: #fff;
+    box-shadow: 0 5px 0 var(--rust-d);
+    animation: pulse-node 1.8s ease-in-out infinite;
+  }
+  .node-open {
+    background: var(--card);
+    color: var(--heading);
+    border: 3px solid var(--navy);
+  }
+  .node-lock {
+    background: var(--paper);
+    border: 2px dashed var(--lock);
+    color: var(--lock);
+  }
+  .node-test {
+    border-radius: 18px;
+  }
+  .node-chest {
+    border-color: var(--sun);
+    color: #a87d10;
+  }
+  a.node:hover {
+    color: inherit;
+    filter: brightness(1.1);
+  }
+
+  .stamp {
+    display: inline-block;
+    transform: rotate(-7deg);
+    border: 3px solid var(--moss);
+    color: var(--moss);
+    border-radius: 12px;
+    padding: 4px 12px;
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .stamp-in {
+    animation: stampin 0.35s cubic-bezier(0.2, 1.4, 0.5, 1);
+  }
+  .pop {
+    animation: pop 0.25s ease-out;
+  }
+
+  .panel-ok {
+    border-radius: 16px;
+    background: var(--moss-l);
+    border: 1.5px solid #b9cfa6;
+    padding: 16px 20px;
+  }
+  .panel-ko {
+    border-radius: 16px;
+    background: #f9e6da;
+    border: 1.5px solid #e6bea6;
+    padding: 16px 20px;
+    color: var(--rust-d);
+  }
+  @media (prefers-color-scheme: dark) {
+    .panel-ok {
+      border-color: var(--moss-d);
+    }
+    .panel-ko {
+      background: #331609;
+      border-color: #6e3017;
+      color: #f0cbb6;
+    }
+    .tag-rust {
+      background: #331609;
+      color: #f0cbb6;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .node-now,
+  .pop,
+  .stamp-in {
+    animation: none;
+  }
+}
+
+/*
+ * Carnet de nuit : l'encre (indigo 600/700) est illisible sur le papier sombre. Beaucoup de liens et
+ * de titres n'ont pas de variante « dark: » ; on les éclaircit tous ici (hors couches, donc
+ * prioritaire sur les utilitaires).
+ */
+@media (prefers-color-scheme: dark) {
+  .text-indigo-600,
+  .text-indigo-700 {
+    color: var(--color-indigo-300);
+  }
+}
+
+/* Texte généré par l'IA (Markdown) : lecture « beau livre ». */
 .prose-cursus {
-  line-height: 1.7;
+  font-family: var(--font-serif);
+  font-size: 1.15rem;
+  line-height: 1.65;
 }
 .prose-cursus p + p,
 .prose-cursus ul,
@@ -58,9 +627,9 @@ body {
   font-weight: 600;
 }
 .prose-cursus code {
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 0.9em;
-  background: rgb(0 0 0 / 0.06);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--soft);
   padding: 0.1rem 0.3rem;
   border-radius: 0.25rem;
 }
@@ -71,6 +640,6 @@ body {
   margin: 1rem 0 0.5rem;
 }
 .prose-cursus a {
-  color: rgb(79 70 229);
+  color: var(--link);
   text-decoration: underline;
 }

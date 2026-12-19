@@ -17,7 +17,7 @@ export function FillBlankBlockView({ block, onAnswered }: ExerciseProps<FillBlan
         e.preventDefault();
         if (checked || !value.trim()) return;
         setChecked(true);
-        onAnswered(correct);
+        onAnswered(correct, value.trim());
       }}
     >
       <p className="leading-loose">

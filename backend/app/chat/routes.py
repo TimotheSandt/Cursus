@@ -8,8 +8,11 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
 from app.ai.routes import ai_failure, get_provider
+from app.assistant.service import save_course_exchange
 from app.auth.routes import UserDep
 from app.chat.service import ChatMessage, answer
+from app.courses.routes import paper_out
+from app.courses.schemas import PaperOut
 from app.courses.service import get_course, get_lesson
 from app.db import get_session
 
@@ -28,11 +31,14 @@ class ChatSource(BaseModel):
     filename: str
     page: int | None
     excerpt: str
+    url: str | None = None  # page web d'origine
 
 
 class ChatOut(BaseModel):
     answer: str
     sources: list[ChatSource]
+    # Vrais papiers trouvés quand le tuteur en propose (vide sinon).
+    papers: list[PaperOut] = []
 
 
 @router.post("/chat", response_model=ChatOut)
@@ -52,7 +58,14 @@ async def chat(
     if course_id and course is None:
         raise HTTPException(status_code=404, detail="Cours introuvable")
     try:
-        text, sources = await answer(session, provider, body.messages, course, lesson)
+        text, sources, found = await answer(session, provider, body.messages, course, lesson)
     except AIError as exc:
         raise ai_failure(exc, provider, user, "tuteur") from exc
-    return ChatOut(answer=text, sources=[ChatSource(**s) for s in sources])
+    if course is not None:
+        # Discussion propre au cours, gardée d'une visite à l'autre (GET /api/assistant?course_id=).
+        save_course_exchange(session, user.id, course.id, body.messages[-1].content, text)
+    return ChatOut(
+        answer=text,
+        sources=[ChatSource(**s) for s in sources],
+        papers=[paper_out(p) for p in found],
+    )

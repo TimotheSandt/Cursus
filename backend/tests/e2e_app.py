@@ -4,27 +4,329 @@ Usage (base de développement) : uv run uvicorn tests.e2e_app:app --port 8000
 Ne sert qu'aux tests manuels ou automatisés de l'interface, sans clé d'IA.
 """
 
-from typing import Any
+import asyncio
+import copy
+import json
+import os
+import re
+from collections.abc import Callable
+from typing import Annotated, Any
 
-from app.ai.routes import get_provider
+import httpx2
+from fastapi import Depends
+from sqlalchemy.orm import Session
+
+from app.ai.roles import AISet, LabeledProvider
+from app.ai.routes import get_ai, get_provider
+from app.auth.routes import UserDep
+from app.courses.routes import ideas_provider
+from app.courses.schemas import LEVEL_ORDER
+from app.db import get_session_factory
+from app.documents import web
 from app.main import app
-from tests.conftest import LESSON, PLAN
+from app.papers import client as papers_client
+from app.usage import meter
+from tests.conftest import EXAM, LESSON, LEVEL_PLAN, RECAP, TEST
+
+# Délai simulé de chaque réponse (s), pour voir le suivi de génération dans l'interface.
+DELAY = float(os.environ.get("E2E_DELAY", "0"))
+
+
+def _module(title: str, lessons: list[str], branch: str | None = None) -> dict[str, Any]:
+    return {
+        "title": title,
+        "objectives": [f"Savoir {title.lower()}"],
+        "lessons": [{"title": t, "summary": f"{t}, pas à pas."} for t in lessons],
+        "branch": branch,
+    }
+
+
+BRANCHED_PLAN = {
+    "modules": [
+        _module("Les bases", ["Le courant", "La tension"]),
+        _module("Électronique", ["La diode", "Le transistor"], "Électronique"),
+        _module("Réseau électrique", ["Le transformateur", "Les lignes"], "Énergie"),
+    ]
+}
 
 
 class ScriptedProvider:
     name = "e2e"
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        result = await self._answer(system, prompt, schema)
+        # Jetons approximatifs (4 caractères par jeton), pour remplir la page Coûts.
+        meter.report(len(system + prompt) // 4, len(json.dumps(result)) // 4)
+        return result
+
+    async def _answer(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        await asyncio.sleep(DELAY)
         properties = schema.get("properties", {})
+        if "ready" in properties:  # discussion de cadrage : deux questions puis le résumé
+            asked = prompt.count("\nToi : ")
+            if asked >= 2 or "Termine maintenant" in prompt:
+                return {
+                    "reply": "Voici ce que je retiens.",
+                    "choices": [],
+                    "ready": True,
+                    "brief": "- Objectif : réparer ses montages\n- Privilégier la pratique",
+                    "level": "intermediaire",
+                    "level_end": "avance",
+                }
+            question = ["Pourquoi veux-tu apprendre ce sujet ?", "Que sais-tu déjà ?"][asked]
+            choices = [["Un projet", "Un examen"], ["Rien", "Les bases"]][asked]
+            return {"reply": question, "choices": choices, "ready": False}
+        if "issues" in properties:  # relecture d'une leçon
+            return {
+                "verdict": "a_ameliorer",
+                "summary": "Leçon claire ; le quiz final peut être plus exigeant.",
+                "issues": [
+                    {
+                        "severity": "moyen",
+                        "block": 3,
+                        "problem": "Les distracteurs du quiz sont trop faciles.",
+                        "fix": "Proposer « Watt » et « Coulomb ».",
+                    }
+                ],
+                "suggestions": ["Ouvrir sur une ampoule qui grille : pourquoi ?"],
+                "exercise_ideas": [
+                    {
+                        "title": "Le circuit mystère",
+                        "description": "Retrouver la résistance cachée à partir de mesures.",
+                        "block_type": "sandbox",
+                    }
+                ],
+            }
+        if "allowed" in properties:  # vérification avant publication
+            personal = "tante" in prompt.lower()
+            reason = "Ce cours porte sur une personne privée." if personal else "Sujet général."
+            return {"allowed": not personal, "reason": reason}
+        if "query" in properties:  # requête de papiers
+            return {"query": "electric circuits"}
+        if "classes les sources" in system:  # classement des sources du cours (SRC-02)
+            return {
+                "picks": [
+                    {"number": 1, "tier": "essentielle", "reason": "Le cœur du cours."},
+                    {"number": 2, "tier": "essentielle", "reason": "La base théorique."},
+                    {"number": 6, "tier": "pepite", "reason": "Une histoire étonnante."},
+                ]
+            }
+        if "picks" in properties and " — " in prompt:  # lectures d'une leçon : d'autres papiers
+            first = 3 + len(prompt) % 3  # varie d'une leçon à l'autre
+            return {
+                "picks": [
+                    {"number": n, "reason": f"Lecture complémentaire {n}."}
+                    for n in range(first, first + 3)
+                ]
+            }
+        if "picks" in properties:  # choix de papiers
+            return {
+                "picks": [
+                    {"number": 2, "reason": "Une synthèse claire."},
+                    {"number": 1, "reason": "Le papier fondateur."},
+                ]
+            }
+        if "chapters" in properties:  # cours en chapitres (CRS-06)
+            return {
+                "title": "La théorie des couleurs",
+                "description": "Comprendre comment les couleurs se mélangent et s'accordent.",
+                "domain": "arts",
+                "discipline": "Peinture",
+                "chapters": [
+                    {
+                        "title": t,
+                        "description": f"{t}, en pratique.",
+                        "notions": [f"{t} : base", f"{t} : usage"],
+                        "part": part,
+                    }
+                    for t, part in (
+                        ("Le cercle chromatique", "bases"),
+                        ("Les contrastes", "coeur"),
+                        ("Les harmonies", "coeur"),
+                        ("La couleur en peinture", "approfondi"),
+                    )
+                ],
+                "further": [
+                    {"title": t, "description": f"{t}, hors du cours.", "notions": [t, f"{t} 2"]}
+                    for t in ("La vision des couleurs", "Les couleurs à l'écran")
+                ],
+            }
+        if "notions" in properties and "<souhait>" in prompt:  # nouveau chapitre
+            wish = prompt.split("<souhait>\n", 1)[1].split("\n", 1)[0]
+            return {
+                "title": wish[:1].upper() + wish[1:],
+                "description": "Le chapitre demandé.",
+                "notions": [f"{wish} : base", f"{wish} : usage"],
+                "part": "approfondi",
+            }
+        if "ideas" in properties:  # idées de sujets d'après les cours (CRS-07)
+            return {
+                "ideas": [
+                    {
+                        "topic": "Les circuits RC",
+                        "kind": "proche",
+                        "reason": "La suite de tes circuits.",
+                    },
+                    {"topic": "L'électromagnétisme", "kind": "proche", "reason": "Même domaine."},
+                    {
+                        "topic": "L'électronique avec Arduino",
+                        "kind": "a_cote",
+                        "reason": "La pratique.",
+                    },
+                    {
+                        "topic": "L'histoire de la photographie",
+                        "kind": "loin",
+                        "reason": "Pour changer d'air.",
+                    },
+                ]
+            }
+        if "levels" in properties:  # découpage en niveaux : une étape par niveau demandé
+            found = re.search(r"de « (\w+) » à « (\w+) »", prompt)
+            start, end = found.groups() if found else ("debutant", "debutant")
+            levels = LEVEL_ORDER[LEVEL_ORDER.index(start) : LEVEL_ORDER.index(end) + 1]
+            return {
+                "title": "Les circuits électriques",
+                "description": "Comprendre tension, courant et résistance.",
+                "domain": "sciences",
+                "discipline": "Physique",
+                "levels": [
+                    {
+                        "level": lv,
+                        "title": f"Circuits, niveau {lv}",
+                        "description": f"Ce qu'il faut savoir au niveau {lv}.",
+                        "notions": ["courant", "tension", "loi d'Ohm"],
+                    }
+                    for lv in levels
+                ],
+            }
         if "modules" in properties:
-            return PLAN
+            # Sujet qui contient « branche » : tronc commun puis deux spécialisations.
+            if re.search(r"Sujet : [^\n]*branche", prompt):
+                return BRANCHED_PLAN
+            return LEVEL_PLAN
+        if "verdict" in properties:  # relecture d'une suggestion
+            wrong = "ampère" in prompt.lower()
+            return {
+                "verdict": "rejected" if wrong else "accepted",
+                "domain": "électricité",
+                "reason": "La tension se mesure en volts." if wrong else "Bonne remarque, merci !",
+                "note": "" if wrong else "Préciser le symbole Ω de l'ohm.",
+                "general": True,
+            }
+        if "remember" in properties:  # assistant global
+            return {
+                "answer": "**Bilan** : tu as commencé les circuits électriques. Continue !",
+                "remember": [{"kind": "preference", "text": "Aime les bilans courts"}],
+            }
         if "blocks" in properties:
+            if "résumé express" in prompt:
+                return RECAP
+            if "examen de ce niveau" in prompt:
+                return EXAM
+            if "test de fin de module" in prompt:
+                return TEST
+            if "version adaptée" in prompt:  # leçon adaptée : texte d'accueil changé
+                blocks: list[dict[str, Any]] = copy.deepcopy(LESSON["blocks"])  # type: ignore[arg-type]
+                blocks[0]["markdown"] = "Version adaptée : imagine un tuyau d'eau…"
+                return {"blocks": blocks}
+            if "[P1]" in prompt:  # cours appuyé sur des papiers : la leçon en cite un
+                return {
+                    "blocks": [
+                        *LESSON["blocks"],
+                        {"type": "text", "markdown": "D'après [P1], le courant…"},
+                    ]
+                }
             return LESSON
         cited = [1] if "[S1]" in prompt else []
+        wants_papers = "papier" in prompt.lower().rsplit("question :", 1)[-1]
         return {
             "answer": "Réponse du tuteur de test" + (" (voir [S1])." if cited else "."),
             "used_sources": cited,
+            "paper_query": "electric circuits" if wants_papers else None,
         }
 
 
-app.dependency_overrides[get_provider] = lambda: ScriptedProvider()
+def _papers(request: httpx2.Request) -> httpx2.Response:
+    """Semantic Scholar simulé : trois vrais-faux papiers, sans réseau."""
+    data = [
+        {
+            "paperId": f"e2e-{n}",
+            "title": title,
+            "authors": [{"name": "Ada Lovelace"}, {"name": "Alan Turing"}],
+            "year": 2018 + n,
+            "abstract": f"Abstract of {title}.",
+            "externalIds": {"DOI": f"10.5555/e2e.{n}"},
+            "url": f"https://www.semanticscholar.org/paper/e2e-{n}",
+            "openAccessPdf": {"url": f"https://example.org/e2e-{n}.pdf"},
+            "citationCount": 100 * n,
+            "venue": "Physics Today",
+            "publicationTypes": ["Review"] if n == 2 else ["JournalArticle"],
+        }
+        for n, title in enumerate(
+            [
+                "Ohm's law revisited",
+                "A review of circuit theory",
+                "Kirchhoff in practice",
+                "Thevenin equivalents for students",
+                "Measuring current with cheap sensors",
+                "How Ohm was ignored for twenty years",
+                "Circuits in the human body",
+            ],
+            1,
+        )
+    ]
+    return httpx2.Response(200, json={"data": data})
+
+
+papers_client.client_factory = lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(_papers))
+
+
+# Pages web : toute adresse https publique renvoie la même page d'exemple (DOC-07).
+_WEB_PAGE = (
+    "<html><head><title>La loi d'Ohm — exemple</title></head><body><nav>Menu</nav><article>"
+    "<h1>La loi d'Ohm</h1>"
+    + "<p>La tension U aux bornes d'une résistance R parcourue par un courant I vaut U = RI.</p>"
+    * 6
+    + "</article></body></html>"
+)
+
+
+async def _resolve(url: str) -> str:
+    return "93.184.216.34"
+
+
+web.resolve_public = _resolve
+web.Fetcher.transport = httpx2.MockTransport(
+    lambda _: httpx2.Response(
+        200, content=_WEB_PAGE.encode(), headers={"content-type": "text/html; charset=utf-8"}
+    )
+)
+
+
+FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]
+
+
+def _scripted(
+    user: UserDep, factory: Callable[[], Session], model: str, connection: str
+) -> LabeledProvider:
+    """IA scriptée qui enregistre son usage comme une vraie (page Coûts), au tarif de Gemini."""
+    usage = meter.Meter(factory, user.id, "gemini", connection, model)
+    return LabeledProvider(ScriptedProvider(), f"{connection} · {model}", usage)
+
+
+def _provider(user: UserDep, factory: FactoryDep) -> LabeledProvider:
+    return _scripted(user, factory, "gemini-3.5-flash", "IA de test")
+
+
+def _ai(user: UserDep, factory: FactoryDep) -> AISet:
+    # IA de revue scriptée, relecture à la demande (bouton « Faire relire »).
+    return AISet(
+        main=_scripted(user, factory, "gemini-3.5-flash", "IA de test"),
+        review=_scripted(user, factory, "gemini-3.1-flash-lite", "Relecture de test"),
+        review_auto=False,
+    )
+
+
+app.dependency_overrides[get_provider] = _provider
+app.dependency_overrides[get_ai] = _ai
+app.dependency_overrides[ideas_provider] = _provider

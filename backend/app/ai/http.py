@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 import httpx2
 
 from app.ai.base import AIError
+from app.usage import meter
 
 # La génération d'une leçon peut prendre plusieurs minutes (modèle local, notamment).
 _TIMEOUT = httpx2.Timeout(600.0, connect=15.0)
@@ -103,6 +104,11 @@ class _HttpProvider:
         self._headers = {"Authorization": f"Bearer {token}"} if token else {}
 
     async def _post(self, path: str, payload: dict[str, Any]) -> httpx2.Response:
+        return await self._send("POST", path, payload)
+
+    async def _send(
+        self, method: str, path: str, payload: dict[str, Any] | None = None
+    ) -> httpx2.Response:
         url = httpx2.URL(self._base + path)
         headers = dict(self._headers)
         extensions: dict[str, Any] = {}
@@ -117,12 +123,22 @@ class _HttpProvider:
                 timeout=self.timeout, follow_redirects=False, transport=self.transport
             ) as client:
                 request = client.build_request(
-                    "POST", url, json=payload, headers=headers, extensions=extensions
+                    method, url, json=payload, headers=headers, extensions=extensions
                 )
                 return await client.send(request)
         except httpx2.HTTPError as exc:
             reason = type(exc).__name__ if self._public_only else str(exc) or type(exc).__name__
             raise AIError(f"{self._label} : échec de l'appel ({reason})") from exc
+
+    async def _get_json(self, path: str) -> Any:
+        """GET qui renvoie le JSON de la réponse (pour la liste des modèles)."""
+        response = await self._send("GET", path)
+        if response.status_code != 200:
+            raise self._fail(response)
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise AIError(f"{self._label} : réponse inattendue") from exc
 
     def _fail(self, response: httpx2.Response) -> AIError:
         if response.status_code in (401, 403):
@@ -139,6 +155,12 @@ class OpenAICompatibleProvider(_HttpProvider):
     """POST {base}/chat/completions avec une sortie au format d'un schéma JSON."""
 
     name = "openai_compatible"
+
+    async def list_models(self) -> list[str]:
+        """Modèles proposés par le service (GET {base}/models)."""
+        body = await self._get_json("/models")
+        items = body.get("data") if isinstance(body, dict) else None
+        return model_names(items, "id")
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
@@ -167,10 +189,47 @@ class OpenAICompatibleProvider(_HttpProvider):
         if response.status_code != 200:
             raise self._fail(response)
         try:
-            content = response.json()["choices"][0]["message"]["content"]
+            body = response.json()
+            _report_openai(body)
+            content = body["choices"][0]["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise AIError(f"{self._label} : réponse inattendue") from exc
         return _parse_json(self._label, content)
+
+
+# Liste de modèles : bornée, pour qu'un service ne puisse pas renvoyer n'importe quoi.
+MAX_MODELS = 300
+
+
+def model_names(items: Any, key: str) -> list[str]:
+    """Noms de modèles d'une liste de dicts ; ignore les entrées mal formées."""
+    if not isinstance(items, list):
+        return []
+    names = {
+        item[key]
+        for item in items
+        if isinstance(item, dict)
+        and isinstance(item.get(key), str)
+        and re.fullmatch(r"\S{1,200}", item[key])
+    }
+    return sorted(names)[:MAX_MODELS]
+
+
+def _int(value: Any) -> int:
+    return value if isinstance(value, int) else 0
+
+
+def _report_openai(body: Any) -> None:
+    """Jetons de la réponse (champ « usage ») ; OpenRouter y ajoute le coût réel (« cost »)."""
+    usage = body.get("usage") if isinstance(body, dict) else None
+    if not isinstance(usage, dict):
+        return
+    cost = usage.get("cost")
+    meter.report(
+        _int(usage.get("prompt_tokens")),
+        _int(usage.get("completion_tokens")),
+        float(cost) if isinstance(cost, int | float) and not isinstance(cost, bool) else None,
+    )
 
 
 class OllamaProvider(_HttpProvider):
@@ -182,6 +241,12 @@ class OllamaProvider(_HttpProvider):
         # Adresse donnée avec /v1 (API compatible OpenAI) : on revient à la racine.
         base = re.sub(r"/v1/?$", "", base_url.strip().rstrip("/"))
         super().__init__("Ollama", base, model, token, public_only=public_only)
+
+    async def list_models(self) -> list[str]:
+        """Modèles installés sur l'Ollama (GET {base}/api/tags)."""
+        body = await self._get_json("/api/tags")
+        items = body.get("models") if isinstance(body, dict) else None
+        return model_names(items, "name")
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         payload = {
@@ -199,7 +264,10 @@ class OllamaProvider(_HttpProvider):
         if response.status_code != 200:
             raise self._fail(response)
         try:
-            content = response.json()["message"]["content"]
+            body = response.json()
+            if isinstance(body, dict):
+                meter.report(_int(body.get("prompt_eval_count")), _int(body.get("eval_count")))
+            content = body["message"]["content"]
         except (ValueError, KeyError, TypeError) as exc:
             raise AIError("Ollama : réponse inattendue") from exc
         return _parse_json("Ollama", content)

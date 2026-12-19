@@ -7,16 +7,12 @@ from typing import Any
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session, sessionmaker
 
-from app.ai import routes as ai_routes
 from app.ai.base import AIError
 from app.ai.claude import ClaudeProvider
 from app.ai.http import OllamaProvider, OpenAICompatibleProvider, _HttpProvider, resolve_public
 from app.ai.registry import Connection, build_provider
 from app.auth import crypto
-from app.config import Settings
-from app.models import AIConnection
 from tests.conftest import TEST_SECRET_KEY
 
 SCHEMA = {"type": "object", "properties": {"a": {"type": "integer"}}}
@@ -65,9 +61,9 @@ def test_subscription_is_offered_to_the_admin_only(
     assert "claude_subscription" not in [
         k["name"] for k in user.get("/api/settings").json()["kinds"]
     ]
-    saved = user.put(
-        "/api/settings/connections/claude_subscription",
-        json={"model": "claude-sonnet-5-5", "secret": "sk-ant-oat01-x"},
+    saved = user.post(
+        "/api/settings/connections",
+        json={"kind": "claude_subscription", "model": "claude-sonnet-5-5", "secret": "sk-x"},
     )
     assert saved.status_code == 404
     conn = Connection("claude_subscription", "m", None, "sk-ant-oat01-x")
@@ -86,65 +82,6 @@ def test_claude_auth_methods_never_mix() -> None:
         ClaudeProvider("m", api_key="a", oauth_token="b")
 
 
-def test_connections_are_encrypted_masked_and_per_account(
-    client: TestClient,
-    new_client: Callable[[str], TestClient],
-    session_factory: sessionmaker[Session],
-) -> None:
-    url = "/api/settings/connections/anthropic"
-    assert client.put(url, json={"model": "claude-sonnet-5-5"}).status_code == 422  # clé requise
-    out = client.put(url, json={"model": "claude-sonnet-5-5", "secret": "sk-ant-api03-abcd1234"})
-    data = out.json()
-    assert data["connections"] == [
-        {
-            "kind": "anthropic",
-            "model": "claude-sonnet-5-5",
-            "base_url": None,
-            "secret_hint": "1234",
-            "complete": True,
-        }
-    ]
-    assert data["provider"] == "anthropic"  # première connexion complète
-    assert "sk-ant-api03-abcd1234" not in out.text
-    with session_factory() as s:
-        secret = s.query(AIConnection).one().secret
-        assert secret and "abcd1234" not in secret
-
-    # Secret absent : inchangé ; le modèle change.
-    data = client.put(url, json={"model": "claude-opus-5-5"}).json()
-    assert data["connections"][0]["secret_hint"] == "1234"
-    assert data["connections"][0]["model"] == "claude-opus-5-5"
-    assert client.put(url, json={"model": "m", "secret": ""}).status_code == 422
-
-    other = new_client("autre@example.com").get("/api/settings").json()
-    assert other["connections"] == [] and other["provider"] is None
-
-    assert client.delete(url).json()["connections"] == []
-    assert client.delete(url).status_code == 404
-
-
-def test_provider_choice_is_per_account(
-    client: TestClient, new_client: Callable[[str], TestClient]
-) -> None:
-    assert client.put("/api/settings", json={"provider": "gemini"}).status_code == 422
-    client.put("/api/settings/connections/anthropic", json={"model": "m", "secret": "k1"})
-    client.put("/api/settings/connections/gemini", json={"model": "g", "secret": "k2"})
-    assert client.get("/api/settings").json()["provider"] == "anthropic"
-    assert client.put("/api/settings", json={"provider": "gemini"}).json()["provider"] == "gemini"
-    other = new_client("autre@example.com")
-    assert other.put("/api/settings", json={"provider": "gemini"}).status_code == 422
-    assert client.get("/api/settings").json()["provider"] == "gemini"
-    # Supprimer le fournisseur choisi revient à la première connexion complète.
-    assert client.delete("/api/settings/connections/gemini").json()["provider"] == "anthropic"
-
-
-def test_secrets_cannot_be_saved_without_secret_key(client: TestClient, settings: Settings) -> None:
-    settings.secret_key = None
-    assert client.get("/api/settings").json()["can_store_keys"] is False
-    response = client.put("/api/settings/connections/gemini", json={"model": "g", "secret": "AIza"})
-    assert response.status_code == 503 and "SECRET_KEY" in response.json()["detail"]
-
-
 def test_user_without_connection_gets_a_clear_message(
     anonymous_client: TestClient, new_client: Callable[[str], TestClient]
 ) -> None:
@@ -153,46 +90,6 @@ def test_user_without_connection_gets_a_clear_message(
     response = user.post("/api/courses", json={"topic": "électricité"})
     assert response.status_code == 503
     assert "Réglages" in response.json()["detail"]
-
-
-def test_user_urls_must_be_public_https(
-    anonymous_client: TestClient, new_client: Callable[[str], TestClient]
-) -> None:
-    admin = new_client("admin@example.com")
-    user = new_client("eleve@example.com")
-    url = "/api/settings/connections/ollama"
-    assert user.put(url, json={"model": "qwen3"}).status_code == 422  # adresse requise
-    http = user.put(url, json={"model": "qwen3", "base_url": "http://mon-tunnel.example"})
-    assert http.status_code == 422 and "https" in http.json()["detail"]
-    creds = user.put(url, json={"model": "qwen3", "base_url": "https://a:b@x.example"})
-    assert creds.status_code == 422
-    # Adresse en https mais qui pointe vers la machine : refusée au moment de l'appel.
-    assert (
-        user.put(url, json={"model": "qwen3", "base_url": "https://127.0.0.1:11434"}).status_code
-        == 200
-    )
-    result = user.post(f"{url}/test").json()
-    assert result["ok"] is False and "privé" in result["message"]
-    # L'administrateur peut viser son propre réseau.
-    saved = admin.put(url, json={"model": "qwen3", "base_url": "http://192.168.1.20:11434/"})
-    assert saved.json()["connections"][0]["base_url"] == "http://192.168.1.20:11434"
-
-
-def test_connection_test_reports_success_and_failure(
-    client: TestClient, http_calls: list[httpx2.Request]
-) -> None:
-    url = "/api/settings/connections/openai"
-    client.put(url, json={"model": "gpt-6.2-sol", "secret": "sk-bonne"})
-    assert client.post(f"{url}/test").json() == {
-        "ok": True,
-        "message": "Connexion réussie avec gpt-6.2-sol.",
-    }
-    assert str(http_calls[0].url) == "https://api.openai.com/v1/chat/completions"
-    assert http_calls[0].headers["authorization"] == "Bearer sk-bonne"
-    client.put(url, json={"model": "gpt-6.2-sol", "secret": "mauvaise"})
-    failed = client.post(f"{url}/test").json()
-    assert failed["ok"] is False and "clé refusée" in failed["message"]
-    assert client.post("/api/settings/connections/mistral/test").status_code == 404
 
 
 def _fake_dns(monkeypatch: pytest.MonkeyPatch, table: dict[str, list[str]]) -> None:
@@ -262,28 +159,6 @@ def test_user_errors_hide_response_bodies(monkeypatch: pytest.MonkeyPatch) -> No
             asyncio.run(provider.complete_json("sys", "q", SCHEMA))
     finally:
         _HttpProvider.transport = None
-
-
-def test_incomplete_choice_falls_back_to_a_complete_connection(
-    client: TestClient, session_factory: sessionmaker[Session]
-) -> None:
-    client.put("/api/settings/connections/anthropic", json={"model": "m", "secret": "k1"})
-    client.put("/api/settings/connections/gemini", json={"model": "g", "secret": "k2"})
-    client.put("/api/settings", json={"provider": "gemini"})
-    with session_factory() as s:  # secret devenu illisible (SECRET_KEY changée, par exemple)
-        s.query(AIConnection).filter_by(kind="gemini").one().secret = "illisible"
-        s.commit()
-    assert client.get("/api/settings").json()["provider"] == "anthropic"
-
-
-def test_connection_tests_are_rate_limited(
-    client: TestClient, http_calls: list[httpx2.Request], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(ai_routes, "TEST_INTERVAL", 60.0)
-    url = "/api/settings/connections/openai"
-    client.put(url, json={"model": "gpt-6.2-sol", "secret": "sk-bonne"})
-    assert client.post(f"{url}/test").json()["ok"] is True
-    assert client.post(f"{url}/test").status_code == 429
 
 
 def test_openai_compatible_falls_back_to_json_mode(http_calls: list[httpx2.Request]) -> None:

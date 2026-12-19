@@ -11,9 +11,11 @@ import logging
 import re
 from typing import Any
 
+import httpx2
 from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
 
 from app.ai.base import AIError
+from app.usage import meter
 
 logger = logging.getLogger("cursus.ai")
 
@@ -69,6 +71,23 @@ def _describe(result: ResultMessage) -> str:
     )
 
 
+def _report(result: ResultMessage) -> None:
+    """Jetons et coût de l'échange (le SDK donne le coût au tarif de l'API, cache compris)."""
+    usage = result.usage or {}
+
+    def count(key: str) -> int:
+        value = usage.get(key)
+        return value if isinstance(value, int) else 0
+
+    meter.report(
+        count("input_tokens")
+        + count("cache_creation_input_tokens")
+        + count("cache_read_input_tokens"),
+        count("output_tokens"),
+        result.total_cost_usd,
+    )
+
+
 class ClaudeProvider:
     name = "claude"
 
@@ -78,6 +97,7 @@ class ClaudeProvider:
         if bool(oauth_token) == bool(api_key):
             raise ValueError("Donner soit un token d'abonnement, soit une clé API.")
         self._model = model
+        self._api_key = api_key
         # Le SDK fusionne os.environ dans l'environnement du processus Claude Code : on vide
         # explicitement l'autre moyen d'authentification pour qu'une clé d'utilisateur ne
         # retombe jamais sur le token du serveur, et inversement.
@@ -85,6 +105,34 @@ class ClaudeProvider:
             "CLAUDE_CODE_OAUTH_TOKEN": oauth_token or "",
             "ANTHROPIC_API_KEY": api_key or "",
         }
+
+    # Remplaçable dans les tests (httpx2.MockTransport).
+    transport: httpx2.AsyncBaseTransport | None = None
+
+    async def list_models(self) -> list[str]:
+        """Modèles de l'API Anthropic pour cette clé (pas de liste avec un abonnement)."""
+        if not self._api_key:
+            raise AIError("Claude : liste des modèles indisponible avec un abonnement.")
+        try:
+            async with httpx2.AsyncClient(timeout=30.0, transport=self.transport) as client:
+                response = await client.get(
+                    "https://api.anthropic.com/v1/models",
+                    params={"limit": 1000},
+                    headers={"x-api-key": self._api_key, "anthropic-version": "2023-06-01"},
+                )
+        except httpx2.HTTPError as exc:
+            raise AIError(f"Claude : échec de l'appel ({type(exc).__name__})") from exc
+        if response.status_code in (401, 403):
+            raise AIError(f"Claude : clé refusée ({response.status_code})")
+        if response.status_code != 200:
+            raise AIError(f"Claude : erreur {response.status_code}")
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise AIError("Claude : réponse inattendue") from exc
+        from app.ai.http import model_names
+
+        return model_names(body.get("data") if isinstance(body, dict) else None, "id")
 
     async def _run(self, system: str, prompt: str, schema: dict[str, Any] | None) -> ResultMessage:
         options = ClaudeAgentOptions(
@@ -104,6 +152,7 @@ class ClaudeProvider:
             raise AIError(f"Claude : échec de l'appel ({exc})") from exc
         if result is None:
             raise AIError("Claude : aucune réponse")
+        _report(result)
         return result
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:

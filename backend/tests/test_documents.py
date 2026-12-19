@@ -121,16 +121,18 @@ def test_course_from_documents_uses_extracts_and_records_sources(
         "electricite.md",
         "La loi d'Ohm : U = R I.\n\nLe courant se mesure avec un ampèremètre.".encode(),
     )
-    fake_provider.responses.append(PLAN)
-    course = client.post(
+    fake_provider.responses.extend(PLAN)
+    created = client.post(
         "/api/courses", json={"topic": "mon cours", "document_ids": [doc["id"]]}
     ).json()
+    course = client.get(f"/api/courses/{created['id']}").json()
     assert course["documents"] == [{"id": doc["id"], "filename": "electricite.md"}]
     assert "[S1] electricite.md" in fake_provider.prompts[0]
 
-    lesson_id = course["modules"][1]["lessons"][0]["id"]  # « U = RI »
+    lesson_id = course["levels"][0]["modules"][2]["lessons"][0]["id"]  # « U = RI »
     fake_provider.responses.append(LESSON)
-    lesson = client.post(f"/api/lessons/{lesson_id}/generate").json()
+    client.post(f"/api/lessons/{lesson_id}/generate")
+    lesson = client.get(f"/api/lessons/{lesson_id}").json()
     assert "loi d'Ohm" in fake_provider.prompts[1]
     assert lesson["sources"][0]["filename"] == "electricite.md"
 
@@ -145,7 +147,19 @@ def test_deleting_a_document_keeps_the_course(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
     doc = _upload(client, "a.txt", b"Contenu du document.")
-    fake_provider.responses.append(PLAN)
+    fake_provider.responses.extend(PLAN)
     course = client.post("/api/courses", json={"topic": "x y", "document_ids": [doc["id"]]}).json()
     client.delete(f"/api/documents/{doc['id']}")
     assert client.get(f"/api/courses/{course['id']}").json()["documents"] == []
+
+
+def test_list_counts_the_courses_using_each_document(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    used = _upload(client, "a.txt", b"Contenu du document.")
+    free = _upload(client, "b.txt", b"Autre contenu.")
+    fake_provider.responses.extend(PLAN)
+    client.post("/api/courses", json={"topic": "x y", "document_ids": [used["id"]]})
+    counts = {d["filename"]: d["course_count"] for d in client.get("/api/documents").json()}
+    assert counts == {"a.txt": 1, "b.txt": 0}
+    assert free["course_count"] == 0

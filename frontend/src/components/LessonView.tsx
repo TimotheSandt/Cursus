@@ -2,115 +2,382 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useState } from "react";
-import { api } from "@/lib/api";
-import { useResource } from "@/lib/useResource";
+import { type ReactNode, useCallback, useState } from "react";
+import { api, type Lesson } from "@/lib/api";
+
+import { KIND_LABELS } from "@/lib/levels";
+import { displayedLesson } from "@/lib/profile";
+import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
+import { AssistantDock } from "./AssistantDock";
 import { ErrorBox } from "./ErrorBox";
 import { LessonPlayer } from "./LessonPlayer";
+import { ReviewPanel } from "./ReviewPanel";
+import { LessonReading } from "./LessonReading";
 import { SourcesList } from "./SourcesList";
-import { TutorPanel } from "./TutorPanel";
+import { SuggestPanel } from "./SuggestPanel";
+
+const NOUNS = {
+  lesson: "ta leçon",
+  test: "ton test",
+  exam: "ton examen",
+  recap: "ton résumé express",
+} as const;
 
 export function LessonView() {
   const { id } = useParams<{ id: string }>();
-  const [generating, setGenerating] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [regenError, setRegenError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  // Charge la leçon et, si elle n'a pas encore de contenu, la fait générer par l'IA.
+  // Charge la leçon et, si elle n'a pas encore de contenu, lance son écriture par l'IA (en
+  // arrière-plan : la page suit l'avancement). Pas de relance automatique après une erreur.
   const fetcher = useCallback(async () => {
     const lesson = await api.getLesson(Number(id));
-    if (lesson.blocks !== null) return lesson;
-    setGenerating(true);
-    try {
-      return await api.generateLesson(lesson.id);
-    } finally {
-      setGenerating(false);
-    }
+    // Seul l'auteur fait écrire ses leçons (avec ses clés d'IA).
+    const waiting = lesson.locked || lesson.generating || lesson.generation_error;
+    if (lesson.role !== "owner" || lesson.blocks !== null || waiting) return lesson;
+    return api.generateLesson(lesson.id);
   }, [id]);
   const { data: lesson, error: loadError, reload, setData } = useResource(fetcher);
-  const error = loadError ?? regenError;
+  usePolling(
+    Boolean(lesson?.generating || lesson?.reviewing || lesson?.adaptation?.status === "running"),
+    reload,
+  );
+  // Version affichée quand une adaptation est prête : la sienne (par défaut) ou l'originale.
+  const [showAdapted, setShowAdapted] = useState(true);
+  const error = loadError ?? actionError;
 
-  const regenerate = async () => {
-    if (!lesson || !window.confirm("Régénérer cette leçon avec l'IA ? Le contenu actuel sera remplacé."))
-      return;
-    setRegenError(null);
-    setGenerating(true);
+  const start = async (force: boolean) => {
+    if (!lesson) return;
+    if (force && !window.confirm("Régénérer avec l'IA ? Le contenu actuel sera remplacé.")) return;
+    setActionError(null);
     try {
-      setData(await api.generateLesson(lesson.id, true));
+      setData(await api.generateLesson(lesson.id, force));
       setAttempt((a) => a + 1);
     } catch (e) {
-      setRegenError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setGenerating(false);
+      setActionError(e instanceof Error ? e.message : String(e));
     }
   };
 
-  if (generating) {
-    return (
-      <div className="grid gap-2 rounded-xl border border-dashed border-indigo-300 p-6 text-center dark:border-indigo-800">
-        <p className="text-lg">✨ L&apos;IA écrit ta leçon…</p>
-        <p className="text-sm text-zinc-500">
-          Graphiques, exercices et explications arrivent dans un instant.
-        </p>
-      </div>
-    );
-  }
+  // Une réécriture relance la génération : le lecteur de leçon repart de zéro.
+  const afterReviewAction = (next: Lesson) => {
+    setData(next);
+    if (next.generating) setAttempt((a) => a + 1);
+  };
+
   if (!lesson)
-    return error ? (
-      <ErrorBox message={error} onRetry={reload} />
-    ) : (
-      <p className="text-zinc-500">Chargement…</p>
+    return (
+      <LessonFrame>
+        {error ? <ErrorBox message={error} onRetry={reload} /> : <p className="text-zinc-500">Chargement…</p>}
+      </LessonFrame>
     );
 
+  const kindLabel = KIND_LABELS[lesson.kind];
+  const noun = NOUNS[lesson.kind];
+  const levelHref = `/courses/${lesson.course_id}/niveaux/${lesson.level_id}`;
+
   return (
-    <>
+    <LessonFrame
+      bar={
+        <>
+          <Link
+            href={levelHref}
+            aria-label="Quitter la leçon"
+            title="Retour au niveau"
+            className="text-2xl leading-none text-zinc-500"
+          >
+            ×
+          </Link>
+          <nav
+            aria-label="Fil d'Ariane"
+            className="min-w-0 flex-1 truncate text-sm font-bold text-indigo-600"
+          >
+            <Link href={`/courses/${lesson.course_id}`}>{lesson.course_title}</Link>
+            <span aria-hidden className="text-zinc-400">
+              {" · "}
+            </span>
+            <Link href={levelHref}>{lesson.level_title}</Link>
+          </nav>
+        </>
+      }
+    >
       <header className="grid gap-1">
-        <Link href={`/courses/${lesson.course_id}`} className="text-sm text-indigo-600 hover:underline">
-          ← {lesson.course_title}
-        </Link>
-        <p className="text-sm text-zinc-500">{lesson.module_title}</p>
-        <h1 className="text-3xl font-bold tracking-tight">
-          {lesson.title} {lesson.completed && <span title="Leçon déjà terminée">✅</span>}
+        <p className="eyebrow">{kindLabel ?? lesson.module_title}</p>
+        <h1 className="text-4xl leading-tight font-bold">
+          {lesson.title}{" "}
+          {lesson.completed && (
+            <span className="stamp ml-2 align-middle text-sm" title="Déjà terminé">
+              Fait
+            </span>
+          )}
         </h1>
+        {lesson.completed && lesson.updated && (
+          <p className="rounded-xl border-[1.5px] border-teal-200 bg-teal-100 p-3 text-sm dark:border-teal-700 dark:bg-teal-700/20">
+            🆕 Cette leçon a été bien modifiée depuis ton passage. Ton score est gardé ; refais-la pour voir
+            la nouvelle version.
+          </p>
+        )}
+        {lesson.kind !== "lesson" && lesson.completed && (
+          <p className="text-sm">
+            Dernier score : {lesson.score_correct}/{lesson.score_total} ·{" "}
+            {lesson.passed
+              ? lesson.kind === "recap" || lesson.kind === "exam"
+                ? "réussi ✅ · niveau validé"
+                : "réussi ✅"
+              : "à retenter (70 % requis)"}
+          </p>
+        )}
       </header>
+
+      {lesson.locked && (
+        <div className="rounded-xl border border-zinc-200 p-6 text-center dark:border-zinc-800">
+          <p className="text-lg">
+            🔒 L&apos;examen du niveau s&apos;ouvre quand toutes les leçons et tous les tests du niveau sont
+            faits.
+          </p>
+          <p className="mt-1 text-sm text-zinc-500">
+            Tu connais déjà ce niveau ? Le résumé express le valide aussi.
+          </p>
+          <Link href={levelHref} className={`${buttonClass} mt-3 inline-block`}>
+            Voir ce qu&apos;il reste
+          </Link>
+        </div>
+      )}
+
+      {lesson.generating && (
+        <div
+          role="status"
+          className="grid gap-2 rounded-xl border border-dashed border-indigo-300 p-6 text-center dark:border-indigo-800"
+        >
+          <p className="text-lg">✨ L&apos;IA écrit {noun}…</p>
+          <p className="text-sm text-zinc-500">
+            Ça peut prendre une à deux minutes. Tu peux quitter la page, ça continue sans toi.
+          </p>
+        </div>
+      )}
+
+      {lesson.role !== "owner" && !lesson.blocks && !lesson.locked && (
+        <p className="rounded-xl border border-zinc-200 p-6 text-center dark:border-zinc-800">
+          L&apos;auteur du cours n&apos;a pas encore fait écrire cette étape.
+        </p>
+      )}
+
+      {lesson.role === "owner" && !lesson.generating && lesson.generation_error && (
+        <div className="grid gap-3">
+          <ErrorBox message={`L'écriture a échoué : ${lesson.generation_error}`} />
+          <button
+            type="button"
+            className={`${buttonClass} w-fit`}
+            onClick={() => start(lesson.blocks !== null)}
+          >
+            Réessayer
+          </button>
+        </div>
+      )}
 
       {error && <ErrorBox message={error} />}
 
-      {lesson.blocks && (
+      {lesson.blocks && !lesson.generating && (
         <>
-          <LessonPlayer key={`${lesson.id}-${attempt}`} lesson={lesson} onCompleted={setData} />
-          {lesson.sources.length > 0 && (
-            <details className="text-sm">
-              <summary className="cursor-pointer text-zinc-500">
-                📚 Leçon écrite à partir de tes documents ({lesson.sources.length} extraits)
-              </summary>
-              <div className="mt-2">
-                <SourcesList sources={lesson.sources.map((s, i) => ({ ...s, ref: i + 1 }))} numbered />
-              </div>
-            </details>
+          {lesson.kind === "lesson" && (
+            <AdaptPanel
+              lesson={lesson}
+              showAdapted={showAdapted}
+              onToggle={() => {
+                setShowAdapted((v) => !v);
+                setAttempt((a) => a + 1);
+              }}
+              onChange={(next) => {
+                setData(next);
+                setShowAdapted(true);
+                setAttempt((a) => a + 1);
+              }}
+            />
           )}
-          <footer className="flex flex-wrap items-center gap-4 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800">
+          <LessonPlayer
+            key={`${lesson.id}-${attempt}-${showAdapted && lesson.adaptation?.status === "ready"}`}
+            lesson={displayedLesson(lesson, showAdapted)}
+            adapted={showAdapted && lesson.adaptation?.status === "ready"}
+            onCompleted={setData}
+          />
+          <footer className="flex flex-wrap items-center gap-4 border-t border-zinc-200 pt-6 text-sm dark:border-zinc-800">
             {lesson.previous_lesson_id && (
               <Link
                 href={`/lessons/${lesson.previous_lesson_id}`}
                 className="text-indigo-600 hover:underline"
               >
-                ← Leçon précédente
+                ← Précédent
               </Link>
             )}
-            <button type="button" className="ml-auto text-zinc-500 hover:underline" onClick={regenerate}>
-              Régénérer la leçon
-            </button>
+            {lesson.role === "owner" ? (
+              <button
+                type="button"
+                className="ml-auto text-zinc-500 hover:underline"
+                onClick={() => start(true)}
+              >
+                {lesson.kind === "lesson"
+                  ? "Régénérer la leçon"
+                  : lesson.kind === "recap"
+                    ? "Régénérer le résumé express"
+                    : "Nouvelles questions"}
+              </button>
+            ) : (
+              <span className="ml-auto" />
+            )}
             {lesson.next_lesson_id && (
               <Link href={`/lessons/${lesson.next_lesson_id}`} className={buttonClass}>
-                Leçon suivante →
+                Suivant →
               </Link>
             )}
           </footer>
-          <TutorPanel lessonId={lesson.id} />
+          <section
+            aria-label="Autour de cette leçon"
+            className="grid gap-6 rounded-[18px] bg-zinc-100/60 p-6 dark:bg-zinc-900/40"
+          >
+            <h2 className="font-sans text-sm font-bold tracking-wide text-zinc-500 uppercase">
+              Autour de cette leçon
+            </h2>
+            {lesson.sources.length > 0 && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-zinc-500">
+                  📚 Écrit à partir de tes documents ({lesson.sources.length} extraits)
+                </summary>
+                <div className="mt-2">
+                  <SourcesList sources={lesson.sources.map((s, i) => ({ ...s, ref: i + 1 }))} numbered />
+                </div>
+              </details>
+            )}
+            {lesson.generated_by && <p className="text-xs text-zinc-500">Écrit par {lesson.generated_by}</p>}
+            {lesson.kind === "lesson" && <LessonReading lesson={lesson} onChange={setData} />}
+            {lesson.role === "owner" && <ReviewPanel lesson={lesson} onChange={afterReviewAction} />}
+            <SuggestPanel key={lesson.id} lessonId={lesson.id} compact />
+          </section>
+          <AssistantDock courseId={lesson.course_id} lessonId={lesson.id} />
         </>
       )}
+    </LessonFrame>
+  );
+}
+
+/** Mise en page d'une leçon (M07) : barre de leçon en haut, colonne de lecture centrée. */
+function LessonFrame({ bar, children }: { bar?: ReactNode; children: ReactNode }) {
+  return (
+    <>
+      <header className="topbar sticky top-0 z-10">{bar}</header>
+      <div className="mx-auto grid w-full max-w-3xl gap-8 px-6 py-8">{children}</div>
     </>
+  );
+}
+
+/** « Adapter pour moi » : l'IA réécrit la leçon selon le profil et la demande de l'élève. */
+function AdaptPanel({
+  lesson,
+  showAdapted,
+  onToggle,
+  onChange,
+}: {
+  lesson: Lesson;
+  showAdapted: boolean;
+  onToggle: () => void;
+  onChange: (lesson: Lesson) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [wish, setWish] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const adaptation = lesson.adaptation;
+
+  const run = async (action: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await action();
+      onChange(await api.getLesson(lesson.id));
+      setOpen(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  // Rien d'adapté : une simple ligne discrète, pour ne pas charger le haut de la leçon.
+  if (!adaptation && !open && !error) {
+    return (
+      <p className="-mt-2 flex flex-wrap items-center gap-x-2 text-sm text-zinc-500">
+        🎯 Cette leçon ne te convient pas tout à fait ?
+        <button
+          type="button"
+          className="font-semibold text-indigo-600 hover:underline dark:text-indigo-300"
+          onClick={() => setOpen(true)}
+        >
+          Adapter pour moi
+        </button>
+      </p>
+    );
+  }
+
+  return (
+    <div className="card grid gap-3 text-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        {adaptation?.status === "running" ? (
+          <span role="status">✨ L&apos;IA adapte cette leçon pour toi…</span>
+        ) : adaptation?.status === "ready" ? (
+          <>
+            <span>{showAdapted ? "🎯 Version adaptée pour toi" : "📄 Version d'origine"}</span>
+            <button type="button" className="text-indigo-600 hover:underline" onClick={onToggle}>
+              {showAdapted ? "Voir l'original" : "Voir ma version"}
+            </button>
+          </>
+        ) : (
+          <span>🎯 Cette leçon ne te convient pas tout à fait ?</span>
+        )}
+        {adaptation?.status !== "running" && (
+          <span className="ml-auto flex gap-3">
+            <button
+              type="button"
+              className="font-medium text-indigo-600 hover:underline"
+              onClick={() => setOpen((o) => !o)}
+            >
+              {adaptation ? "Réadapter" : "Adapter pour moi"}
+            </button>
+            {adaptation && (
+              <button
+                type="button"
+                className="text-zinc-500 hover:underline"
+                onClick={() => run(() => api.removeAdaptation(lesson.id))}
+              >
+                Revenir à l&apos;original
+              </button>
+            )}
+          </span>
+        )}
+      </div>
+      {adaptation?.status === "failed" && (
+        <p className="text-red-600">L&apos;adaptation a échoué : {adaptation.error}</p>
+      )}
+      {open && (
+        <form
+          className="grid gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(() => api.adaptLesson(lesson.id, wish.trim()));
+          }}
+        >
+          <label className="grid gap-1">
+            <span className="text-zinc-600 dark:text-zinc-400">
+              L&apos;IA tient compte de ton profil (préférences, ce que tu sais). Une demande en plus ?
+            </span>
+            <input
+              value={wish}
+              onChange={(e) => setWish(e.target.value)}
+              maxLength={1000}
+              placeholder="Ex. : plus simple, avec des exemples de cuisine"
+              className="input"
+            />
+          </label>
+          <button type="submit" className={`${buttonClass} w-fit`}>
+            Adapter la leçon
+          </button>
+        </form>
+      )}
+      {error && <p className="text-red-600">{error}</p>}
+    </div>
   );
 }

@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { safeNext } from "@/components/LoginView";
-import { _requestForTests, fetchHealth } from "./api";
+import { _requestForTests, api, fetchHealth } from "./api";
 
 describe("fetchHealth", () => {
   it("renvoie l'état de l'API", async () => {
@@ -61,5 +61,81 @@ describe("safeNext", () => {
     expect(safeNext("https://evil.example")).toBe("/");
     expect(safeNext("//evil.example")).toBe("/");
     expect(safeNext("/login")).toBe("/");
+  });
+});
+
+describe("shareUrl", () => {
+  it("construit le lien de partage sur le site", async () => {
+    const { shareUrl } = await import("./api");
+    expect(shareUrl("a-b_c", "https://cursus.test")).toBe("https://cursus.test/partage/a-b_c");
+  });
+});
+
+describe("generateLevel", () => {
+  it("lance la génération d'un niveau en POST", async () => {
+    const { api } = await import("./api");
+    let seen: { url: string; method?: string } | undefined;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      seen = { url, method: init?.method };
+      return new Response(JSON.stringify({ id: 3 }), { status: 202 });
+    });
+    try {
+      await api.generateLevel(3, 7);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(seen?.method).toBe("POST");
+    expect(seen?.url).toMatch(/\/api\/courses\/3\/levels\/7\/generate$/);
+  });
+});
+
+describe("cadrage", () => {
+  const capture = () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response("{}");
+    });
+    return bodies;
+  };
+
+  it("envoie toute la discussion et la demande de terminer", async () => {
+    const bodies = capture();
+    await api.frameCourse("Le jazz", [{ role: "user", content: "Pour jouer" }], true);
+    expect(bodies[0]).toEqual({
+      topic: "Le jazz",
+      messages: [{ role: "user", content: "Pour jouer" }],
+      finish: true,
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it("transmet le résumé à la création, ou null s'il est vide", async () => {
+    const bodies = capture();
+    const base = { topic: "Le jazz", level: "debutant", levelEnd: "expert" } as const;
+    await api.createCourse({ ...base, brief: "  - Harmonie\n" });
+    await api.createCourse({ ...base, brief: "   " });
+    await api.createCourse(base);
+    expect(bodies.map((b) => (b as { brief: unknown }).brief)).toEqual(["- Harmonie", null, null]);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("importUrl", () => {
+  it("envoie l'adresse de la page en POST JSON", async () => {
+    let seen: { url: string; method?: string; body?: unknown } | undefined;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      seen = { url, method: init?.method, body: JSON.parse(String(init?.body)) };
+      return new Response(JSON.stringify({ id: 5, source_url: "https://exemple.fr/" }), { status: 201 });
+    });
+    try {
+      const doc = await api.importUrl("https://exemple.fr/");
+      expect(doc.source_url).toBe("https://exemple.fr/");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(seen?.method).toBe("POST");
+    expect(seen?.url).toMatch(/\/api\/documents\/url$/);
+    expect(seen?.body).toEqual({ url: "https://exemple.fr/" });
   });
 });
