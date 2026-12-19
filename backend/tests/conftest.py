@@ -238,3 +238,21 @@ def client(anonymous_client: TestClient, fake_provider: FakeProvider) -> TestCli
     """Client connecté (premier compte, donc administrateur), avec le faux fournisseur."""
     app.dependency_overrides[get_provider] = lambda: fake_provider
     return register(anonymous_client, "eleve@example.com")
+
+
+def finish_course(client: TestClient, course_id: int) -> None:
+    """Le compte fait sans faute toutes les étapes du parcours (pas les résumés express) :
+    ce qu'il faut à l'auteur pour publier."""
+    from app.courses.blocks import exercise_count
+
+    course = client.get(f"/api/courses/{course_id}").json()
+    for level in course["levels"]:
+        for module in level["modules"]:
+            for le in module["lessons"]:
+                if le["kind"] == "recap":
+                    continue
+                blocks = client.get(f"/api/lessons/{le['id']}").json()["blocks"]
+                total = exercise_count(blocks)
+                body = {"correct": total, "total": total}
+                done = client.post(f"/api/lessons/{le['id']}/progress", json=body)
+                assert done.status_code == 200, done.text

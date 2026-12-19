@@ -15,6 +15,7 @@ from tests.conftest import (
     RECAP,
     TEST,
     FakeProvider,
+    finish_course,
     outline,
 )
 
@@ -131,6 +132,7 @@ def test_publication_requires_a_complete_general_course(
     assert refused.status_code == 422 and "généré en entier" in refused.json()["detail"]
 
     personal = _course(client, fake_provider, full=True, topic="Ma tante Josiane")
+    finish_course(client, personal["id"])
     fake_provider.responses.append(
         {"allowed": False, "reason": "Ce cours porte sur une personne privée."}
     )
@@ -165,6 +167,7 @@ def test_public_catalog_similar_topics_and_unpublish(
     client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
 ) -> None:
     course = _course(client, fake_provider, full=True, topic="L'électricité")
+    finish_course(client, course["id"])
     fake_provider.responses.append({"allowed": True, "reason": "Sujet général."})
     published = client.post(f"/api/courses/{course['id']}/publish").json()
     assert published["visibility"] == "public"
@@ -191,6 +194,7 @@ def test_public_catalog_similar_topics_and_unpublish(
 
 
 def _publish(client: TestClient, fake: FakeProvider, course_id: int) -> None:
+    finish_course(client, course_id)
     fake.responses.append({"allowed": True, "reason": "Sujet général."})
     assert client.post(f"/api/courses/{course_id}/publish").status_code == 200
 

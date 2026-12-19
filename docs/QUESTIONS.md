@@ -4,6 +4,7 @@
 - **Q5. Lien de partage** : compris comme « toute personne qui a le lien **et un compte** » (sa progression est enregistrée). Une lecture sans compte est possible plus tard si besoin.
 - **Q4. Révision et planning** : rangés après le jalon 8 (REV-*), à préciser plus tard.
 - **Q8. Papiers scientifiques** (2026-12-17, d'abord numérotée Q6 par erreur) : seuls les résumés (abstracts) servent à écrire les cours, pas le texte complet des PDF (lecture de PDF possible plus tard). Les papiers sont en général en anglais ; l'IA les présente en français. Choix appliqué en attendant confirmation.
+- **Q9. Réorienter et publier** (2026-12-19) : (a) réorienter refait tout le plan et toutes les leçons (rien n'est gardé de l'ancien cours), et la progression de chacun sur ce cours est effacée (l'XP gagnée reste) ; (b) « complété par l'auteur » = toutes les leçons, tous les tests et examens, de chaque branche, sans les résumés express, sans exiger de réussir ; (c) un cours publié ne se réoriente pas : il faut d'abord le retirer du catalogue. Choix appliqués en attendant confirmation.
 
 ## Réglées
 

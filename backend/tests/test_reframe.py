@@ -1,0 +1,196 @@
+"""Réorienter un cours qui ne plaît pas (CAD-03), et publication réservée à un cours que
+l'auteur a fait en entier."""
+
+from collections.abc import Callable
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from app.courses.blocks import exercise_count
+from tests.conftest import (
+    LESSON,
+    LEVEL_CONTENT,
+    LEVEL_PLAN,
+    PLAN,
+    FakeProvider,
+    finish_course,
+    outline,
+)
+
+FULL = [*PLAN, *LEVEL_CONTENT]
+NEW_BRIEF = "- Électronique pour Arduino\n- Peu de théorie, beaucoup de montages"
+
+
+def _course(client: TestClient, fake: FakeProvider, full: bool = False) -> dict[str, Any]:
+    fake.responses.extend(FULL if full else PLAN)
+    created = client.post("/api/courses", json={"topic": "électricité", "generate_all": full})
+    return client.get(f"/api/courses/{created.json()['id']}").json()  # type: ignore[no-any-return]
+
+
+def _lessons(course: dict[str, Any]) -> list[dict[str, Any]]:
+    return [le for lv in course["levels"] for m in lv["modules"] for le in m["lessons"]]
+
+
+def _done(client: TestClient, lesson_id: int) -> None:
+    """Le compte fait la leçon, sans faute."""
+    blocks = client.get(f"/api/lessons/{lesson_id}").json()["blocks"]
+    total = exercise_count(blocks)
+    body = {"correct": total, "total": total}
+    assert client.post(f"/api/lessons/{lesson_id}/progress", json=body).status_code == 200
+
+
+def test_reframe_discussion_sees_the_current_plan(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _course(client, fake_provider)
+    url = f"/api/courses/{course['id']}/reframe"
+    fake_provider.responses.append(
+        {"reply": "Qu'est-ce qui ne te plaît pas ?", "choices": ["Trop théorique"], "ready": False}
+    )
+    first = client.post(url, json={}).json()
+    assert first["reply"] == "Qu'est-ce qui ne te plaît pas ?" and not first["ready"]
+    prompt = fake_provider.prompts[-1]
+    # Le plan actuel est donné à l'IA, comme une donnée délimitée.
+    assert "<cours_actuel>" in prompt and "- Les bases : Le courant ; La tension" in prompt
+    assert "électricité" in prompt
+
+    fake_provider.responses.append(
+        {"reply": "Voici la nouvelle direction.", "ready": True, "brief": NEW_BRIEF}
+    )
+    messages = [
+        {"role": "assistant", "content": first["reply"]},
+        {"role": "user", "content": "Trop théorique, je veux faire de l'Arduino"},
+    ]
+    done = client.post(url, json={"messages": messages}).json()
+    assert done["ready"] and done["brief"] == NEW_BRIEF
+    # Rien n'est changé tant que l'élève n'a pas validé.
+    assert client.get(f"/api/courses/{course['id']}").json()["brief"] is None
+
+    # Mêmes garde-fous que le cadrage avant création.
+    ask = {"role": "assistant", "content": "Question ?"}
+    assert client.post(url, json={"messages": [ask]}).status_code == 422
+    assert client.post(url, json={"messages": [ask], "finish": True}).status_code == 422
+
+
+def test_reorient_replaces_the_plan_lessons_and_progress(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _course(client, fake_provider, full=True)
+    old_ids = {le["id"] for le in _lessons(course)}
+    first = next(le for le in _lessons(course) if le["kind"] == "lesson")
+    _done(client, first["id"])
+
+    fake_provider.responses.extend([outline("intermediaire"), LEVEL_PLAN])
+    started = client.post(
+        f"/api/courses/{course['id']}/reorient",
+        json={"brief": f" {NEW_BRIEF} ", "level": "intermediaire"},
+    )
+    assert started.status_code == 202
+    after = client.get(f"/api/courses/{course['id']}").json()
+    assert after["brief"] == NEW_BRIEF
+    assert (after["level"], after["level_end"]) == ("intermediaire", "intermediaire")
+    assert after["status"] == "ready" and not after["full_generation"]
+    # Nouveau plan, fait avec les nouvelles attentes ; anciennes leçons et progression parties.
+    assert all("Arduino" in p for p in fake_provider.prompts[-len(PLAN) :])
+    # (SQLite peut réutiliser les numéros des leçons supprimées : on compare le contenu.)
+    assert [lv["level"] for lv in after["levels"]] == ["intermediaire"]
+    assert after["lessons_total"] == len(old_ids)
+    assert after["lessons_generated"] == 0 and after["lessons_completed"] == 0
+    assert after["author_steps_left"] == after["lessons_total"] - 1  # sans le résumé express
+
+
+def test_reorient_with_full_generation_and_failed_plan_keeps_old_content(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _course(client, fake_provider)
+    old_ids = {le["id"] for le in _lessons(course)}
+    # Plan raté (plus de réponse) : l'ancien contenu reste, l'erreur est montrée.
+    failed = client.post(
+        f"/api/courses/{course['id']}/reorient",
+        json={"brief": NEW_BRIEF, "generate_all": True},
+    ).json()
+    assert failed["status"] in ("planning", "failed")
+    after = client.get(f"/api/courses/{course['id']}").json()
+    assert after["status"] == "failed" and after["error"]
+    assert {le["id"] for le in _lessons(after)} == old_ids
+    # « Relancer » refait le plan avec les nouvelles attentes, puis génère tout.
+    fake_provider.responses.extend(FULL)
+    client.post(f"/api/courses/{course['id']}/generate")
+    after = client.get(f"/api/courses/{course['id']}").json()
+    assert after["status"] == "ready" and after["brief"] == NEW_BRIEF
+    assert after["lessons_generated"] == after["lessons_total"] > 0
+
+
+def test_reorient_is_for_the_author_before_publication(
+    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+) -> None:
+    course = _course(client, fake_provider, full=True)
+    token = client.post(f"/api/courses/{course['id']}/sharing/link").json()["link_token"]
+    other = new_client("ami@example.com")
+    other.post(f"/api/shared/{token}")
+    body = {"brief": NEW_BRIEF}
+    assert other.post(f"/api/courses/{course['id']}/reframe", json={}).status_code == 403
+    assert other.post(f"/api/courses/{course['id']}/reorient", json=body).status_code == 403
+    # Attentes vides ou niveaux inversés : refusés.
+    url = f"/api/courses/{course['id']}/reorient"
+    assert client.post(url, json={"brief": "  "}).status_code == 422
+    bad = {"brief": NEW_BRIEF, "level": "expert", "level_end": "debutant"}
+    assert client.post(url, json=bad).status_code == 422
+
+    finish_course(client, course["id"])
+    fake_provider.responses.append({"allowed": True, "reason": "Sujet général."})
+    assert client.post(f"/api/courses/{course['id']}/publish").status_code == 200
+    calls = len(fake_provider.prompts)
+    for path, payload in (("reframe", {}), ("reorient", body)):
+        refused = client.post(f"/api/courses/{course['id']}/{path}", json=payload)
+        assert refused.status_code == 409 and "avant de le publier" in refused.json()["detail"]
+    assert len(fake_provider.prompts) == calls
+
+
+def test_reorient_waits_for_running_generation(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    from app.courses.jobs import jobs
+
+    course = _course(client, fake_provider)
+    lesson = next(le for le in _lessons(course) if le["kind"] == "lesson")
+    jobs.start_lesson(lesson["id"])
+    try:
+        refused = client.post(f"/api/courses/{course['id']}/reorient", json={"brief": NEW_BRIEF})
+        assert refused.status_code == 409
+    finally:
+        jobs.end_lesson(lesson["id"])
+
+
+def test_publication_requires_the_author_to_finish_the_course(
+    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+) -> None:
+    course = _course(client, fake_provider, full=True)
+    steps = [le for le in _lessons(course) if le["kind"] != "recap"]
+    assert course["author_steps_left"] == len(steps)
+    url = f"/api/courses/{course['id']}/publish"
+    calls = len(fake_provider.prompts)
+    refused = client.post(url)
+    assert refused.status_code == 422 and f"{len(steps)} étapes" in refused.json()["detail"]
+    assert len(fake_provider.prompts) == calls  # refus avant de solliciter l'IA
+
+    # Le résumé express n'est pas demandé ; tout le reste l'est.
+    finish_course(client, course["id"])
+    done = client.get(f"/api/courses/{course['id']}").json()
+    assert done["author_steps_left"] == 0
+
+    # Leçon réécrite de zéro depuis : à refaire avant de publier.
+    first = next(le for le in steps if le["kind"] == "lesson")
+    fake_provider.responses.append(LESSON)
+    client.post(f"/api/lessons/{first['id']}/generate?force=true")
+    assert client.get(f"/api/courses/{course['id']}").json()["author_steps_left"] == 1
+    refused = client.post(url)
+    assert refused.status_code == 422 and "1 étape." in refused.json()["detail"]
+    _done(client, first["id"])
+
+    fake_provider.responses.append({"allowed": True, "reason": "Sujet général."})
+    assert client.post(url).json()["visibility"] == "public"
+
+    # Un lecteur ne voit pas ce compteur.
+    other = new_client("curieux@example.com")
+    assert other.get(f"/api/courses/{course['id']}").json()["author_steps_left"] is None

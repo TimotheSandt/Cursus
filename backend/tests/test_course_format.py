@@ -205,6 +205,7 @@ def test_further_chapters_wait_and_do_not_count(
     course = client.get(f"/api/courses/{course['id']}").json()
     assert course["lessons_generated"] == course["lessons_total"] == 14
     assert course["levels"][2]["status"] == "todo"
+    steps = course["author_steps_left"]
 
     # Ouvert par l'élève : préparé et écrit à la demande.
     further = course["levels"][2]
@@ -215,6 +216,7 @@ def test_further_chapters_wait_and_do_not_count(
     assert course["levels"][2]["status"] == "ready"
     assert course["levels"][3]["status"] == "todo"
     assert course["lessons_total"] == 14  # toujours le cours seul
+    assert course["author_steps_left"] == steps  # pas exigé avant de publier
 
 
 def test_a_further_chapter_is_added_after_everything_and_a_core_one_before_it(
@@ -425,3 +427,23 @@ def test_ideas_only_use_the_account_s_own_courses(
 
 def test_ideas_need_an_account(anonymous_client: TestClient) -> None:
     assert anonymous_client.get("/api/courses/ideas").status_code == 401
+
+
+def test_chapter_course_can_be_reoriented_at_one_level(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _create_chapters(client, fake_provider, "Le cercle chromatique", "Les contrastes")
+    fake_provider.responses.extend(
+        [_chapters("Peindre", "Mélanger", "Éclairer"), *[LEVEL_PLAN] * 3]
+    )
+    body = {"brief": "- Plus de pratique", "level": "debutant", "level_end": "expert"}
+    started = client.post(f"/api/courses/{course['id']}/reorient", json=body)
+    assert started.status_code == 202, started.text
+    after = client.get(f"/api/courses/{course['id']}").json()
+    # Toujours un cours en chapitres, à un seul niveau (celui choisi).
+    assert after["format"] == "cours" and (after["level"], after["level_end"]) == (
+        "debutant",
+        "debutant",
+    )
+    assert [lv["title"] for lv in after["levels"]] == ["Peindre", "Mélanger", "Éclairer"]
+    assert {lv["level"] for lv in after["levels"]} == {"debutant"}
