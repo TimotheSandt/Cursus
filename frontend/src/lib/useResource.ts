@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 type ResourceState<T> = { data: T | null; error: string | null; loading: boolean };
 
@@ -42,4 +42,17 @@ export function usePolling(active: boolean, reload: () => void, ms = 2500) {
     const timer = setInterval(reload, ms);
     return () => clearInterval(timer);
   }, [active, reload, ms]);
+}
+
+/**
+ * Appelle `reset` quand la page est cachée. Next garde les pages quittées (Activity) : sans
+ * cela, un bouton « Préparation… » qui a mené à une autre page resterait grisé au retour.
+ * Les données de `useResource` se rechargent d'elles-mêmes au retour (l'effet est relancé).
+ */
+export function useResetOnHide(reset: () => void) {
+  const latest = useRef(reset);
+  useLayoutEffect(() => {
+    latest.current = reset;
+  });
+  useLayoutEffect(() => () => latest.current(), []);
 }
