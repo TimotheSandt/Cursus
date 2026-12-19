@@ -29,9 +29,11 @@ class DocumentOut(BaseModel):
     chunk_count: int
     characters: int
     created_at: datetime
+    # Nombre de cours qui s'appuient déjà sur ce document (la création de cours les met de côté).
+    course_count: int = 0
 
 
-def _out(doc: Document) -> DocumentOut:
+def _out(doc: Document, course_count: int = 0) -> DocumentOut:
     return DocumentOut(
         id=doc.id,
         filename=doc.filename,
@@ -42,12 +44,15 @@ def _out(doc: Document) -> DocumentOut:
         chunk_count=len(doc.chunks),
         characters=sum(len(c.text) for c in doc.chunks),
         created_at=doc.created_at,
+        course_count=course_count,
     )
 
 
 @router.get("", response_model=list[DocumentOut])
 def list_documents(user: UserDep, session: SessionDep) -> list[DocumentOut]:
-    return [_out(d) for d in service.list_documents(session, user.id)]
+    docs = service.list_documents(session, user.id)
+    counts = service.course_counts(session, [d.id for d in docs])
+    return [_out(d, counts.get(d.id, 0)) for d in docs]
 
 
 @router.post("", response_model=DocumentOut, status_code=201)
