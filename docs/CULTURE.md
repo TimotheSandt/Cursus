@@ -1,0 +1,91 @@
+# Culture générale (CUL-*)
+
+Demande de Timothe (2026-12-19) : « un truc pour la culture G », en s'inspirant de QuipoQuiz.
+Ce document décrit ce qui a été choisi et pourquoi. Les choix faits sans lui sont rappelés
+dans `QUESTIONS.md` (Q10).
+
+## Ce qu'on garde de QuipoQuiz
+QuipoQuiz (Québec) propose des quiz courts sur des sujets précis (« Les océans », « Les
+samouraïs »…) : 10 questions, beaucoup de **vrai ou faux**, et après chaque réponse une
+**explication** (« le saviez-vous ? ») et la part des joueurs qui ont bien répondu. On apprend
+surtout par l'explication, pas par la question.
+
+Cursus reprend ces quatre idées et ajoute ce qu'il sait déjà faire : XP et série, révision des
+erreurs, et « en faire un cours » quand un sujet donne envie d'aller plus loin.
+
+## Ce que voit l'élève (`/culture`)
+- **Défi du jour** : 10 questions de tous les thèmes, les mêmes pour tous les comptes ce
+  jour-là. Une seule partie compte ; à la fin, le score moyen du jour et la part des joueurs
+  battus.
+- **Thèmes** (10) : Histoire, Géographie, Sciences, Nature et animaux, Arts et littérature,
+  Cinéma et séries, Musique, Sport, Société et économie, Langue française ; plus « Mélange ».
+  Chaque thème a un niveau propre (facile, moyen, difficile).
+- **Un sujet précis** : l'élève tape « Les volcans » ou « La Rome antique » ; l'IA classe le
+  sujet dans un thème et écrit les questions. Un sujet sur une personne privée ou avec des
+  informations personnelles est refusé (les questions sont communes à tous les comptes).
+- **Quiz prêts** : sujets déjà joués par quelqu'un et qui ont assez de questions (pas d'IA).
+- **À revoir** : les questions ratées reviennent le lendemain, puis 3 jours plus tard ;
+  justes deux fois de suite, elles sont acquises (mêmes règles que le carnet d'erreurs).
+
+## Une partie
+- 10 questions, une à la fois, **sans chrono** (règle des mécaniques : rien ne presse, rien ne
+  punit). Environ la moitié en vrai ou faux, le reste en QCM à 4 choix.
+- Après chaque réponse : juste ou faux, la bonne réponse, l'explication, « X % des joueurs ont
+  trouvé (N réponses) » (première réponse de chaque compte), et deux liens : **Signaler une
+  erreur** et **En faire un cours** (ouvre la création de cours sur le sujet de la question).
+- La réponse est corrigée par le serveur : la bonne réponse n'est envoyée qu'après coup.
+- Fin de partie : score, XP gagnés (avec la série et l'objectif du jour), changement de niveau
+  du thème, et pour le défi la comparaison avec les autres joueurs.
+
+## Niveau par thème
+Trois niveaux de difficulté (1 facile, 2 moyen, 3 difficile), un par thème et par compte,
+facile au départ. Une partie d'un thème à son niveau N contient 6 questions de niveau N, 2 de
+niveau N−1 et 2 de niveau N+1 (au plus près quand il en manque). À la fin d'une partie de
+thème : 8/10 ou plus fait monter d'un niveau, 4/10 ou moins fait descendre. Le mélange, le
+défi, les sujets précis et les révisions ne changent pas le niveau.
+
+## XP
+- Partie terminée : 5 XP, plus 2 XP par bonne réponse, plus 5 XP sans faute.
+- Défi du jour : 10 XP de plus.
+- Les XP comptent dans la série et l'objectif du jour (comme les cours). Deux badges :
+  « Curieux » (une partie terminée) et « Encyclopédie » (200 bonnes réponses).
+
+## Questions : d'où elles viennent
+- **Banque commune** : chaque question écrite par l'IA est gardée et resservie à tous les
+  comptes. On ne relance l'IA que s'il manque des questions jamais vues par l'élève.
+  Coût : un appel pour 12 questions, payé par le compte qui en a besoin (son IA économique,
+  sinon sa principale), visible sur la page Coûts (usage « culture »).
+- **Format** : blocs JSON validés (thème, difficulté, vrai/faux ou QCM, choix, bonne réponse,
+  explication, sujet de cours à proposer). Doublons écartés par le texte normalisé de la
+  question.
+- **Vérification** : si le compte a une IA de revue, elle relit le lot et écarte toute
+  question douteuse (fait contesté, réponse ambiguë, explication fausse). Sinon les questions
+  sont gardées telles quelles : les signalements servent de filet.
+- **Signalements** : une question signalée disparaît tout de suite pour celui qui la signale ;
+  à 2 signalements de comptes différents (ou 1 de l'administrateur), elle est retirée pour tout
+  le monde.
+- Les textes de l'élève (sujet, raison d'un signalement) sont passés à l'IA comme des
+  données, jamais comme des consignes.
+
+## Défi du jour
+Choisi à la première demande du jour (jour local du compte qui le demande) : 10 questions
+actives de thèmes variés, surtout de niveau moyen, celles qui ont le moins servi en premier.
+S'il n'y a pas assez de questions, un lot « mélange » est écrit par l'IA de ce compte. Un
+compte qui a déjà vu une question du défi peut la retrouver : c'est accepté.
+
+## Côté code
+- `backend/app/culture/` : `themes.py` (thèmes), `rules.py` (règles pures : composition,
+  niveau, XP, rang), `generate.py` (IA : écriture et relecture d'un lot), `service.py` (banque,
+  parties, réponses, défi, révisions, signalements), `routes.py` (`/api/culture`).
+- Tables : `trivia_questions`, `trivia_quizzes`, `trivia_answers`, `trivia_progress`,
+  `trivia_reviews`, `trivia_reports`, `trivia_daily`.
+- Frontend : `/culture` (`CultureView`), `/culture/partie/[id]` (`TriviaPlayer`),
+  `lib/culture.ts`. Entrée « Culture G » dans la navigation principale ; « En faire un cours »
+  ouvre `/nouveau?sujet=…`.
+
+## Pas fait (voir `GAPS.md`)
+- Duel en direct entre deux comptes (QuizUp) : demande du temps réel, pas utile à un seul
+  utilisateur.
+- Images dans les questions (drapeaux, tableaux) : les questions restent en texte.
+- Page d'administration des questions signalées : l'administrateur retire une question en la
+  signalant.

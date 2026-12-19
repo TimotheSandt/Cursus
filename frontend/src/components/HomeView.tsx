@@ -86,6 +86,15 @@ export function HomeView() {
               </div>
             )}
             <div className="card grid content-start gap-3">
+              <h2 className="text-xl font-bold">🧠 Culture G</h2>
+              <p className="text-sm text-zinc-500">
+                Le défi du jour : 10 questions, une explication après chaque réponse.
+              </p>
+              <Link href="/culture" className="btn btn-ghost btn-sm w-fit">
+                Jouer
+              </Link>
+            </div>
+            <div className="card grid content-start gap-3">
               <h2 className="text-xl font-bold">Explorer</h2>
               <p className="text-sm text-zinc-500">
                 Les cours publics des autres explorateurs : suis-en un, ou inspire-toi pour créer le tien.

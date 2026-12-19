@@ -38,6 +38,8 @@ from app.models import (
     LessonProgress,
     Mistake,
     Module,
+    TriviaAnswer,
+    TriviaQuiz,
     UserBadge,
     XPEvent,
 )
@@ -274,6 +276,16 @@ def _stats(session: Session, user_id: int, by_day: dict[str, int], today: date) 
         .where(Mistake.user_id == user_id, Mistake.status == "fixed")
     )
     totals = _course_totals(session, user_id)
+    culture_quizzes = session.scalar(
+        select(func.count())
+        .select_from(TriviaQuiz)
+        .where(TriviaQuiz.user_id == user_id, TriviaQuiz.finished_at.is_not(None))
+    )
+    culture_correct = session.scalar(
+        select(func.count())
+        .select_from(TriviaAnswer)
+        .where(TriviaAnswer.user_id == user_id, TriviaAnswer.correct.is_(True))
+    )
     return {
         "lessons": len(done),
         "perfect": sum(1 for c, t in done if t and c == t),
@@ -284,6 +296,8 @@ def _stats(session: Session, user_id: int, by_day: dict[str, int], today: date) 
         "fixed": int(fixed or 0),
         "notions": totals.notions,
         "xp": sum(by_day.values()),
+        "culture_quizzes": int(culture_quizzes or 0),
+        "culture_correct": int(culture_correct or 0),
     }
 
 
@@ -611,6 +625,16 @@ def after_step(
     mistakes = _open_mistakes(session, user_id, [le.id for le in courses.level_lessons(level)])
     notions = [s for s in level_mastery(level, progress, mistakes) if s.notion in own]
     return _reward(session, user_id, today, snap, gains, notions, new_mistakes=new, fixed=fixed)
+
+
+def grant(session: Session, user_id: int, gains: list[tuple[str, int]]) -> Reward:
+    """Ajoute des XP hors d'une étape de cours (culture générale) et renvoie la récompense
+    (série, objectif du jour, badges)."""
+    today = today_of(session, user_id)
+    snap = _snapshot(session, user_id, today)
+    add_xp(session, user_id, today, gains, None)
+    session.commit()
+    return _reward(session, user_id, today, snap, gains, [], new_mistakes=0, fixed=0)
 
 
 def _reward(
