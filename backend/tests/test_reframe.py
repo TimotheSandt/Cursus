@@ -241,3 +241,33 @@ def test_ai_keeps_parts_that_still_fit_with_their_content_and_progress(
     lesson = client.get(f"/api/lessons/{kept_lesson['id']}").json()
     assert lesson["level"] == "intermediaire" and lesson["blocks"]
     assert after["author_steps_left"] == after["lessons_total"] - 2 - 1
+
+
+def test_kept_part_from_a_branch_joins_the_common_trunk(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    def module(title: str, branch: str | None = None) -> dict[str, Any]:
+        lessons = [{"title": f"{title} {i}", "summary": "…"} for i in (1, 2)]
+        return {"title": title, "objectives": ["Savoir"], "lessons": lessons, "branch": branch}
+
+    branched = {
+        "modules": [
+            module("Les bases"),
+            module("Diodes", "Électronique"),
+            module("Lignes", "Énergie"),
+        ]
+    }
+    fake_provider.responses.extend([PLAN[0], branched])
+    created = client.post("/api/courses", json={"topic": "électricité"}).json()
+    course = client.get(f"/api/courses/{created['id']}").json()
+    diodes = next(m for m in course["levels"][0]["modules"] if m["title"] == "Diodes")
+    assert diodes["branch"] == "Électronique"
+    fake_provider.responses.append(LESSON)
+    client.post(f"/api/lessons/{diodes['lessons'][0]['id']}/generate")
+
+    fake_provider.responses.extend([{"keep": [1]}, *PLAN])
+    url = f"/api/courses/{course['id']}/reorient"
+    assert client.post(url, json={"brief": NEW_BRIEF}).status_code == 202
+    after = client.get(f"/api/courses/{course['id']}").json()
+    moved = after["levels"][0]["modules"][1]
+    assert moved["id"] == diodes["id"] and moved["branch"] is None

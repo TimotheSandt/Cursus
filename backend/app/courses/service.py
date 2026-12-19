@@ -473,6 +473,9 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
         module.course_level = level
         module.position = len(modules)
         module.level = level.level
+        # Tronc commun : l'ancienne branche n'existe pas forcément dans le nouveau plan, et le
+        # module passe avant ses modules (tronc d'abord, puis les branches).
+        module.branch = None
         for lesson in module.lessons:
             if lesson.kind == "lesson":
                 lesson.notions = (
