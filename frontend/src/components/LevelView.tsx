@@ -7,6 +7,7 @@ import {
   api,
   type CourseLevel,
   type CourseModule,
+  DIFFICULTY_LABELS,
   type LessonSummary,
   LEVEL_LABELS,
   type Role,
@@ -246,6 +247,11 @@ export function LevelView() {
                     <li key={m.id}>
                       <p className="font-semibold">
                         {mi + 1}. {m.title}
+                        {m.difficulty && m.difficulty !== "moyen" && (
+                          <span className="ml-2 text-xs font-normal text-zinc-500">
+                            {DIFFICULTY_LABELS[m.difficulty]}
+                          </span>
+                        )}
                       </p>
                       <ul className="list-disc pl-5 text-zinc-600 dark:text-zinc-400">
                         {m.objectives.map((o) => (

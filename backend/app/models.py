@@ -239,6 +239,9 @@ class Module(Base):
     kind: Mapped[str] = mapped_column(String(10), default="module", server_default="module")
     # L'IA principale a jugé le module assez simple pour l'IA économique (voir ai/roles.py).
     simple: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # « facile », « moyen » ou « difficile » (plan de l'IA) : multiplie les XP de ses étapes.
+    # None (cours d'avant) : moyen.
+    difficulty: Mapped[str | None] = mapped_column(String(10), nullable=True)
     # Branche du chemin : None pour le tronc commun, sinon le nom de la spécialisation.
     branch: Mapped[str | None] = mapped_column(String(100), nullable=True)
 

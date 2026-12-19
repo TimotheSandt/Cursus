@@ -47,7 +47,10 @@ def _module(title: str, lessons: list[str], branch: str | None = None) -> dict[s
 BRANCHED_PLAN = {
     "modules": [
         _module("Les bases", ["Le courant", "La tension"]),
-        _module("Électronique", ["La diode", "Le transistor"], "Électronique"),
+        {
+            **_module("Électronique", ["La diode", "Le transistor"], "Électronique"),
+            "difficulty": "difficile",
+        },
         _module("Réseau électrique", ["Le transformateur", "Les lignes"], "Énergie"),
     ]
 }

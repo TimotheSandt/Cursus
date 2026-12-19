@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { MASTERY_LABELS, type Reward } from "@/lib/api";
-import { formatXp, goalPercent } from "@/lib/learning";
+import { factorLabel, formatXp, goalPercent } from "@/lib/learning";
 import { MasteryTag } from "./MasteryTag";
 
 /** Récompenses de fin d'étape (maquette M12) : XP, série, objectif, notions, badges. */
@@ -17,6 +17,7 @@ export function RewardPanel({
   label?: string;
 }) {
   const percent = goalPercent(reward.today);
+  const factor = factorLabel(reward.factor);
   return (
     <section className="card pop grid gap-4" aria-label="Récompenses">
       <p className="eyebrow">
@@ -33,6 +34,14 @@ export function RewardPanel({
               </li>
             ))}
           </ul>
+          {factor && (
+            <p
+              className="mt-1 text-xs font-semibold text-amber-700"
+              title="Niveau du cours et difficulté du module"
+            >
+              {factor}
+            </p>
+          )}
         </div>
         <div>
           <p className="text-sm text-zinc-500">Série</p>

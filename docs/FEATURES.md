@@ -215,6 +215,7 @@ Demandées par Timothe le 2026-12-17 (oui : retour vivant, série, XP, chemin vi
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
 | MEC-01 | XP : étape terminée (10), exercice juste (5), sans faute (10), test/résumé/examen réussi (20), niveau validé (50), erreur revue (2) ou corrigée (10) ; une étape refaite ne rapporte que le score gagné et 5 XP une fois par jour | mecaniques | ✅ |
+| MEC-10 | XP d'une étape multipliés par le niveau (débutant ×1, intermédiaire ×1,25, avancé ×1,5, expert ×2) et la difficulté du module donnée par l'IA (facile ×0,8, moyen ×1, difficile ×1,25 ; examen difficile) ; bonus de niveau validé ×niveau ; révisions d'erreurs et de cartes inchangées ; multiplicateur affiché en fin d'étape | mecaniques | ✅ |
 | MEC-02 | Série de jours (au moins un gain d'XP dans la journée locale) ; un gel gagné tous les 7 jours d'affilée (2 au plus) protège un jour manqué | mecaniques | ✅ |
 | MEC-03 | Objectif du jour en XP (50 par défaut, réglable de 10 à 200) et fuseau horaire dans Réglages | mecaniques | ✅ |
 | MEC-04 | Badges (16) : premières leçons, sans faute, séries, objectif, premier niveau, cours fini, erreurs corrigées, notions maîtrisées, 1 000 XP ; attribués aussi pour la progression d'avant | mecaniques | ✅ |
