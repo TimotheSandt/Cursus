@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LessonSummary } from "./api";
-import { stepGlyph, stepNodeState, stepStatus } from "./steps";
+import { moduleProgress, stepGlyph, stepNodeState, stepStatus } from "./steps";
 
 const base: LessonSummary = {
   id: 1,
@@ -90,5 +90,32 @@ describe("stepNodeState et stepGlyph", () => {
     expect(stepGlyph(base, "open", 2)).toBe("2");
     expect(stepGlyph({ ...base, kind: "test" }, "lock", 2)).toBe("T");
     expect(stepGlyph({ ...base, kind: "exam" }, "lock", 2)).toBe("E");
+  });
+});
+
+describe("moduleProgress", () => {
+  const steps: LessonSummary[] = [
+    { ...base, id: 1, completed: true },
+    { ...base, id: 2 },
+    { ...base, id: 3, kind: "test", completed: true, passed: false },
+    { ...base, id: 4, kind: "test", completed: true, passed: true },
+  ];
+
+  it("place la leçon ouverte et compte les étapes faites (test raté : pas fait)", () => {
+    expect(moduleProgress(steps, 2)).toEqual({
+      states: ["done", "current", "todo", "done"],
+      position: 2,
+      done: 2,
+    });
+  });
+
+  it("garde la leçon ouverte comme étape en cours même si elle est déjà faite", () => {
+    const progress = moduleProgress(steps, 1);
+    expect(progress.states[0]).toBe("current");
+    expect(progress.done).toBe(2);
+  });
+
+  it("ne place rien si la leçon n'est pas dans la liste", () => {
+    expect(moduleProgress([], 9)).toEqual({ states: [], position: 0, done: 0 });
   });
 });

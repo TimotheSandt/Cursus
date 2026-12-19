@@ -509,3 +509,21 @@ def test_running_mark_stays_while_another_task_still_targets_the_lesson() -> Non
     assert marks.lesson_running(7)
     marks.end_lesson(7)
     assert not marks.lesson_running(7)
+
+
+def test_lesson_lists_the_steps_of_its_module(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    """UI-19 : la leçon donne les étapes de son module, pour l'avancement affiché en haut."""
+    course = _create(client, fake_provider)
+    module = course["levels"][0]["modules"][1]
+    first, second, test = (le["id"] for le in module["lessons"])
+
+    fake_provider.responses.append(LESSON)
+    client.post(f"/api/lessons/{first}/generate")
+    client.post(f"/api/lessons/{first}/progress", json={"correct": 1, "total": 1})
+
+    steps = client.get(f"/api/lessons/{second}").json()["module_steps"]
+    assert [s["id"] for s in steps] == [first, second, test]
+    assert [s["kind"] for s in steps] == ["lesson", "lesson", "test"]
+    assert [s["completed"] for s in steps] == [True, False, False]

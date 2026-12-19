@@ -302,6 +302,8 @@ export type Lesson = {
   /** Version réécrite pour ce compte (« Adapter pour moi »), null s'il n'en a pas. */
   adaptation: Adaptation | null;
   notions: string[];
+  /** Étapes du module de la leçon, dans l'ordre (avancement affiché en haut de la leçon). */
+  module_steps: LessonSummary[];
   /** Récompenses de l'étape qui vient d'être enregistrée (réponse de recordProgress). */
   reward?: Reward | null;
 };

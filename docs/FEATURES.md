@@ -209,6 +209,7 @@ Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validé
 | UI-16 | Bouton d'assistant en bas à droite sur toutes les pages : assistant global hors d'un cours ; dans un cours (page, niveaux, leçons) une discussion séparée, propre au cours, gardée d'une visite à l'autre | ux | ✅ |
 | UI-17 | Création de cours allégée : sujet et niveaux visibles, sources et options repliées sous « Options » avec un résumé ; documents déjà utilisés par un autre cours cachés (réutilisables sur demande) | ux | ✅ |
 | UI-18 | Retour sur une page déjà ouverte (Next la garde cachée) : boutons « Préparation… » / grisés remis à zéro et données rechargées sans actualiser (Culture G, fin de partie, nouveau cours) | ux | ✅ |
+| UI-19 | Avancement flottant en haut de la leçon : segments de la leçon et pastilles des étapes du module (titre, place « 2/3 », chaque pastille mène à son étape), toujours visibles en défilant | ux | ✅ |
 
 ## Mécaniques d'apprentissage
 
