@@ -117,7 +117,7 @@ def reorient(
             "Ce cours est dans le catalogue : réoriente-le avant de le publier (ou retire-le "
             "d'abord du catalogue)."
         )
-    # Choix des parties à garder : refait par l'IA au début du nouveau plan.
+    # Choix des parties à garder : fait par l'IA au début du nouveau plan (None : à faire).
     course.kept_modules = None
     course.brief = brief.strip() or None
     course.level = level
@@ -171,7 +171,10 @@ async def _choose_kept(session: Session, provider: Provider, course: Course) -> 
             KeepChoice,
         )
     chosen = [candidates[n - 1] for n in dict.fromkeys(choice.keep) if 1 <= n <= len(candidates)]
-    course.kept_modules = {str(m.id): None for m in chosen} or None
+    # Enregistré tout de suite, même vide ({} : rien à garder) : si le plan échoue ensuite,
+    # « Relancer » reprend ce choix sans rappeler l'IA (et sans qu'il change).
+    course.kept_modules = {str(m.id): None for m in chosen}
+    session.commit()
 
 
 def level_range_text(course: Course) -> str:

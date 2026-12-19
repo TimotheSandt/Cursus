@@ -295,3 +295,29 @@ def test_kept_parts_from_two_levels_keep_the_old_order(
     after = client.get(f"/api/courses/{course['id']}").json()
     ids = [m["id"] for m in after["levels"][0]["modules"]]
     assert ids[1:3] == [first["id"], second["id"]]
+
+
+def test_keep_choice_is_remembered_when_the_new_plan_is_retried(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _course(client, fake_provider, full=True)
+    url = f"/api/courses/{course['id']}/reorient"
+    for keep in ([], [1]):
+        # Choix fait, puis plan raté (plus de réponse) : l'ancien contenu reste.
+        fake_provider.responses.append({"keep": keep})
+        assert client.post(url, json={"brief": NEW_BRIEF}).status_code == 202
+        assert client.get(f"/api/courses/{course['id']}").json()["status"] == "failed"
+        # « Relancer » refait le plan sans redemander le choix à l'IA.
+        calls = len(fake_provider.prompts)
+        fake_provider.responses.extend(PLAN)
+        client.post(f"/api/courses/{course['id']}/generate")
+        assert len(fake_provider.prompts) == calls + len(PLAN)
+        assert all("<parties_existantes>" not in p for p in fake_provider.prompts[calls:])
+        after = client.get(f"/api/courses/{course['id']}").json()
+        assert after["status"] == "ready"
+        modules = [m["title"] for m in after["levels"][0]["modules"]]
+        # Partie n° 1 gardée : « Les bases » en double (gardée + nouveau plan).
+        assert modules.count("Les bases") == (2 if keep else 1)
+        # Remet du contenu écrit pour le tour suivant.
+        fake_provider.responses.extend(LEVEL_CONTENT)
+        client.post(f"/api/courses/{course['id']}/generate")
