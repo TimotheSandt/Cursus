@@ -60,6 +60,10 @@ REASON_LABELS = {
     "level": "Niveau validé",
     "mistake_review": "Erreur revue",
     "mistake_fixed": "Erreur corrigée",
+    "culture": "Partie de culture G",
+    "culture_answers": "Bonnes réponses",
+    "culture_perfect": "Bonus « sans faute »",
+    "culture_daily": "Défi du jour",
     "card_review": "Carte revue",
 }
 
@@ -278,6 +282,15 @@ BADGES: tuple[Badge, ...] = (
     Badge("resilient", "Se tromper pour apprendre", "Corriger 10 erreurs.", "💪", "fixed", 10),
     Badge("notion", "Première notion", "Maîtriser une notion.", "⭐", "notions", 1),
     Badge("notions-10", "Constellation", "Maîtriser 10 notions.", "🌌", "notions", 10),
+    Badge("curieux", "Curieux", "Finir une partie de culture G.", "🧠", "culture_quizzes", 1),
+    Badge(
+        "encyclopedie",
+        "Encyclopédie",
+        "200 bonnes réponses en culture G.",
+        "📜",
+        "culture_correct",
+        200,
+    ),
     Badge("xp-1000", "Mille points", "Gagner 1 000 XP.", "💎", "xp", 1000),
 )
 

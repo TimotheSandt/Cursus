@@ -202,7 +202,7 @@ Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validé
 | UI-10 | Branches du chemin (tronc commun puis spécialisations) (M05, voir MEC-09) ; pas de bouton « Générer cette branche » séparé | mecaniques | 🟨 |
 | UI-11 | Carnet d'erreurs et révisions (M13, voir MEC-06) ; cartes de mémorisation (M10, voir MEM-*) en mode « Cartes » seulement | mecaniques | 🟨 |
 | UI-12 | Écrans dédiés : exercice de code (M09), examen (M11), documents (M15), réglages (M16), partage (M17) au détail des maquettes | plus tard | 🟨 |
-| UI-13 | Menu allégé : 4 entrées principales (Accueil, Carte, Révisions, Catalogue) + « Nouveau cours » ; profil, assistant, documents, coûts, réglages et déconnexion dans le menu de l'avatar ; barre d'onglets en bas sur téléphone | ux | ✅ |
+| UI-13 | Menu allégé : entrées principales (Accueil, Carte, Révisions, Culture G depuis CUL-09, Catalogue) + « Nouveau cours » ; profil, assistant, documents, coûts, réglages et déconnexion dans le menu de l'avatar ; barre d'onglets en bas sur téléphone | ux | ✅ |
 | UI-14 | Pages aérées et plus lisibles : petits textes agrandis, accueil en moins de cadres (« Aujourd'hui » en une carte, cours en cartes), outils secondaires de la leçon regroupés sous la leçon, sections des réglages, du profil et des coûts séparées par un trait et un vrai titre | ux | ✅ |
 | UI-15 | Notions lisibles (carte du savoir, cours, niveau) : barre de maîtrise en segments, pastille de couleur par notion, liste repliée au-delà de 5 ou 6 notions ; renvois [S1] retirés des notions ; titres et liens lisibles en mode sombre | ux | ✅ |
 | UI-16 | Bouton d'assistant en bas à droite sur toutes les pages : assistant global hors d'un cours ; dans un cours (page, niveaux, leçons) une discussion séparée, propre au cours, gardée d'une visite à l'autre | ux | ✅ |
@@ -225,6 +225,21 @@ Demandées par Timothe le 2026-12-17 (oui : retour vivant, série, XP, chemin vi
 | MEC-08 | Carte du savoir `/carte` domaine › discipline › cours › notions (M03) : domaine et discipline choisis par l'IA au découpage du cours, corrigeables par l'auteur ; cours publics de la discipline comptés | mecaniques | ✅ |
 | MEC-09 | Branches du chemin (M05) : l'IA peut finir un niveau par 2 ou 3 spécialisations après le tronc commun ; on en suit une seule, puis l'examen s'ouvre ; une colonne par branche sur la page du niveau | mecaniques | ✅ |
 
+## Culture générale
+
+Demandée par Timothe le 2026-12-19 (« un truc pour la culture G », inspiré de QuipoQuiz). Conception : `docs/CULTURE.md`.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| CUL-01 | Parties de 10 questions (vrai ou faux et QCM à 4 choix), une à la fois, sans chrono ; corrigées par le serveur ; après chaque réponse : bonne réponse, explication « le saviez-vous ? » et part des joueurs qui ont trouvé | culture | ✅ |
+| CUL-02 | Banque de questions commune à tous les comptes, écrite par l'IA du compte (économique, sinon principale) seulement quand il manque des questions jamais vues ; doublons écartés ; relecture par l'IA de revue qui écarte les questions douteuses | culture | ✅ |
+| CUL-03 | 10 thèmes + mélange, avec un niveau par thème (facile, moyen, difficile) qui monte à 8/10 et descend à 4/10 | culture | ✅ |
+| CUL-04 | Quiz sur un sujet précis tapé par l'élève (sujet sur une personne privée refusé) ; « Quiz prêts » : sujets déjà écrits | culture | ✅ |
+| CUL-05 | Défi du jour : les mêmes 10 questions pour tous, une partie qui compte, moyenne du jour et part des joueurs battus | culture | ✅ |
+| CUL-06 | À revoir : question ratée revient le lendemain puis 3 jours plus tard, acquise juste deux fois de suite | culture | ✅ |
+| CUL-07 | XP (5 par partie, 2 par bonne réponse, 5 sans faute, 10 pour le défi) dans la série et l'objectif du jour ; badges « Curieux » et « Encyclopédie » | culture | ✅ |
+| CUL-08 | « En faire un cours » après une réponse (création de cours avec le sujet rempli) ; « Signaler une erreur » (retirée pour tous à 2 comptes ou par l'administrateur) | culture | ✅ |
+| CUL-09 | Entrée « Culture G » dans la navigation principale et carte sur l'accueil | culture | ✅ |
 ## Cartes de mémorisation (maquette M10)
 
 Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœur »). Pas de chrono.
