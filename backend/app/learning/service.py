@@ -282,10 +282,11 @@ def _stats(session: Session, user_id: int, by_day: dict[str, int], today: date) 
         .select_from(TriviaQuiz)
         .where(TriviaQuiz.user_id == user_id, TriviaQuiz.finished_at.is_not(None))
     )
+    # Questions distinctes trouvées au moins une fois (une révision juste ne compte pas deux fois).
     culture_correct = session.scalar(
-        select(func.count())
-        .select_from(TriviaAnswer)
-        .where(TriviaAnswer.user_id == user_id, TriviaAnswer.correct.is_(True))
+        select(func.count(func.distinct(TriviaAnswer.question_id))).where(
+            TriviaAnswer.user_id == user_id, TriviaAnswer.correct.is_(True)
+        )
     )
     return {
         "lessons": len(done),

@@ -389,3 +389,28 @@ def test_subject_questions_only_serve_their_subject(
     assert len(writer.prompts) == 2 and "Thème : nature" in writer.prompts[1]
     subject_ids = {q["id"] for q in subject["questions"]}
     assert not subject_ids & {q["id"] for q in theme.json()["questions"]}
+
+
+def test_encyclopedia_counts_distinct_questions(
+    client: TestClient, writer: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Une question revue et juste plusieurs fois ne compte qu'une fois pour « Encyclopédie »."""
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from app.db import get_session_factory
+    from app.models import User
+
+    writer.responses = [batch("histoire")]
+    quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "histoire"}).json()
+    _play(client, quiz, good=lambda i: i > 0)  # la première ratée : elle part dans « À revoir »
+    for days in (1, 4):  # revue juste le lendemain, puis 3 jours plus tard
+        moment = datetime.now(UTC) + timedelta(days=days)
+        monkeypatch.setattr(learning, "now", lambda m=moment: m)
+        review = client.post("/api/culture/quizzes", json={"kind": "review"}).json()
+        _play(client, review)
+    factory: Callable[[], Session] = app.dependency_overrides[get_session_factory]()
+    with factory() as session:
+        user_id = session.scalars(select(User.id)).one()
+        stats = learning._stats(session, user_id, {}, learning.today_of(session, user_id))
+    assert stats["culture_correct"] == 10  # 9 justes du premier coup + 1 revue, pas 11
