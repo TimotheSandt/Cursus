@@ -5,7 +5,7 @@ import { useCallback, useState } from "react";
 import { api, type KnowledgeMap, levelRange, type MapDiscipline, type MapDomain } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
-import { MasteryTag } from "./MasteryTag";
+import { NotionList } from "./NotionsMastery";
 
 /** Domaine ouvert par défaut : le premier qui a des cours. */
 function firstDomain(map: KnowledgeMap): string | null {
@@ -63,7 +63,7 @@ export function KnowledgeMapView() {
           {domain.disciplines.length === 0 ? (
             <p className="card text-sm text-zinc-500">
               Rien ici pour l&apos;instant : une région à explorer.{" "}
-              <Link href="/nouveau" className="font-semibold text-indigo-600">
+              <Link href="/nouveau" className="font-semibold text-indigo-600 dark:text-indigo-300">
                 Créer un cours
               </Link>
             </p>
@@ -128,33 +128,24 @@ function DisciplinePanel({ domain, discipline }: { domain: MapDomain; discipline
       <h2 id="cours-carte" className="eyebrow">
         3 · Cours · {domain.label} › {discipline.name}
       </h2>
-      <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-500">
-        <MasteryTag mastery="maitrise" /> <MasteryTag mastery="competent" />{" "}
-        <MasteryTag mastery="decouverte" /> <MasteryTag mastery="a_venir" />
-      </div>
       <ul className="grid gap-4 md:grid-cols-2">
         {discipline.courses.map((c) => {
-          const mastered = c.notions.filter((n) => n.mastery === "maitrise").length;
           const pct = c.lessons_total ? Math.round((c.lessons_completed / c.lessons_total) * 100) : 0;
           return (
-            <li key={c.id} className="card grid content-start gap-2">
-              <Link href={`/courses/${c.id}`} className="font-display text-xl font-bold text-indigo-600">
-                {c.title}
-              </Link>
-              <p className="text-sm text-zinc-500">
-                {levelRange(c.level, c.level_end)} · {mastered}/{c.notions.length} notions maîtrisées
-              </p>
-              <div className="bar" aria-hidden>
-                <span style={{ width: `${pct}%` }} />
+            <li key={c.id} className="card grid content-start gap-4">
+              <div className="grid gap-1">
+                <Link
+                  href={`/courses/${c.id}`}
+                  className="font-display text-xl leading-tight font-bold text-indigo-600 dark:text-indigo-300"
+                >
+                  {c.title}
+                </Link>
+                <p className="text-sm text-zinc-500">
+                  {levelRange(c.level, c.level_end)} · {c.lessons_completed}/{c.lessons_total} étapes ({pct}{" "}
+                  %)
+                </p>
               </div>
-              <ul className="grid gap-1 text-sm" aria-label={`Notions de ${c.title}`}>
-                {c.notions.map((n) => (
-                  <li key={n.notion} className="flex items-center justify-between gap-2">
-                    <span>{n.notion}</span>
-                    <MasteryTag mastery={n.mastery} />
-                  </li>
-                ))}
-              </ul>
+              <NotionList states={c.notions} label="Notions" limit={5} />
               <Link
                 href={c.next_lesson_id ? `/lessons/${c.next_lesson_id}` : `/courses/${c.id}`}
                 className="btn btn-sm w-fit"
@@ -169,7 +160,7 @@ function DisciplinePanel({ domain, discipline }: { domain: MapDomain; discipline
             <p className="text-sm">
               {discipline.public_courses} cours public{discipline.public_courses > 1 ? "s" : ""} existe
               {discipline.public_courses > 1 ? "nt" : ""} dans cette région.{" "}
-              <Link href="/catalogue" className="font-semibold text-indigo-600">
+              <Link href="/catalogue" className="font-semibold text-indigo-600 dark:text-indigo-300">
                 Ouvrir le catalogue
               </Link>
             </p>
