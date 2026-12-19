@@ -141,7 +141,7 @@ def kept_modules(course: Course, position: int | None = None) -> list[Module]:
         if str(m.id) in wanted and (position is None or wanted[str(m.id)] == position)
     ]
     return sorted(
-        found, key=lambda m: (m.course_level.position if m.course_level else 0, m.position)
+        found, key=lambda m: (m.course_level.position if m.course_level else -1, m.position)
     )
 
 
@@ -266,6 +266,9 @@ def _drop_old_plan(session: Session, course: Course, kept: list[Module]) -> None
             session.execute(delete(table).where(table.lesson_id.in_(old_ids)))
     for module in list(course.modules):
         if module.id in kept_ids:
+            # Ordre global de l'ancien cours figé avant le détachement (niveau, puis rang).
+            old_level = module.course_level.position if module.course_level else 0
+            module.position = old_level * 1000 + module.position
             module.course_level = None
         else:
             session.delete(module)

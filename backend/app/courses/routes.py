@@ -433,8 +433,7 @@ def reorient_course(
             body.generate_all,
         )
     except service.ReorientRefused as exc:
-        status = 409 if course.visibility == "public" else 422
-        raise HTTPException(status_code=status, detail=str(exc)) from exc
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     jobs.jobs.courses.add(course.id)
     background.add_task(jobs.run_plan, factory, ai, course.id, user.id)
     return course_out(session, course, user)

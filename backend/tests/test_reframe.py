@@ -271,3 +271,27 @@ def test_kept_part_from_a_branch_joins_the_common_trunk(
     after = client.get(f"/api/courses/{course['id']}").json()
     moved = after["levels"][0]["modules"][1]
     assert moved["id"] == diodes["id"] and moved["branch"] is None
+
+
+def test_kept_parts_from_two_levels_keep_the_old_order(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    fake_provider.responses.extend([outline("debutant", "intermediaire"), LEVEL_PLAN, LEVEL_PLAN])
+    created = client.post(
+        "/api/courses", json={"topic": "électricité", "level_end": "intermediaire"}
+    ).json()
+    course = client.get(f"/api/courses/{created['id']}").json()
+    # Rang 2 dans le 1er niveau, rang 1 dans le 2e : l'ordre du cours doit l'emporter.
+    first = course["levels"][0]["modules"][2]
+    second = course["levels"][1]["modules"][1]
+    for m in (first, second):
+        fake_provider.responses.append(LESSON)
+        client.post(f"/api/lessons/{m['lessons'][0]['id']}/generate")
+
+    # Nouveau cours à un seul niveau : les deux parties gardées y vont.
+    fake_provider.responses.extend([{"keep": [2, 1]}, outline("intermediaire"), LEVEL_PLAN])
+    body = {"brief": NEW_BRIEF, "level": "intermediaire"}
+    assert client.post(f"/api/courses/{course['id']}/reorient", json=body).status_code == 202
+    after = client.get(f"/api/courses/{course['id']}").json()
+    ids = [m["id"] for m in after["levels"][0]["modules"]]
+    assert ids[1:3] == [first["id"], second["id"]]
