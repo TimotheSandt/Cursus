@@ -99,6 +99,12 @@ function Conversation({
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+
+  // Panneau ouvert : on peut taper sa question tout de suite.
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
 
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: "smooth" });
@@ -195,6 +201,7 @@ function Conversation({
       </div>
       <form onSubmit={ask} className="flex gap-2 border-t border-zinc-200 p-3 dark:border-zinc-800">
         <input
+          ref={input}
           aria-label="Ton message"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
