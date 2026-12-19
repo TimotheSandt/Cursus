@@ -410,7 +410,8 @@ def reorient_course(
     factory: FactoryDep,
     background: BackgroundTasks,
 ) -> CourseOut:
-    """Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées.
+    """Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées,
+    sauf les modules gardés (`keep_module_ids`), replacés tels quels dans le nouveau plan.
 
     Seulement avant la publication. Si le nouveau plan échoue, l'ancien contenu reste
     (« Relancer » refait le plan avec les nouvelles attentes)."""
@@ -429,9 +430,11 @@ def reorient_course(
             body.level,
             body.level_end or body.level,
             body.generate_all,
+            body.keep_module_ids,
         )
     except service.ReorientRefused as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        status = 409 if course.visibility == "public" else 422
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
     jobs.jobs.courses.add(course.id)
     background.add_task(jobs.run_plan, factory, ai, course.id, user.id)
     return course_out(session, course, user)

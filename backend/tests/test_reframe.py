@@ -194,3 +194,51 @@ def test_publication_requires_the_author_to_finish_the_course(
     # Un lecteur ne voit pas ce compteur.
     other = new_client("curieux@example.com")
     assert other.get(f"/api/courses/{course['id']}").json()["author_steps_left"] is None
+
+
+def test_reorient_keeps_chosen_parts_with_their_content_and_progress(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _course(client, fake_provider, full=True)
+    level = course["levels"][0]
+    kept = next(m for m in level["modules"] if m["title"] == "Les bases")
+    dropped = next(m for m in level["modules"] if m["title"] == "La loi d'Ohm")
+    kept_lesson = kept["lessons"][0]
+    _done(client, kept_lesson["id"])
+    _done(client, dropped["lessons"][0]["id"])
+    url = f"/api/courses/{course['id']}/reorient"
+
+    # Module inconnu (ou d'un autre cours) : refusé, rien ne change.
+    unknown = client.post(url, json={"brief": NEW_BRIEF, "keep_module_ids": [9999]})
+    assert unknown.status_code == 422 and "introuvables" in unknown.json()["detail"]
+
+    # Nouveau parcours intermédiaire → avancé : la partie débutant gardée va dans le niveau
+    # le plus proche (intermédiaire).
+    fake_provider.responses.extend([outline("intermediaire", "avance"), LEVEL_PLAN, LEVEL_PLAN])
+    body = {
+        "brief": NEW_BRIEF,
+        "level": "intermediaire",
+        "level_end": "avance",
+        "keep_module_ids": [kept["id"]],
+    }
+    assert client.post(url, json=body).status_code == 202
+    plan_prompts = fake_provider.prompts[-3:]
+    # L'IA sait ce qui est gardé, au découpage et dans le plan du niveau qui le reçoit.
+    assert all("<parties_gardees>" in p and "« Les bases »" in p for p in plan_prompts[:2])
+    assert "déjà dans cette étape" in plan_prompts[1]
+    assert "<parties_gardees>" not in plan_prompts[2]
+
+    after = client.get(f"/api/courses/{course['id']}").json()
+    first, second = after["levels"]
+    titles = [m["title"] for m in first["modules"]]
+    # Résumé express, partie gardée, puis le nouveau plan, puis l'examen.
+    assert titles[:2] == ["Résumé express", "Les bases"] and titles[-1] == "Examen du niveau"
+    moved = first["modules"][1]
+    assert [le["id"] for le in moved["lessons"]] == [le["id"] for le in kept["lessons"]]
+    assert moved["lessons"][0]["generated"] and moved["lessons"][0]["completed"]
+    assert kept["id"] not in [m["id"] for m in second["modules"]]
+    # Seule la progression sur la partie gardée reste.
+    assert after["lessons_completed"] == 1
+    lesson = client.get(f"/api/lessons/{kept_lesson['id']}").json()
+    assert lesson["level"] == "intermediaire" and lesson["blocks"]
+    assert after["author_steps_left"] == after["lessons_total"] - 2 - 1

@@ -159,6 +159,10 @@ class Course(Base):
     # Classement des sources par l'IA (voir app/courses/sources.py) :
     # {"items": [{key, tier, reason}], "by": IA, "at": date}. None : classement par poids.
     sources_ranking: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # Réorientation (CAD-03) : modules gardés tels quels (leçons, contenu, progression), en
+    # attente de leur place dans le nouveau plan. {id du module : position du nouveau niveau,
+    # ou None avant le découpage en niveaux}. Vidé une fois tous replacés.
+    kept_modules: Mapped[dict[str, int | None] | None] = mapped_column(JSON, nullable=True)
     # Carte du savoir : grand domaine (liste fixe, voir courses/classify.py) et discipline
     # (texte libre, choisi par l'IA au découpage ; modifiable par l'auteur). None : non classé.
     domain: Mapped[str | None] = mapped_column(String(30), nullable=True)
