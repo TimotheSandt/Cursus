@@ -15,6 +15,36 @@ from app.learning import service as learning
 from app.main import app
 from tests.conftest import FakeProvider
 
+
+class CultureFake(FakeProvider):
+    """IA de test : écrit les lots préparés et vérifie les questions comme une IA juste
+    (voir `_right`). `checks` : réponses
+    préparées à la place, dans l'ordre."""
+
+    def __init__(self, responses: list[Any] | None = None) -> None:
+        super().__init__(responses)
+        self.checks: list[Any] = []
+        self.check_prompts: list[str] = []
+
+    async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        if system != generate.CHECK_SYSTEM:
+            return await super().complete_json(system, prompt, schema)
+        self.check_prompts.append(prompt)
+        if self.checks:
+            return self.checks.pop(0)
+        verdicts: list[dict[str, Any]] = []
+        question = ""
+        for line in prompt.splitlines():
+            if line[:1].isdigit():
+                question = line
+            if line.startswith("   Choix : "):
+                kind = "vrai_faux" if "0. Vrai / 1. Faux" in line else "qcm"
+                right = _right({"kind": kind, "question": question})
+                n = len(verdicts) + 1
+                verdicts.append({"number": n, "answer": right, "explained": right, "keep": True})
+        return {"verdicts": verdicts}
+
+
 # --- Règles pures ------------------------------------------------------------------------
 
 
@@ -86,14 +116,17 @@ counter = iter(range(1, 10_000))
 
 
 def _question(n: int, theme: str, difficulty: int = 1) -> dict[str, Any]:
-    if n % 2:
+    """Un vrai ou faux sur quatre (3 par lot de 12), « Vrai » ou « Faux » tour à tour (les
+    fausses le disent dans leur texte) ; sinon un QCM (C)."""
+    if n % 4 == 1:
+        false = n % 8 == 5
         return {
             "theme": theme,
             "difficulty": difficulty,
             "kind": "vrai_faux",
-            "question": f"Affirmation numéro {n} sur {theme}",
+            "question": f"Affirmation {'fausse ' if false else ''}numéro {n} sur {theme}",
             "choices": ["Vrai", "Faux"],
-            "correct_index": 0,
+            "correct_index": 1 if false else 0,
             "explanation": "Parce que c'est un fait établi, et voici un détail.",
             "topic": f"Sujet {n}",
         }
@@ -117,15 +150,17 @@ def batch(theme: str = "histoire", difficulty: int | None = None) -> dict[str, A
 
 
 @pytest.fixture
-def writer() -> Iterator[FakeProvider]:
-    provider = FakeProvider()
+def writer() -> Iterator[CultureFake]:
+    provider = CultureFake()
     app.dependency_overrides[culture_ai] = lambda: CultureAI(provider, None)
     yield provider
 
 
 def _right(q: dict[str, Any]) -> int:
-    """Bonne réponse des questions de test : Vrai (0) ou C (2)."""
-    return 0 if q["kind"] == "vrai_faux" else 2
+    """Bonne réponse des questions de test : Vrai (0), Faux (1) ou C (2)."""
+    if q["kind"] == "vrai_faux":
+        return 1 if "fausse" in q["question"] else 0
+    return 2
 
 
 def _play(
@@ -133,7 +168,8 @@ def _play(
 ) -> dict[str, Any]:
     last: dict[str, Any] = {}
     for i, q in enumerate(quiz["questions"]):
-        choice = _right(q) if good(i) else 1
+        wrong = 1 - _right(q) if q["kind"] == "vrai_faux" else 1
+        choice = _right(q) if good(i) else wrong
         response = client.post(
             f"/api/culture/quizzes/{quiz['id']}/answers",
             json={"question_id": q["id"], "choice": choice},
@@ -143,7 +179,7 @@ def _play(
     return last
 
 
-def test_overview_without_questions(client: TestClient, writer: FakeProvider) -> None:
+def test_overview_without_questions(client: TestClient, writer: CultureFake) -> None:
     data = client.get("/api/culture").json()
     assert len(data["themes"]) == 10
     assert all(t["level"] == 1 and t["available"] == 0 for t in data["themes"])
@@ -151,7 +187,7 @@ def test_overview_without_questions(client: TestClient, writer: FakeProvider) ->
 
 
 def test_theme_quiz_writes_questions_then_reuses_the_bank(
-    client: TestClient, writer: FakeProvider, new_client: Callable[[str], TestClient]
+    client: TestClient, writer: CultureFake, new_client: Callable[[str], TestClient]
 ) -> None:
     writer.responses = [batch("histoire")]
     response = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "histoire"})
@@ -171,7 +207,7 @@ def test_theme_quiz_writes_questions_then_reuses_the_bank(
 
 
 def test_answer_reveals_explanation_and_players_rate(
-    client: TestClient, writer: FakeProvider, new_client: Callable[[str], TestClient]
+    client: TestClient, writer: CultureFake, new_client: Callable[[str], TestClient]
 ) -> None:
     writer.responses = [batch("histoire")]
     quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "histoire"}).json()
@@ -202,7 +238,7 @@ def test_answer_reveals_explanation_and_players_rate(
 
 
 def test_finishing_a_theme_quiz_raises_the_level_and_gives_xp(
-    client: TestClient, writer: FakeProvider
+    client: TestClient, writer: CultureFake
 ) -> None:
     writer.responses = [batch("sciences")]
     quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "sciences"}).json()
@@ -223,7 +259,7 @@ def test_finishing_a_theme_quiz_raises_the_level_and_gives_xp(
 
 
 def test_missed_questions_come_back_in_review(
-    client: TestClient, writer: FakeProvider, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, writer: CultureFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     writer.responses = [batch("sport")]
     quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "sport"}).json()
@@ -245,7 +281,7 @@ def test_missed_questions_come_back_in_review(
 
 
 def test_daily_challenge_is_shared_and_ranked(
-    client: TestClient, writer: FakeProvider, new_client: Callable[[str], TestClient]
+    client: TestClient, writer: CultureFake, new_client: Callable[[str], TestClient]
 ) -> None:
     writer.responses = [
         {
@@ -284,7 +320,7 @@ def test_daily_challenge_is_shared_and_ranked(
     assert other.get("/api/culture").json()["daily"]["finished"] is True
 
 
-def test_subject_quiz_and_ready_subjects(client: TestClient, writer: FakeProvider) -> None:
+def test_subject_quiz_and_ready_subjects(client: TestClient, writer: CultureFake) -> None:
     writer.responses = [batch("nature")]
     quiz = client.post(
         "/api/culture/quizzes", json={"kind": "subject", "subject": "Les volcans"}
@@ -295,7 +331,7 @@ def test_subject_quiz_and_ready_subjects(client: TestClient, writer: FakeProvide
     assert subjects == [{"subject": "Les volcans", "theme": "nature", "questions": 12, "unseen": 2}]
 
 
-def test_refused_subject(client: TestClient, writer: FakeProvider) -> None:
+def test_refused_subject(client: TestClient, writer: CultureFake) -> None:
     writer.responses = [{"refused": "Il s'agit d'une personne privée."}]
     response = client.post(
         "/api/culture/quizzes", json={"kind": "subject", "subject": "Mon voisin Paul"}
@@ -311,7 +347,7 @@ def test_without_ai_and_without_questions(client: TestClient) -> None:
     assert "Réglages" in response.json()["detail"]
 
 
-def test_ai_failure_is_reported(client: TestClient, writer: FakeProvider) -> None:
+def test_ai_failure_is_reported(client: TestClient, writer: CultureFake) -> None:
     response = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "arts"})
     assert response.status_code == 424
     assert (
@@ -321,7 +357,16 @@ def test_ai_failure_is_reported(client: TestClient, writer: FakeProvider) -> Non
 
 def test_reviewer_drops_doubtful_questions(client: TestClient) -> None:
     writer, reviewer = FakeProvider([batch("geographie")]), FakeProvider()
-    reviewer.responses = [{"verdicts": [{"number": n, "keep": n != 1} for n in range(1, 13)]}]
+    # La relecture répond juste à tout, mais trouve le fait de la question 1 douteux.
+    rights = [_right(q) for q in writer.responses[0]["questions"]]
+    reviewer.responses = [
+        {
+            "verdicts": [
+                {"number": n, "answer": a, "explained": a, "keep": n != 1}
+                for n, a in enumerate(rights, 1)
+            ]
+        }
+    ]
     app.dependency_overrides[culture_ai] = lambda: CultureAI(writer, reviewer)
     quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "geographie"}).json()
     assert len(quiz["questions"]) == 10
@@ -330,7 +375,7 @@ def test_reviewer_drops_doubtful_questions(client: TestClient) -> None:
 
 
 def test_reports_hide_a_question(
-    client: TestClient, writer: FakeProvider, new_client: Callable[[str], TestClient]
+    client: TestClient, writer: CultureFake, new_client: Callable[[str], TestClient]
 ) -> None:
     writer.responses = [batch("musique")]
     other = new_client("autre@example.com")
@@ -354,13 +399,183 @@ def test_reports_hide_a_question(
     assert musique["available"] == 11
 
 
-def test_write_batch_keeps_questions_when_review_fails() -> None:
+def test_write_batch_stores_nothing_unverified() -> None:
+    """La vérification échoue : aucune question non confirmée n'entre dans la banque."""
     import asyncio
 
     writer = FakeProvider([batch("arts")])
-    reviewer = FakeProvider()  # aucune réponse : la relecture échoue
-    questions = asyncio.run(generate.write_batch(writer, reviewer, "arts", "", []))
-    assert len(questions) == 12
+    reviewer = FakeProvider()  # aucune réponse : la vérification échoue
+    with pytest.raises(AIError):
+        asyncio.run(generate.write_batch(writer, reviewer, "arts", "", []))
+
+
+def _chihiro(correct_index: int, explanation: str) -> dict[str, Any]:
+    return {
+        "theme": "ecrans",
+        "difficulty": 1,
+        "kind": "vrai_faux",
+        "question": "Le Voyage de Chihiro a remporté l'Oscar du meilleur film d'animation.",
+        "choices": ["Vrai", "Faux"],
+        "correct_index": correct_index,
+        "explanation": explanation,
+        "topic": "Le studio Ghibli",
+    }
+
+
+def test_answer_contradicted_by_its_explanation_is_not_stored(
+    client: TestClient, writer: CultureFake
+) -> None:
+    """Bug signalé : « Faux » enregistré alors que l'explication dit que c'est vrai. Sans IA de
+    revue, l'IA qui écrit vérifie dans un autre appel, sans voir la réponse enregistrée."""
+    lot = batch("ecrans")
+    lot["questions"][0] = _chihiro(
+        1, "Faux : si, il l'a remporté en 2003, donc l'affirmation est vraie."
+    )
+    writer.responses = [lot]
+    quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "ecrans"}).json()
+    assert "Chihiro" not in str(quiz["questions"])
+    ecrans = next(t for t in client.get("/api/culture").json()["themes"] if t["code"] == "ecrans")
+    assert ecrans["available"] == 11
+    # La vérification ne voit ni la bonne réponse ni sa ligne.
+    assert len(writer.check_prompts) == 1
+    assert "Bonne réponse" not in writer.check_prompts[0]
+    assert "Chihiro" in writer.check_prompts[0]
+
+
+def test_check_needs_the_verifier_and_the_explanation_to_agree() -> None:
+    import asyncio
+
+    item = generate.ToCheck("Affirmation ?", ["Vrai", "Faux"], "Elle est exacte : détail.", 0)
+    cases = [
+        ({"answer": 0, "explained": 0, "keep": True}, True),
+        ({"answer": 1, "explained": 0, "keep": True}, False),  # la vérification n'est pas d'accord
+        ({"answer": 0, "explained": 1, "keep": True}, False),  # l'explication dit l'inverse
+        ({"answer": 0, "explained": -1, "keep": True}, False),  # explication confuse
+        ({"answer": 0, "explained": 0, "keep": False}, False),  # fait douteux
+    ]
+    for verdict, expected in cases:
+        verifier = FakeProvider([{"verdicts": [{"number": 1, **verdict}]}])
+        assert asyncio.run(generate.check(verifier, [item])) == [expected], verdict
+    # Pas de verdict pour la question : pas confirmée.
+    verifier = FakeProvider([{"verdicts": []}])
+    assert asyncio.run(generate.check(verifier, [item])) == [False]
+
+
+def test_explanation_starting_with_the_opposite_answer_is_a_contradiction() -> None:
+    def vf(index: int, text: str) -> generate.ToCheck:
+        return generate.ToCheck("Affirmation ?", ["Vrai", "Faux"], text, index)
+
+    assert generate.contradicts(vf(0, "Faux : il ne l'a jamais eu."))
+    assert generate.contradicts(vf(1, "C'est vrai, il l'a eu en 2003."))
+    assert not generate.contradicts(vf(1, "Faux : il ne l'a jamais eu."))
+    assert not generate.contradicts(vf(0, "Vrai, en 2003."))
+    assert not generate.contradicts(generate.ToCheck("Q ?", list("ABCD"), "Faux, c'est C.", 2))
+
+
+def test_le_saviez_vous_is_not_repeated() -> None:
+    q = generate.AIQuestion.model_validate(
+        {**_question(1, "arts"), "explanation": "Le saviez-vous ? Il a aussi eu l'Ours d'or."}
+    )
+    assert q.explanation == "Il a aussi eu l'Ours d'or."
+    # Au milieu aussi, comme dans l'explication signalée sur « sabotage ».
+    text = (
+        "« Saboter » signifiait d'abord faire du bruit avec des sabots. Le saviez-vous ? "
+        "L'histoire des sabots jetés dans les machines est une légende."
+    )
+    assert generate.clean_explanation(text) == (
+        "« Saboter » signifiait d'abord faire du bruit avec des sabots. "
+        "L'histoire des sabots jetés dans les machines est une légende."
+    )
+
+
+def test_le_saviez_vous_is_removed_from_old_questions_too(
+    client: TestClient, writer: CultureFake, session_factory: Any
+) -> None:
+    from app.models import TriviaQuestion
+
+    writer.responses = [batch("langue")]
+    quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "langue"}).json()
+    first = quiz["questions"][0]
+    with session_factory() as session:
+        row = session.get(TriviaQuestion, first["id"])
+        row.explanation = "Un fait. Le saviez-vous ? Un détail."
+        session.commit()
+    out = client.post(
+        f"/api/culture/quizzes/{quiz['id']}/answers",
+        json={"question_id": first["id"], "choice": _right(first)},
+    ).json()
+    assert out["question"]["explanation"] == "Un fait. Un détail."
+
+
+def test_few_true_false_with_traps() -> None:
+    """Au plus 4 vrai ou faux par lot (le reste en QCM), et pas tous « Vrai »."""
+    questions = batch("histoire")["questions"]
+    assert generate.AIBatch.model_validate({"questions": questions})
+    too_many = [
+        {**_question(1, "histoire"), "question": f"Affirmation {i}"} if i < 5 else q
+        for i, q in enumerate(questions)
+    ]
+    with pytest.raises(ValueError, match="au plus 4"):
+        generate.AIBatch.model_validate({"questions": too_many})
+    always_true = [{**q, "correct_index": 0} if q["kind"] == "vrai_faux" else q for q in questions]
+    with pytest.raises(ValueError, match="au moins un « Faux »"):
+        generate.AIBatch.model_validate({"questions": always_true})
+    prompt = generate.write_prompt("histoire", "", [])
+    assert "3 vrai ou faux" in prompt and "piège" in prompt
+    assert "trop facile à deviner" in generate.CHECK_SYSTEM
+
+
+def test_questions_from_before_the_check_are_checked_before_being_served(
+    client: TestClient, writer: CultureFake, session_factory: Any
+) -> None:
+    """Questions déjà en banque (non vérifiées) : vérifiées au moment d'être servies, les
+    fausses retirées pour tous et remplacées."""
+    from app.models import TriviaQuestion
+
+    with session_factory() as session:
+        for i, q in enumerate(batch("sport")["questions"]):
+            if i == 0:
+                q = {**_chihiro(1, "Il l'a remporté en 2003."), "theme": "sport"}
+            session.add(
+                TriviaQuestion(
+                    **{k: v for k, v in q.items()},
+                    fingerprint=rules.fingerprint(q["question"]),
+                )
+            )
+        session.commit()
+    quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "sport"})
+    assert quiz.status_code == 201, quiz.text
+    assert "Chihiro" not in str(quiz.json()["questions"])
+    assert writer.responses == [] and writer.check_prompts  # vérifiées, rien de réécrit
+    with session_factory() as session:
+        rows = list(session.query(TriviaQuestion))
+        wrong = next(r for r in rows if "Chihiro" in r.question)
+        assert wrong.status == "hidden"
+        served = {q["id"] for q in quiz.json()["questions"]}
+        assert all(r.checked for r in rows if r.id in served)
+
+
+def test_old_question_in_review_is_checked_before_coming_back(
+    client: TestClient, writer: CultureFake, session_factory: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Une question fausse ratée (donc « À revoir ») est vérifiée et retirée avant de revenir."""
+    from app.models import TriviaQuestion
+
+    writer.responses = [batch("arts")]
+    quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "arts"}).json()
+    _play(client, quiz, good=lambda i: i > 0)  # la première est ratée
+    missed = quiz["questions"][0]["id"]
+    with session_factory() as session:
+        row = session.get(TriviaQuestion, missed)
+        row.checked = False  # comme une question d'avant la vérification
+        session.commit()
+    # La vérification trouve une autre réponse que celle enregistrée.
+    writer.checks = [{"verdicts": [{"number": 1, "answer": 3, "explained": 3, "keep": True}]}]
+    tomorrow = datetime.now(UTC) + timedelta(days=1)
+    monkeypatch.setattr(learning, "now", lambda: tomorrow)
+    response = client.post("/api/culture/quizzes", json={"kind": "review"})
+    assert response.status_code == 409  # plus rien à revoir : la question est retirée
+    assert client.get("/api/culture").json()["reviews_open"] == 0
 
 
 def test_write_batch_raises_on_writer_failure() -> None:
@@ -378,7 +593,7 @@ def test_long_questions_with_the_same_start_are_not_duplicates() -> None:
 
 
 def test_subject_questions_only_serve_their_subject(
-    client: TestClient, writer: FakeProvider
+    client: TestClient, writer: CultureFake
 ) -> None:
     writer.responses = [batch("nature"), batch("nature")]
     subject = client.post(
@@ -393,7 +608,7 @@ def test_subject_questions_only_serve_their_subject(
 
 
 def test_encyclopedia_counts_distinct_questions(
-    client: TestClient, writer: FakeProvider, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, writer: CultureFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Une question revue et juste plusieurs fois ne compte qu'une fois pour « Encyclopédie »."""
     from sqlalchemy import select
@@ -422,7 +637,7 @@ def test_encyclopedia_counts_distinct_questions(
     reason="verrou de ligne : PostgreSQL seulement (SQLite n'a qu'une connexion ici)",
 )
 def test_last_two_answers_sent_together_finish_the_quiz(
-    client: TestClient, writer: FakeProvider, session_factory: Any
+    client: TestClient, writer: CultureFake, session_factory: Any
 ) -> None:
     """Deux réponses envoyées en même temps : la partie se termine et le score les compte."""
     import threading

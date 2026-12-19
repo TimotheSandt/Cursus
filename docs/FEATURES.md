@@ -208,6 +208,7 @@ Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validé
 | UI-15 | Notions lisibles (carte du savoir, cours, niveau) : barre de maîtrise en segments, pastille de couleur par notion, liste repliée au-delà de 5 ou 6 notions ; renvois [S1] retirés des notions ; titres et liens lisibles en mode sombre | ux | ✅ |
 | UI-16 | Bouton d'assistant en bas à droite sur toutes les pages : assistant global hors d'un cours ; dans un cours (page, niveaux, leçons) une discussion séparée, propre au cours, gardée d'une visite à l'autre | ux | ✅ |
 | UI-17 | Création de cours allégée : sujet et niveaux visibles, sources et options repliées sous « Options » avec un résumé ; documents déjà utilisés par un autre cours cachés (réutilisables sur demande) | ux | ✅ |
+| UI-18 | Retour sur une page déjà ouverte (Next la garde cachée) : boutons « Préparation… » / grisés remis à zéro et données rechargées sans actualiser (Culture G, fin de partie, nouveau cours) | ux | ✅ |
 
 ## Mécaniques d'apprentissage
 
@@ -241,6 +242,8 @@ Demandée par Timothe le 2026-12-19 (« un truc pour la culture G », inspiré d
 | CUL-07 | XP (5 par partie, 2 par bonne réponse, 5 sans faute, 10 pour le défi) dans la série et l'objectif du jour ; badges « Curieux » et « Encyclopédie » | culture | ✅ |
 | CUL-08 | « En faire un cours » après une réponse (création de cours avec le sujet rempli) ; « Signaler une erreur » (retirée pour tous à 2 comptes ou par l'administrateur) | culture | ✅ |
 | CUL-09 | Entrée « Culture G » dans la navigation principale et carte sur l'accueil | culture | ✅ |
+| CUL-10 | Vérification de la réponse avant d'enregistrer une question : l'IA de revue (sinon celle qui écrit) répond sans voir la réponse enregistrée et lit l'explication ; gardée seulement si tout concorde ; questions déjà en banque vérifiées avant d'être servies, retirées si fausses | culture | ✅ |
+| CUL-11 | Questions variées : surtout des QCM (date, lieu, personne, œuvre…), 3 à 4 vrai ou faux par lot avec au moins un piège faux, pas de vrai ou faux trop précis (écarté aussi à la vérification) ; « Le saviez-vous ? » jamais répété | culture | ✅ |
 ## Cartes de mémorisation (maquette M10)
 
 Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœur »). Pas de chrono.

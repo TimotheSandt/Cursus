@@ -29,7 +29,11 @@ erreurs, et « en faire un cours » quand un sujet donne envie d'aller plus loin
 
 ## Une partie
 - 10 questions, une à la fois, **sans chrono** (règle des mécaniques : rien ne presse, rien ne
-  punit). Environ la moitié en vrai ou faux, le reste en QCM à 4 choix.
+  punit). Surtout des QCM à 4 choix qui varient ce qui est demandé (date, lieu, personne,
+  œuvre, nombre…) ; 3 vrai ou faux par lot de 12 (4 au plus), jamais une affirmation vraie
+  chargée de détails précis (elle se devine), au moins un « Vrai » et un « Faux » : les faux
+  sont des pièges plausibles (un élément changé : un autre lac pour « le plus profond »).
+  « Le saviez-vous ? » n'est jamais répété dans l'explication (CUL-11).
 - Après chaque réponse : juste ou faux, la bonne réponse, l'explication, « X % des joueurs ont
   trouvé (N réponses) » (première réponse de chaque compte), et deux liens : **Signaler une
   erreur** et **En faire un cours** (ouvre la création de cours sur le sujet de la question).
@@ -58,9 +62,17 @@ défi, les sujets précis et les révisions ne changent pas le niveau.
 - **Format** : blocs JSON validés (thème, difficulté, vrai/faux ou QCM, choix, bonne réponse,
   explication, sujet de cours à proposer). Doublons écartés par le texte normalisé de la
   question.
-- **Vérification** : si le compte a une IA de revue, elle relit le lot et écarte toute
-  question douteuse (fait contesté, réponse ambiguë, explication fausse). Sinon les questions
-  sont gardées telles quelles : les signalements servent de filet.
+- **Vérification** (CUL-10) : avant d'entrer dans la banque, chaque lot est vérifié par l'IA
+  de revue du compte, sinon par l'IA qui écrit, dans un autre appel. La vérification ne voit
+  pas la bonne réponse enregistrée : elle répond elle-même à chaque question et dit quel choix
+  l'explication démontre. Une question n'est gardée que si les trois concordent et que le fait
+  est sûr. Un vrai ou faux dont l'explication commence par la réponse inverse (« Faux : … »
+  pour une affirmation marquée vraie) est écarté sans appel. Si la vérification échoue, rien
+  n'entre dans la banque (erreur de l'IA montrée à l'élève). Coût : un appel de plus par lot.
+- **Questions d'avant la vérification** : marquées « non vérifiées » ; elles sont vérifiées
+  au moment d'être servies (partie, défi du jour, À revoir) par l'IA du compte qui joue.
+  Fausses, elles sont retirées pour tous et remplacées. Sans IA, seules les contradictions
+  évidentes sont retirées.
 - **Signalements** : une question signalée disparaît tout de suite pour celui qui la signale ;
   à 2 signalements de comptes différents (ou 1 de l'administrateur), elle est retirée pour tout
   le monde.

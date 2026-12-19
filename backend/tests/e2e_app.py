@@ -29,7 +29,7 @@ from app.main import app
 from app.papers import client as papers_client
 from app.usage import meter
 from tests.conftest import EXAM, LESSON, LEVEL_PLAN, RECAP, TEST
-from tests.e2e_culture import culture_batch
+from tests.e2e_culture import culture_batch, culture_check
 
 # Délai simulé de chaque réponse (s), pour voir le suivi de génération dans l'interface.
 DELAY = float(os.environ.get("E2E_DELAY", "0"))
@@ -191,8 +191,8 @@ class ScriptedProvider:
             }
         if "refused" in properties:  # questions de culture générale (CUL-01)
             return culture_batch("<sujet>" in prompt)
-        if "verdicts" in properties:  # relecture des questions : tout est gardé
-            return {"verdicts": [{"number": n, "keep": True} for n in range(1, 13)]}
+        if "verdicts" in properties:  # vérification des questions (CUL-10)
+            return culture_check(prompt)
         if "ideas" in properties:  # idées de sujets d'après les cours (CRS-07)
             return {
                 "ideas": [
