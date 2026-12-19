@@ -13,7 +13,10 @@ Level = Literal["debutant", "intermediaire", "avance", "expert"]
 LEVEL_ORDER: list[str] = ["debutant", "intermediaire", "avance", "expert"]
 LessonKind = Literal["lesson", "test", "exam", "recap"]
 ModuleKind = Literal["module", "recap", "exam"]
-LevelStatus = Literal["planning", "ready", "failed"]
+# todo : chapitre « pour aller plus loin » pas encore préparé (à la demande de l'élève).
+LevelStatus = Literal["planning", "ready", "failed", "todo"]
+# Mini-niveau d'un chapitre (cours en chapitres) ou partie « pour aller plus loin ».
+LevelPart = Literal["bases", "coeur", "approfondi", "plus_loin"]
 CourseStatus = Literal["planning", "ready", "failed"]
 # owner : auteur ; reader : suit le cours (partagé, lien, catalogue) ; visitor : cours public
 # ouvert sans le suivre.
@@ -76,6 +79,8 @@ class ChapterCreate(BaseModel):
     """Nouveau chapitre d'un cours en chapitres : ce qu'il doit traiter, en quelques mots."""
 
     subject: str = Field(min_length=2, max_length=300)
+    # Dans la partie « pour aller plus loin » (hors du cours), et non dans le cours.
+    further: bool = False
 
 
 class DocumentRef(BaseModel):
@@ -211,6 +216,8 @@ class LevelOut(BaseModel):
     id: int
     position: int
     level: Level
+    # Cours en chapitres : mini-niveau ou « plus_loin » ; None pour un parcours.
+    part: LevelPart | None = None
     title: str
     description: str
     notions: list[str]

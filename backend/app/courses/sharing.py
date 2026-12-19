@@ -14,13 +14,17 @@ from app.courses import prompts
 from app.courses.schemas import LEVEL_ORDER
 from app.courses.service import (
     COURSE_LOAD,
+    TODO,
     add_reader,
     author_steps_left,
+    core_levels,
+    is_further,
+    level_lessons,
     ordered_lessons,
     outline_text,
     progress_of,
 )
-from app.models import Course, CourseReader, User
+from app.models import Course, CourseLevel, CourseReader, User
 from app.usage import meter
 
 
@@ -114,14 +118,28 @@ def _texts(value: object) -> str:
 
 async def publish(session: Session, provider: Provider, course: Course) -> None:
     """Publie le cours s'il est complet et porte sur un sujet général (sinon PublishRefused)."""
-    if (
-        course.status != "ready"
-        or not course.levels
-        or any(lv.status != "ready" for lv in course.levels)
-        or any(le.blocks is None for le in ordered_lessons(course))
-    ):
+
+    # La partie « pour aller plus loin » est facultative : un chapitre pas encore préparé ne
+    # bloque pas (il ne pourra plus l'être tant que le cours est public) ; un chapitre commencé
+    # doit être terminé, car les lecteurs le verraient.
+    def complete(lv: CourseLevel) -> bool:
+        return lv.status == "ready" and all(le.blocks is not None for le in level_lessons(lv))
+
+    core = core_levels(course)
+    if course.status != "ready" or not core or not all(complete(lv) for lv in core):
         raise PublishRefused(
             "Seul un cours généré en entier peut être public : génère d'abord tout le cours."
+        )
+    unfinished = [
+        lv.title
+        for lv in course.levels
+        if is_further(lv) and lv.status != TODO and not complete(lv)
+    ]
+    if unfinished:
+        raise PublishRefused(
+            "Termine ou relance d'abord le chapitre facultatif « "
+            + " », « ".join(unfinished)
+            + " » : les lecteurs le verraient à moitié écrit."
         )
     if course.documents:
         raise PublishRefused(

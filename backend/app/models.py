@@ -209,6 +209,9 @@ class CourseLevel(Base):
     # « planning » : plan du niveau en cours ; « ready » ; « failed » (voir error).
     status: Mapped[str] = mapped_column(String(20), default="planning", server_default="planning")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Cours en chapitres : mini-niveau du chapitre (« bases », « coeur », « approfondi ») ou
+    # « plus_loin » (partie facultative hors du cours). None : niveau d'un parcours.
+    part: Mapped[str | None] = mapped_column(String(12), nullable=True)
 
     course: Mapped[Course] = relationship(back_populates="levels")
     modules: Mapped[list["Module"]] = relationship(

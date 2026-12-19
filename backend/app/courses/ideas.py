@@ -126,7 +126,7 @@ def _courses(session: Session, user_id: int) -> list[_CourseInfo]:
             le.id: all_progress[le.id] for le in lessons[course.id] if le.id in all_progress
         }
         total = len(lessons[course.id])
-        levels = course.levels
+        levels = service.core_levels(course)
         done = bool(levels) and all(service.validated_by(lv, progress) is not None for lv in levels)
         if done or (total and len(progress) >= total):
             state = "terminé"

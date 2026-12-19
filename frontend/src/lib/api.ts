@@ -84,7 +84,10 @@ export type LessonSummary = {
 };
 
 /** planning : l'IA prépare le plan du niveau ; failed : voir error. */
-export type LevelStatus = "planning" | "ready" | "failed";
+/** todo : chapitre « pour aller plus loin » pas encore préparé (à la demande). */
+export type LevelStatus = "planning" | "ready" | "failed" | "todo";
+/** Mini-niveau d'un chapitre (cours en chapitres), ou partie « pour aller plus loin ». */
+export type LevelPart = "bases" | "coeur" | "approfondi" | "plus_loin";
 /** recap : le résumé express ; module : un module de leçons ; exam : l'examen du niveau. */
 export type ModuleKind = "module" | "recap" | "exam";
 export type CourseModule = {
@@ -103,6 +106,8 @@ export type CourseLevel = {
   position: number;
   /** Niveau de base (plusieurs étapes peuvent partager le même). */
   level: Level;
+  /** Cours en chapitres : mini-niveau ou « plus_loin » ; null pour un parcours. */
+  part?: LevelPart | null;
   title: string;
   description: string;
   /** Notions clés couvertes par ce niveau. */
@@ -768,10 +773,10 @@ export const api = {
   courseIdeas: (refresh = false) =>
     request<CourseIdeas>(`/api/courses/ideas${refresh ? "?refresh=true" : ""}`),
   /** Complète un cours en chapitres par un nouveau chapitre (en arrière-plan). */
-  addChapter: (courseId: number, subject: string) =>
+  addChapter: (courseId: number, subject: string, further = false) =>
     request<Course>(`/api/courses/${courseId}/chapters`, {
       method: "POST",
-      body: JSON.stringify({ subject }),
+      body: JSON.stringify({ subject, further }),
     }),
   getCourseSources: (id: number) => request<CourseSources>(`/api/courses/${id}/sources`),
   rankCourseSources: (id: number) =>

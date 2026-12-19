@@ -1,7 +1,7 @@
 """Schémas des plans produits par l'IA : découpage du cours en niveaux, puis plan d'un niveau."""
 
 import re
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -87,9 +87,19 @@ class CourseOutline(BaseModel):
         return type("CourseOutline", (cls,), {"REQUIRED": required, "__module__": __name__})
 
 
-# Nombre de chapitres d'un cours en chapitres, au découpage.
+# Nombre de chapitres d'un cours en chapitres, au découpage (hors « aller plus loin »).
 MIN_CHAPTERS = 2
 MAX_CHAPTERS = 10
+# Cours fait de plusieurs documents : chapitres possibles par document.
+CHAPTERS_PER_DOCUMENT = 6
+# Sujets « pour aller plus loin » proposés au découpage.
+MAX_FURTHER = 3
+
+# Mini-niveaux d'un cours en chapitres, dans l'ordre.
+Part = Literal["bases", "coeur", "approfondi"]
+PART_ORDER: list[str] = ["bases", "coeur", "approfondi"]
+# Partie facultative, hors du cours.
+FURTHER = "plus_loin"
 
 
 class ChapterOutline(BaseModel):
@@ -108,8 +118,32 @@ class ChapterOutline(BaseModel):
         return _clean_notions(notions)
 
 
+class CoreChapter(ChapterOutline):
+    """Chapitre du cours lui-même, rangé dans un mini-niveau."""
+
+    part: Part = Field(
+        description="Mini-niveau du chapitre : « bases » (fondamentaux), « coeur » (le cœur "
+        "du cours) ou « approfondi » (pour aller au bout du sujet)."
+    )
+    document: str = Field(
+        default="",
+        description="Nom du document dont vient le chapitre (cours fait de plusieurs "
+        "documents) ; vide sinon.",
+    )
+
+
+class NewChapter(ChapterOutline):
+    """Chapitre ajouté à un cours : son mini-niveau est choisi par l'IA."""
+
+    part: Part = Field(description="Mini-niveau : « bases », « coeur » ou « approfondi ».")
+
+
 class ChaptersOutline(BaseModel):
-    """Découpage d'un cours en chapitres, dans l'ordre d'un cours classique (un seul niveau)."""
+    """Découpage d'un cours en chapitres, dans l'ordre d'un cours classique (un seul niveau),
+    plus quelques sujets « pour aller plus loin », hors du cours."""
+
+    # Documents du cours, fixés par `for_documents` (aucun pour la classe de base).
+    DOCUMENTS: ClassVar[tuple[str, ...]] = ()
 
     title: str
     description: str
@@ -119,16 +153,59 @@ class ChaptersOutline(BaseModel):
         description="Discipline du sujet dans ce domaine, en un ou deux mots "
         "(« Mathématiques », « Physique », « Python », « Anglais », « Histoire »…).",
     )
-    chapters: list[ChapterOutline]
+    chapters: list[CoreChapter]
+    further: list[ChapterOutline] = Field(
+        default_factory=list,
+        description="1 à 3 sujets pour aller plus loin, qui sortent du cours.",
+    )
 
     @model_validator(mode="after")
     def _check(self) -> "ChaptersOutline":
-        if not MIN_CHAPTERS <= len(self.chapters) <= MAX_CHAPTERS:
+        most = max(MAX_CHAPTERS, CHAPTERS_PER_DOCUMENT * len(self.DOCUMENTS))
+        if not MIN_CHAPTERS <= len(self.chapters) <= most:
             raise ValueError(
-                f"le cours doit contenir de {MIN_CHAPTERS} à {MAX_CHAPTERS} chapitres "
+                f"le cours doit contenir de {MIN_CHAPTERS} à {most} chapitres "
                 f"({len(self.chapters)} trouvés)"
             )
+        if len(self.further) > MAX_FURTHER:
+            raise ValueError(f"au plus {MAX_FURTHER} sujets pour aller plus loin")
+        if len(self.DOCUMENTS) < 2:
+            _check_parts(self.chapters)
+            return self
+        # Plusieurs documents : chacun garde ses chapitres, à la suite, dans l'ordre donné.
+        names = [document_label(ch.document) for ch in self.chapters]
+        unknown = sorted({n for n in names if n not in self.DOCUMENTS})
+        if unknown:
+            raise ValueError(
+                f"`document` doit être le nom exact d'un des documents : {list(self.DOCUMENTS)} "
+                f"(reçu : {unknown})"
+            )
+        groups = list(dict.fromkeys(names))
+        if groups != [d for d in self.DOCUMENTS if d in groups]:
+            raise ValueError("les chapitres suivent l'ordre des documents, document par document")
+        missing = [d for d in self.DOCUMENTS if d not in groups]
+        if missing:
+            raise ValueError(f"aucun chapitre pour les documents : {missing}")
+        for name in groups:
+            _check_parts([ch for ch, n in zip(self.chapters, names, strict=True) if n == name])
         return self
+
+    @classmethod
+    def for_documents(cls, names: list[str]) -> type["ChaptersOutline"]:
+        """Variante qui garde le découpage de chaque document (au moins deux)."""
+        found = tuple(dict.fromkeys(document_label(n) for n in names))
+        return type("ChaptersOutline", (cls,), {"DOCUMENTS": found, "__module__": __name__})
+
+
+def document_label(text: str) -> str:
+    """Nom de document tel que l'IA le voit et doit le renvoyer : une ligne, sans chevrons."""
+    return " ".join(text.replace("<", "‹").replace(">", "›").split())[:200]
+
+
+def _check_parts(chapters: list[CoreChapter]) -> None:
+    ranks = [PART_ORDER.index(ch.part) for ch in chapters]
+    if ranks != sorted(ranks):
+        raise ValueError("les chapitres vont des bases à l'approfondissement (champ `part`)")
 
 
 class KeepChoice(BaseModel):
