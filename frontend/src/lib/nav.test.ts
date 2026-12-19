@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACCOUNT_NAV, inAccountMenu, isActive, pageWidth, PRIMARY_NAV } from "./nav";
+import { ACCOUNT_NAV, assistantContext, inAccountMenu, isActive, pageWidth, PRIMARY_NAV } from "./nav";
 
 describe("navigation", () => {
   it("garde au plus 4 entrées principales", () => {
@@ -47,5 +47,23 @@ describe("navigation", () => {
     expect(pageWidth("/carte")).toBe("max-w-6xl");
     expect(pageWidth("/erreurs")).toBe("max-w-5xl");
     expect(pageWidth("/settings")).toBe("max-w-3xl");
+  });
+});
+
+describe("assistantContext", () => {
+  it("ouvre la discussion du cours dans un cours et ses niveaux", () => {
+    expect(assistantContext("/courses/12")).toEqual({ courseId: 12 });
+    expect(assistantContext("/courses/12/niveaux/3")).toEqual({ courseId: 12 });
+  });
+
+  it("ouvre l'assistant global ailleurs", () => {
+    expect(assistantContext("/")).toBe("global");
+    expect(assistantContext("/carte")).toBe("global");
+  });
+
+  it("n'affiche pas de bouton sur l'assistant, la connexion, un partage et les leçons", () => {
+    for (const path of ["/assistant", "/login", "/lessons/4", "/partage/abc"]) {
+      expect(assistantContext(path)).toBeNull();
+    }
   });
 });

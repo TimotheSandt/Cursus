@@ -4,7 +4,16 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, UNAUTHORIZED_EVENT, type User } from "@/lib/api";
-import { ACCOUNT_NAV, inAccountMenu, isActive, type NavItem, pageWidth, PRIMARY_NAV } from "@/lib/nav";
+import {
+  ACCOUNT_NAV,
+  assistantContext,
+  inAccountMenu,
+  isActive,
+  type NavItem,
+  pageWidth,
+  PRIMARY_NAV,
+} from "@/lib/nav";
+import { AssistantDock } from "./AssistantDock";
 import { LearningChips } from "./LearningChips";
 
 type AuthState = { user: User | null; setUser: (user: User | null) => void; logout: () => Promise<void> };
@@ -111,6 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           {content}
         </main>
       )}
+      {user && <Assistant pathname={pathname} />}
       {!bare && user && (
         <nav aria-label="Navigation principale (mobile)" className="tabbar md:hidden">
           {PRIMARY_NAV.map((item) => (
@@ -237,4 +247,11 @@ function AccountMenu({
       )}
     </div>
   );
+}
+
+/** Bouton d'assistant de la page : discussion du cours dans un cours, assistant global ailleurs. */
+function Assistant({ pathname }: { pathname: string }) {
+  const context = assistantContext(pathname);
+  if (context === null) return null;
+  return <AssistantDock courseId={context === "global" ? undefined : context.courseId} raised />;
 }

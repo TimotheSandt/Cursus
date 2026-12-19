@@ -41,3 +41,18 @@ export function pageWidth(pathname: string): string {
   if (pathname === "/couts" || pathname === "/catalogue" || pathname === "/erreurs") return "max-w-5xl";
   return "max-w-3xl";
 }
+
+/**
+ * Discussion ouverte par le bouton d'assistant (en bas à droite) selon la page :
+ * - dans un cours (`/courses/12`, ses niveaux) : la discussion propre à ce cours ;
+ * - sur une leçon : rien ici, la leçon ouvre elle-même la discussion de son cours ;
+ * - sur la page Assistant et la connexion : pas de bouton ;
+ * - ailleurs : l'assistant global.
+ */
+export function assistantContext(pathname: string): { courseId: number } | "global" | null {
+  if (pathname === "/assistant" || pathname === "/login" || pathname.startsWith("/lessons/")) return null;
+  if (pathname.startsWith("/partage/")) return null;
+  const course = /^\/courses\/(\d+)(?:\/|$)/.exec(pathname);
+  if (course) return { courseId: Number(course[1]) };
+  return "global";
+}

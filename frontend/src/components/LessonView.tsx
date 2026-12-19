@@ -9,13 +9,13 @@ import { KIND_LABELS } from "@/lib/levels";
 import { displayedLesson } from "@/lib/profile";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
+import { AssistantDock } from "./AssistantDock";
 import { ErrorBox } from "./ErrorBox";
 import { LessonPlayer } from "./LessonPlayer";
 import { ReviewPanel } from "./ReviewPanel";
 import { LessonReading } from "./LessonReading";
 import { SourcesList } from "./SourcesList";
 import { SuggestPanel } from "./SuggestPanel";
-import { TutorPanel } from "./TutorPanel";
 
 const NOUNS = {
   lesson: "ta leçon",
@@ -252,7 +252,7 @@ export function LessonView() {
             {lesson.role === "owner" && <ReviewPanel lesson={lesson} onChange={afterReviewAction} />}
             <SuggestPanel key={lesson.id} lessonId={lesson.id} compact />
           </section>
-          {lesson.kind === "lesson" && <TutorPanel lessonId={lesson.id} />}
+          <AssistantDock courseId={lesson.course_id} lessonId={lesson.id} />
         </>
       )}
     </LessonFrame>
