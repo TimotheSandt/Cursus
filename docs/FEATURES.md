@@ -27,6 +27,8 @@
 | CRS-03 | Leçon générée en blocs | 1 | ✅ |
 | CRS-04 | Liste des cours, reprise où on s'est arrêté | 1 | ✅ |
 | CRS-05 | Progression par leçon et par cours | 1 | ✅ |
+| CRS-06 | Forme « cours » à la création : un seul niveau, en chapitres comme un cours classique (au lieu du parcours débutant → expert), complétable par de nouveaux chapitres (« Ajouter un chapitre ») | — | ✅ |
+| CRS-07 | Idées de sujets de la page de création tirées des cours faits / en cours : 2 proches, 1 un peu à côté, 1 très à côté (« D'autres idées ») ; liste de départ sans cours ni IA | — | ✅ |
 
 ## BLK : blocs interactifs
 | ID | Bloc | Jalon | État |

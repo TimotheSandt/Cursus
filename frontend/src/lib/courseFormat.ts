@@ -1,0 +1,48 @@
+import type { CourseFormat, CourseIdea } from "./api";
+
+/** Mots pour parler des parties d'un cours : niveaux d'un parcours, ou chapitres d'un cours. */
+export type UnitWords = {
+  /** « niveau » / « chapitre » */
+  one: string;
+  /** « niveaux » / « chapitres » */
+  many: string;
+  /** « Niveau » / « Chapitre » */
+  One: string;
+  /** « ce niveau » / « ce chapitre » */
+  this: string;
+};
+
+const WORDS: Record<CourseFormat, UnitWords> = {
+  parcours: { one: "niveau", many: "niveaux", One: "Niveau", this: "ce niveau" },
+  cours: { one: "chapitre", many: "chapitres", One: "Chapitre", this: "ce chapitre" },
+};
+
+/** Mots du format (un ancien cours sans format est un parcours). */
+export function unitWords(format: CourseFormat | undefined): UnitWords {
+  return WORDS[format ?? "parcours"];
+}
+
+/** « 3 chapitres », « 1 niveau ». */
+export function countUnits(format: CourseFormat | undefined, count: number): string {
+  const w = unitWords(format);
+  return `${count} ${count > 1 ? w.many : w.one}`;
+}
+
+export const FORMAT_LABELS: Record<CourseFormat, { title: string; help: string }> = {
+  parcours: {
+    title: "Parcours",
+    help: "De débutant à expert, en niveaux séparés.",
+  },
+  cours: {
+    title: "Cours",
+    help: "Un seul niveau, en chapitres comme un vrai cours ; tu ajoutes des chapitres quand tu veux.",
+  },
+};
+
+/** Étiquette d'une idée de sujet (rien pour la liste de départ). */
+export const IDEA_LABELS: Record<CourseIdea["kind"], string | null> = {
+  depart: null,
+  proche: "dans la lignée",
+  a_cote: "un pas de côté",
+  loin: "pour changer",
+};

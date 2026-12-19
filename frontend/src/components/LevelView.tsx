@@ -22,6 +22,7 @@ import {
 import { stepGlyph, stepNodeState, stepStatus } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
+import { unitWords } from "@/lib/courseFormat";
 import { ErrorBox } from "./ErrorBox";
 import { type PathNode, PathView } from "./PathView";
 import { NotionsMastery } from "./NotionsMastery";
@@ -42,6 +43,7 @@ export function LevelView() {
   if (!course)
     return error ? <ErrorBox message={error} onRetry={load} /> : <p className="text-zinc-500">Chargement…</p>;
 
+  const unit = unitWords(course.format);
   const back = (
     <Link href={`/courses/${course.id}`} className="text-sm text-indigo-600 hover:underline">
       ← {course.title || course.topic}
@@ -53,9 +55,9 @@ export function LevelView() {
       <div className="grid gap-3">
         {back}
         {course.status === "planning" ? (
-          <p className="text-zinc-500">✨ L&apos;IA prépare les niveaux du cours…</p>
+          <p className="text-zinc-500">✨ L&apos;IA prépare les {unit.many} du cours…</p>
         ) : (
-          <ErrorBox message="Ce niveau n'existe pas (ou plus) dans ce cours." />
+          <ErrorBox message={`${unit.One} introuvable dans ce cours.`} />
         )}
       </div>
     );
@@ -91,7 +93,7 @@ export function LevelView() {
         </nav>
         <p className="flex flex-wrap items-center gap-2 text-sm text-zinc-500">
           <span className="font-semibold">
-            Niveau {index + 1} sur {course.levels.length}
+            {unit.One} {index + 1} sur {course.levels.length}
           </span>
           <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
             {LEVEL_LABELS[level.level]}
@@ -117,7 +119,7 @@ export function LevelView() {
         <div className="mt-2 flex flex-wrap items-center gap-3">
           {level.next_lesson_id && !level.validated && (
             <Link href={`/lessons/${level.next_lesson_id}`} className="btn btn-rust">
-              {level.lessons_completed ? "Reprendre ce niveau" : "Commencer ce niveau"}
+              {level.lessons_completed ? `Reprendre ${unit.this}` : `Commencer ${unit.this}`}
             </Link>
           )}
           {owner && level.status === "ready" && missing > 0 && (
@@ -127,14 +129,14 @@ export function LevelView() {
               disabled={level.generating || course.generating}
               className="btn btn-ghost"
             >
-              Générer tout ce niveau
+              Générer tout {unit.this}
             </button>
           )}
         </div>
         {level.generating && (
           <div className="grid gap-1 text-sm" role="status">
             <p>
-              ✨ Génération du niveau : {level.lessons_generated}/{level.lessons_total} étapes écrites
+              ✨ Génération du {unit.one} : {level.lessons_generated}/{level.lessons_total} étapes écrites
             </p>
             <div className="h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
               <div className="h-full bg-indigo-600 transition-all" style={{ width: `${pct}%` }} />
@@ -147,7 +149,7 @@ export function LevelView() {
 
       {level.status === "planning" && (
         <div role="status" className="card grid gap-2 border-dashed p-6 text-center">
-          <p className="text-lg">✨ L&apos;IA prépare le plan de ce niveau…</p>
+          <p className="text-lg">✨ L&apos;IA prépare le plan de {unit.this}…</p>
           <p className="text-sm text-zinc-500">
             Ça prend en général une à deux minutes. Tu peux quitter la page, ça continue sans toi.
           </p>
@@ -157,7 +159,7 @@ export function LevelView() {
       {level.status === "failed" && (
         <div className="grid gap-3">
           <ErrorBox
-            message={`La préparation de ce niveau a échoué${owner ? ` : ${level.error ?? "erreur inconnue"}` : "."}`}
+            message={`La préparation de ${unit.this} a échoué${owner ? ` : ${level.error ?? "erreur inconnue"}` : "."}`}
           />
           {owner && (
             <button
@@ -176,19 +178,19 @@ export function LevelView() {
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
           <section aria-labelledby="etapes">
             <h2 id="etapes" className="sr-only">
-              Les étapes du niveau
+              Les étapes du {unit.one}
             </h2>
             <LevelPath level={level} role={course.role} />
           </section>
-          <aside className="grid content-start gap-4" aria-label="Valider ce niveau">
+          <aside className="grid content-start gap-4" aria-label={`Valider ${unit.this}`}>
             <section aria-labelledby="resume-express" className="card grid gap-2">
               <p className="eyebrow">⚡ Raccourci</p>
               <h2 id="resume-express" className="text-xl font-bold">
                 Résumé express
               </h2>
               <p className="text-sm">
-                Tu connais déjà ce niveau ? Fais la fiche de rappel et le petit test : réussi (70 %), il
-                valide le niveau.
+                Tu connais déjà {unit.this} ? Fais la fiche de rappel et le petit test : réussi (70 %), il
+                valide {`le ${unit.one}`}.
               </p>
               {recapLesson ? (
                 <>
@@ -198,17 +200,17 @@ export function LevelView() {
                   {recapNote && <span className="text-sm text-zinc-500 italic">{recapNote}</span>}
                 </>
               ) : (
-                <p className="text-sm text-zinc-500">Pas encore de résumé express pour ce niveau.</p>
+                <p className="text-sm text-zinc-500">Pas encore de résumé express pour {unit.this}.</p>
               )}
             </section>
             {exam && (
               <section aria-labelledby="examen-niveau" className="card grid gap-1">
                 <h2 id="examen-niveau" className="font-sans text-base font-bold">
-                  🎓 Examen du niveau
+                  🎓 Examen du {unit.one}
                 </h2>
                 <p className="text-sm text-zinc-500">
                   S&apos;ouvre quand le tronc commun et une branche (s&apos;il y en a) sont faits ; réussi, il
-                  valide le niveau.
+                  valide {`le ${unit.one}`}.
                 </p>
               </section>
             )}
@@ -236,7 +238,7 @@ export function LevelView() {
       )}
 
       <nav
-        aria-label="Autres niveaux"
+        aria-label={`Autres ${unit.many}`}
         className="flex flex-wrap items-center gap-4 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800"
       >
         {previous && (
@@ -244,7 +246,7 @@ export function LevelView() {
             href={`/courses/${course.id}/niveaux/${previous.id}`}
             className="text-indigo-600 hover:underline"
           >
-            ← Niveau précédent : {previous.title}
+            ← {unit.One} précédent : {previous.title}
           </Link>
         )}
         {next && (
@@ -252,7 +254,7 @@ export function LevelView() {
             href={`/courses/${course.id}/niveaux/${next.id}`}
             className="ml-auto text-indigo-600 hover:underline"
           >
-            Niveau suivant : {next.title} →
+            {unit.One} suivant : {next.title} →
           </Link>
         )}
       </nav>
@@ -304,7 +306,7 @@ function LevelPath({ level, role }: { level: CourseLevel; role: Role }) {
     ...(recap ? [{ heading: STEP_HEADINGS.recap, lessons: recap.lessons }] : []),
     ...trunk.map((m, i) => ({ heading: `${i + 1}. ${m.title}`, lessons: m.lessons })),
   ];
-  const tail: Group[] = exam ? [{ heading: STEP_HEADINGS.exam, lessons: exam.lessons }] : [];
+  const tail: Group[] = exam ? [{ heading: exam.title || STEP_HEADINGS.exam, lessons: exam.lessons }] : [];
   if (branches.length === 0)
     return <PathView nodes={pathNodes([...head, ...tail], level, role)} label="Étapes du niveau" />;
   const trunkLessons = lessonCount(trunk);
@@ -342,7 +344,7 @@ function LevelPath({ level, role }: { level: CourseLevel; role: Role }) {
           })}
         </div>
       </div>
-      {tail.length > 0 && <PathView nodes={pathNodes(tail, level, role)} label="Examen du niveau" />}
+      {tail.length > 0 && <PathView nodes={pathNodes(tail, level, role)} label={tail[0].heading} />}
     </div>
   );
 }

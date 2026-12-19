@@ -337,6 +337,38 @@ async def run_level(
         jobs.courses.discard(course_id)
 
 
+async def run_chapter(
+    factory: SessionFactory, ai: AISet, course_id: int, subject: str, user_id: int
+) -> None:
+    """Nouveau chapitre d'un cours en chapitres : titre et notions, puis son plan détaillé."""
+    try:
+        with factory() as session:
+            course = session.get(Course, course_id)
+            if course is None:
+                return
+            try:
+                level = await service.new_chapter(session, ai.main, course, subject)
+            except AIError as exc:
+                log_ai_failure(exc, ai.main, user_id, "nouveau chapitre")
+                session.rollback()
+                course.error = f"Nouveau chapitre « {subject} » : {exc}"
+                session.commit()
+                return
+            except Exception:
+                logger.exception("Nouveau chapitre du cours %s", course_id)
+                session.rollback()
+                course.error = f"Nouveau chapitre « {subject} » : {INTERNAL_ERROR}"
+                session.commit()
+                return
+            jobs.levels.add(level.id)
+            try:
+                await _plan_level(session, ai, level, user_id)
+            finally:
+                jobs.levels.discard(level.id)
+    finally:
+        jobs.courses.discard(course_id)
+
+
 async def run_lesson(
     factory: SessionFactory,
     ai: AISet,

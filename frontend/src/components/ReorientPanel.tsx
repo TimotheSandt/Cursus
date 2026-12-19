@@ -20,6 +20,8 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
   const [generateAll, setGenerateAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Un cours en chapitres n'a qu'un niveau.
+  const chapters = course.format === "cours";
 
   if (!open) {
     return (
@@ -55,7 +57,12 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
     setError(null);
     try {
       onChange(
-        await api.reorientCourse(course.id, { brief, level, level_end: levelEnd, generate_all: generateAll }),
+        await api.reorientCourse(course.id, {
+          brief,
+          level,
+          level_end: chapters ? level : levelEnd,
+          generate_all: generateAll,
+        }),
       );
       setOpen(false);
       setBrief(null);
@@ -96,7 +103,7 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2">
-              De
+              {chapters ? "Niveau" : "De"}
               <select
                 aria-label="Niveau de départ"
                 value={level}
@@ -115,7 +122,7 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
                 ))}
               </select>
             </label>
-            <label className="flex items-center gap-2">
+            <label className={chapters ? "hidden" : "flex items-center gap-2"}>
               à
               <select
                 aria-label="Niveau d'arrivée"
@@ -132,9 +139,10 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
               </select>
             </label>
           </div>
-          {(level !== course.level || levelEnd !== course.level_end) && (
+          {(level !== course.level || (!chapters && levelEnd !== course.level_end)) && (
             <p className="text-zinc-500">
-              Avant : {levelRange(course.level, course.level_end)} · après : {levelRange(level, levelEnd)}
+              Avant : {levelRange(course.level, course.level_end)} · après :{" "}
+              {levelRange(level, chapters ? level : levelEnd)}
             </p>
           )}
           <label className="flex items-center gap-2">

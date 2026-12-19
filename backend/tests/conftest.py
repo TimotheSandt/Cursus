@@ -14,7 +14,7 @@ from app.ai.routes import get_provider
 from app.auth import security
 from app.auth.routes import login_attempts
 from app.config import Settings, get_settings
-from app.courses import sources
+from app.courses import ideas, sources
 from app.courses.jobs import jobs
 from app.db import Base, get_session, get_session_factory
 from app.main import app
@@ -185,6 +185,7 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     ai_routes._last_models.clear()
     jobs.clear()
     profile_jobs.clear()
+    ideas.cache.clear()
     yield
     login_attempts._failures.clear()
     ai_routes._last_test.clear()

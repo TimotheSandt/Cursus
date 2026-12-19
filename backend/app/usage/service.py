@@ -28,6 +28,7 @@ PURPOSES: dict[str, str] = {
     "publication": "Vérification avant publication",
     "suggestion": "Suggestions",
     "adaptation": "Leçons adaptées",
+    "ideas": "Idées de cours",
     "other": "Autre",
 }
 
