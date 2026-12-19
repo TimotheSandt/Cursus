@@ -8,6 +8,7 @@ programmation (table `flashcard_states`).
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import ColumnElement, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.cards import rules
@@ -212,8 +213,14 @@ def review(
     else:
         due = _day_start(session, user_id, today + timedelta(days=scheduled.days))
     if state is None:
-        state = FlashcardState(user_id=user_id, card_id=card.id)
-        session.add(state)
+        state = FlashcardState(user_id=user_id, card_id=card.id, due_at=now, reviewed_at=now)
+        try:
+            # Point de reprise : deux réponses presque simultanées à une carte nouvelle (double
+            # clic, deux onglets) ; la seconde ne crée pas l'état une deuxième fois.
+            with session.begin_nested():
+                session.add(state)
+        except IntegrityError:
+            return session.get(FlashcardState, (user_id, card.id)), True, 0
     memory = scheduled.memory
     state.interval, state.ease = memory.interval, memory.ease
     state.reps, state.lapses = memory.reps, memory.lapses

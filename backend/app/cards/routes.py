@@ -39,6 +39,15 @@ def _course_or_404(session: Session, user: User, course_id: int) -> Course:
     return course
 
 
+def _check_follows(session: Session, user: User, course: Course) -> None:
+    """Écrire des cartes demande de suivre le cours (comme l'interface, qui cache le paquet
+    d'un cours public non suivi)."""
+    if courses.role(session, course, user.id) == "visitor":
+        raise HTTPException(
+            status_code=403, detail="Ajoute d'abord ce cours à tes cours pour en faire des cartes."
+        )
+
+
 def _card_out(session: Session, user: User, card_id: int) -> CardOut:
     card = service.get_card(session, user.id, card_id)
     if card is None:
@@ -108,6 +117,7 @@ def generate_cards(
 ) -> DeckOut:
     """Cartes des leçons écrites qui n'en ont pas encore (d'un niveau, si `level_id`)."""
     course = _course_or_404(session, user, course_id)
+    _check_follows(session, user, course)
     key = generate.job_key(course, user.id)
     if key in generate.jobs.running:
         raise HTTPException(status_code=409, detail="Les cartes sont déjà en cours d'écriture.")
@@ -126,6 +136,7 @@ def generate_cards(
 def add_card(course_id: int, body: CardIn, user: UserDep, session: SessionDep) -> CardOut:
     """Carte ajoutée à la main : au cours pour l'auteur, personnelle pour un lecteur."""
     course = _course_or_404(session, user, course_id)
+    _check_follows(session, user, course)
     card = service.add_card(session, course, user.id, body)
     return service.card_out(card, None, course, user.id, {})
 

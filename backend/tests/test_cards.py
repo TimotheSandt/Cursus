@@ -6,11 +6,14 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.cards import rules
+from app.cards import service as cards_service
 from app.cards.routes import cards_provider
 from app.learning import service as learning
 from app.main import app
+from app.models import Course, Flashcard, FlashcardState
 from tests.conftest import LESSON, PLAN, FakeProvider
 
 # --- Règles pures ------------------------------------------------------------------------
@@ -230,3 +233,54 @@ def test_redoing_the_course_drops_the_cards_of_its_old_lessons(
     assert client.post(f"/api/courses/{course_id}/reorient", json={"brief": "Autre"}).status_code
     fronts = [c["front"] for c in client.get(f"/api/courses/{course_id}/cards").json()["cards"]]
     assert fronts == ["À moi"]  # les cartes tirées des anciennes leçons partent avec elles
+
+
+def test_visitor_of_a_public_course_must_follow_it_to_make_cards(
+    client: TestClient,
+    cards_ai: FakeProvider,
+    new_client: Callable[[str], TestClient],
+    session_factory: sessionmaker[Session],
+) -> None:
+    course_id, _ = _course_with_lesson(client, cards_ai)
+    with session_factory() as s:
+        found = s.get(Course, course_id)
+        assert found is not None
+        found.visibility = "public"
+        s.commit()
+    visitor = new_client("visiteur@example.com")
+    assert visitor.get(f"/api/courses/{course_id}/cards").json()["role"] == "visitor"
+    card = {"front": "Q", "back": "R"}
+    assert visitor.post(f"/api/courses/{course_id}/cards", json=card).status_code == 403
+    assert visitor.post(f"/api/courses/{course_id}/cards/generate").status_code == 403
+    assert cards_ai.responses == []  # l'IA n'a pas été appelée
+
+
+def test_two_answers_at_once_to_a_new_card_do_not_fail(
+    client: TestClient,
+    cards_ai: FakeProvider,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _at(monkeypatch, 1)
+    course_id, _ = _course_with_lesson(client, cards_ai)
+    card_id = client.post(
+        f"/api/courses/{course_id}/cards", json={"front": "Q", "back": "R"}
+    ).json()["id"]
+    assert client.post(f"/api/cards/{card_id}/review", json={"grade": "good"}).status_code == 200
+    user_id = client.get("/api/auth/me").json()["id"]
+    with session_factory() as s:
+        card = s.get(Flashcard, card_id)
+        assert card is not None
+        real_get = s.get
+        calls: list[int] = []
+
+        def first_sees_nothing(model: Any, key: Any) -> Any:
+            # La requête concurrente a déjà créé l'état, mais celle-ci ne l'a pas encore vu.
+            if model is FlashcardState and not calls:
+                calls.append(1)
+                return None
+            return real_get(model, key)
+
+        monkeypatch.setattr(s, "get", first_sees_nothing)
+        state, practice, xp = cards_service.review(s, user_id, card, "again")
+    assert practice and xp == 0 and state is not None and state.interval == 4

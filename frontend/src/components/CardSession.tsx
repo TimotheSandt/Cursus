@@ -35,6 +35,8 @@ export function CardSession({
       (out) => {
         setSending(false);
         setFlipped(false);
+        // Le bouton cliqué garde sinon le focus : Espace doit retourner la carte suivante.
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         // « Je ne savais pas » : elle revient dans la séance, avec son nouvel état.
         setQueue((q) => nextQueue(q, out.card, grade === "again" && !out.practice));
         setStats((s) => ({
@@ -56,8 +58,8 @@ export function CardSession({
       const target = e.target as HTMLElement | null;
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
       if (e.key === " " || e.key === "Enter") {
-        // Entrée sur un vrai bouton (Quitter, réponses) : on le laisse faire.
-        if (e.key === "Enter" && target?.tagName === "BUTTON") return;
+        // Espace ou Entrée sur un vrai bouton (Quitter, réponses) : on le laisse faire.
+        if (target instanceof HTMLButtonElement && !target.disabled) return;
         e.preventDefault();
         setFlipped((f) => !f);
         return;
