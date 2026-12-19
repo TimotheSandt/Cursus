@@ -72,8 +72,13 @@ export type LessonSummary = {
   generating: boolean;
   generation_error: string | null;
   completed: boolean;
-  /** Examen du niveau fermé tant que les leçons et tests du niveau ne sont pas faits. */
+  /**
+   * Étape fermée tant qu'on n'y est pas arrivé : leçon d'après, section d'après, niveau d'après
+   * (pas encore validé), examen (tout le niveau fait, ou au moins le résumé express vu).
+   */
   locked: boolean;
+  /** Pourquoi elle est fermée, en une phrase (null : ouverte). */
+  lock_reason: string | null;
   score_correct: number | null;
   score_total: number | null;
   /** Tests, résumés express et examens : réussi (≥ 70 %), raté, ou null si pas encore fait. */
@@ -279,6 +284,7 @@ export type Lesson = {
   generating: boolean;
   generation_error: string | null;
   locked: boolean;
+  lock_reason: string | null;
   sources: Source[];
   /** IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »). */
   generated_by: string | null;

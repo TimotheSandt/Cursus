@@ -151,6 +151,9 @@ Demande de Timothe (2026-12-17) : chaque cours va de débutant à expert par dé
 | NIV-01 | Cours en parties séparées par niveau (débutant → expert par défaut), chacune complète : modules, tests, examen de niveau ; étapes intermédiaires si le sujet le demande | 11 | ✅ |
 | NIV-02 | Génération par niveau (« Générer tout ce niveau ») et bouton pour générer le cours entier | 11 | ✅ |
 | NIV-03 | Résumé express d'un niveau (fiche de rappel + petit test) ; réussi, il valide le niveau | 11 | ✅ |
+| NIV-04 | On avance dans l'ordre : leçon après leçon, section après section, niveau (ou chapitre) après niveau validé ; une étape déjà faite reste ouverte ; la raison du verrou est affichée (demande de Timothe 2026-12-19) | 11 | ✅ |
+| NIV-05 | Le test d'une section, ouvert dès qu'on arrive à la section, la valide s'il est réussi (70 %) : la section suivante s'ouvre sans faire ses leçons | 11 | ✅ |
+| NIV-06 | L'examen d'un niveau permet de le passer directement : il s'ouvre quand le tronc commun et une branche sont faits, ou dès que le résumé express a été vu (minimum pour sauter des parties) ; réussi, il valide le niveau | 11 | ✅ |
 
 ## Cadrage du cours (jalon 12)
 Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un sujet large.

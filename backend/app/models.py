@@ -329,6 +329,24 @@ class LessonProgress(Base):
     score_total: Mapped[int] = mapped_column(Integer)
 
 
+class LessonView(Base):
+    """Étape ouverte par un compte (affichée avec son contenu), même sans l'avoir terminée.
+
+    Sert au résumé express : l'avoir vu ouvre l'examen du niveau même si on a sauté des
+    parties (voir courses.service.lock_reason).
+    """
+
+    __tablename__ = "lesson_views"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    lesson_id: Mapped[int] = mapped_column(
+        ForeignKey("lessons.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class Document(Base):
     """Document importé (PDF, DOCX, texte, page web). On garde le texte découpé, pas le fichier."""
 

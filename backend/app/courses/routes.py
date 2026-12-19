@@ -109,6 +109,7 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
 
 def _lesson_summary(lesson: Lesson, progress: service.Progress) -> LessonSummary:
     done = progress.get(lesson.id)
+    reason = service.lock_reason(lesson, progress)
     return LessonSummary(
         id=lesson.id,
         kind=lesson.kind,
@@ -119,7 +120,8 @@ def _lesson_summary(lesson: Lesson, progress: service.Progress) -> LessonSummary
         generation_error=lesson.generation_error,
         completed=done is not None,
         updated=service.updated_since(lesson, done),
-        locked=service.is_locked(lesson, progress),
+        locked=reason is not None,
+        lock_reason=reason,
         score_correct=done.score_correct if done else None,
         score_total=done.score_total if done else None,
         passed=service.passed(lesson, progress),
@@ -231,7 +233,8 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         index = [le.id for le in lessons].index(lesson.id)
         previous_id = lessons[index - 1].id if index > 0 else None
         next_id = lessons[index + 1].id if index + 1 < len(lessons) else None
-    locked = service.is_locked(lesson, progress)
+    reason = service.lock_reason(lesson, progress)
+    locked = reason is not None
     role = service.role(session, course, user.id)
     owner = role == "owner"
     return LessonOut(
@@ -250,6 +253,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         generating=jobs.jobs.lesson_running(lesson.id),
         generation_error=lesson.generation_error,
         locked=locked,
+        lock_reason=reason,
         sources=lesson.sources or [],
         generated_by=lesson.generated_by,
         # La relecture est un outil de l'auteur : les lecteurs ne la voient pas.
@@ -666,7 +670,12 @@ def delete_course(course_id: int, user: UserDep, session: SessionDep) -> Respons
 
 @router.get("/lessons/{lesson_id}", response_model=LessonOut)
 def get_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> LessonOut:
-    return _lesson_out(session, _get_lesson_or_404(session, user, lesson_id), user)
+    lesson = _get_lesson_or_404(session, user, lesson_id)
+    out = _lesson_out(session, lesson, user)
+    if lesson.kind == "recap" and out.blocks is not None:
+        # Résumé express affiché : l'examen du niveau s'ouvre (on a vu l'essentiel).
+        service.mark_seen(session, user.id, lesson)
+    return out
 
 
 def _writable_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> Lesson:
@@ -677,10 +686,12 @@ def _writable_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> Less
         raise HTTPException(
             status_code=403, detail="Seul l'auteur du cours peut faire écrire ses leçons."
         )
-    if service.is_locked(lesson, service.progress_of(session, user.id, course)):
-        raise HTTPException(
-            status_code=409, detail="Termine d'abord les leçons et les tests du niveau."
-        )
+    # L'auteur peut faire écrire ses leçons à l'avance (comme « Tout générer ») ; seul
+    # l'examen attend qu'il soit ouvert, comme avant.
+    if lesson.kind == "exam":
+        reason = service.lock_reason(lesson, service.progress_of(session, user.id, course))
+        if reason is not None:
+            raise HTTPException(status_code=409, detail=reason)
     return lesson
 
 
@@ -790,10 +801,9 @@ def record_progress(
         raise HTTPException(status_code=422, detail="correct ne peut pas dépasser total")
     lesson = _get_lesson_or_404(session, user, lesson_id)
     progress = service.progress_of(session, user.id, lesson.module.course)
-    if service.is_locked(lesson, progress):
-        raise HTTPException(
-            status_code=409, detail="Termine d'abord les leçons et les tests du niveau."
-        )
+    reason = service.lock_reason(lesson, progress)
+    if reason is not None:
+        raise HTTPException(status_code=409, detail=reason)
     if lesson.blocks is None:
         raise HTTPException(status_code=409, detail="La leçon n'a pas encore été générée")
     # Le compte a pu faire la version adaptée pour lui : ses exercices comptent aussi.

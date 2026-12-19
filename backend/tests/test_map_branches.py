@@ -247,10 +247,18 @@ def test_same_notion_in_two_levels_shows_the_best_state(
         "/api/courses", json={"topic": "xy", "level": "debutant", "level_end": "intermediaire"}
     ).json()
     course = client.get(f"/api/courses/{created['id']}").json()
-    second = course["levels"][1]
-    # Le résumé express du 2e niveau, réussi, le valide : ses notions sont maîtrisées.
+    first, second = course["levels"]
     from tests.conftest import RECAP
 
+    # Le 1er niveau, validé juste (3/4) par son résumé express, ouvre le 2e.
+    fake_provider.responses.append(RECAP)
+    recap = first["recap_lesson_id"]
+    client.post(f"/api/lessons/{recap}/generate")
+    answers = [{"index": i, "correct": i != 1} for i in range(1, 5)]
+    client.post(
+        f"/api/lessons/{recap}/progress", json={"correct": 3, "total": 4, "answers": answers}
+    )
+    # Le résumé express du 2e niveau, réussi, le valide : ses notions sont maîtrisées.
     fake_provider.responses.append(RECAP)
     recap = second["recap_lesson_id"]
     client.post(f"/api/lessons/{recap}/generate")

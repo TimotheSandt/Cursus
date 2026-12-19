@@ -12,6 +12,7 @@ const base: LessonSummary = {
   generation_error: null,
   completed: false,
   locked: false,
+  lock_reason: null,
   score_correct: null,
   score_total: null,
   passed: null,
@@ -29,11 +30,10 @@ describe("stepStatus", () => {
     expect(stepStatus({ ...base, generating: true, completed: true }).icon).toBe("⏳");
   });
 
-  it("ferme l'examen du niveau tant que le reste du niveau n'est pas fait", () => {
-    expect(stepStatus({ ...base, kind: "exam", locked: true })).toEqual({
-      icon: "🔒",
-      note: "ouvert une fois les étapes du niveau terminées",
-    });
+  it("dit pourquoi une étape est encore fermée", () => {
+    const reason = "Fais d'abord la leçon d'avant (ou le test de la section pour la valider).";
+    expect(stepStatus({ ...base, locked: true, lock_reason: reason })).toEqual({ icon: "🔒", note: reason });
+    expect(stepStatus({ ...base, kind: "exam", locked: true }).icon).toBe("🔒");
   });
 
   it("donne une icône propre au résumé express, et son score une fois fait", () => {

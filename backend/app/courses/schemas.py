@@ -160,8 +160,10 @@ class LessonSummary(BaseModel):
     generating: bool
     generation_error: str | None
     completed: bool
-    # Examen final : fermé tant que les autres leçons et tests ne sont pas faits.
+    # Étape fermée tant qu'on n'y est pas arrivé (voir courses.service.lock_reason).
     locked: bool
+    # Pourquoi elle est fermée, en une phrase (None : ouverte).
+    lock_reason: str | None = None
     score_correct: int | None
     score_total: int | None
     # Tests et examen : réussi à partir de 70 % de bonnes réponses (None : pas encore fait).
@@ -269,11 +271,12 @@ class LessonOut(BaseModel):
     kind: LessonKind
     title: str
     summary: str
-    # None tant que la leçon n'est pas générée, ou tant que l'examen est fermé.
+    # None tant que la leçon n'est pas générée, ou tant que l'étape est fermée.
     blocks: list[dict[str, Any]] | None
     generating: bool
     generation_error: str | None
     locked: bool
+    lock_reason: str | None = None
     sources: list[Source]
     # IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »).
     generated_by: str | None

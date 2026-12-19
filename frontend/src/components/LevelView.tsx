@@ -71,6 +71,7 @@ export function LevelView() {
   const { recap, modules, exam } = splitModules(level);
   const recapLesson = recap?.lessons.find((l) => l.id === level.recap_lesson_id) ?? recap?.lessons[0] ?? null;
   const recapNote = recapLesson ? stepStatus(recapLesson, course.role).note : null;
+  const examLesson = exam?.lessons[0] ?? null;
   const pct = level.lessons_total ? Math.round((level.lessons_generated / level.lessons_total) * 100) : 0;
 
   const generate = async () => {
@@ -234,9 +235,14 @@ export function LevelView() {
                   🎓 Examen du {unit.one}
                 </h2>
                 <p className="text-sm text-zinc-500">
-                  S&apos;ouvre quand le tronc commun et une branche (s&apos;il y en a) sont faits ; réussi, il
-                  valide {`le ${unit.one}`}.
+                  Réussi, il valide {`le ${unit.one}`}. Il s&apos;ouvre quand le tronc commun et une branche
+                  (s&apos;il y en a) sont faits ; pour sauter des parties, lis au moins le résumé express.
                 </p>
+                {examLesson && !examLesson.locked && !examLesson.completed && (
+                  <Link href={`/lessons/${examLesson.id}`} className="btn btn-ghost btn-sm mt-1 w-fit">
+                    Passer l&apos;examen
+                  </Link>
+                )}
               </section>
             )}
             {modules.some((m) => m.objectives.length > 0) && (

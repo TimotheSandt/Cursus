@@ -1,6 +1,7 @@
 """Logique métier des cours : génération et progression."""
 
 import logging
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -35,6 +36,7 @@ from app.models import (
     Lesson,
     LessonAdaptation,
     LessonProgress,
+    LessonView,
     Mistake,
     Module,
 )
@@ -271,7 +273,7 @@ def _drop_old_plan(session: Session, course: Course, kept: list[Module]) -> None
     if old_ids:
         old_cards = select(Flashcard.id).where(Flashcard.lesson_id.in_(old_ids))
         session.execute(delete(FlashcardState).where(FlashcardState.card_id.in_(old_cards)))
-        for table in (LessonProgress, LessonAdaptation, Mistake, Flashcard):
+        for table in (LessonProgress, LessonView, LessonAdaptation, Mistake, Flashcard):
             session.execute(delete(table).where(table.lesson_id.in_(old_ids)))
     for module in list(course.modules):
         if module.id in kept_ids:
@@ -672,18 +674,38 @@ def lesson_level(lesson: Lesson) -> CourseLevel:
     return level
 
 
-Progress = dict[int, LessonProgress]
+class Progress(dict[int, LessonProgress]):
+    """Progression du compte sur les leçons du cours, par id de leçon ; `seen` : étapes
+    ouvertes (seul le résumé express vu compte, voir lock_reason)."""
+
+    def __init__(self, done: dict[int, LessonProgress] | None = None, seen: set[int] | None = None):
+        super().__init__(done or {})
+        self.seen: set[int] = seen or set()
 
 
 def progress_of(session: Session, user_id: int, course: Course) -> Progress:
-    """Progression du compte sur les leçons du cours, par id de leçon."""
+    """Progression du compte sur les leçons du cours."""
     ids = [le.id for le in ordered_lessons(course)]
     if not ids:
-        return {}
+        return Progress()
     stmt = select(LessonProgress).where(
         LessonProgress.user_id == user_id, LessonProgress.lesson_id.in_(ids)
     )
-    return {p.lesson_id: p for p in session.scalars(stmt)}
+    seen = select(LessonView.lesson_id).where(
+        LessonView.user_id == user_id, LessonView.lesson_id.in_(ids)
+    )
+    return Progress({p.lesson_id: p for p in session.scalars(stmt)}, set(session.scalars(seen)))
+
+
+def mark_seen(session: Session, user_id: int, lesson: Lesson) -> None:
+    """Retient qu'un compte a ouvert une étape (sûr face à deux requêtes simultanées)."""
+    if session.get(LessonView, (user_id, lesson.id)) is not None:
+        return
+    session.add(LessonView(user_id=user_id, lesson_id=lesson.id))
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()  # une autre requête vient de l'ajouter
 
 
 def branches(level: CourseLevel) -> dict[str, list[Lesson]]:
@@ -702,8 +724,9 @@ def _trunk(level: CourseLevel) -> list[Lesson]:
 def chosen_branch(level: CourseLevel, progress: Progress) -> str | None:
     """Branche du compte : une branche terminée d'abord, sinon la première commencée."""
     paths = branches(level)
-    for name, lessons in paths.items():
-        if all(le.id in progress for le in lessons):
+    for name in paths:
+        modules = [m for m in level.modules if m.kind == "module" and m.branch == name]
+        if all(module_cleared(m, progress) for m in modules):
             return name
     for name, lessons in paths.items():
         if any(le.id in progress for le in lessons):
@@ -711,28 +734,96 @@ def chosen_branch(level: CourseLevel, progress: Progress) -> str | None:
     return None
 
 
-def is_locked(lesson: Lesson, progress: Progress) -> bool:
-    """L'examen d'un niveau s'ouvre quand le tronc commun et au moins une branche sont faits.
+def module_cleared(module: Module, progress: Progress) -> bool:
+    """Section franchie : son test réussi la valide d'un coup, sinon toutes ses étapes faites."""
+    return any(le.kind == "test" and passed(le, progress) for le in module.lessons) or all(
+        le.id in progress for le in module.lessons
+    )
 
-    Sans branche : toutes les leçons et tous les tests du niveau.
-    """
-    if lesson.kind != "exam":
-        return False
-    level = lesson_level(lesson)
-    if any(le.id not in progress for le in _trunk(level)):
+
+def _level_open(level: CourseLevel, progress: Progress) -> bool:
+    """On entre dans un niveau (ou un chapitre) une fois les précédents validés ; la partie
+    « pour aller plus loin », facultative, est libre."""
+    if is_further(level):
         return True
-    paths = branches(level).values()
-    return bool(paths) and not any(all(le.id in progress for le in p) for p in paths)
+    core = core_levels(level.course)
+    before = core[: core.index(level)]
+    return all(validated_by(lv, progress) is not None for lv in before)
 
 
-def passed(lesson: Lesson, progress: Progress) -> bool | None:
+def _module_open(module: Module, progress: Progress) -> bool:
+    """Une section s'ouvre quand les sections d'avant sont franchies : tout le tronc commun
+    pour une branche, plus les sections d'avant de la même branche."""
+    level = module.course_level
+    assert level is not None
+    for other in level.modules:
+        if other is module:
+            return True
+        if other.kind != "module" or (other.branch and other.branch != module.branch):
+            continue
+        if not module_cleared(other, progress):
+            return False
+    return True
+
+
+def lock_reason(lesson: Lesson, progress: Progress) -> str | None:
+    """Pourquoi une étape est encore fermée (None : ouverte).
+
+    On avance dans l'ordre : niveau après niveau (validé par son examen ou son résumé
+    express), section après section, leçon après leçon. Le test d'une section s'ouvre dès
+    qu'on y arrive : réussi, il la valide sans faire ses leçons. L'examen du niveau s'ouvre
+    quand le tronc commun et une branche sont franchis, ou, si on saute des parties, une
+    fois le résumé express vu. Une étape déjà faite, ou d'un niveau validé, reste ouverte.
+    """
+    level = lesson_level(lesson)
+    if lesson.id in progress or validated_by(level, progress) is not None:
+        return None
+    unit = "chapitre" if is_chapters(level.course) else "niveau"
+    if not _level_open(level, progress):
+        return f"Valide d'abord le {unit} d'avant (son examen ou son résumé express)."
+    if lesson.kind == "recap":
+        return None
+    if lesson.kind == "exam":
+        if any(
+            le.kind == "recap" and (le.id in progress.seen or le.id in progress)
+            for le in level_lessons(level)
+        ):
+            return None
+        trunk = [m for m in level.modules if m.kind == "module" and not m.branch]
+        paths: dict[str, list[Module]] = {}
+        for m in level.modules:
+            if m.kind == "module" and m.branch:
+                paths.setdefault(m.branch, []).append(m)
+        if all(module_cleared(m, progress) for m in trunk) and (
+            not paths or any(all(module_cleared(m, progress) for m in p) for p in paths.values())
+        ):
+            return None
+        return f"Pour passer l'examen sans tout faire, lis au moins le résumé express du {unit}."
+    module = lesson.module
+    if not _module_open(module, progress):
+        return "Termine d'abord la section d'avant, ou réussis son test pour la valider."
+    if lesson.kind == "test" or module_cleared(module, progress):
+        return None
+    for le in module.lessons:
+        if le is lesson:
+            return None
+        if le.kind == "lesson" and le.id not in progress:
+            return "Fais d'abord la leçon d'avant (ou le test de la section pour la valider)."
+    return None
+
+
+def is_locked(lesson: Lesson, progress: Progress) -> bool:
+    return lock_reason(lesson, progress) is not None
+
+
+def passed(lesson: Lesson, progress: Mapping[int, LessonProgress]) -> bool | None:
     done = progress.get(lesson.id)
     if lesson.kind == "lesson" or done is None or not done.score_total:
         return None
     return done.score_correct >= PASS_RATIO * done.score_total
 
 
-def validated_by(level: CourseLevel, progress: Progress) -> str | None:
+def validated_by(level: CourseLevel, progress: Mapping[int, LessonProgress]) -> str | None:
     """Niveau validé par son examen réussi, sinon par son résumé express réussi."""
     lessons = level_lessons(level)
     for kind in ("exam", "recap"):
@@ -754,7 +845,11 @@ def next_lesson(lessons: list[Lesson], progress: Progress) -> Lesson | None:
         (
             le
             for le in lessons
-            if le.kind != "recap" and le.id not in progress and not is_locked(le, progress)
+            if le.kind != "recap"
+            and le.id not in progress
+            # Section validée par son test : ses leçons restent à relire, pas à faire.
+            and not (le.module.kind == "module" and module_cleared(le.module, progress))
+            and not is_locked(le, progress)
         ),
         None,
     )
