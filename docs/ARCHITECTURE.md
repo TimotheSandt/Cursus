@@ -1,12 +1,13 @@
 # Architecture
 
 ```
-Navigateur ──► frontend/ (Next.js 16, React 19, Tailwind)
-                  │ HTTP JSON
-                  ▼
-               backend/ (FastAPI, SQLAlchemy)
-                  ├── PostgreSQL 16 + pgvector
-                  └── Fournisseurs IA : Claude (Agent SDK) · Gemini
+Navigateur ──► frontend/ (Next.js 16, React 19, Tailwind)    Téléphone ──► mobile/ (Expo, React Native)
+                 │ cookie de session                                         │ jeton Bearer
+                 └──┬────────────────────────────────────────────────────────┘
+                    ▼ HTTP JSON
+                 backend/ (FastAPI, SQLAlchemy)
+                    ├── PostgreSQL 16 + pgvector
+                    └── Fournisseurs IA : Claude (Agent SDK) · Gemini
 ```
 
 ## Backend (`backend/app/`)
@@ -56,3 +57,9 @@ Blocs du jalon 2 :
 - **Vers la mémoire commune** : bonne pratique pédagogique jugée générale ; correction de contenu acceptée, générale, venant d'un compte avec au moins 3 suggestions relues et une confiance ≥ 0,7 dans ce domaine.
 - **Dans les générations** : `memory.memory_prompt` ajoute à la consigne les bonnes pratiques communes, la mémoire de l'auteur du cours, les corrections dont le domaine partage un mot avec le sujet, et les remarques acceptées sur la leçon réécrite. Le tout est présenté à l'IA comme des données.
 - **Leçon adaptée** (`lesson_adaptations`) : une par compte et par leçon, effacée quand l'auteur réécrit la leçon.
+
+## App mobile (`mobile/`)
+- Expo SDK 58 + expo-router : un fichier par écran dans `src/app/` (`(onglets)/` : Accueil, Mes cours, Révisions, Compte ; `cours/[id]`, `lecon/[id]`, `cartes/[id]`, `connexion`).
+- Même API que le site. Connexion : `POST /api/auth/token` renvoie un jeton de session (la même table `auth_sessions` que le cookie du site), gardé par expo-secure-store et envoyé dans `Authorization: Bearer`. `current_user` lit le cookie d'abord, sinon cet en-tête. Une app native n'envoie pas d'en-tête `Origin` : le contrôle d'origine anti-CSRF ne la gêne pas, et un en-tête `Authorization` n'est jamais ajouté seul par un navigateur.
+- Code partagé : l'alias `@shared/*` pointe vers `frontend/src/lib` (tsconfig, Metro `watchFolders`, Vitest). Seuls les fichiers purs y sont importés (`blocks`, `answers`, `cards`, `home`, `steps`, `learning`) et les **types** de `api.ts` (jamais ses valeurs : `process.env` du site). Modifier ces fichiers côté site : relancer aussi `cd mobile && npm run typecheck && npm test`.
+- Blocs : texte, formule, QCM, numérique, texte à trous et ordre sont natifs (`components/blocks/`) ; les autres affichent un lien vers la leçon sur le site (`lib/lesson.ts:NATIVE_TYPES`).
