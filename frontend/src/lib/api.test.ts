@@ -99,14 +99,17 @@ describe("cadrage", () => {
     return bodies;
   };
 
-  it("envoie toute la discussion et la demande de terminer", async () => {
+  it("envoie toute la discussion, la demande de terminer et les sources choisies", async () => {
     const bodies = capture();
     await api.frameCourse("Le jazz", [{ role: "user", content: "Pour jouer" }], true);
+    await api.frameCourse("Le jazz", [], false, [3, 7]);
     expect(bodies[0]).toEqual({
       topic: "Le jazz",
       messages: [{ role: "user", content: "Pour jouer" }],
       finish: true,
+      document_ids: [],
     });
+    expect(bodies[1]).toEqual({ topic: "Le jazz", messages: [], finish: false, document_ids: [3, 7] });
     vi.unstubAllGlobals();
   });
 

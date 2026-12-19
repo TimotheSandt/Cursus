@@ -9,17 +9,20 @@ import { ErrorBox } from "./ErrorBox";
  * Discussion de cadrage : l'IA pose quelques questions (avec des réponses proposées), puis
  * rédige un résumé de ce que le cours doit couvrir. Avant la création, ou pour réorienter un
  * cours existant (`courseId` : l'IA voit son plan actuel). Rien n'est enregistré côté
- * serveur : toute la discussion est renvoyée à chaque tour.
+ * serveur : toute la discussion est renvoyée à chaque tour. L'IA lit les sources fournies
+ * (`documentIds` avant la création ; celles du cours pour une réorientation).
  */
 export function FramingChat({
   topic,
   courseId,
+  documentIds = [],
   disabled,
   onReady,
   onClose,
 }: {
   topic: string;
   courseId?: number;
+  documentIds?: number[];
   disabled?: boolean;
   onReady: (turn: FramingTurn) => void;
   onClose: () => void;
@@ -39,7 +42,7 @@ export function FramingChat({
     try {
       const turn =
         courseId === undefined
-          ? await api.frameCourse(topic.trim(), history, finish)
+          ? await api.frameCourse(topic.trim(), history, finish, documentIds)
           : await api.reframeCourse(courseId, history, finish);
       setMessages([...history, { role: "assistant", content: turn.reply }]);
       setRetry(null);
@@ -86,8 +89,12 @@ export function FramingChat({
         <div className="grid gap-2">
           <p className="text-zinc-600 dark:text-zinc-400">
             {courseId === undefined
-              ? "Quelques questions rapides (5 au plus) pour que le cours parte dans la bonne direction, surtout si le sujet est large. Tu pourras modifier le résumé avant de créer le cours."
-              : "Quelques questions rapides (5 au plus) sur ce qui ne te plaît pas et la direction que tu voulais. L'IA voit le plan actuel. Tu pourras modifier le résumé avant de refaire le cours."}
+              ? `Quelques questions rapides (5 au plus) pour que le cours parte dans la bonne direction, surtout si le sujet est large. ${
+                  documentIds.length
+                    ? `L'IA lit d'abord ${documentIds.length > 1 ? `les ${documentIds.length} sources choisies` : "la source choisie"}.`
+                    : "Si le cours doit suivre tes documents ou des pages web, choisis-les d'abord plus bas : l'IA les lira."
+                } Tu pourras modifier le résumé avant de créer le cours.`
+              : "Quelques questions rapides (5 au plus) sur ce qui ne te plaît pas et la direction que tu voulais. L'IA voit le plan actuel et lit les sources du cours. Tu pourras modifier le résumé avant de refaire le cours."}
           </p>
           <button
             type="button"

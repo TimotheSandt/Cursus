@@ -345,9 +345,10 @@ async def course_ideas(
 
 @router.post("/courses/framing", response_model=framing.FramingTurn)
 async def frame_course(
-    body: framing.FramingIn, user: UserDep, provider: ProviderDep
+    body: framing.FramingIn, user: UserDep, session: SessionDep, provider: ProviderDep
 ) -> framing.FramingTurn:
-    """Un tour de la discussion de cadrage, avant la création (sans rien enregistrer)."""
+    """Un tour de la discussion de cadrage, avant la création (sans rien enregistrer).
+    L'IA lit les documents et pages web choisis pour le cours."""
     if body.finish and not any(m.role == "user" for m in body.messages):
         # Sans aucune réponse de l'élève, le résumé ne reposerait que sur le sujet.
         raise HTTPException(
@@ -356,7 +357,12 @@ async def frame_course(
     if body.messages and body.messages[-1].role != "user" and not body.finish:
         raise HTTPException(status_code=422, detail="Le dernier message doit venir de l'élève")
     try:
-        return await framing.turn(provider, body.topic, body)
+        docs = service.owned_documents(session, user.id, body.document_ids)
+    except LookupError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    sources = service.framing_sources(session, docs)
+    try:
+        return await framing.turn(provider, body.topic, body, sources=sources)
     except AIError as exc:
         raise ai_failure(exc, provider, user, "cadrage du cours") from exc
 
@@ -380,7 +386,11 @@ def _check_reorientable(course: Course) -> None:
 
 @router.post("/courses/{course_id}/reframe", response_model=framing.FramingTurn)
 async def reframe_course(
-    body: framing.ReframeIn, course: OwnedCourseDep, user: UserDep, provider: ProviderDep
+    body: framing.ReframeIn,
+    course: OwnedCourseDep,
+    user: UserDep,
+    session: SessionDep,
+    provider: ProviderDep,
 ) -> framing.FramingTurn:
     """Un tour de la discussion pour réorienter un cours qui ne plaît pas (rien n'est
     enregistré ; le nouveau plan se lance avec POST …/reorient)."""
@@ -394,8 +404,11 @@ async def reframe_course(
     current = service.outline_text(course) + (
         f"\n\nAttentes notées jusqu'ici :\n{course.brief}" if course.brief else ""
     )
+    sources = service.framing_sources(session, course.documents, course)
     try:
-        return await framing.turn(provider, course.topic, body, current, meter.of(course))
+        return await framing.turn(
+            provider, course.topic, body, current, meter.of(course), sources=sources
+        )
     except AIError as exc:
         raise ai_failure(exc, provider, user, "réorientation du cours") from exc
 

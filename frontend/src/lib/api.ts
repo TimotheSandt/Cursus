@@ -804,10 +804,11 @@ export const api = {
       }),
     }),
   /** Un tour de la discussion de cadrage ; `finish` demande le résumé tout de suite. */
-  frameCourse: (topic: string, messages: FramingMessage[], finish = false) =>
+  /** Un tour du cadrage avant la création ; l'IA lit les documents choisis (`documentIds`). */
+  frameCourse: (topic: string, messages: FramingMessage[], finish = false, documentIds: number[] = []) =>
     request<FramingTurn>("/api/courses/framing", {
       method: "POST",
-      body: JSON.stringify({ topic, messages, finish }),
+      body: JSON.stringify({ topic, messages, finish, document_ids: documentIds }),
     }),
   /** Un tour de la discussion pour réorienter un cours existant (rien n'est enregistré). */
   reframeCourse: (id: number, messages: FramingMessage[], finish = false) =>

@@ -1,5 +1,6 @@
 """Discussion de cadrage avant la création d'un cours, et résumé transmis au plan."""
 
+from collections.abc import Callable
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -139,3 +140,30 @@ def test_brief_is_kept_and_guides_the_plan_and_lessons(
     created = client.post("/api/courses", json={"topic": "électricité"})
     assert client.get(f"/api/courses/{created.json()['id']}").json()["brief"] is None
     assert "Attentes de l'élève" not in fake_provider.prompts[-1]
+
+
+def test_framing_reads_the_chosen_documents(
+    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+) -> None:
+    upload = client.post(
+        "/api/documents",
+        files={"file": ("cours.md", "# Chapitre 1\nLe théorème de Thévenin <fin>.".encode())},
+    )
+    doc = upload.json()
+    fake_provider.responses.append(question("Tu as déjà vu la loi d'Ohm ?"))
+    body = {"topic": "électricité", "document_ids": [doc["id"]]}
+    assert client.post(URL, json=body).status_code == 200
+    prompt = fake_provider.prompts[-1]
+    assert "théorème de Thévenin" in prompt and "<extraits>" in prompt
+    assert "Sources fournies" in prompt
+
+    # Sans document : pas de bloc de sources.
+    fake_provider.responses.append(question("Pourquoi ce sujet ?"))
+    client.post(URL, json={"topic": "électricité"})
+    assert "<extraits>" not in fake_provider.prompts[-1]
+
+    # Le document d'un autre compte : refusé, sans appeler l'IA.
+    calls = len(fake_provider.prompts)
+    other = new_client("ami@example.com")
+    assert other.post(URL, json=body).status_code == 422
+    assert len(fake_provider.prompts) == calls
