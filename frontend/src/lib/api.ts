@@ -394,6 +394,9 @@ export type LearningStats = {
 
 export type LearnerSettings = { daily_goal: number; timezone: string };
 
+/** Ville trouvée pour choisir le fuseau ; reference : grande ville à la même heure. */
+export type TimezoneMatch = { city: string; country: string; timezone: string; reference: string | null };
+
 /** Résultat d'un exercice, pour le carnet d'erreurs. */
 export type AnswerResult = { index: number; correct: boolean; given: string };
 
@@ -891,6 +894,8 @@ export const api = {
   getLearnerSettings: () => request<LearnerSettings>("/api/learning/settings"),
   saveLearnerSettings: (settings: LearnerSettings) =>
     request<LearnerSettings>("/api/learning/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  searchTimezones: (q: string) =>
+    request<TimezoneMatch[]>(`/api/learning/timezones?q=${encodeURIComponent(q)}`),
   getMistakes: (courseId?: number) =>
     request<MistakeBook>(`/api/mistakes${courseId ? `?course_id=${courseId}` : ""}`),
   reviewMistake: (id: number, correct: boolean, given = "") =>

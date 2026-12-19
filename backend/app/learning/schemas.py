@@ -91,8 +91,12 @@ class LearningStats(BaseModel):
     notions_mastered: int | None = None
 
 
+MAX_DAILY_GOAL = 100_000
+
+
 class LearnerSettingsIO(BaseModel):
-    daily_goal: int = Field(ge=10, le=500)
+    # Libre au-delà de 200 (Timothe, 2026-12-19) ; borne haute contre les fautes de frappe.
+    daily_goal: int = Field(ge=1, le=MAX_DAILY_GOAL)
     timezone: str = Field(min_length=1, max_length=64)
 
 
@@ -181,3 +185,12 @@ class ClassificationIn(BaseModel):
         "sciences", "ingenierie", "programmation", "arts", "langues", "sciences_humaines", "autre"
     ]
     discipline: str = Field(min_length=1, max_length=100)
+
+
+class TimezoneMatch(BaseModel):
+    """Ville trouvée pour le choix du fuseau, avec la grande ville qui a la même heure."""
+
+    city: str
+    country: str
+    timezone: str
+    reference: str | None
