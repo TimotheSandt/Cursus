@@ -200,19 +200,7 @@ export function LessonView() {
             adapted={showAdapted && lesson.adaptation?.status === "ready"}
             onCompleted={setData}
           />
-          {lesson.sources.length > 0 && (
-            <details className="text-sm">
-              <summary className="cursor-pointer text-zinc-500">
-                📚 Écrit à partir de tes documents ({lesson.sources.length} extraits)
-              </summary>
-              <div className="mt-2">
-                <SourcesList sources={lesson.sources.map((s, i) => ({ ...s, ref: i + 1 }))} numbered />
-              </div>
-            </details>
-          )}
-          {lesson.generated_by && <p className="text-xs text-zinc-500">Écrit par {lesson.generated_by}</p>}
-          {lesson.kind === "lesson" && <LessonReading lesson={lesson} onChange={setData} />}
-          <footer className="flex flex-wrap items-center gap-4 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800">
+          <footer className="flex flex-wrap items-center gap-4 border-t border-zinc-200 pt-6 text-sm dark:border-zinc-800">
             {lesson.previous_lesson_id && (
               <Link
                 href={`/lessons/${lesson.previous_lesson_id}`}
@@ -242,8 +230,28 @@ export function LessonView() {
               </Link>
             )}
           </footer>
-          {lesson.role === "owner" && <ReviewPanel lesson={lesson} onChange={afterReviewAction} />}
-          <SuggestPanel key={lesson.id} lessonId={lesson.id} compact />
+          <section
+            aria-label="Autour de cette leçon"
+            className="grid gap-6 rounded-[18px] bg-zinc-100/60 p-6 dark:bg-zinc-900/40"
+          >
+            <h2 className="font-sans text-sm font-bold tracking-wide text-zinc-500 uppercase">
+              Autour de cette leçon
+            </h2>
+            {lesson.sources.length > 0 && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-zinc-500">
+                  📚 Écrit à partir de tes documents ({lesson.sources.length} extraits)
+                </summary>
+                <div className="mt-2">
+                  <SourcesList sources={lesson.sources.map((s, i) => ({ ...s, ref: i + 1 }))} numbered />
+                </div>
+              </details>
+            )}
+            {lesson.generated_by && <p className="text-xs text-zinc-500">Écrit par {lesson.generated_by}</p>}
+            {lesson.kind === "lesson" && <LessonReading lesson={lesson} onChange={setData} />}
+            {lesson.role === "owner" && <ReviewPanel lesson={lesson} onChange={afterReviewAction} />}
+            <SuggestPanel key={lesson.id} lessonId={lesson.id} compact />
+          </section>
           {lesson.kind === "lesson" && <TutorPanel lessonId={lesson.id} />}
         </>
       )}
@@ -289,8 +297,24 @@ function AdaptPanel({
     }
   };
 
+  // Rien d'adapté : une simple ligne discrète, pour ne pas charger le haut de la leçon.
+  if (!adaptation && !open && !error) {
+    return (
+      <p className="-mt-2 flex flex-wrap items-center gap-x-2 text-sm text-zinc-500">
+        🎯 Cette leçon ne te convient pas tout à fait ?
+        <button
+          type="button"
+          className="font-semibold text-indigo-600 hover:underline dark:text-indigo-300"
+          onClick={() => setOpen(true)}
+        >
+          Adapter pour moi
+        </button>
+      </p>
+    );
+  }
+
   return (
-    <div className="card grid gap-2 text-sm">
+    <div className="card grid gap-3 text-sm">
       <div className="flex flex-wrap items-center gap-3">
         {adaptation?.status === "running" ? (
           <span role="status">✨ L&apos;IA adapte cette leçon pour toi…</span>
