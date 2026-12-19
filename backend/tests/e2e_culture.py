@@ -169,3 +169,19 @@ def culture_batch(subject: bool) -> dict[str, Any]:
             item["theme"] = "nature"
         out.append(item)
     return {"refused": "", "questions": out}
+
+
+def culture_check(prompt: str) -> dict[str, Any]:
+    """Vérification des questions (CUL-10) : la bonne réponse de la liste ci-dessus, retrouvée
+    par le texte de la question (qui peut porter « (série n) »)."""
+    verdicts = []
+    for line in prompt.splitlines():
+        head, _, text = line.partition(". ")
+        if not head.isdigit():
+            continue
+        found = next((q for q in POOL if text.startswith(q["question"])), None)
+        right = found["correct_index"] if found else -1
+        verdicts.append(
+            {"number": int(head), "answer": right, "explained": right, "keep": found is not None}
+        )
+    return {"verdicts": verdicts}

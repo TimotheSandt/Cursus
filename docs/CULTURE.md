@@ -58,9 +58,17 @@ défi, les sujets précis et les révisions ne changent pas le niveau.
 - **Format** : blocs JSON validés (thème, difficulté, vrai/faux ou QCM, choix, bonne réponse,
   explication, sujet de cours à proposer). Doublons écartés par le texte normalisé de la
   question.
-- **Vérification** : si le compte a une IA de revue, elle relit le lot et écarte toute
-  question douteuse (fait contesté, réponse ambiguë, explication fausse). Sinon les questions
-  sont gardées telles quelles : les signalements servent de filet.
+- **Vérification** (CUL-10) : avant d'entrer dans la banque, chaque lot est vérifié par l'IA
+  de revue du compte, sinon par l'IA qui écrit, dans un autre appel. La vérification ne voit
+  pas la bonne réponse enregistrée : elle répond elle-même à chaque question et dit quel choix
+  l'explication démontre. Une question n'est gardée que si les trois concordent et que le fait
+  est sûr. Un vrai ou faux dont l'explication commence par la réponse inverse (« Faux : … »
+  pour une affirmation marquée vraie) est écarté sans appel. Si la vérification échoue, rien
+  n'entre dans la banque (erreur de l'IA montrée à l'élève). Coût : un appel de plus par lot.
+- **Questions d'avant la vérification** : marquées « non vérifiées » ; elles sont vérifiées
+  au moment d'être servies (partie, défi du jour, À revoir) par l'IA du compte qui joue.
+  Fausses, elles sont retirées pour tous et remplacées. Sans IA, seules les contradictions
+  évidentes sont retirées.
 - **Signalements** : une question signalée disparaît tout de suite pour celui qui la signale ;
   à 2 signalements de comptes différents (ou 1 de l'administrateur), elle est retirée pour tout
   le monde.
