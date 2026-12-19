@@ -469,6 +469,9 @@ def test_explanation_starting_with_the_opposite_answer_is_a_contradiction() -> N
     assert generate.contradicts(vf(1, "C'est vrai, il l'a eu en 2003."))
     assert not generate.contradicts(vf(1, "Faux : il ne l'a jamais eu."))
     assert not generate.contradicts(vf(0, "Vrai, en 2003."))
+    # « Non » ou « Oui » en tête peut aller avec la bonne réponse (revue Revuo).
+    assert not generate.contradicts(vf(0, "Non, elles voient très bien."))
+    assert not generate.contradicts(vf(1, "Oui, beaucoup le croient, mais c'est une légende."))
     assert not generate.contradicts(generate.ToCheck("Q ?", list("ABCD"), "Faux, c'est C.", 2))
 
 

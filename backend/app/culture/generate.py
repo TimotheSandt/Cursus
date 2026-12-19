@@ -227,7 +227,9 @@ def check_prompt(questions: Sequence[ToCheck]) -> str:
     )
 
 
-_OPPOSITE = {0: ("faux", "c'est faux", "non"), 1: ("vrai", "c'est vrai", "oui")}
+# Seuls « Vrai » et « Faux » : « Non, elles voient très bien » peut justifier une affirmation
+# vraie (« Les chauves-souris ne sont pas aveugles »). La vérification par l'IA couvre le reste.
+_OPPOSITE = {0: ("faux", "c'est faux"), 1: ("vrai", "c'est vrai")}
 
 
 def contradicts(q: ToCheck) -> bool:
