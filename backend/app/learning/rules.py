@@ -31,6 +31,7 @@ REASON_LABELS = {
     "level": "Niveau validé",
     "mistake_review": "Erreur revue",
     "mistake_fixed": "Erreur corrigée",
+    "card_review": "Carte revue",
 }
 
 

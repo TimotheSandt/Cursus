@@ -371,6 +371,8 @@ export type LearningStats = {
   badges: Badge[];
   mistakes_due: number;
   mistakes_open: number;
+  /** Cartes de mémorisation déjà vues, à revoir maintenant. */
+  cards_due: number;
   /** Seulement avec getBadges (calcul sur tous les cours suivis). */
   notions_mastered: number | null;
 };
@@ -410,6 +412,61 @@ export type MistakeBook = {
   fixed_total: number;
   by_notion: { notion: string; count: number }[];
 };
+
+export type CardGrade = "again" | "hard" | "good";
+export type CardStatus = "new" | "learning" | "known";
+/** Quand la carte reviendrait après une réponse : dans la séance (minutes) ou dans N jours. */
+export type CardDelay = { minutes: number; days: number };
+
+/** Carte de mémorisation (maquette M10) : question au recto, réponse au verso. */
+export type Flashcard = {
+  id: number;
+  course_id: number;
+  lesson_id: number | null;
+  lesson_title: string | null;
+  front: string;
+  back: string;
+  hint: string;
+  notion: string | null;
+  origin: "ai" | "user";
+  /** Carte personnelle (vue par ce compte seulement). */
+  mine: boolean;
+  editable: boolean;
+  status: CardStatus;
+  due_at: string | null;
+  next: Record<CardGrade, CardDelay>;
+};
+
+export type CardInput = { front: string; back: string; hint: string };
+
+/** Paquet de cartes d'un cours. */
+export type Deck = {
+  course_id: number;
+  course_title: string;
+  role: string;
+  cards: Flashcard[];
+  counts: { new: number; learning: number; known: number };
+  /** Cartes déjà vues à revoir maintenant. */
+  due: number;
+  /** Nouvelles cartes proposées à la prochaine séance. */
+  new_in_session: number;
+  upcoming: { day: string; count: number }[];
+  lessons_written: number;
+  lessons_without_cards: number;
+  generating: boolean;
+  error: string | null;
+};
+
+export type DeckSummary = {
+  course_id: number;
+  course_title: string;
+  total: number;
+  due: number;
+  new: number;
+  known: number;
+};
+
+export type CardReview = { card: Flashcard; practice: boolean; xp: number };
 
 export type MistakeReview = { mistake: Mistake; practice: boolean; reward: Reward | null };
 
@@ -825,6 +882,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ correct, given }),
     }),
+  listDecks: () => request<{ decks: DeckSummary[]; due: number }>("/api/cards"),
+  getDeck: (courseId: number) => request<Deck>(`/api/courses/${courseId}/cards`),
+  getCardSession: (courseId: number) =>
+    request<{ cards: Flashcard[] }>(`/api/courses/${courseId}/cards/session`),
+  /** L'IA écrit les cartes des leçons qui n'en ont pas encore (en arrière-plan). */
+  generateCards: (courseId: number) =>
+    request<Deck>(`/api/courses/${courseId}/cards/generate`, { method: "POST" }),
+  addCard: (courseId: number, card: CardInput) =>
+    request<Flashcard>(`/api/courses/${courseId}/cards`, { method: "POST", body: JSON.stringify(card) }),
+  editCard: (id: number, card: CardInput) =>
+    request<Flashcard>(`/api/cards/${id}`, { method: "PUT", body: JSON.stringify(card) }),
+  deleteCard: (id: number) => request<void>(`/api/cards/${id}`, { method: "DELETE" }),
+  reviewCard: (id: number, grade: CardGrade) =>
+    request<CardReview>(`/api/cards/${id}/review`, { method: "POST", body: JSON.stringify({ grade }) }),
   listDocuments: () => request<DocumentInfo[]>("/api/documents"),
   uploadDocument: (file: File) => {
     const form = new FormData();

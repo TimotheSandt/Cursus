@@ -199,7 +199,7 @@ Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validé
 | UI-08 | XP, série de jours, objectif du jour, badges et tampons de récompense (M02, M12) : voir MEC-01 à 04 et MEC-07 | mecaniques | ✅ |
 | UI-09 | Carte du savoir domaine › discipline › cours › notions (M03) et maîtrise par notion (M05) : voir MEC-05 et MEC-08 | mecaniques | ✅ |
 | UI-10 | Branches du chemin (tronc commun puis spécialisations) (M05, voir MEC-09) ; pas de bouton « Générer cette branche » séparé | mecaniques | 🟨 |
-| UI-11 | Carnet d'erreurs et révisions (M13, voir MEC-06) ; cartes de mémorisation (M10) pas encore faites | mecaniques | 🟨 |
+| UI-11 | Carnet d'erreurs et révisions (M13, voir MEC-06) ; cartes de mémorisation (M10, voir MEM-*) en mode « Cartes » seulement | mecaniques | 🟨 |
 | UI-12 | Écrans dédiés : exercice de code (M09), examen (M11), documents (M15), réglages (M16), partage (M17) au détail des maquettes | plus tard | 🟨 |
 | UI-13 | Menu allégé : 4 entrées principales (Accueil, Carte, Révisions, Catalogue) + « Nouveau cours » ; profil, assistant, documents, coûts, réglages et déconnexion dans le menu de l'avatar ; barre d'onglets en bas sur téléphone | ux | ✅ |
 | UI-14 | Pages aérées et plus lisibles : petits textes agrandis, accueil en moins de cadres (« Aujourd'hui » en une carte, cours en cartes), outils secondaires de la leçon regroupés sous la leçon, sections des réglages, du profil et des coûts séparées par un trait et un vrai titre | ux | ✅ |
@@ -222,6 +222,21 @@ Demandées par Timothe le 2026-12-17 (oui : retour vivant, série, XP, chemin vi
 | MEC-07 | Récompenses de fin d'étape (M12) : XP détaillés, série, objectif, notions, nouveaux badges, erreurs ajoutées ; barre du haut (série, XP, objectif, erreurs à revoir) et cartes de l'accueil (M02) | mecaniques | ✅ |
 | MEC-08 | Carte du savoir `/carte` domaine › discipline › cours › notions (M03) : domaine et discipline choisis par l'IA au découpage du cours, corrigeables par l'auteur ; cours publics de la discipline comptés | mecaniques | ✅ |
 | MEC-09 | Branches du chemin (M05) : l'IA peut finir un niveau par 2 ou 3 spécialisations après le tronc commun ; on en suit une seule, puis l'examen s'ouvre ; une colonne par branche sur la page du niveau | mecaniques | ✅ |
+
+## Cartes de mémorisation (maquette M10)
+
+Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœur »). Pas de chrono.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| MEM-01 | Cartes recto-verso d'un cours (question, réponse, indice, notion, leçon d'origine) ; les cartes de l'auteur appartiennent au cours (vues par ses lecteurs), celles d'un lecteur lui restent | cartes | ✅ |
+| MEM-02 | L'IA économique (sinon la principale) écrit 3 à 8 cartes par leçon écrite qui n'en a pas encore, en arrière-plan, par paquets de 4 leçons ; erreur affichée, relance possible | cartes | ✅ |
+| MEM-03 | Répétition espacée par compte (SM-2 simplifié) : « Je ne savais pas » → dans 1 min (revient dans la séance), « Hésitant » → demain ou un peu plus tard, « Je savais » → 4 jours puis × facilité ; maîtrisée à 21 jours ; 1 XP par carte et par jour | cartes | ✅ |
+| MEM-04 | Ajouter, modifier, supprimer ses cartes (l'auteur : celles du cours) | cartes | ✅ |
+| MEM-05 | Paquet du cours `/courses/{id}/cartes` : séance (cartes dues puis 10 nouvelles), état du paquet (maîtrisées, en apprentissage, nouvelles), révisions des 7 prochains jours, liste des cartes | cartes | ✅ |
+| MEM-06 | Séance recto-verso : carte qui se retourne (clic, Espace), réponses au clavier (1, 2, 3) avec le délai sur chaque bouton, bilan de fin | cartes | ✅ |
+| MEM-07 | Page `/cartes` (tous les paquets, cours sans cartes) sous « Révisions » ; cartes à revoir sur l'accueil ; lien depuis la page du cours | cartes | ✅ |
+| MEM-08 | Autres modes de la maquette : Apprendre, Associer, Écrire, Test | plus tard | ⬜ |
 
 ## Plus tard
 

@@ -7,6 +7,7 @@ import { dueLabel, expectedAnswer, exercisePrompt, notifyLearning } from "@/lib/
 import { useResource } from "@/lib/useResource";
 import { BlockView } from "./blocks/BlockView";
 import { ErrorBox } from "./ErrorBox";
+import { RevisionTabs } from "./RevisionTabs";
 import { Markdown } from "./blocks/Markdown";
 
 type Tab = "due" | "later" | "fixed";
@@ -46,6 +47,7 @@ export function MistakesView() {
 
   return (
     <>
+      <RevisionTabs current="erreurs" />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="grid gap-1">
           <p className="eyebrow">Revenir sur ses erreurs</p>

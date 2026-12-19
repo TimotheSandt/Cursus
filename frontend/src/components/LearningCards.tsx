@@ -43,6 +43,11 @@ export function TodayCard({ data }: { data: LearningStats }) {
           {data.mistakes_due} erreur{data.mistakes_due > 1 ? "s" : ""}
         </p>
         <p className="text-sm text-zinc-500">{data.mistakes_open} dans le carnet en tout</p>
+        {data.cards_due > 0 && (
+          <Link href="/cartes" className="text-sm font-semibold text-indigo-600">
+            🃏 {data.cards_due} carte{data.cards_due > 1 ? "s" : ""} de mémorisation à revoir
+          </Link>
+        )}
         <Link href="/erreurs" className={`btn btn-sm w-fit ${data.mistakes_due ? "" : "btn-ghost"}`}>
           {data.mistakes_due ? "Lancer la révision" : "Ouvrir le carnet"}
         </Link>

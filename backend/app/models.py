@@ -632,3 +632,56 @@ class Mistake(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     lesson: Mapped[Lesson] = relationship()
+
+
+# --- Cartes de mémorisation (M10) ------------------------------------------------------
+
+
+class Flashcard(Base):
+    """Carte recto-verso d'un cours : question au recto, réponse au verso.
+
+    `user_id` vide : carte du cours, vue par tous ses lecteurs (écrite par l'IA pour l'auteur,
+    ou ajoutée par l'auteur). Sinon : carte personnelle d'un lecteur, vue par lui seul.
+    """
+
+    __tablename__ = "flashcards"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    # Leçon d'où vient la carte (vide : ajoutée à la main, ou leçon supprimée).
+    lesson_id: Mapped[int | None] = mapped_column(
+        ForeignKey("lessons.id", ondelete="SET NULL"), nullable=True
+    )
+    front: Mapped[str] = mapped_column(Text)
+    back: Mapped[str] = mapped_column(Text)
+    # Indice montré au recto (facultatif).
+    hint: Mapped[str] = mapped_column(Text, default="", server_default="")
+    notion: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # « ai » (écrite par l'IA) ou « user » (ajoutée à la main).
+    origin: Mapped[str] = mapped_column(String(10), default="ai", server_default="ai")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class FlashcardState(Base):
+    """Où en est un compte sur une carte (répétition espacée). Pas de ligne : carte nouvelle."""
+
+    __tablename__ = "flashcard_states"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    card_id: Mapped[int] = mapped_column(
+        ForeignKey("flashcards.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    # Intervalle actuel en jours (0 : à revoir dans la séance).
+    interval: Mapped[float] = mapped_column(Float, default=0.0)
+    # Facteur de facilité (SM-2) : multiplie l'intervalle quand la carte est sue.
+    ease: Mapped[float] = mapped_column(Float, default=2.5)
+    # Bonnes réponses d'affilée, et oublis depuis le début.
+    reps: Mapped[int] = mapped_column(Integer, default=0)
+    lapses: Mapped[int] = mapped_column(Integer, default=0)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

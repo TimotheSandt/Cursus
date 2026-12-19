@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.ai.roles import AISet, LabeledProvider
 from app.ai.routes import get_ai, get_provider
 from app.auth.routes import UserDep
+from app.cards.routes import cards_provider
 from app.courses.routes import ideas_provider
 from app.courses.schemas import LEVEL_ORDER
 from app.db import get_session_factory
@@ -128,6 +129,28 @@ class ScriptedProvider:
             }
         if "keep" in properties:  # réorientation : garder la première partie écrite (CAD-04)
             return {"keep": [1], "reason": "Les bases servent toujours."}
+        if "cards" in properties:  # cartes de mémorisation (M10)
+            count = prompt.count("<lecon numero=")
+            return {
+                "cards": [
+                    card
+                    for n in range(1, count + 1)
+                    for card in (
+                        {
+                            "lesson": n,
+                            "front": f"Unité du courant électrique ? (leçon {n})",
+                            "back": "L'ampère (A)",
+                            "hint": "Un physicien français",
+                        },
+                        {"lesson": n, "front": f"Loi d'Ohm ? (leçon {n})", "back": "$U = R I$"},
+                        {
+                            "lesson": n,
+                            "front": f"Que mesure un voltmètre ? (leçon {n})",
+                            "back": "Une tension, en volts",
+                        },
+                    )
+                ]
+            }
         if "chapters" in properties:  # cours en chapitres (CRS-06)
             return {
                 "title": "La théorie des couleurs",
@@ -332,3 +355,4 @@ def _ai(user: UserDep, factory: FactoryDep) -> AISet:
 app.dependency_overrides[get_provider] = _provider
 app.dependency_overrides[get_ai] = _ai
 app.dependency_overrides[ideas_provider] = _provider
+app.dependency_overrides[cards_provider] = _provider

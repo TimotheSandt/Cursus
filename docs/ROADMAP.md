@@ -20,6 +20,7 @@
 | Refonte de l'interface | `milestone/refonte-ui` | Style « Carnet lumineux » des maquettes M00-M17 : système visuel, chemin ondulé, accueil, connexion, création, leçon | UI-01 à 07 |
 | Profil d'apprenant | `milestone/profil-apprenant` | Suggestions relues par l'IA avec confiance par domaine, mémoire globale et par compte reprise dans les générations, leçon adaptée à soi, assistant global, page Profil | PRF-* |
 | Mécaniques d'apprentissage | `milestone/mecaniques-apprentissage` | XP, série, objectif du jour, badges, maîtrise par notion, carnet d'erreurs, récompenses de fin d'étape ; puis carte du savoir et branches du chemin | MEC-* |
+| Cartes de mémorisation | (branche de thread) | Cartes recto-verso d'un cours écrites par l'IA ou à la main, répétition espacée, séance (M10) | MEM-* |
 
 Ensuite, à planifier : aide à la révision et planning (REV-*), paiement (PAY-01), modes Explorer et S'informer, réinitialisation du mot de passe par e-mail.
 
