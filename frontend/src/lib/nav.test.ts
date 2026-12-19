@@ -32,6 +32,9 @@ describe("navigation", () => {
   it("marque une page et ses sous-pages, pas une page au nom voisin", () => {
     expect(isActive("/carte", "/carte")).toBe(true);
     expect(isActive("/catalogue", "/catalogue/3")).toBe(true);
+    // Les cartes de mémorisation sont rangées sous « Révisions ».
+    expect(isActive("/erreurs", "/cartes")).toBe(true);
+    expect(isActive("/carte", "/cartes")).toBe(false);
     expect(isActive("/couts", "/coutsX")).toBe(false);
   });
 

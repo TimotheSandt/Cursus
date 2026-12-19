@@ -431,7 +431,8 @@
     font-size: 13px;
     font-weight: 600;
   }
-  .chip[aria-pressed="true"] {
+  .chip[aria-pressed="true"],
+  .chip[aria-current="page"] {
     border-color: var(--navy);
     background: var(--navy);
     color: #fff;
@@ -569,6 +570,28 @@
     padding: 16px 20px;
     color: var(--rust-d);
   }
+  /* Carte de mémorisation (M10) : se retourne d'un clic ou avec Espace. */
+  .flip {
+    perspective: 1400px;
+  }
+  .flip-inner {
+    display: grid;
+    transition: transform 0.45s cubic-bezier(0.3, 1.2, 0.5, 1);
+    transform-style: preserve-3d;
+  }
+  .flip-inner[data-flipped="true"] {
+    transform: rotateY(180deg);
+  }
+  .flip-face {
+    grid-area: 1 / 1;
+    backface-visibility: hidden;
+  }
+  .flip-back {
+    transform: rotateY(180deg);
+  }
+  .flip-card {
+    box-shadow: 0 6px 0 var(--line);
+  }
   @media (prefers-color-scheme: dark) {
     .panel-ok {
       border-color: var(--moss-d);
@@ -590,6 +613,9 @@
   .pop,
   .stamp-in {
     animation: none;
+  }
+  .flip-inner {
+    transition: none;
   }
 }
 
@@ -643,4 +669,12 @@
 .prose-cursus a {
   color: var(--link);
   text-decoration: underline;
+}
+
+/* Texte d'une carte de mémorisation : grand, dans la police des titres (hors couches, pour
+   passer devant .prose-cursus). */
+.flip-text .prose-cursus {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: 1.2;
 }

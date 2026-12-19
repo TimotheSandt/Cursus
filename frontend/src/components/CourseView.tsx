@@ -265,6 +265,17 @@ export function CourseView() {
             <NotionsMastery level={current} />
           </div>
         )}
+        {course.role !== "visitor" && (
+          <div className="card grid gap-2">
+            <h2 className="font-sans text-base font-bold">Cartes de mémorisation</h2>
+            <p className="text-sm text-zinc-500">
+              Question au recto, réponse au verso : quelques minutes par jour pour retenir l&apos;essentiel.
+            </p>
+            <Link href={`/courses/${course.id}/cartes`} className="btn btn-ghost btn-sm w-fit">
+              🃏 Ouvrir le paquet
+            </Link>
+          </div>
+        )}
         <div className="card grid gap-2">
           <h2 className="font-sans text-base font-bold">Ce cours</h2>
           <p className="text-sm text-zinc-500">

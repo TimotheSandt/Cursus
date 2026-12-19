@@ -149,6 +149,7 @@ export function NewCourseView() {
           {framing ? (
             <FramingChat
               topic={topic}
+              documentIds={selected}
               disabled={creating}
               onClose={() => setFraming(false)}
               onReady={(turn: FramingTurn) => {

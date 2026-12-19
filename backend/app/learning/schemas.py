@@ -75,6 +75,8 @@ class LearningStats(BaseModel):
     badges: list[BadgeOut]
     mistakes_due: int
     mistakes_open: int
+    # Cartes de mémorisation déjà vues, à revoir maintenant.
+    cards_due: int = 0
     # Seulement avec /api/learning/badges (calcul sur tous les cours suivis).
     notions_mastered: int | None = None
 

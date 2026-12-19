@@ -30,6 +30,7 @@ PURPOSES: dict[str, str] = {
     "adaptation": "Leçons adaptées",
     "ideas": "Idées de cours",
     "culture": "Culture générale",
+    "cards": "Cartes de mémorisation",
     "other": "Autre",
 }
 

@@ -1,7 +1,7 @@
 """culture générale : banque de questions, parties, réponses, niveaux, révisions
 
 Revision ID: f2c8b5e1d3a9
-Revises: a3f9d2c61e47
+Revises: c6d2e8a4f190
 Create Date: 2026-12-19 05:30:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'f2c8b5e1d3a9'
-down_revision: Union[str, Sequence[str], None] = 'a3f9d2c61e47'
+down_revision: Union[str, Sequence[str], None] = 'c6d2e8a4f190'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -81,19 +81,24 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
+def zone_of(session: Session, user_id: int) -> ZoneInfo:
+    """Fuseau de l'apprenant (sinon Europe/Paris)."""
+    name = settings_of(session, user_id).timezone
+    return ZoneInfo(name if valid_timezone(name) else DEFAULT_TIMEZONE)
+
+
 def today_of(session: Session, user_id: int) -> date:
     """Jour local de l'apprenant (son fuseau, sinon Europe/Paris)."""
-    name = settings_of(session, user_id).timezone
-    zone = ZoneInfo(name if valid_timezone(name) else DEFAULT_TIMEZONE)
-    return now().astimezone(zone).date()
+    return now().astimezone(zone_of(session, user_id)).date()
 
 
 # --- XP, objectif, série ------------------------------------------------------------------
 
 
-def _add_xp(
+def add_xp(
     session: Session, user_id: int, day: date, gains: list[tuple[str, int]], lesson_id: int | None
 ) -> None:
+    """Enregistre des gains d'XP (sans valider la transaction)."""
     for reason, amount in gains:
         if amount:
             session.add(
@@ -499,7 +504,7 @@ def review(
         return True, None
     before = _snapshot(session, user_id, today)
     gains = _apply_review(mistake, correct, given, today)
-    _add_xp(session, user_id, today, gains, mistake.lesson_id)
+    add_xp(session, user_id, today, gains, mistake.lesson_id)
     session.commit()
     level = courses.lesson_level(mistake.lesson)
     progress = courses.progress_of(session, user_id, mistake.lesson.module.course)
@@ -614,7 +619,7 @@ def after_step(
         session, user_id, lesson, blocks, answers, adapted, today
     )
     gains += review_gains
-    _add_xp(session, user_id, today, gains, lesson.id)
+    add_xp(session, user_id, today, gains, lesson.id)
     session.commit()
     own = lesson_notions(lesson, level) if lesson.kind != "recap" else []
     mistakes = _open_mistakes(session, user_id, [le.id for le in courses.level_lessons(level)])
@@ -627,7 +632,7 @@ def grant(session: Session, user_id: int, gains: list[tuple[str, int]]) -> Rewar
     (série, objectif du jour, badges)."""
     today = today_of(session, user_id)
     snap = _snapshot(session, user_id, today)
-    _add_xp(session, user_id, today, gains, None)
+    add_xp(session, user_id, today, gains, None)
     session.commit()
     return _reward(session, user_id, today, snap, gains, [], new_mistakes=0, fixed=0)
 

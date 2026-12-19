@@ -35,6 +35,7 @@ REASON_LABELS = {
     "culture_answers": "Bonnes réponses",
     "culture_perfect": "Bonus « sans faute »",
     "culture_daily": "Défi du jour",
+    "card_review": "Carte revue",
 }
 
 

@@ -159,6 +159,7 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 | CAD-01 | Discussion facultative avec l'IA avant de créer un cours : questions sur le but, ce que l'élève sait déjà, ce qu'il veut (ou pas) voir | 12 | ✅ |
 | CAD-02 | Résumé du cadrage, modifiable, transmis au plan et aux leçons | 12 | ✅ |
 | CAD-03 | Réorienter un cours qui ne plaît pas : discussion avec l'IA (qui voit le plan actuel), nouvelles attentes et niveaux modifiables, puis nouveau plan et nouvelles leçons ; seulement avant la publication (demande du 2026-12-19) | 12 | ✅ |
+| CAD-05 | La discussion avec l'IA (avant la création et pour réorienter) lit les sources fournies (documents importés, pages web, papiers déjà trouvés pour le cours) : ses questions partent de leur contenu, sans supposer de connaissances qu'elles n'exigent pas (demande du 2026-12-19) | 12 | ✅ |
 | CAD-04 | Garder des parties en réorientant : l'IA qui refait le cours choisit les modules déjà écrits qui servent encore la nouvelle direction ; ils restent tels quels (leçons, tests, progression), replacés dans le niveau du nouveau plan le plus proche (cours en chapitres : chapitre de même rang), et l'IA planifie le reste autour (demande du 2026-12-19) | 12 | ✅ |
 
 ## Profil d'apprenant
@@ -199,7 +200,7 @@ Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validé
 | UI-08 | XP, série de jours, objectif du jour, badges et tampons de récompense (M02, M12) : voir MEC-01 à 04 et MEC-07 | mecaniques | ✅ |
 | UI-09 | Carte du savoir domaine › discipline › cours › notions (M03) et maîtrise par notion (M05) : voir MEC-05 et MEC-08 | mecaniques | ✅ |
 | UI-10 | Branches du chemin (tronc commun puis spécialisations) (M05, voir MEC-09) ; pas de bouton « Générer cette branche » séparé | mecaniques | 🟨 |
-| UI-11 | Carnet d'erreurs et révisions (M13, voir MEC-06) ; cartes de mémorisation (M10) pas encore faites | mecaniques | 🟨 |
+| UI-11 | Carnet d'erreurs et révisions (M13, voir MEC-06) ; cartes de mémorisation (M10, voir MEM-*) en mode « Cartes » seulement | mecaniques | 🟨 |
 | UI-12 | Écrans dédiés : exercice de code (M09), examen (M11), documents (M15), réglages (M16), partage (M17) au détail des maquettes | plus tard | 🟨 |
 | UI-13 | Menu allégé : entrées principales (Accueil, Carte, Révisions, Culture G depuis CUL-09, Catalogue) + « Nouveau cours » ; profil, assistant, documents, coûts, réglages et déconnexion dans le menu de l'avatar ; barre d'onglets en bas sur téléphone | ux | ✅ |
 | UI-14 | Pages aérées et plus lisibles : petits textes agrandis, accueil en moins de cadres (« Aujourd'hui » en une carte, cours en cartes), outils secondaires de la leçon regroupés sous la leçon, sections des réglages, du profil et des coûts séparées par un trait et un vrai titre | ux | ✅ |
@@ -238,6 +239,20 @@ Demandée par Timothe le 2026-12-19 (« un truc pour la culture G », inspiré d
 | CUL-07 | XP (5 par partie, 2 par bonne réponse, 5 sans faute, 10 pour le défi) dans la série et l'objectif du jour ; badges « Curieux » et « Encyclopédie » | culture | ✅ |
 | CUL-08 | « En faire un cours » après une réponse (création de cours avec le sujet rempli) ; « Signaler une erreur » (retirée pour tous à 2 comptes ou par l'administrateur) | culture | ✅ |
 | CUL-09 | Entrée « Culture G » dans la navigation principale et carte sur l'accueil | culture | ✅ |
+## Cartes de mémorisation (maquette M10)
+
+Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœur »). Pas de chrono.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| MEM-01 | Cartes recto-verso d'un cours (question, réponse, indice, notion, leçon d'origine) ; les cartes de l'auteur appartiennent au cours (vues par ses lecteurs), celles d'un lecteur lui restent | cartes | ✅ |
+| MEM-02 | L'IA économique (sinon la principale) écrit 3 à 8 cartes par leçon écrite qui n'en a pas encore, en arrière-plan, par paquets de 4 leçons ; erreur affichée, relance possible | cartes | ✅ |
+| MEM-03 | Répétition espacée par compte (SM-2 simplifié) : « Je ne savais pas » → dans 1 min (revient dans la séance), « Hésitant » → demain ou un peu plus tard, « Je savais » → 4 jours puis × facilité ; maîtrisée à 21 jours ; 1 XP par carte et par jour | cartes | ✅ |
+| MEM-04 | Ajouter, modifier, supprimer ses cartes (l'auteur : celles du cours) | cartes | ✅ |
+| MEM-05 | Paquet du cours `/courses/{id}/cartes` : séance (cartes dues puis 10 nouvelles), état du paquet (maîtrisées, en apprentissage, nouvelles), révisions des 7 prochains jours, liste des cartes | cartes | ✅ |
+| MEM-06 | Séance recto-verso : carte qui se retourne (clic, Espace), réponses au clavier (1, 2, 3) avec le délai sur chaque bouton, bilan de fin | cartes | ✅ |
+| MEM-07 | Page `/cartes` (tous les paquets, cours sans cartes) sous « Révisions » ; cartes à revoir sur l'accueil ; lien depuis la page du cours | cartes | ✅ |
+| MEM-08 | Autres modes de la maquette : Apprendre, Associer, Écrire, Test | plus tard | ⬜ |
 
 ## Plus tard
 
