@@ -25,6 +25,7 @@ from app.models import (
     Lesson,
     LessonAdaptation,
     LessonProgress,
+    Mistake,
     Module,
 )
 from app.papers import service as papers
@@ -82,6 +83,39 @@ def new_course(
     return course
 
 
+class ReorientRefused(Exception):
+    """Réorientation impossible ; le message dit pourquoi (montré à l'auteur)."""
+
+
+def reorient(
+    session: Session,
+    course: Course,
+    brief: str,
+    level: str,
+    level_end_: str,
+    generate_all: bool,
+) -> None:
+    """Prépare un nouveau plan selon les nouvelles attentes (CAD-03).
+
+    Le plan, les leçons et la progression de tous sur ce cours sont remplacés au prochain
+    plan (lancé par la route, en arrière-plan). Interdit sur un cours public : la
+    réorientation se fait avant de publier."""
+    if course.visibility == "public":
+        raise ReorientRefused(
+            "Ce cours est dans le catalogue : réoriente-le avant de le publier (ou retire-le "
+            "d'abord du catalogue)."
+        )
+    course.brief = brief.strip() or None
+    course.level = level
+    course.level_end = level_end_
+    course.full_generation = generate_all
+    course.status = "planning"
+    course.error = None
+    # Le classement visait des leçons qui vont disparaître.
+    course.sources_ranking = None
+    session.commit()
+
+
 async def plan_course(session: Session, provider: Provider, course: Course) -> None:
     """Découpe le cours en niveaux (étapes), chacun « planning » jusqu'à son plan détaillé."""
     start, end = course.level, level_end(course)
@@ -110,6 +144,13 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
             ),
             CourseOutline.for_range(start, end),
         )
+    # Ancien plan (relance après échec, réorientation) : ses leçons disparaissent, et la
+    # progression de chacun sur elles aussi (explicite : toutes les bases n'appliquent pas
+    # ON DELETE CASCADE).
+    old_ids = [le.id for m in course.modules for le in m.lessons]
+    if old_ids:
+        for table in (LessonProgress, LessonAdaptation, Mistake):
+            session.execute(delete(table).where(table.lesson_id.in_(old_ids)))
     for module in list(course.modules):
         session.delete(module)
     course.levels = [
@@ -292,6 +333,27 @@ def level_lessons(level: CourseLevel) -> list[Lesson]:
 def ordered_lessons(course: Course) -> list[Lesson]:
     """Tout le contenu du cours, niveau par niveau (résumés express compris)."""
     return [lesson for level in course.levels for lesson in level_lessons(level)]
+
+
+def outline_text(course: Course) -> str:
+    """Plan du cours en texte : niveaux, modules et leçons (pour l'IA)."""
+    lines = [f"Sujet : {course.topic}", f"Titre : {course.title}", course.description]
+    for lv in course.levels:
+        lines.append(f"Niveau « {lv.title} » ({lv.level})")
+        for m in lv.modules:
+            lines.append(f"- {m.title} : " + " ; ".join(le.title for le in m.lessons))
+    return "\n".join(lines)
+
+
+def author_steps_left(course: Course, progress: "Progress") -> int:
+    """Étapes que l'auteur doit encore faire avant de publier : toutes les leçons, tous les
+    tests et examens, de chaque branche (pas les résumés express, qui ne font que reprendre
+    le niveau). Une étape mise à jour depuis qu'il l'a faite est à refaire."""
+    return sum(
+        1
+        for le in path_lessons(course)
+        if le.id not in progress or updated_since(le, progress[le.id])
+    )
 
 
 def path_lessons(course: Course) -> list[Lesson]:

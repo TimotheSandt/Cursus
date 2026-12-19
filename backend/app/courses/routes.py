@@ -23,6 +23,7 @@ from app.courses.blocks import exercise_count
 from app.courses.schemas import (
     CourseCreate,
     CourseOut,
+    CourseReorient,
     CourseSourceOut,
     CourseSourcesOut,
     CourseSummary,
@@ -44,6 +45,7 @@ from app.papers import service as papers
 from app.papers.client import PaperSearchError
 from app.profile import service as profile
 from app.profile.routes import adaptation_out
+from app.usage import meter
 
 router = APIRouter(prefix="/api")
 
@@ -149,6 +151,7 @@ def course_out(session: Session, course: Course, user: User) -> CourseOut:
         brief=course.brief,
         papers=[paper_out(cp.paper) for cp in course.papers],
         levels=[_level_out(lv, role, progress, mastery[lv.id]) for lv in course.levels],
+        author_steps_left=service.author_steps_left(course, progress) if role == "owner" else None,
     )
 
 
@@ -332,9 +335,86 @@ async def frame_course(
     if body.messages and body.messages[-1].role != "user" and not body.finish:
         raise HTTPException(status_code=422, detail="Le dernier message doit venir de l'élève")
     try:
-        return await framing.turn(provider, body)
+        return await framing.turn(provider, body.topic, body)
     except AIError as exc:
         raise ai_failure(exc, provider, user, "cadrage du cours") from exc
+
+
+def _busy(course: Course) -> bool:
+    """Une génération (plan, cours, niveau, leçon) ou une relecture tourne sur le cours."""
+    return course.id in jobs.jobs.courses or any(
+        jobs.jobs.lesson_running(le.id) or jobs.jobs.review_running(le.id)
+        for le in service.ordered_lessons(course)
+    )
+
+
+def _check_reorientable(course: Course) -> None:
+    if course.visibility == "public":
+        raise HTTPException(
+            status_code=409,
+            detail="Ce cours est dans le catalogue : réoriente-le avant de le publier "
+            "(ou retire-le d'abord du catalogue).",
+        )
+
+
+@router.post("/courses/{course_id}/reframe", response_model=framing.FramingTurn)
+async def reframe_course(
+    body: framing.ReframeIn, course: OwnedCourseDep, user: UserDep, provider: ProviderDep
+) -> framing.FramingTurn:
+    """Un tour de la discussion pour réorienter un cours qui ne plaît pas (rien n'est
+    enregistré ; le nouveau plan se lance avec POST …/reorient)."""
+    _check_reorientable(course)
+    if body.finish and not any(m.role == "user" for m in body.messages):
+        raise HTTPException(
+            status_code=422, detail="Réponds à au moins une question avant de terminer"
+        )
+    if body.messages and body.messages[-1].role != "user" and not body.finish:
+        raise HTTPException(status_code=422, detail="Le dernier message doit venir de l'élève")
+    current = service.outline_text(course) + (
+        f"\n\nAttentes notées jusqu'ici :\n{course.brief}" if course.brief else ""
+    )
+    try:
+        return await framing.turn(provider, course.topic, body, current, meter.of(course))
+    except AIError as exc:
+        raise ai_failure(exc, provider, user, "réorientation du cours") from exc
+
+
+@router.post("/courses/{course_id}/reorient", response_model=CourseOut, status_code=202)
+def reorient_course(
+    body: CourseReorient,
+    course: OwnedCourseDep,
+    user: UserDep,
+    session: SessionDep,
+    ai: AIDep,
+    settings: SettingsDep,
+    factory: FactoryDep,
+    background: BackgroundTasks,
+) -> CourseOut:
+    """Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées.
+
+    Seulement avant la publication. Si le nouveau plan échoue, l'ancien contenu reste
+    (« Relancer » refait le plan avec les nouvelles attentes)."""
+    _check_reorientable(course)
+    ai = _ai_of(ai, course, session, settings, user, factory)
+    if _busy(course):
+        raise HTTPException(
+            status_code=409,
+            detail="Une génération ou une relecture est en cours : attends qu'elle finisse.",
+        )
+    try:
+        service.reorient(
+            session,
+            course,
+            body.brief,
+            body.level,
+            body.level_end or body.level,
+            body.generate_all,
+        )
+    except service.ReorientRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    jobs.jobs.courses.add(course.id)
+    background.add_task(jobs.run_plan, factory, ai, course.id, user.id)
+    return course_out(session, course, user)
 
 
 @router.post("/courses", response_model=CourseOut, status_code=201)

@@ -46,6 +46,26 @@ class CourseCreate(BaseModel):
         return self
 
 
+class CourseReorient(BaseModel):
+    """Nouvelles attentes après la discussion de réorientation (CAD-03) : nouveau plan."""
+
+    brief: str = Field(min_length=1, max_length=3000)
+    level: Level = "debutant"
+    level_end: Level | None = None
+    # Générer tout le nouveau cours en arrière-plan.
+    generate_all: bool = False
+
+    @model_validator(mode="after")
+    def _check_range(self) -> "CourseReorient":
+        if not self.brief.strip():
+            raise ValueError("attentes vides")
+        if self.level_end is not None and LEVEL_ORDER.index(self.level_end) < LEVEL_ORDER.index(
+            self.level
+        ):
+            raise ValueError("le niveau d'arrivée doit être au moins le niveau de départ")
+        return self
+
+
 class DocumentRef(BaseModel):
     id: int
     filename: str
@@ -208,6 +228,9 @@ class CourseOut(CourseSummary):
     # Papiers sur lesquels s'appuie le cours, numérotés [P1]… dans les leçons.
     papers: list[PaperOut]
     levels: list[LevelOut]
+    # Auteur seulement : étapes qu'il doit encore faire avant de pouvoir publier (None pour
+    # les autres comptes).
+    author_steps_left: int | None = None
 
 
 class LessonOut(BaseModel):
