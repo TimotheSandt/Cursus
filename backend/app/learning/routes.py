@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.auth.routes import UserDep
+from app.cards import service as cards
 from app.courses import service as courses
 from app.courses.classify import clean_discipline
 from app.db import get_session
@@ -27,13 +28,15 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 @router.get("/learning", response_model=LearningStats)
 def get_stats(user: UserDep, session: SessionDep) -> LearningStats:
-    return service.learning_stats(session, user.id)
+    stats = service.learning_stats(session, user.id)
+    return stats.model_copy(update={"cards_due": cards.due_total(session, user.id)})
 
 
 @router.get("/learning/badges", response_model=LearningStats)
 def get_badges(user: UserDep, session: SessionDep) -> LearningStats:
     """Comme /learning, avec les badges mérités recalculés et les notions maîtrisées."""
-    return service.learning_stats(session, user.id, full=True)
+    stats = service.learning_stats(session, user.id, full=True)
+    return stats.model_copy(update={"cards_due": cards.due_total(session, user.id)})
 
 
 @router.get("/learning/settings", response_model=LearnerSettingsIO)

@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from app.ai.routes import router as settings_router
 from app.assistant.routes import router as assistant_router
 from app.auth.routes import router as auth_router
+from app.cards.routes import router as cards_router
 from app.chat.routes import router as chat_router
 from app.config import get_settings
 from app.courses.routes import router as courses_router
@@ -61,6 +62,7 @@ app.include_router(profile_router)
 app.include_router(assistant_router)
 app.include_router(usage_router)
 app.include_router(learning_router)
+app.include_router(cards_router)
 
 
 class Health(BaseModel):
