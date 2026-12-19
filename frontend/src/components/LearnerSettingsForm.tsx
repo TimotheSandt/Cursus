@@ -9,8 +9,8 @@ import { useResource } from "@/lib/useResource";
 export function LearnerSettingsSection() {
   const { data, error } = useResource(useCallback(() => api.getLearnerSettings(), []));
   return (
-    <section className="grid gap-3">
-      <h2 className="text-xl font-semibold">Objectif du jour et série</h2>
+    <section className="sheet">
+      <h2 className="sheet-title">Objectif du jour et série</h2>
       {error && <p className="text-sm text-red-600">{error}</p>}
       {data && <Form key={JSON.stringify(data)} initial={data} />}
     </section>

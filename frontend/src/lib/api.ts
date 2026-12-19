@@ -210,6 +210,8 @@ export type DocumentInfo = {
   chunk_count: number;
   characters: number;
   created_at: string;
+  /** Nombre de cours qui s'appuient déjà sur ce document. */
+  course_count: number;
 };
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 export type ChatReply = {
@@ -870,10 +872,13 @@ export const api = {
       body: JSON.stringify({ request: wish }),
     }),
   removeAdaptation: (id: number) => request<void>(`/api/lessons/${id}/adapt`, { method: "DELETE" }),
-  assistantHistory: () => request<AssistantMessage[]>("/api/assistant"),
+  /** Discussion globale, ou celle d'un cours (séparée) avec `courseId`. */
+  assistantHistory: (courseId?: number) =>
+    request<AssistantMessage[]>(`/api/assistant${courseId ? `?course_id=${courseId}` : ""}`),
   askAssistant: (content: string) =>
     request<AssistantReply>("/api/assistant", { method: "POST", body: JSON.stringify({ content }) }),
-  clearAssistant: () => request<void>("/api/assistant", { method: "DELETE" }),
+  clearAssistant: (courseId?: number) =>
+    request<void>(`/api/assistant${courseId ? `?course_id=${courseId}` : ""}`, { method: "DELETE" }),
   /** Coûts des IA du compte, sur les `days` derniers jours (tout l'historique sans). */
   costs: (days?: number) => request<CostSummary>(`/api/usage${days ? `?days=${days}` : ""}`),
   /** Coût probable d'un cours avant sa création, avec les IA du compte. */

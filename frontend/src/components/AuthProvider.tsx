@@ -2,8 +2,18 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, UNAUTHORIZED_EVENT, type User } from "@/lib/api";
+import {
+  ACCOUNT_NAV,
+  assistantContext,
+  inAccountMenu,
+  isActive,
+  type NavItem,
+  pageWidth,
+  PRIMARY_NAV,
+} from "@/lib/nav";
+import { AssistantDock } from "./AssistantDock";
 import { LearningChips } from "./LearningChips";
 
 type AuthState = { user: User | null; setUser: (user: User | null) => void; logout: () => Promise<void> };
@@ -77,55 +87,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{ user, setUser, logout }}>
       {!bare && (
-        <header className="topbar flex-wrap">
+        <header className="topbar">
           <Link href="/" className="brand">
             Cursus <i>· carnet</i>
           </Link>
           {user && (
             <>
-              <nav aria-label="Navigation principale" className="flex flex-1 flex-wrap gap-1">
-                <NavLink href="/" current={pathname}>
-                  Accueil
-                </NavLink>
-                <NavLink href="/carte" current={pathname}>
-                  Carte
-                </NavLink>
-                <NavLink href="/erreurs" current={pathname}>
-                  Révisions
-                </NavLink>
-                <NavLink href="/catalogue" current={pathname}>
-                  Catalogue
-                </NavLink>
-                <NavLink href="/documents" current={pathname}>
-                  Documents
-                </NavLink>
-                <NavLink href="/assistant" current={pathname}>
-                  Assistant
-                </NavLink>
-                <NavLink href="/couts" current={pathname}>
-                  Coûts
-                </NavLink>
-                <NavLink href="/settings" current={pathname}>
-                  Réglages
-                </NavLink>
+              <nav aria-label="Navigation principale" className="hidden flex-1 gap-1 md:flex">
+                {PRIMARY_NAV.map((item) => (
+                  <NavLink key={item.href} item={item} current={pathname} />
+                ))}
               </nav>
-              <span className="flex items-center gap-3">
-                <LearningChips />
-                <button
-                  type="button"
-                  onClick={logout}
-                  title={`Connecté : ${user.email}`}
-                  className="text-sm font-semibold text-zinc-500 hover:text-red-600"
-                  aria-label="Se déconnecter"
-                >
-                  <span className="hidden 2xl:inline">Se déconnecter</span>
-                  <span className="2xl:hidden" aria-hidden>
-                    ⏻
-                  </span>
-                </button>
-                <Link href="/profil" className="avatar" aria-label="Mon profil" title="Mon profil">
-                  {user.email.charAt(0).toUpperCase()}
+              <span className="ml-auto flex items-center gap-3">
+                <span className="hidden lg:flex">
+                  <LearningChips />
+                </span>
+                <Link href="/nouveau" className="btn btn-rust btn-sm hidden sm:inline-flex">
+                  + Nouveau cours
                 </Link>
+                <AccountMenu email={user.email} pathname={pathname} onLogout={logout} />
               </span>
             </>
           )}
@@ -134,27 +114,144 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {bare ? (
         <main className="flex w-full flex-1 flex-col">{content}</main>
       ) : (
-        <main className={`mx-auto flex w-full flex-1 flex-col gap-8 px-6 py-8 ${pageWidth(pathname)}`}>
+        <main
+          className={`mx-auto flex w-full flex-1 flex-col gap-10 px-5 pt-10 pb-28 sm:px-8 md:pb-12 ${pageWidth(pathname)}`}
+        >
           {content}
         </main>
+      )}
+      {user && <Assistant pathname={pathname} />}
+      {!bare && user && (
+        <nav aria-label="Navigation principale (mobile)" className="tabbar md:hidden">
+          {PRIMARY_NAV.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="tab"
+              aria-current={isActive(item.href, pathname) ? "page" : undefined}
+            >
+              <span aria-hidden className="text-xl leading-none">
+                {item.icon}
+              </span>
+              {item.label}
+            </Link>
+          ))}
+          <Link href="/nouveau" className="tab" aria-current={pathname === "/nouveau" ? "page" : undefined}>
+            <span aria-hidden className="text-xl leading-none">
+              ➕
+            </span>
+            Nouveau
+          </Link>
+        </nav>
       )}
     </AuthContext.Provider>
   );
 }
 
-/** Largeur du contenu : large pour l'accueil et les chemins de cours, étroite pour le reste. */
-export function pageWidth(pathname: string): string {
-  if (pathname === "/" || pathname.startsWith("/courses/")) return "max-w-6xl";
-  if (pathname === "/couts" || pathname === "/catalogue" || pathname === "/erreurs") return "max-w-5xl";
-  if (pathname === "/carte") return "max-w-6xl";
-  return "max-w-3xl";
-}
-
-function NavLink({ href, current, children }: { href: string; current: string; children: ReactNode }) {
-  const active = href === "/" ? current === "/" : current.startsWith(href);
+function NavLink({ item, current }: { item: NavItem; current: string }) {
   return (
-    <Link href={href} className="navlink" aria-current={active ? "page" : undefined}>
-      {children}
+    <Link
+      href={item.href}
+      className="navlink"
+      aria-current={isActive(item.href, current) ? "page" : undefined}
+    >
+      {item.label}
     </Link>
   );
+}
+
+/**
+ * Menu du compte (avatar) : les pages qu'on ouvre de temps en temps et la déconnexion.
+ * Se ferme au clic sur une entrée, au clic ailleurs et avec Échap.
+ */
+function AccountMenu({
+  email,
+  pathname,
+  onLogout,
+}: {
+  email: string;
+  pathname: string;
+  onLogout: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        className="avatar"
+        data-current={inAccountMenu(pathname) || undefined}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Menu du compte"
+        title={email}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {email.charAt(0).toUpperCase()}
+      </button>
+      {open && (
+        <div role="menu" className="menu pop">
+          <p className="truncate px-3 pt-1 pb-2 text-sm text-zinc-500">{email}</p>
+          <div className="lg:hidden">
+            <div className="px-3 pb-3">
+              <LearningChips />
+            </div>
+          </div>
+          {ACCOUNT_NAV.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              role="menuitem"
+              className="menu-item"
+              aria-current={isActive(item.href, pathname) ? "page" : undefined}
+              onClick={() => setOpen(false)}
+            >
+              <span aria-hidden className="w-6 text-center">
+                {item.icon}
+              </span>
+              {item.label}
+            </Link>
+          ))}
+          <hr className="my-1 border-zinc-200 dark:border-zinc-800" />
+          <button
+            type="button"
+            role="menuitem"
+            className="menu-item w-full text-red-600"
+            onClick={() => {
+              setOpen(false);
+              onLogout();
+            }}
+          >
+            <span aria-hidden className="w-6 text-center">
+              ⏻
+            </span>
+            Se déconnecter
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Bouton d'assistant de la page : discussion du cours dans un cours, assistant global ailleurs. */
+function Assistant({ pathname }: { pathname: string }) {
+  const context = assistantContext(pathname);
+  if (context === null) return null;
+  return <AssistantDock courseId={context === "global" ? undefined : context.courseId} raised />;
 }

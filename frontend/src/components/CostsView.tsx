@@ -109,8 +109,8 @@ function Summary({ data }: { data: CostSummary }) {
       )}
       <Daily data={data} />
 
-      <section className="grid gap-3">
-        <h2 className="text-xl font-semibold">Par fournisseur et modèle</h2>
+      <section className="sheet">
+        <h2 className="sheet-title">Par fournisseur et modèle</h2>
         {data.providers.map((p) => (
           <div key={`${p.kind}/${p.connection}`} className={card}>
             <p className="font-medium">
@@ -127,8 +127,8 @@ function Summary({ data }: { data: CostSummary }) {
         ))}
       </section>
 
-      <section className="grid gap-3">
-        <h2 className="text-xl font-semibold">Par cours et par niveau</h2>
+      <section className="sheet">
+        <h2 className="sheet-title">Par cours et par niveau</h2>
         {data.courses.length === 0 && <p className="text-zinc-500">Aucun cours généré sur cette période.</p>}
         {data.courses.map((c) => (
           <details key={c.course_id} className={card}>
@@ -169,8 +169,8 @@ function Summary({ data }: { data: CostSummary }) {
         )}
       </section>
 
-      <section className="grid gap-3">
-        <h2 className="text-xl font-semibold">Par usage</h2>
+      <section className="sheet">
+        <h2 className="sheet-title">Par usage</h2>
         <TotalsTable
           rows={data.purposes.map((p) => ({ key: p.purpose, label: p.label, totals: p.totals }))}
         />
@@ -184,8 +184,8 @@ function Carbon({ data }: { data: CostSummary }) {
   const c = data.carbon;
   const fr = (n: number) => n.toLocaleString("fr-FR");
   return (
-    <section id="carbone" className="grid scroll-mt-6 gap-2 text-sm">
-      <h2 className="text-xl font-semibold">Impact carbone : comment c&apos;est estimé</h2>
+    <section id="carbone" className="sheet text-sm">
+      <h2 className="sheet-title">Impact carbone : comment c&apos;est estimé</h2>
       <p className="text-zinc-600 dark:text-zinc-400">
         Les fournisseurs ne publient pas la consommation de chaque appel : ce chiffre est un{" "}
         <strong>ordre de grandeur</strong> (souvent 2 à 3 fois plus ou moins), pas une mesure. Il sert à
@@ -275,8 +275,8 @@ function Daily({ data }: { data: CostSummary }) {
   const max = Math.max(...days.map((d) => spent(d.totals)), 0);
   if (max === 0) return null;
   return (
-    <section className="grid gap-2">
-      <h2 className="text-xl font-semibold">Par jour</h2>
+    <section className="sheet">
+      <h2 className="sheet-title">Par jour</h2>
       <div
         className="flex h-32 items-end gap-0.5 border-b border-zinc-300 dark:border-zinc-700"
         role="img"
@@ -343,8 +343,8 @@ function Prices({ onChange }: { onChange: () => void }) {
   };
 
   return (
-    <section id="tarifs" className="grid scroll-mt-6 gap-3">
-      <h2 className="text-xl font-semibold">Tarifs</h2>
+    <section id="tarifs" className="sheet">
+      <h2 className="sheet-title">Tarifs</h2>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
         En dollars par million de jetons. Ton tarif passe avant le tarif intégré : utile pour un modèle
         inconnu (service compatible OpenAI…) ou un prix qui a changé.
