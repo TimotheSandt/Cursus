@@ -1,4 +1,4 @@
-import type { CourseFormat, CourseIdea } from "./api";
+import type { CourseFormat, CourseIdea, LevelPart } from "./api";
 
 /** Mots pour parler des parties d'un cours : niveaux d'un parcours, ou chapitres d'un cours. */
 export type UnitWords = {
@@ -46,3 +46,18 @@ export const IDEA_LABELS: Record<CourseIdea["kind"], string | null> = {
   a_cote: "un pas de côté",
   loin: "pour changer",
 };
+
+/** Mini-niveaux d'un cours en chapitres, et la partie facultative. */
+export const PART_LABELS: Record<LevelPart, string> = {
+  bases: "Bases",
+  coeur: "Cœur du cours",
+  approfondi: "Approfondi",
+  plus_loin: "Pour aller plus loin",
+};
+
+/** Titre de partie à afficher avant ce chapitre (au premier de chaque partie), sinon undefined. */
+export function partHeading(levels: { part?: LevelPart | null }[], index: number): string | undefined {
+  const part = levels[index]?.part;
+  if (!part || levels[index - 1]?.part === part) return undefined;
+  return PART_LABELS[part];
+}

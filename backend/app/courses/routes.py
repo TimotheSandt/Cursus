@@ -75,7 +75,9 @@ def _level_status(level: CourseLevel) -> tuple[str, str | None]:
 
 
 def _summary(course: Course, role: str, progress: service.Progress) -> CourseSummary:
-    lessons = service.ordered_lessons(course)
+    # Le cours lui-même : la partie « pour aller plus loin » (facultative) ne compte pas.
+    core = service.core_levels(course)
+    lessons = [le for lv in core for le in service.level_lessons(lv)]
     next_lesson = service.course_next_lesson(course, progress)
     status, error = _status(course)
     return CourseSummary(
@@ -99,10 +101,8 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
         lessons_total=len(lessons),
         lessons_generated=sum(1 for le in lessons if le.blocks is not None),
         lessons_completed=sum(1 for le in lessons if le.id in progress),
-        levels_total=len(course.levels),
-        levels_validated=sum(
-            1 for lv in course.levels if service.validated_by(lv, progress) is not None
-        ),
+        levels_total=len(core),
+        levels_validated=sum(1 for lv in core if service.validated_by(lv, progress) is not None),
         next_lesson_id=next_lesson.id if next_lesson else None,
     )
 
@@ -176,6 +176,7 @@ def _level_out(
         id=level.id,
         position=level.position,
         level=level.level,
+        part=level.part,
         title=level.title,
         description=level.description,
         notions=level.notions,
@@ -524,6 +525,13 @@ def generate_level(
     level = next((lv for lv in course.levels if lv.id == level_id), None)
     if level is None:
         raise HTTPException(status_code=404, detail="Niveau introuvable")
+    if course.visibility == "public" and level.status == service.TODO:
+        # Contenu public vérifié avant publication : un nouveau chapitre le contournerait.
+        raise HTTPException(
+            status_code=409,
+            detail="Ce cours est dans le catalogue public : retire-le du catalogue pour "
+            "préparer ce chapitre.",
+        )
     if course.id in jobs.jobs.courses:
         raise HTTPException(status_code=409, detail="Une génération est déjà en cours.")
     if course.status != "ready":
@@ -567,7 +575,9 @@ def add_chapter(
     course.error = None
     session.commit()
     jobs.jobs.courses.add(course.id)
-    background.add_task(jobs.run_chapter, factory, ai, course.id, body.subject.strip(), user.id)
+    background.add_task(
+        jobs.run_chapter, factory, ai, course.id, body.subject.strip(), user.id, body.further
+    )
     return course_out(session, course, user)
 
 
