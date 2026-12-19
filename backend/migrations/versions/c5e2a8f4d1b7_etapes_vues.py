@@ -1,7 +1,7 @@
 """étapes vues (résumé express vu : l'examen du niveau s'ouvre)
 
 Revision ID: c5e2a8f4d1b7
-Revises: 65dc4a7edd81
+Revises: a7d3e9c1b5f2
 Create Date: 2026-12-19 23:40:00.000000
 
 """
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "c5e2a8f4d1b7"
-down_revision: Union[str, Sequence[str], None] = "65dc4a7edd81"
+down_revision: Union[str, Sequence[str], None] = "a7d3e9c1b5f2"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
