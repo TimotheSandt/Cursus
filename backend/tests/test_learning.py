@@ -46,9 +46,12 @@ def test_replay_gives_only_improvement_and_one_small_bonus_a_day() -> None:
 
 
 def test_xp_grows_with_the_level_and_the_module_difficulty() -> None:
-    assert rules.xp_factor("debutant", "moyen") == 1.0
+    # Niveau : ×0,25 (débutant), ×0,5, ×1, ×2 (expert).
+    assert rules.xp_factor("debutant", "moyen") == 0.25
+    assert rules.xp_factor("intermediaire", "moyen") == 0.5
+    assert rules.xp_factor("avance", "moyen") == 1.0
     assert rules.xp_factor("expert", "difficile") == 2.5
-    assert rules.xp_factor("debutant", "facile") == 0.8
+    assert rules.xp_factor("debutant", "facile") == 0.2
     assert rules.xp_factor(None, None) == 1.0  # cours d'avant : barème de base
     gains = [("lesson", 10), ("exercises", 5), ("mistake_review", 2), ("perfect", 0)]
     assert rules.scale_gains(gains, 1.875) == [
@@ -58,7 +61,11 @@ def test_xp_grows_with_the_level_and_the_module_difficulty() -> None:
         ("perfect", 0),
     ]
     assert rules.scale_gains([("replay", 1)], 0.8) == [("replay", 1)]  # jamais 0
-    assert rules.level_bonus("debutant") == 50 and rules.level_bonus("expert") == 100
+    assert rules.scale_gains([("lesson", 10), ("exercises", 5)], 0.2) == [
+        ("lesson", 2),
+        ("exercises", 1),
+    ]
+    assert rules.level_bonus("debutant") == 13 and rules.level_bonus("expert") == 100
 
 
 def test_streak_counts_consecutive_days_and_today_is_not_missed_yet() -> None:
@@ -177,16 +184,17 @@ def test_lesson_gives_xp_streak_badge_and_notes_mistakes(
         },
     ).json()
     reward = out["reward"]
-    assert reward["xp"] == 10 and reward["streak"]["current"] == 1
+    # Cours débutant : 10 XP de base × 0,25.
+    assert reward["xp"] == 3 and reward["streak"]["current"] == 1
     assert reward["streak_extended"] is True
     assert reward["new_mistakes"] == 1
     assert [b["code"] for b in reward["new_badges"]] == ["premiers-pas"]
     assert reward["notions"] == [{"notion": "courant", "mastery": "decouverte"}]
 
     stats = client.get("/api/learning").json()
-    assert stats["total_xp"] == 10 and stats["today"] == {
+    assert stats["total_xp"] == 3 and stats["today"] == {
         "day": "2026-12-01",
-        "xp": 10,
+        "xp": 3,
         "goal": 50,
         "reached": False,
     }
@@ -317,13 +325,15 @@ def test_daily_goal_and_timezone_settings(
     # 12 h UTC le 1er décembre = 1 h du matin le 2 décembre à Auckland.
     _at(monkeypatch, 1)
     course = _create(client, fake_provider)
-    first = course["levels"][0]["modules"][1]["lessons"][0]["id"]
-    _generate(client, fake_provider, first, LESSON)
-    reward = client.post(f"/api/lessons/{first}/progress", json={"correct": 1, "total": 1}).json()[
-        "reward"
-    ]
-    assert reward["today"]["day"] == "2026-12-02"
-    assert reward["goal_just_reached"] is True
+    lessons = course["levels"][0]["modules"][1]["lessons"]
+    rewards = []
+    for lesson in lessons[:2]:  # cours débutant : 7 XP par leçon sans faute
+        _generate(client, fake_provider, lesson["id"], LESSON)
+        right = {"correct": 1, "total": 1, "answers": [{"index": 2, "correct": True}]}
+        out = client.post(f"/api/lessons/{lesson['id']}/progress", json=right)
+        rewards.append(out.json()["reward"])
+    assert rewards[1]["today"]["day"] == "2026-12-02"
+    assert [r["goal_just_reached"] for r in rewards] == [False, True]
 
 
 def test_mistakes_are_private_to_each_account(
@@ -406,11 +416,11 @@ def test_hard_module_of_an_advanced_level_gives_more_xp(
         f"/api/lessons/{first}/progress",
         json={"correct": 1, "total": 1, "answers": [{"index": 2, "correct": True}]},
     ).json()["reward"]
-    # Avancé ×1,5 et difficile ×1,25 : 10 + 5 + 10 devient 19 + 9 + 19.
-    assert reward["factor"] == {"value": 1.88, "level": "avance", "difficulty": "difficile"}
+    # Avancé ×1 et difficile ×1,25 : 10 + 5 + 10 devient 13 + 6 + 13.
+    assert reward["factor"] == {"value": 1.25, "level": "avance", "difficulty": "difficile"}
     assert {g["reason"]: g["amount"] for g in reward["gains"]} == {
-        "lesson": 19,
-        "exercises": 9,
-        "perfect": 19,
+        "lesson": 13,
+        "exercises": 6,
+        "perfect": 13,
     }
-    assert reward["xp"] == 47
+    assert reward["xp"] == 32

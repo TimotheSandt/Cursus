@@ -6,6 +6,7 @@
 - **Q8. Papiers scientifiques** (2026-12-17, d'abord numérotée Q6 par erreur) : seuls les résumés (abstracts) servent à écrire les cours, pas le texte complet des PDF (lecture de PDF possible plus tard). Les papiers sont en général en anglais ; l'IA les présente en français. Choix appliqué en attendant confirmation.
 
 - **Q10. Culture générale** (2026-12-19) : choix faits seul, à valider (détail dans `docs/CULTURE.md`) : questions communes à tous les comptes (écrites par l'IA de celui qui en manque) ; parties de 10 questions sans chrono ; niveau par thème ; défi du jour commun ; XP comptés dans la série ; « Culture G » ajoutée comme 5e entrée de la navigation principale (au lieu de 4).
+- **Q11. XP par niveau** (2026-12-19) : Timothe a demandé « de ×0,25 à ×2 (pour expert) ». Valeurs intermédiaires choisies seul : intermédiaire ×0,5, avancé ×1 (doublé à chaque niveau ; l'avancé devient le barème de base). L'XP déjà gagné n'est pas recalculé.
 
 ## Réglées
 

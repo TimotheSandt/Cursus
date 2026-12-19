@@ -87,7 +87,7 @@ export function formatXp(xp: number): string {
   return new Intl.NumberFormat("fr-FR").format(xp).replace(/\u202f|\u00a0/g, " ");
 }
 
-/** « ×1,88 · Avancé, module difficile » ; null quand le barème est celui de base. */
+/** « ×0,25 · Débutant, module moyen » ; null quand le barème est celui de base. */
 export function factorLabel(factor: XPFactor | null | undefined): string | null {
   if (!factor || factor.value === 1) return null;
   const value = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(factor.value);
