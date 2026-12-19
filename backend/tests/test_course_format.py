@@ -6,6 +6,8 @@ from typing import Any
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.courses.plan import ChaptersOutline
+from app.courses.prompts import chapters_outline_prompt
 from app.courses.routes import ideas_provider
 from app.main import app
 from app.models import CourseReader
@@ -271,6 +273,21 @@ def test_several_documents_keep_their_own_chapters(
     assert "Garde-les séparés" in fake_provider.prompts[0]
     assert "- optique.md\n- peinture.md" in fake_provider.prompts[0]
     assert "l'ordre des documents" in fake_provider.prompts[1]
+
+
+def test_document_names_match_what_the_ai_was_shown() -> None:
+    # Chevrons neutralisés et nom tronqué dans la consigne : l'IA renvoie ce qu'elle a vu.
+    names = ["<b>optique</b>.md", "p" * 250 + ".md"]
+    prompt = chapters_outline_prompt("couleurs", "debutant", documents=names)
+    shown = [
+        line[2:]
+        for line in prompt.splitlines()
+        if line.startswith("- ‹b›") or line.startswith("- ppp")
+    ]
+    assert shown == ["‹b›optique‹/b›.md", "p" * 200]
+    outline = _chapters("A", "B")
+    outline["chapters"] = [_chapter("O", "bases", shown[0]), _chapter("P", "bases", shown[1])]
+    assert ChaptersOutline.for_documents(names).model_validate(outline).chapters[1].title == "P"
 
 
 # --- Idées de sujets --------------------------------------------------------------------

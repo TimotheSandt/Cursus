@@ -173,7 +173,7 @@ class ChaptersOutline(BaseModel):
             _check_parts(self.chapters)
             return self
         # Plusieurs documents : chacun garde ses chapitres, à la suite, dans l'ordre donné.
-        names = [" ".join(ch.document.split()) for ch in self.chapters]
+        names = [document_label(ch.document) for ch in self.chapters]
         unknown = sorted({n for n in names if n not in self.DOCUMENTS})
         if unknown:
             raise ValueError(
@@ -193,8 +193,13 @@ class ChaptersOutline(BaseModel):
     @classmethod
     def for_documents(cls, names: list[str]) -> type["ChaptersOutline"]:
         """Variante qui garde le découpage de chaque document (au moins deux)."""
-        found = tuple(dict.fromkeys(" ".join(n.split()) for n in names))
+        found = tuple(dict.fromkeys(document_label(n) for n in names))
         return type("ChaptersOutline", (cls,), {"DOCUMENTS": found, "__module__": __name__})
+
+
+def document_label(text: str) -> str:
+    """Nom de document tel que l'IA le voit et doit le renvoyer : une ligne, sans chevrons."""
+    return " ".join(text.replace("<", "‹").replace(">", "›").split())[:200]
 
 
 def _check_parts(chapters: list[CoreChapter]) -> None:

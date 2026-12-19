@@ -1,5 +1,7 @@
 """Consignes données à l'IA pour générer plans et leçons."""
 
+from app.courses.plan import document_label
+
 LEVELS = {
     "debutant": "débutant complet, aucun prérequis",
     "intermediaire": "intermédiaire, connaît les bases",
@@ -166,11 +168,6 @@ FURTHER_RULES = (
 )
 
 
-def _name(text: str) -> str:
-    """Nom de document (choisi par l'élève) : une ligne, sans chevrons."""
-    return " ".join(text.replace("<", "‹").replace(">", "›").split())[:200]
-
-
 def chapters_outline_prompt(
     topic: str,
     level: str,
@@ -180,7 +177,7 @@ def chapters_outline_prompt(
 ) -> str:
     """Découpage d'un cours « classique » (un seul niveau) en chapitres ; `documents` : noms
     des documents du cours, dans l'ordre (à partir de deux, chacun garde ses chapitres)."""
-    names = list(dict.fromkeys(_name(d) for d in documents or []))
+    names = list(dict.fromkeys(document_label(d) for d in documents or []))
     sources = (
         f"\n\n{DOCUMENTS_RULES}\nLe cours doit couvrir le contenu de ces documents.\n\n"
         f"Extraits :\n{extracts}"
