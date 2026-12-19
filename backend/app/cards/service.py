@@ -7,7 +7,7 @@ programmation (table `flashcard_states`).
 
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import ColumnElement, or_, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -211,7 +211,8 @@ def review(
     if scheduled.minutes:
         due = now + timedelta(minutes=scheduled.minutes)
     else:
-        due = _day_start(session, user_id, today + timedelta(days=scheduled.days))
+        # Toujours en UTC en base (SQLite oublie le fuseau) : comparable en SQL.
+        due = _day_start(session, user_id, today + timedelta(days=scheduled.days)).astimezone(UTC)
     if state is None:
         state = FlashcardState(user_id=user_id, card_id=card.id, due_at=now, reviewed_at=now)
         try:
@@ -247,16 +248,19 @@ def add_card(session: Session, course: Course, user_id: int, body: CardIn) -> Fl
 
 
 def due_total(session: Session, user_id: int) -> int:
-    """Cartes déjà vues à revoir maintenant, tous cours lisibles confondus (barre du haut)."""
-    now = learning.now()
+    """Cartes déjà vues à revoir maintenant, tous cours lisibles confondus (barre du haut).
+
+    Compté en SQL : appelé à chaque page."""
     stmt = (
-        select(FlashcardState)
+        select(func.count())
+        .select_from(FlashcardState)
         .join(Flashcard, Flashcard.id == FlashcardState.card_id)
         .join(Course, Course.id == Flashcard.course_id)
         .where(
             FlashcardState.user_id == user_id,
+            FlashcardState.due_at <= learning.now(),
             visible(user_id),
             courses.readable(user_id),
         )
     )
-    return sum(1 for s in session.scalars(stmt) if _utc(s.due_at) <= now)
+    return session.scalar(stmt) or 0
