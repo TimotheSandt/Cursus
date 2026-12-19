@@ -80,6 +80,12 @@ describe("levelsProgress et currentLevel", () => {
     expect(currentLevel(levels)?.id).toBe(2);
     expect(currentLevel([level(1, { validated: true })])).toBeNull();
   });
+
+  it("laisse de côté la partie « pour aller plus loin »", () => {
+    const withFurther = [level(1, { validated: true }), level(2, { part: "plus_loin", status: "todo" })];
+    expect(levelsProgress(withFurther)).toEqual({ validated: 1, total: 1 });
+    expect(currentLevel(withFurther)).toBeNull();
+  });
 });
 
 describe("findLevel", () => {
@@ -161,6 +167,7 @@ describe("levelNodeState", () => {
     expect(levelNodeState(level(3), current)).toBe("open");
     expect(levelNodeState(level(4, { status: "planning" }), current)).toBe("lock");
     expect(levelNodeState(level(5, { status: "failed" }), null)).toBe("lock");
+    expect(levelNodeState(level(6, { status: "todo", part: "plus_loin" }), null)).toBe("open");
   });
 });
 

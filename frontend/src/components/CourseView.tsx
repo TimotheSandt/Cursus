@@ -4,8 +4,15 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api, LEVEL_LABELS, levelRange } from "@/lib/api";
-import { countUnits, unitWords } from "@/lib/courseFormat";
-import { courseBusy, currentLevel, levelNodeState, levelsProgress, validatedLabel } from "@/lib/levels";
+import { countUnits, partHeading, unitWords } from "@/lib/courseFormat";
+import {
+  courseBusy,
+  currentLevel,
+  isFurther,
+  levelNodeState,
+  levelsProgress,
+  validatedLabel,
+} from "@/lib/levels";
 import { usePolling, useResource } from "@/lib/useResource";
 import { AddChapterForm } from "./AddChapterForm";
 import { buttonClass } from "./blocks/Feedback";
@@ -133,18 +140,21 @@ export function CourseView() {
     return {
       key: level.id,
       state,
-      glyph: state === "done" ? "✓" : state === "now" ? "▶" : String(i + 1),
+      glyph: state === "done" ? "✓" : state === "now" ? "▶" : isFurther(level) ? "✦" : String(i + 1),
       href: `/courses/${course.id}/niveaux/${level.id}`,
+      heading: partHeading(course.levels, i),
       ariaLabel: `${unit.One} ${i + 1} : ${level.title}`,
       label: level.title,
       detail:
         level.status === "planning"
           ? `✨ l'IA prépare ${unit.this}…`
-          : level.status === "failed"
-            ? "⚠️ préparation échouée"
-            : `${chapters ? `${unit.One} ${i + 1}` : LEVEL_LABELS[level.level]} · ${validated ?? `${level.lessons_completed}/${level.lessons_total} étapes`}${
-                level.generating ? ` · ✨ écriture ${level.lessons_generated}/${level.lessons_total}` : ""
-              }`,
+          : level.status === "todo"
+            ? "Facultatif · préparé quand tu l'ouvres"
+            : level.status === "failed"
+              ? "⚠️ préparation échouée"
+              : `${chapters ? `${unit.One} ${i + 1}` : LEVEL_LABELS[level.level]} · ${validated ?? `${level.lessons_completed}/${level.lessons_total} étapes`}${
+                  level.generating ? ` · ✨ écriture ${level.lessons_generated}/${level.lessons_total}` : ""
+                }`,
     };
   });
   const coursePct = course.lessons_total

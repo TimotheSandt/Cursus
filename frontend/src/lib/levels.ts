@@ -17,14 +17,20 @@ export function validatedLabel(level: Pick<CourseLevel, "validated" | "validated
   return "✓ Validé";
 }
 
-/** Niveaux validés sur le total. */
-export function levelsProgress(levels: CourseLevel[]): { validated: number; total: number } {
-  return { validated: levels.filter((l) => l.validated).length, total: levels.length };
+/** Chapitre de la partie « pour aller plus loin » (facultative, hors du cours). */
+export function isFurther(level: Pick<CourseLevel, "part">): boolean {
+  return level.part === "plus_loin";
 }
 
-/** Premier niveau pas encore validé (celui où en est l'élève), ou null si tout est validé. */
+/** Niveaux (ou chapitres) validés sur le total, sans la partie « pour aller plus loin ». */
+export function levelsProgress(levels: CourseLevel[]): { validated: number; total: number } {
+  const core = levels.filter((l) => !isFurther(l));
+  return { validated: core.filter((l) => l.validated).length, total: core.length };
+}
+
+/** Premier niveau du cours pas encore validé (celui où en est l'élève), ou null si tout est validé. */
 export function currentLevel(levels: CourseLevel[]): CourseLevel | null {
-  return levels.find((l) => !l.validated) ?? null;
+  return levels.find((l) => !l.validated && !isFurther(l)) ?? null;
 }
 
 /** Le niveau demandé, avec ses voisins dans l'ordre du parcours. */
@@ -95,6 +101,7 @@ export function splitBranches(modules: CourseModule[]): { trunk: CourseModule[];
 export function levelNodeState(level: CourseLevel, current: CourseLevel | null): NodeState {
   if (level.validated) return "done";
   if (current?.id === level.id) return "now";
-  if (level.status === "ready") return "open";
+  // Un chapitre « pour aller plus loin » à préparer s'ouvre : sa page propose de le préparer.
+  if (level.status === "ready" || level.status === "todo") return "open";
   return "lock";
 }

@@ -22,7 +22,7 @@ import {
 import { stepGlyph, stepNodeState, stepStatus } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
-import { unitWords } from "@/lib/courseFormat";
+import { PART_LABELS, unitWords } from "@/lib/courseFormat";
 import { ErrorBox } from "./ErrorBox";
 import { type PathNode, PathView } from "./PathView";
 import { NotionsMastery } from "./NotionsMastery";
@@ -96,7 +96,7 @@ export function LevelView() {
             {unit.One} {index + 1} sur {course.levels.length}
           </span>
           <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-            {LEVEL_LABELS[level.level]}
+            {level.part ? PART_LABELS[level.part] : LEVEL_LABELS[level.level]}
           </span>
           {validated && (
             <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
@@ -146,6 +146,30 @@ export function LevelView() {
         {actionError && <ErrorBox message={actionError} />}
         {refreshError}
       </header>
+
+      {level.status === "todo" && (
+        <div className="card grid gap-2 border-dashed p-6 text-center">
+          <p className="text-lg">Pour aller plus loin : ce chapitre sort du cours et reste facultatif.</p>
+          {owner ? (
+            <>
+              <p className="text-sm text-zinc-500">
+                Il n&apos;est pas encore préparé : l&apos;IA écrit son plan et ses leçons quand tu le
+                demandes.
+              </p>
+              <button
+                type="button"
+                className={`${buttonClass} mx-auto w-fit`}
+                onClick={generate}
+                disabled={course.generating}
+              >
+                Préparer ce chapitre
+              </button>
+            </>
+          ) : (
+            <p className="text-sm text-zinc-500">L&apos;auteur du cours ne l&apos;a pas encore préparé.</p>
+          )}
+        </div>
+      )}
 
       {level.status === "planning" && (
         <div role="status" className="card grid gap-2 border-dashed p-6 text-center">
