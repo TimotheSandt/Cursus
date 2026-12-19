@@ -29,7 +29,11 @@ erreurs, et « en faire un cours » quand un sujet donne envie d'aller plus loin
 
 ## Une partie
 - 10 questions, une à la fois, **sans chrono** (règle des mécaniques : rien ne presse, rien ne
-  punit). Environ la moitié en vrai ou faux, le reste en QCM à 4 choix.
+  punit). Surtout des QCM à 4 choix qui varient ce qui est demandé (date, lieu, personne,
+  œuvre, nombre…) ; 3 vrai ou faux par lot de 12 (4 au plus), jamais une affirmation vraie
+  chargée de détails précis (elle se devine), au moins un « Vrai » et un « Faux » : les faux
+  sont des pièges plausibles (un élément changé : un autre lac pour « le plus profond »).
+  « Le saviez-vous ? » n'est jamais répété dans l'explication (CUL-11).
 - Après chaque réponse : juste ou faux, la bonne réponse, l'explication, « X % des joueurs ont
   trouvé (N réponses) » (première réponse de chaque compte), et deux liens : **Signaler une
   erreur** et **En faire un cours** (ouvre la création de cours sur le sujet de la question).

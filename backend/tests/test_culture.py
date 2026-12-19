@@ -18,7 +18,7 @@ from tests.conftest import FakeProvider
 
 class CultureFake(FakeProvider):
     """IA de test : écrit les lots préparés et vérifie les questions comme une IA juste
-    (Vrai pour un vrai ou faux, C pour un QCM ; voir `_right`). `checks` : réponses
+    (voir `_right`). `checks` : réponses
     préparées à la place, dans l'ordre."""
 
     def __init__(self, responses: list[Any] | None = None) -> None:
@@ -33,9 +33,13 @@ class CultureFake(FakeProvider):
         if self.checks:
             return self.checks.pop(0)
         verdicts: list[dict[str, Any]] = []
+        question = ""
         for line in prompt.splitlines():
+            if line[:1].isdigit():
+                question = line
             if line.startswith("   Choix : "):
-                right = 0 if "0. Vrai / 1. Faux" in line else 2
+                kind = "vrai_faux" if "0. Vrai / 1. Faux" in line else "qcm"
+                right = _right({"kind": kind, "question": question})
                 n = len(verdicts) + 1
                 verdicts.append({"number": n, "answer": right, "explained": right, "keep": True})
         return {"verdicts": verdicts}
@@ -112,14 +116,17 @@ counter = iter(range(1, 10_000))
 
 
 def _question(n: int, theme: str, difficulty: int = 1) -> dict[str, Any]:
-    if n % 2:
+    """Un vrai ou faux sur quatre (3 par lot de 12), « Vrai » ou « Faux » tour à tour (les
+    fausses le disent dans leur texte) ; sinon un QCM (C)."""
+    if n % 4 == 1:
+        false = n % 8 == 5
         return {
             "theme": theme,
             "difficulty": difficulty,
             "kind": "vrai_faux",
-            "question": f"Affirmation numéro {n} sur {theme}",
+            "question": f"Affirmation {'fausse ' if false else ''}numéro {n} sur {theme}",
             "choices": ["Vrai", "Faux"],
-            "correct_index": 0,
+            "correct_index": 1 if false else 0,
             "explanation": "Parce que c'est un fait établi, et voici un détail.",
             "topic": f"Sujet {n}",
         }
@@ -150,8 +157,10 @@ def writer() -> Iterator[CultureFake]:
 
 
 def _right(q: dict[str, Any]) -> int:
-    """Bonne réponse des questions de test : Vrai (0) ou C (2)."""
-    return 0 if q["kind"] == "vrai_faux" else 2
+    """Bonne réponse des questions de test : Vrai (0), Faux (1) ou C (2)."""
+    if q["kind"] == "vrai_faux":
+        return 1 if "fausse" in q["question"] else 0
+    return 2
 
 
 def _play(
@@ -159,7 +168,8 @@ def _play(
 ) -> dict[str, Any]:
     last: dict[str, Any] = {}
     for i, q in enumerate(quiz["questions"]):
-        choice = _right(q) if good(i) else 1
+        wrong = 1 - _right(q) if q["kind"] == "vrai_faux" else 1
+        choice = _right(q) if good(i) else wrong
         response = client.post(
             f"/api/culture/quizzes/{quiz['id']}/answers",
             json={"question_id": q["id"], "choice": choice},
@@ -348,11 +358,12 @@ def test_ai_failure_is_reported(client: TestClient, writer: CultureFake) -> None
 def test_reviewer_drops_doubtful_questions(client: TestClient) -> None:
     writer, reviewer = FakeProvider([batch("geographie")]), FakeProvider()
     # La relecture répond juste à tout, mais trouve le fait de la question 1 douteux.
+    rights = [_right(q) for q in writer.responses[0]["questions"]]
     reviewer.responses = [
         {
             "verdicts": [
                 {"number": n, "answer": a, "explained": a, "keep": n != 1}
-                for n, a in zip(range(1, 13), [0, 2] * 6, strict=True)
+                for n, a in enumerate(rights, 1)
             ]
         }
     ]
@@ -466,6 +477,52 @@ def test_le_saviez_vous_is_not_repeated() -> None:
         {**_question(1, "arts"), "explanation": "Le saviez-vous ? Il a aussi eu l'Ours d'or."}
     )
     assert q.explanation == "Il a aussi eu l'Ours d'or."
+    # Au milieu aussi, comme dans l'explication signalée sur « sabotage ».
+    text = (
+        "« Saboter » signifiait d'abord faire du bruit avec des sabots. Le saviez-vous ? "
+        "L'histoire des sabots jetés dans les machines est une légende."
+    )
+    assert generate.clean_explanation(text) == (
+        "« Saboter » signifiait d'abord faire du bruit avec des sabots. "
+        "L'histoire des sabots jetés dans les machines est une légende."
+    )
+
+
+def test_le_saviez_vous_is_removed_from_old_questions_too(
+    client: TestClient, writer: CultureFake, session_factory: Any
+) -> None:
+    from app.models import TriviaQuestion
+
+    writer.responses = [batch("langue")]
+    quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "langue"}).json()
+    first = quiz["questions"][0]
+    with session_factory() as session:
+        row = session.get(TriviaQuestion, first["id"])
+        row.explanation = "Un fait. Le saviez-vous ? Un détail."
+        session.commit()
+    out = client.post(
+        f"/api/culture/quizzes/{quiz['id']}/answers",
+        json={"question_id": first["id"], "choice": _right(first)},
+    ).json()
+    assert out["question"]["explanation"] == "Un fait. Un détail."
+
+
+def test_few_true_false_with_traps() -> None:
+    """Au plus 4 vrai ou faux par lot (le reste en QCM), et pas tous « Vrai »."""
+    questions = batch("histoire")["questions"]
+    assert generate.AIBatch.model_validate({"questions": questions})
+    too_many = [
+        {**_question(1, "histoire"), "question": f"Affirmation {i}"} if i < 5 else q
+        for i, q in enumerate(questions)
+    ]
+    with pytest.raises(ValueError, match="au plus 4"):
+        generate.AIBatch.model_validate({"questions": too_many})
+    always_true = [{**q, "correct_index": 0} if q["kind"] == "vrai_faux" else q for q in questions]
+    with pytest.raises(ValueError, match="au moins un « Faux »"):
+        generate.AIBatch.model_validate({"questions": always_true})
+    prompt = generate.write_prompt("histoire", "", [])
+    assert "3 vrai ou faux" in prompt and "piège" in prompt
+    assert "trop facile à deviner" in generate.CHECK_SYSTEM
 
 
 def test_questions_from_before_the_check_are_checked_before_being_served(
@@ -512,7 +569,8 @@ def test_old_question_in_review_is_checked_before_coming_back(
         row = session.get(TriviaQuestion, missed)
         row.checked = False  # comme une question d'avant la vérification
         session.commit()
-    writer.checks = [{"verdicts": [{"number": 1, "answer": 1, "explained": 1, "keep": True}]}]
+    # La vérification trouve une autre réponse que celle enregistrée.
+    writer.checks = [{"verdicts": [{"number": 1, "answer": 3, "explained": 3, "keep": True}]}]
     tomorrow = datetime.now(UTC) + timedelta(days=1)
     monkeypatch.setattr(learning, "now", lambda: tomorrow)
     response = client.post("/api/culture/quizzes", json={"kind": "review"})

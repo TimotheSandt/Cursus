@@ -24,6 +24,9 @@ from app.usage import meter
 logger = logging.getLogger(__name__)
 
 BATCH_SIZE = 12
+# Vrai ou faux par lot : peu, car une affirmation précise se devine souvent (CUL-11).
+TRUE_FALSE = 3
+MAX_TRUE_FALSE = 4
 
 ThemeCode = Literal[
     "histoire",
@@ -50,6 +53,13 @@ Règles :
 - écris l'explication avant de choisir correct_index, puis relis : correct_index est le choix
   que l'explication démontre ; pour un vrai ou faux, si l'explication montre que
   l'affirmation est exacte, la bonne réponse est « Vrai » (0), sinon « Faux » (1) ;
+- vrai ou faux seulement pour une idée reçue ou un fait étonnant qu'on ne peut pas deviner ;
+  jamais une affirmation vraie chargée de détails précis (date, lieu, nom, chiffre) : elle se
+  devine vraie. Ces détails font de bons QCM. Les vrai ou faux sont tantôt vrais, tantôt des
+  pièges faux mais plausibles ;
+- QCM : varie ce qui est demandé d'une question à l'autre (une date, un lieu, une personne,
+  une œuvre, un nombre, une cause, une conséquence, une définition…), avec 4 choix de même
+  nature et plausibles ;
 - jamais de question sur une personne privée ni d'information personnelle."""
 
 CHECK_SYSTEM = """Tu vérifies des questions de culture générale avant qu'elles soient montrées à
@@ -58,12 +68,20 @@ des élèves. On ne te donne pas la bonne réponse : pour chaque question,
 - explained : lis l'explication et donne le numéro du choix qu'elle démontre (-1 si elle n'en
   démontre aucun clairement ou se contredit) ;
 - keep : false si le fait est faux, contesté, périmé, ambigu (plusieurs réponses défendables)
-  ou si l'explication contient une erreur, avec la raison.
+  ou si l'explication contient une erreur, avec la raison ; false aussi pour un vrai ou faux
+  trop facile à deviner : une affirmation vraie chargée de détails précis (date, lieu, nom,
+  chiffre), comme « La bataille de Hastings, où Guillaume a vaincu Harold, a eu lieu en
+  1066 ».
 Tu es exigeant sur l'exactitude."""
 
 
-# « Le saviez-vous ? » en tête d'explication : l'application l'affiche déjà.
-_SAVIEZ = re.compile(r"^\s*le saviez[- ]vous\s*\??\s*:?\s*", re.IGNORECASE)
+# « Le saviez-vous ? » dans une explication : l'application l'affiche déjà en tête.
+_SAVIEZ = re.compile(r"(^|\s)le saviez[- ]vous\s*\?\s*:?\s*", re.IGNORECASE)
+
+
+def clean_explanation(text: str) -> str:
+    """Explication sans « Le saviez-vous ? » (aussi pour les questions déjà en banque)."""
+    return _SAVIEZ.sub(r"\1", text).strip() or text
 
 
 class AIQuestion(BaseModel):
@@ -98,7 +116,7 @@ class AIQuestion(BaseModel):
                 raise ValueError("les 4 choix doivent être différents")
         if self.correct_index >= len(self.choices):
             raise ValueError("correct_index hors des choix")
-        self.explanation = _SAVIEZ.sub("", self.explanation).strip() or self.explanation
+        self.explanation = clean_explanation(self.explanation)
         return self
 
 
@@ -112,6 +130,14 @@ class AIBatch(BaseModel):
     def _check(self) -> "AIBatch":
         if not self.refused and len(self.questions) < BATCH_SIZE - 2:
             raise ValueError(f"il faut {BATCH_SIZE} questions (reçu : {len(self.questions)})")
+        true_false = sum(1 for q in self.questions if q.kind == "vrai_faux")
+        if true_false > MAX_TRUE_FALSE:
+            raise ValueError(
+                f"au plus {MAX_TRUE_FALSE} vrai ou faux (reçu : {true_false}) : écris des QCM"
+            )
+        answers = {q.correct_index for q in self.questions if q.kind == "vrai_faux"}
+        if true_false >= 2 and answers != {0, 1}:
+            raise ValueError("les vrai ou faux ont au moins un « Vrai » et au moins un « Faux »")
         prints = [fingerprint(q.question) for q in self.questions]
         if len(set(prints)) != len(prints):
             raise ValueError("deux questions sont identiques")
@@ -170,9 +196,15 @@ def write_prompt(theme: str | None, subject: str, avoid: list[str]) -> str:
     return (
         f"Thèmes possibles :\n{themes}\n\n{what}\n\n"
         f"Écris {BATCH_SIZE} questions : 4 faciles (1), 4 moyennes (2), 4 difficiles (3) ; "
-        'la moitié en vrai ou faux (vrai_faux, choix ["Vrai", "Faux"], autant de vraies '
-        "que de fausses), l'autre moitié en QCM à 4 choix plausibles (qcm), bonne réponse "
-        "placée au hasard.\n"
+        f'{TRUE_FALSE} vrai ou faux (vrai_faux, choix ["Vrai", "Faux"]), le reste en QCM à 4 '
+        "choix plausibles (qcm), bonne réponse placée au hasard.\n"
+        "Vrai ou faux : au moins un vrai et au moins un faux. Une affirmation fausse est un "
+        "piège plausible (idée reçue, ou fait connu dont un élément est changé : un autre lac "
+        "que le Baïkal pour « le plus profond du monde », le Baïkal pour « le plus grand », "
+        "un voisin pour un lieu, une autre personne, une autre date) : on ne doit pas pouvoir "
+        "deviner que la réponse est toujours « Vrai ».\n"
+        "QCM : ne demande pas deux fois le même genre de chose de suite (date, lieu, "
+        "personne, œuvre, nombre, cause…).\n"
         "Facile : connu de presque tout adulte. Moyen : culture d'un lecteur curieux. "
         "Difficile : pour amateur éclairé, mais toujours un fait solide.\n"
         + (f"\nQuestions déjà posées, à ne pas reprendre :\n{already}\n" if already else "")

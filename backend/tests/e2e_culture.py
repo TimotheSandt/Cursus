@@ -55,11 +55,17 @@ POOL: list[dict[str, Any]] = [
         "Le Parlement s'y est installé en 1927.",
         "L'histoire de l'Australie",
     ),
-    _vf(
+    _qcm(
         "histoire",
         1,
-        "La tour Eiffel a été construite pour l'Exposition universelle de 1889.",
-        True,
+        "Pour quel événement la tour Eiffel a-t-elle été construite ?",
+        [
+            "Le couronnement de Napoléon III",
+            "L'Exposition universelle de 1889",
+            "Les Jeux olympiques de 1900",
+            "La fin de la Première Guerre mondiale",
+        ],
+        1,
         "Elle célébrait aussi le centenaire de la Révolution. Elle devait être démontée "
         "au bout de 20 ans : son rôle d'antenne radio l'a sauvée.",
         "La tour Eiffel",
@@ -93,11 +99,12 @@ POOL: list[dict[str, Any]] = [
         "le tableau est au Mauritshuis, à La Haye.",
         "La peinture hollandaise du Siècle d'or",
     ),
-    _vf(
+    _qcm(
         "sport",
         2,
-        "Un marathon mesure exactement 42,195 km.",
-        True,
+        "Combien mesure un marathon ?",
+        ["40 km", "41,5 km", "42,195 km", "45 km"],
+        2,
         "La distance a été fixée en 1921, d'après le parcours des Jeux de Londres de 1908, "
         "allongé pour partir du château de Windsor.",
         "L'histoire des Jeux olympiques",

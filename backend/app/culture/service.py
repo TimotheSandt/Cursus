@@ -17,7 +17,14 @@ from sqlalchemy.orm import Session
 from app.ai.base import AIError, Provider
 from app.ai.roles import label_of
 from app.culture import rules
-from app.culture.generate import AIQuestion, ToCheck, check, contradicts, write_batch
+from app.culture.generate import (
+    AIQuestion,
+    ToCheck,
+    check,
+    clean_explanation,
+    contradicts,
+    write_batch,
+)
 from app.culture.schemas import (
     AnswerStats,
     CultureOverview,
@@ -157,7 +164,7 @@ def question_out(
         out.choice = answer.choice
         out.correct = answer.correct
         out.correct_index = q.correct_index
-        out.explanation = q.explanation
+        out.explanation = clean_explanation(q.explanation)
         out.topic = q.topic or None
         out.stats = stats or AnswerStats(count=0, correct=0, rate=None)
     return out
