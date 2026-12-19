@@ -24,7 +24,8 @@ XP_MISTAKE_FIXED = 10  # erreur corrigée (juste deux fois de suite)
 # Une étape rapporte plus quand son niveau est élevé et son module difficile.
 Difficulty = Literal["facile", "moyen", "difficile"]
 DIFFICULTIES: tuple[Difficulty, ...] = ("facile", "moyen", "difficile")
-LEVEL_XP_FACTOR = {"debutant": 1.0, "intermediaire": 1.25, "avance": 1.5, "expert": 2.0}
+# Niveau : de ×0,25 (débutant) à ×2 (expert), doublé à chaque niveau.
+LEVEL_XP_FACTOR = {"debutant": 0.25, "intermediaire": 0.5, "avance": 1.0, "expert": 2.0}
 DIFFICULTY_XP_FACTOR = {"facile": 0.8, "moyen": 1.0, "difficile": 1.25}
 # Gains qui dépendent du travail de l'étape : multipliés. Les révisions d'erreurs et de
 # cartes gardent leur barème.
@@ -32,7 +33,7 @@ SCALED_REASONS = frozenset({"lesson", "exercises", "perfect", "passed", "replay"
 
 
 def xp_factor(level: str | None, difficulty: str | None) -> float:
-    """Multiplicateur d'une étape : niveau (×1 à ×2) fois difficulté du module (×0,8 à ×1,25)."""
+    """Multiplicateur d'une étape : niveau (×0,25 à ×2) fois difficulté du module (×0,8 à ×1,25)."""
     return LEVEL_XP_FACTOR.get(level or "", 1.0) * DIFFICULTY_XP_FACTOR.get(
         difficulty or "moyen", 1.0
     )
