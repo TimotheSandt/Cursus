@@ -12,7 +12,14 @@ from sqlalchemy.orm import Session
 from app.ai.base import Provider, generate
 from app.courses import prompts
 from app.courses.schemas import LEVEL_ORDER
-from app.courses.service import COURSE_LOAD, add_reader, ordered_lessons
+from app.courses.service import (
+    COURSE_LOAD,
+    add_reader,
+    author_steps_left,
+    ordered_lessons,
+    outline_text,
+    progress_of,
+)
 from app.models import Course, CourseReader, User
 from app.usage import meter
 
@@ -94,15 +101,6 @@ class PublishCheck(BaseModel):
     reason: str
 
 
-def _outline(course: Course) -> str:
-    lines = [f"Sujet : {course.topic}", f"Titre : {course.title}", course.description]
-    for lv in course.levels:
-        lines.append(f"Niveau « {lv.title} » ({lv.level})")
-        for m in lv.modules:
-            lines.append(f"- {m.title} : " + " ; ".join(le.title for le in m.lessons))
-    return "\n".join(lines)
-
-
 def _texts(value: object) -> str:
     """Tous les textes d'une leçon (ce que les lecteurs verront), à plat."""
     if isinstance(value, str):
@@ -130,10 +128,18 @@ async def publish(session: Session, provider: Provider, course: Course) -> None:
             "Ce cours est tiré de tes documents, qui peuvent être personnels ou protégés : "
             "partage-le par lien ou avec des comptes plutôt."
         )
-    outline = _outline(course)
+    outline = outline_text(course)
     texts = [outline] + [_texts(le.blocks) for le in ordered_lessons(course)]
     if any(_EMAIL.search(t) or _PHONE.search(t) for t in texts):
         raise PublishRefused("Le cours contient une adresse e-mail ou un numéro de téléphone.")
+    author = course.user_id
+    left = author_steps_left(course, progress_of(session, author, course) if author else {})
+    if left:
+        raise PublishRefused(
+            "Termine d'abord ton cours en entier (toutes les leçons, tous les tests et examens, "
+            f"chaque branche) avant de le publier : il te reste {left} étape"
+            f"{'s' if left > 1 else ''}."
+        )
     with meter.context(purpose="publication", **meter.of(course)):
         verdict = await generate(
             provider, prompts.PUBLISH_SYSTEM, prompts.publish_prompt(outline), PublishCheck

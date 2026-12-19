@@ -6,17 +6,20 @@ import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
 
 /**
- * Discussion de cadrage avant la création : l'IA pose quelques questions (avec des réponses
- * proposées), puis rédige un résumé de ce que le cours doit couvrir. Rien n'est enregistré
- * côté serveur : toute la discussion est renvoyée à chaque tour.
+ * Discussion de cadrage : l'IA pose quelques questions (avec des réponses proposées), puis
+ * rédige un résumé de ce que le cours doit couvrir. Avant la création, ou pour réorienter un
+ * cours existant (`courseId` : l'IA voit son plan actuel). Rien n'est enregistré côté
+ * serveur : toute la discussion est renvoyée à chaque tour.
  */
 export function FramingChat({
   topic,
+  courseId,
   disabled,
   onReady,
   onClose,
 }: {
   topic: string;
+  courseId?: number;
   disabled?: boolean;
   onReady: (turn: FramingTurn) => void;
   onClose: () => void;
@@ -34,7 +37,10 @@ export function FramingChat({
     setError(null);
     setChoices([]);
     try {
-      const turn = await api.frameCourse(topic.trim(), history, finish);
+      const turn =
+        courseId === undefined
+          ? await api.frameCourse(topic.trim(), history, finish)
+          : await api.reframeCourse(courseId, history, finish);
       setMessages([...history, { role: "assistant", content: turn.reply }]);
       setRetry(null);
       if (turn.ready) {
@@ -67,7 +73,11 @@ export function FramingChat({
       aria-label="Discussion de cadrage"
     >
       <div className="flex items-center justify-between gap-2">
-        <p className="font-medium">💬 Préciser ce que tu veux apprendre</p>
+        <p className="font-medium">
+          {courseId === undefined
+            ? "💬 Préciser ce que tu veux apprendre"
+            : "💬 Réorienter le cours avec l'IA"}
+        </p>
         <button type="button" onClick={onClose} className="text-zinc-500 hover:underline">
           Fermer
         </button>
@@ -75,8 +85,9 @@ export function FramingChat({
       {!started && (
         <div className="grid gap-2">
           <p className="text-zinc-600 dark:text-zinc-400">
-            Quelques questions rapides (5 au plus) pour que le cours parte dans la bonne direction, surtout si
-            le sujet est large. Tu pourras modifier le résumé avant de créer le cours.
+            {courseId === undefined
+              ? "Quelques questions rapides (5 au plus) pour que le cours parte dans la bonne direction, surtout si le sujet est large. Tu pourras modifier le résumé avant de créer le cours."
+              : "Quelques questions rapides (5 au plus) sur ce qui ne te plaît pas et la direction que tu voulais. L'IA voit le plan actuel. Tu pourras modifier le résumé avant de refaire le cours."}
           </p>
           <button
             type="button"

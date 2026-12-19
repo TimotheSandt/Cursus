@@ -125,6 +125,7 @@
 | PUB-02 | Refus de publication pour un sujet trop spécifique, sur une personne ou avec des infos personnelles (vérification par l'IA + règles simples) ; le partage par lien reste possible | 8 | ✅ |
 | PUB-03 | Avant de créer un cours, recherche d'un cours public sur le même sujet, proposé à la place | 8 | ✅ |
 | PUB-04 | Catalogue public : recherche, niveaux, aperçu | 8 | ✅ |
+| PUB-05 | Publication seulement si l'auteur a fait tout son cours : leçons, tests et examens de chaque branche (pas les résumés express) ; une étape mise à jour depuis est à refaire ; compteur d'étapes restantes dans « Partager » (demande du 2026-12-19) | 8 | ✅ |
 
 ## Papiers scientifiques (jalon 10)
 Demande de Timothe (2026-12-17) : sources scientifiques, lectures proposées, tuteur qui suggère des papiers, cours appuyés sur des papiers surtout à partir du niveau avancé.
@@ -154,6 +155,7 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 |---|---|---|---|
 | CAD-01 | Discussion facultative avec l'IA avant de créer un cours : questions sur le but, ce que l'élève sait déjà, ce qu'il veut (ou pas) voir | 12 | ✅ |
 | CAD-02 | Résumé du cadrage, modifiable, transmis au plan et aux leçons | 12 | ✅ |
+| CAD-03 | Réorienter un cours qui ne plaît pas : discussion avec l'IA (qui voit le plan actuel), nouvelles attentes et niveaux modifiables, puis nouveau plan et nouvelles leçons ; seulement avant la publication (demande du 2026-12-19) | 12 | ✅ |
 
 ## Profil d'apprenant
 

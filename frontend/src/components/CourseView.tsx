@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api, LEVEL_LABELS, levelRange } from "@/lib/api";
+import { canReorient } from "@/lib/publish";
 import { countUnits, unitWords } from "@/lib/courseFormat";
 import { courseBusy, currentLevel, levelNodeState, levelsProgress, validatedLabel } from "@/lib/levels";
 import { usePolling, useResource } from "@/lib/useResource";
@@ -14,6 +15,7 @@ import { ErrorBox } from "./ErrorBox";
 import { PaperCard } from "./PaperCard";
 import { type PathNode, PathView } from "./PathView";
 import { MapPlacement } from "./MapPlacement";
+import { ReorientPanel } from "./ReorientPanel";
 import { SharePanel } from "./SharePanel";
 import { NotionsMastery } from "./NotionsMastery";
 
@@ -51,6 +53,20 @@ export function CourseView() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
+  };
+
+  // Plan raté après une réorientation : l'ancien contenu (et la progression) est encore là, et
+  // le nouveau plan va le remplacer.
+  const replan = () => {
+    const done = course.lessons_completed;
+    if (
+      done > 0 &&
+      !window.confirm(
+        `Refaire le plan remplacera les leçons actuelles : ta progression (${done} étape${done > 1 ? "s" : ""}) et celle des personnes avec qui tu l'as partagé seront perdues.`,
+      )
+    )
+      return;
+    void generateAll();
   };
 
   const owner = course.role === "owner";
@@ -111,7 +127,7 @@ export function CourseView() {
         <h1 className="text-2xl font-bold">{course.topic}</h1>
         <ErrorBox message={`La création du plan a échoué : ${course.error ?? "erreur inconnue"}`} />
         {owner && (
-          <button type="button" className={`${buttonClass} w-fit`} onClick={generateAll}>
+          <button type="button" className={`${buttonClass} w-fit`} onClick={replan}>
             Relancer
           </button>
         )}
@@ -254,6 +270,7 @@ export function CourseView() {
               <p className="mt-1 whitespace-pre-line text-zinc-600 dark:text-zinc-400">{course.brief}</p>
             </details>
           )}
+          {canReorient(course) && <ReorientPanel key={course.id} course={course} onChange={setData} />}
           {course.documents.length > 0 && (
             <p className="text-sm text-zinc-500">
               📚 D&apos;après : {course.documents.map((d) => d.filename).join(", ")}

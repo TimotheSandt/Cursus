@@ -243,6 +243,8 @@ export type Course = CourseSummary & {
   papers: Paper[];
   /** Niveaux du parcours, dans l'ordre (débutant → expert par défaut). */
   levels: CourseLevel[];
+  /** Auteur seulement : étapes qu'il doit encore faire avant de pouvoir publier (null sinon). */
+  author_steps_left?: number | null;
 };
 
 export type Lesson = {
@@ -745,6 +747,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ topic, messages, finish }),
     }),
+  /** Un tour de la discussion pour réorienter un cours existant (rien n'est enregistré). */
+  reframeCourse: (id: number, messages: FramingMessage[], finish = false) =>
+    request<FramingTurn>(`/api/courses/${id}/reframe`, {
+      method: "POST",
+      body: JSON.stringify({ messages, finish }),
+    }),
+  /** Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées. */
+  reorientCourse: (
+    id: number,
+    body: { brief: string; level: Level; level_end: Level; generate_all: boolean },
+  ) => request<Course>(`/api/courses/${id}/reorient`, { method: "POST", body: JSON.stringify(body) }),
   /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
   generateCourse: (id: number) => request<Course>(`/api/courses/${id}/generate`, { method: "POST" }),
   /** Génère tout ce qui manque dans un niveau (ou relance son plan raté), en arrière-plan. */

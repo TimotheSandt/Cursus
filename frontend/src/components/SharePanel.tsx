@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { api, type Course, type Sharing, shareUrl } from "@/lib/api";
+import { publishBlocker } from "@/lib/publish";
 import { useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
@@ -35,7 +36,7 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
   };
 
   const link = sharing?.link_token ? shareUrl(sharing.link_token, window.location.origin) : null;
-  const complete = course.status === "ready" && course.lessons_generated === course.lessons_total;
+  const blocker = publishBlocker(course);
 
   return (
     <details className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
@@ -169,15 +170,17 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
           ) : (
             <>
               <p className="text-zinc-500">
-                Seul un cours généré en entier, sur un sujet général, peut être public. Les sujets sur une
-                personne ou avec des informations personnelles sont refusés ; l&apos;IA vérifie avant de
-                publier.
+                Seul un cours généré en entier, que tu as fait toi-même jusqu&apos;au bout, sur un sujet
+                général, peut être public. Les sujets sur une personne ou avec des informations personnelles
+                sont refusés ; l&apos;IA vérifie avant de publier. Un cours publié ne peut plus être
+                réorienté.
               </p>
+              {blocker && <p className="text-amber-700 dark:text-amber-400">{blocker}</p>}
               <button
                 type="button"
-                disabled={busy || !complete}
+                disabled={busy || blocker !== null}
                 className={`${buttonClass} w-fit`}
-                title={complete ? undefined : "Génère d'abord tout le cours"}
+                title={blocker ?? undefined}
                 onClick={() => run(async () => onChange(await api.publish(course.id)))}
               >
                 {busy ? "Vérification…" : "Publier dans le catalogue"}
