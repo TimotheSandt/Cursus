@@ -11,7 +11,7 @@ from app.courses.prompts import chapters_outline_prompt
 from app.courses.routes import ideas_provider
 from app.main import app
 from app.models import CourseReader
-from tests.conftest import LEVEL_CONTENT, LEVEL_PLAN, PLAN, FakeProvider
+from tests.conftest import LEVEL_CONTENT, LEVEL_PLAN, PLAN, FakeProvider, finish_course
 
 
 def _chapter(title: str, part: str = "coeur", document: str = "") -> dict[str, Any]:
@@ -217,6 +217,28 @@ def test_further_chapters_wait_and_do_not_count(
     assert course["levels"][3]["status"] == "todo"
     assert course["lessons_total"] == 14  # toujours le cours seul
     assert course["author_steps_left"] == steps  # pas exigé avant de publier
+
+
+def test_an_unfinished_further_chapter_is_named_when_publishing(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    fake_provider.responses.extend(
+        [_chapters("Un", "Deux", further=["La lumière", "Les pigments"]), LEVEL_PLAN, LEVEL_PLAN]
+    )
+    course = client.post("/api/courses", json={"topic": "couleurs", "format": "cours"}).json()
+    fake_provider.responses.extend([*LEVEL_CONTENT, *LEVEL_CONTENT])
+    assert client.post(f"/api/courses/{course['id']}/generate").status_code == 202
+    finish_course(client, course["id"])
+    # Préparé, mais l'écriture des leçons échoue : la publication nomme ce chapitre.
+    further = client.get(f"/api/courses/{course['id']}").json()["levels"][2]
+    fake_provider.responses.append(LEVEL_PLAN)
+    client.post(f"/api/courses/{course['id']}/levels/{further['id']}/generate")
+
+    refused = client.post(f"/api/courses/{course['id']}/publish")
+
+    assert refused.status_code == 422, refused.text
+    assert "« La lumière »" in refused.json()["detail"]
+    assert "Les pigments" not in refused.json()["detail"]  # pas préparé : ne bloque pas
 
 
 def test_a_further_chapter_is_added_after_everything_and_a_core_one_before_it(
