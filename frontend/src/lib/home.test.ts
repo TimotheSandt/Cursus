@@ -9,6 +9,7 @@ function course(id: number, extra: Partial<CourseSummary> = {}): CourseSummary {
     visibility: "private",
     title: `Cours ${id}`,
     topic: "t",
+    format: "parcours",
     level: "debutant",
     level_end: "expert",
     description: "",
