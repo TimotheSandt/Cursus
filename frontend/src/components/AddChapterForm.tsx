@@ -9,6 +9,7 @@ type Props = { course: Course; onChange: (course: Course) => void };
 /** Complète un cours en chapitres : l'IA écrit le titre, les notions et le plan du chapitre. */
 export function AddChapterForm({ course, onChange }: Props) {
   const [subject, setSubject] = useState("");
+  const [further, setFurther] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -17,7 +18,7 @@ export function AddChapterForm({ course, onChange }: Props) {
     setSending(true);
     setError(null);
     try {
-      onChange(await api.addChapter(course.id, subject.trim()));
+      onChange(await api.addChapter(course.id, subject.trim(), further));
       setSubject("");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -42,6 +43,16 @@ export function AddChapterForm({ course, onChange }: Props) {
         onChange={(e) => setSubject(e.target.value)}
         className="input"
       />
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={further}
+          disabled={busy}
+          onChange={(e) => setFurther(e.target.checked)}
+          className="accent-indigo-600"
+        />
+        Pour aller plus loin : un sujet qui sort du cours (facultatif, ne compte pas pour le finir)
+      </label>
       <button
         type="submit"
         className="btn btn-ghost btn-sm w-fit"

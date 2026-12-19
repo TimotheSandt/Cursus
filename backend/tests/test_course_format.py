@@ -6,20 +6,33 @@ from typing import Any
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.courses.plan import ChaptersOutline
+from app.courses.prompts import chapters_outline_prompt
 from app.courses.routes import ideas_provider
 from app.main import app
 from app.models import CourseReader
-from tests.conftest import LEVEL_PLAN, PLAN, FakeProvider
+from tests.conftest import LEVEL_CONTENT, LEVEL_PLAN, PLAN, FakeProvider
 
 
-def _chapters(*titles: str) -> dict[str, Any]:
+def _chapter(title: str, part: str = "coeur", document: str = "") -> dict[str, Any]:
+    return {
+        "title": title,
+        "description": "…",
+        "notions": [f"{title} 1", f"{title} 2"],
+        "part": part,
+        "document": document,
+    }
+
+
+def _chapters(*titles: str, further: list[str] | None = None) -> dict[str, Any]:
     return {
         "title": "Les couleurs",
         "description": "Un cours sur les couleurs.",
         "domain": "arts",
         "discipline": "Peinture",
-        "chapters": [
-            {"title": t, "description": "…", "notions": [f"{t} 1", f"{t} 2"]} for t in titles
+        "chapters": [_chapter(t) for t in titles],
+        "further": [
+            {"title": t, "description": "…", "notions": [f"{t} 1", f"{t} 2"]} for t in further or []
         ],
     }
 
@@ -85,7 +98,12 @@ def test_too_few_chapters_are_refused_then_retried(
 def test_a_chapter_is_added_at_the_end(client: TestClient, fake_provider: FakeProvider) -> None:
     course = _create_chapters(client, fake_provider, "Le cercle chromatique", "Les contrastes")
     fake_provider.prompts.clear()
-    new = {"title": "Les couleurs à l'écran", "description": "RVB.", "notions": ["RVB", "gamma"]}
+    new = {
+        "title": "Les couleurs à l'écran",
+        "description": "RVB.",
+        "notions": ["RVB", "gamma"],
+        "part": "approfondi",
+    }
     fake_provider.responses.extend([new, LEVEL_PLAN])
 
     response = client.post(
@@ -97,6 +115,7 @@ def test_a_chapter_is_added_at_the_end(client: TestClient, fake_provider: FakePr
     assert [lv["title"] for lv in course["levels"]][-1] == "Les couleurs à l'écran"
     last = course["levels"][-1]
     assert last["status"] == "ready" and last["level"] == "avance" and last["modules"]
+    assert last["part"] == "approfondi"
     assert last["position"] > course["levels"][-2]["position"]
     prompt = fake_provider.prompts[0]
     assert "Le cercle chromatique" in prompt and "Les contrastes" in prompt
@@ -142,6 +161,135 @@ def test_estimate_of_a_chapter_course_counts_several_chapters(client: TestClient
     chapters = client.post("/api/usage/estimate", json={"level": "avance", "format": "cours"})
     assert chapters.status_code == 200
     assert one["levels"] == 1 and chapters.json()["levels"] == 5
+
+
+def test_chapters_have_mini_levels_in_order(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    wrong = _chapters("Un", "Deux")
+    wrong["chapters"] = [_chapter("Un", "approfondi"), _chapter("Deux", "bases")]
+    right = _chapters("Un", "Deux")
+    right["chapters"] = [_chapter("Un", "bases"), _chapter("Deux", "approfondi")]
+    fake_provider.responses.extend([wrong, right, LEVEL_PLAN, LEVEL_PLAN])
+
+    created = client.post("/api/courses", json={"topic": "couleurs", "format": "cours"}).json()
+
+    course = client.get(f"/api/courses/{created['id']}").json()
+    assert [lv["part"] for lv in course["levels"]] == ["bases", "approfondi"]
+    assert "des bases à l'approfondissement" in fake_provider.prompts[1]
+    assert "mini-niveau" in fake_provider.prompts[0]
+
+
+def test_further_chapters_wait_and_do_not_count(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    fake_provider.responses.extend(
+        [_chapters("Un", "Deux", further=["La lumière", "Les pigments"]), LEVEL_PLAN, LEVEL_PLAN]
+    )
+    created = client.post("/api/courses", json={"topic": "couleurs", "format": "cours"}).json()
+    course = client.get(f"/api/courses/{created['id']}").json()
+
+    assert [(lv["title"], lv["part"], lv["status"]) for lv in course["levels"]] == [
+        ("Un", "coeur", "ready"),
+        ("Deux", "coeur", "ready"),
+        ("La lumière", "plus_loin", "todo"),
+        ("Les pigments", "plus_loin", "todo"),
+    ]
+    assert len(fake_provider.prompts) == 3  # pas de plan pour « aller plus loin »
+    assert course["levels_total"] == 2
+    assert "pour aller plus loin" in fake_provider.prompts[0]
+
+    # « Tout générer » n'écrit que le cours.
+    fake_provider.responses.extend([*LEVEL_CONTENT, *LEVEL_CONTENT])
+    assert client.post(f"/api/courses/{course['id']}/generate").status_code == 202
+    course = client.get(f"/api/courses/{course['id']}").json()
+    assert course["lessons_generated"] == course["lessons_total"] == 14
+    assert course["levels"][2]["status"] == "todo"
+    steps = course["author_steps_left"]
+
+    # Ouvert par l'élève : préparé et écrit à la demande.
+    further = course["levels"][2]
+    fake_provider.responses.extend([LEVEL_PLAN, *LEVEL_CONTENT])
+    url = f"/api/courses/{course['id']}/levels/{further['id']}/generate"
+    assert client.post(url).status_code == 202
+    course = client.get(f"/api/courses/{course['id']}").json()
+    assert course["levels"][2]["status"] == "ready"
+    assert course["levels"][3]["status"] == "todo"
+    assert course["lessons_total"] == 14  # toujours le cours seul
+    assert course["author_steps_left"] == steps  # pas exigé avant de publier
+
+
+def test_a_further_chapter_is_added_after_everything_and_a_core_one_before_it(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    fake_provider.responses.extend([_chapters("Un", "Deux", further=["Loin"]), *[LEVEL_PLAN] * 2])
+    created = client.post("/api/courses", json={"topic": "couleurs", "format": "cours"}).json()
+    url = f"/api/courses/{created['id']}/chapters"
+    fake_provider.prompts.clear()
+
+    fake_provider.responses.extend([{**_chapter("Encore plus loin"), "part": "bases"}, LEVEL_PLAN])
+    assert client.post(url, json={"subject": "la suite", "further": True}).status_code == 202
+    assert "pour aller plus loin" in fake_provider.prompts[0]
+    fake_provider.responses.extend([{**_chapter("Trois"), "part": "approfondi"}, LEVEL_PLAN])
+    assert client.post(url, json={"subject": "trois"}).status_code == 202
+
+    course = client.get(f"/api/courses/{created['id']}").json()
+    assert [(lv["title"], lv["part"]) for lv in course["levels"]] == [
+        ("Un", "coeur"),
+        ("Deux", "coeur"),
+        ("Trois", "approfondi"),
+        ("Loin", "plus_loin"),
+        ("Encore plus loin", "plus_loin"),
+    ]
+    assert [lv["position"] for lv in course["levels"]] == [0, 1, 2, 3, 4]
+
+
+def test_several_documents_keep_their_own_chapters(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    ids = [
+        client.post(
+            "/api/documents", files={"file": (name, f"# {name}\n\nDu texte sur {name}.".encode())}
+        ).json()["id"]
+        for name in ("optique.md", "peinture.md")
+    ]
+    mixed = _chapters("A", "B")
+    mixed["chapters"] = [
+        _chapter("Peinture 1", document="peinture.md"),
+        _chapter("Optique 1", document="optique.md"),
+    ]
+    right = _chapters("A", "B")
+    right["chapters"] = [
+        _chapter("Optique 1", "bases", "optique.md"),
+        _chapter("Optique 2", "coeur", "optique.md"),
+        _chapter("Peinture 1", "bases", "peinture.md"),
+    ]
+    fake_provider.responses.extend([mixed, right, *[LEVEL_PLAN] * 3])
+
+    created = client.post(
+        "/api/courses", json={"topic": "couleurs", "format": "cours", "document_ids": ids}
+    ).json()
+
+    course = client.get(f"/api/courses/{created['id']}").json()
+    assert [lv["title"] for lv in course["levels"]] == ["Optique 1", "Optique 2", "Peinture 1"]
+    assert "Garde-les séparés" in fake_provider.prompts[0]
+    assert "- optique.md\n- peinture.md" in fake_provider.prompts[0]
+    assert "l'ordre des documents" in fake_provider.prompts[1]
+
+
+def test_document_names_match_what_the_ai_was_shown() -> None:
+    # Chevrons neutralisés et nom tronqué dans la consigne : l'IA renvoie ce qu'elle a vu.
+    names = ["<b>optique</b>.md", "p" * 250 + ".md"]
+    prompt = chapters_outline_prompt("couleurs", "debutant", documents=names)
+    shown = [
+        line[2:]
+        for line in prompt.splitlines()
+        if line.startswith("- ‹b›") or line.startswith("- ppp")
+    ]
+    assert shown == ["‹b›optique‹/b›.md", "p" * 200]
+    outline = _chapters("A", "B")
+    outline["chapters"] = [_chapter("O", "bases", shown[0]), _chapter("P", "bases", shown[1])]
+    assert ChaptersOutline.for_documents(names).model_validate(outline).chapters[1].title == "P"
 
 
 # --- Idées de sujets --------------------------------------------------------------------

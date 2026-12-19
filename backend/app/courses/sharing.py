@@ -14,8 +14,10 @@ from app.courses import prompts
 from app.courses.schemas import LEVEL_ORDER
 from app.courses.service import (
     COURSE_LOAD,
+    TODO,
     add_reader,
     author_steps_left,
+    is_further,
     ordered_lessons,
     outline_text,
     progress_of,
@@ -114,10 +116,13 @@ def _texts(value: object) -> str:
 
 async def publish(session: Session, provider: Provider, course: Course) -> None:
     """Publie le cours s'il est complet et porte sur un sujet général (sinon PublishRefused)."""
+    # Un chapitre « pour aller plus loin » pas encore préparé (facultatif) ne bloque pas ; il
+    # ne pourra plus l'être tant que le cours est public.
+    levels = [lv for lv in course.levels if not (is_further(lv) and lv.status == TODO)]
     if (
         course.status != "ready"
-        or not course.levels
-        or any(lv.status != "ready" for lv in course.levels)
+        or not levels
+        or any(lv.status != "ready" for lv in levels)
         or any(le.blocks is None for le in ordered_lessons(course))
     ):
         raise PublishRefused(

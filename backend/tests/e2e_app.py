@@ -137,8 +137,18 @@ class ScriptedProvider:
                         "title": t,
                         "description": f"{t}, en pratique.",
                         "notions": [f"{t} : base", f"{t} : usage"],
+                        "part": part,
                     }
-                    for t in ("Le cercle chromatique", "Les contrastes", "Les harmonies")
+                    for t, part in (
+                        ("Le cercle chromatique", "bases"),
+                        ("Les contrastes", "coeur"),
+                        ("Les harmonies", "coeur"),
+                        ("La couleur en peinture", "approfondi"),
+                    )
+                ],
+                "further": [
+                    {"title": t, "description": f"{t}, hors du cours.", "notions": [t, f"{t} 2"]}
+                    for t in ("La vision des couleurs", "Les couleurs à l'écran")
                 ],
             }
         if "notions" in properties and "<souhait>" in prompt:  # nouveau chapitre
@@ -147,6 +157,7 @@ class ScriptedProvider:
                 "title": wish[:1].upper() + wish[1:],
                 "description": "Le chapitre demandé.",
                 "notions": [f"{wish} : base", f"{wish} : usage"],
+                "part": "approfondi",
             }
         if "ideas" in properties:  # idées de sujets d'après les cours (CRS-07)
             return {
