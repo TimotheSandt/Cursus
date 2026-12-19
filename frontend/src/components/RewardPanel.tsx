@@ -6,11 +6,22 @@ import { formatXp, goalPercent } from "@/lib/learning";
 import { MasteryTag } from "./MasteryTag";
 
 /** Récompenses de fin d'étape (maquette M12) : XP, série, objectif, notions, badges. */
-export function RewardPanel({ reward, lessonTitle }: { reward: Reward; lessonTitle: string }) {
+export function RewardPanel({
+  reward,
+  lessonTitle,
+  label = "Étape terminée",
+}: {
+  reward: Reward;
+  lessonTitle: string;
+  /** Début du surtitre (« Partie terminée » en culture G). */
+  label?: string;
+}) {
   const percent = goalPercent(reward.today);
   return (
     <section className="card pop grid gap-4" aria-label="Récompenses">
-      <p className="eyebrow">Étape terminée · {lessonTitle}</p>
+      <p className="eyebrow">
+        {label} · {lessonTitle}
+      </p>
       <div className="grid gap-4 sm:grid-cols-3">
         <div>
           <p className="text-sm text-zinc-500">XP gagnés</p>

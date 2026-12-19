@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ACCOUNT_NAV, assistantContext, inAccountMenu, isActive, pageWidth, PRIMARY_NAV } from "./nav";
 
 describe("navigation", () => {
-  it("garde au plus 4 entrées principales", () => {
-    expect(PRIMARY_NAV.map((i) => i.href)).toEqual(["/", "/carte", "/erreurs", "/catalogue"]);
+  it("garde 5 entrées principales, dont la culture G", () => {
+    expect(PRIMARY_NAV.map((i) => i.href)).toEqual(["/", "/carte", "/erreurs", "/culture", "/catalogue"]);
   });
 
   it("n'oublie aucune page : chaque page du menu d'avant reste accessible", () => {

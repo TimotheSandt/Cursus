@@ -8,6 +8,7 @@ Cursus est une application web où l'on apprend n'importe quel sujet avec des co
 - Un cours se partage par lien ou avec des comptes ; un cours complet sur un sujet général peut être publié dans un catalogue public (jamais un sujet sur une personne ou avec des infos personnelles). Avant de créer, l'app propose un cours public existant sur le même sujet.
 - Chaque leçon alterne explications courtes et éléments interactifs : graphiques à curseurs, quiz variés, simulations, modèles 3D manipulables, mini-jeux.
 - La progression est enregistrée.
+- Un espace « Culture G » propose des quiz courts façon QuipoQuiz (vrai ou faux, explication après chaque réponse, défi du jour) ; un sujet qui plaît devient un cours.
 - Plus tard : chatbot pour approfondir, sources citées, modes Explorer et S'informer (voir specs d'origine).
 
 ## Utilisateurs

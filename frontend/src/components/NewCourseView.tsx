@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import {
   api,
@@ -47,11 +47,13 @@ function useSimilar(topic: string): CourseSummary[] {
 /** Création d'un cours (maquette M04). */
 export function NewCourseView() {
   const router = useRouter();
+  // « En faire un cours » (culture G) arrive avec le sujet : /nouveau?sujet=…
+  const searchParams = useSearchParams();
   const { data: documents, reload: reloadDocuments } = useResource(
     useCallback(() => api.listDocuments(), []),
   );
   const [selected, setSelected] = useState<number[]>([]);
-  const [topic, setTopic] = useState("");
+  const [topic, setTopic] = useState(() => searchParams.get("sujet")?.slice(0, 200) ?? "");
   const [format, setFormat] = useState<CourseFormat>("parcours");
   const [level, setLevel] = useState<Level>("debutant");
   const [chosenEnd, setLevelEnd] = useState<Level>("expert");

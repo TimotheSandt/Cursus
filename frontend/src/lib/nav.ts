@@ -7,11 +7,12 @@
 
 export type NavItem = { href: string; label: string; icon: string };
 
-/** Entrées principales : apprendre, revoir, explorer. */
+/** Entrées principales : apprendre, revoir, jouer (culture G), explorer. */
 export const PRIMARY_NAV: readonly NavItem[] = [
   { href: "/", label: "Accueil", icon: "🏠" },
   { href: "/carte", label: "Carte", icon: "🗺️" },
   { href: "/erreurs", label: "Révisions", icon: "🔁" },
+  { href: "/culture", label: "Culture G", icon: "🧠" },
   { href: "/catalogue", label: "Catalogue", icon: "📚" },
 ];
 
@@ -39,6 +40,7 @@ export function inAccountMenu(pathname: string): boolean {
 export function pageWidth(pathname: string): string {
   if (pathname === "/" || pathname.startsWith("/courses/") || pathname === "/carte") return "max-w-6xl";
   if (pathname === "/couts" || pathname === "/catalogue" || pathname === "/erreurs") return "max-w-5xl";
+  if (pathname === "/culture") return "max-w-5xl";
   return "max-w-3xl";
 }
 
