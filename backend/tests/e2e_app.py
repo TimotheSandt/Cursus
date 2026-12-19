@@ -126,6 +126,8 @@ class ScriptedProvider:
                     {"number": 1, "reason": "Le papier fondateur."},
                 ]
             }
+        if "keep" in properties:  # réorientation : garder la première partie écrite (CAD-04)
+            return {"keep": [1], "reason": "Les bases servent toujours."}
         if "chapters" in properties:  # cours en chapitres (CRS-06)
             return {
                 "title": "La théorie des couleurs",

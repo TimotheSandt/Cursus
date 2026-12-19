@@ -756,7 +756,7 @@ export const api = {
   /** Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées. */
   reorientCourse: (
     id: number,
-    body: { brief: string; level: Level; level_end: Level; generate_all: boolean; keep_module_ids: number[] },
+    body: { brief: string; level: Level; level_end: Level; generate_all: boolean },
   ) => request<Course>(`/api/courses/${id}/reorient`, { method: "POST", body: JSON.stringify(body) }),
   /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
   generateCourse: (id: number) => request<Course>(`/api/courses/${id}/generate`, { method: "POST" }),

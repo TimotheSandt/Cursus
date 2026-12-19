@@ -1,7 +1,7 @@
 """cours : parties gardées lors d'une réorientation
 
 Revision ID: a3f9d2c61e47
-Revises: e7b2c4d9f1a3
+Revises: a4f9c1e7d3b2
 Create Date: 2026-12-19 04:00:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'a3f9d2c61e47'
-down_revision: Union[str, Sequence[str], None] = 'e7b2c4d9f1a3'
+down_revision: Union[str, Sequence[str], None] = 'a4f9c1e7d3b2'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

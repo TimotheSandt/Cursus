@@ -14,7 +14,13 @@ from app.ai.roles import label_of
 from app.courses import prompts
 from app.courses.blocks import ExamContent, LessonContent, RecapContent, TestContent
 from app.courses.classify import clean_discipline
-from app.courses.plan import ChapterOutline, ChaptersOutline, CourseOutline, LevelPlan
+from app.courses.plan import (
+    ChapterOutline,
+    ChaptersOutline,
+    CourseOutline,
+    KeepChoice,
+    LevelPlan,
+)
 from app.courses.schemas import LEVEL_ORDER
 from app.documents import service as documents
 from app.learning.rules import match_notions
@@ -98,24 +104,20 @@ def reorient(
     level: str,
     level_end_: str,
     generate_all: bool,
-    keep_module_ids: list[int] | None = None,
 ) -> None:
     """Prépare un nouveau plan selon les nouvelles attentes (CAD-03).
 
     Le plan, les leçons et la progression de tous sur ce cours sont remplacés au prochain
-    plan (lancé par la route, en arrière-plan), sauf les modules gardés par l'auteur : ils
-    sont replacés tels quels (contenu et progression) dans le nouveau plan. Interdit sur un
+    plan (lancé par la route, en arrière-plan), sauf les modules que l'IA choisit de garder :
+    ils sont replacés tels quels (contenu et progression) dans le nouveau plan. Interdit sur un
     cours public : la réorientation se fait avant de publier."""
     if course.visibility == "public":
         raise ReorientRefused(
             "Ce cours est dans le catalogue : réoriente-le avant de le publier (ou retire-le "
             "d'abord du catalogue)."
         )
-    keep = set(keep_module_ids or [])
-    modules = {m.id for lv in course.levels for m in lv.modules if m.kind == "module"}
-    if keep - modules:
-        raise ReorientRefused("Parties à garder introuvables dans ce cours.")
-    course.kept_modules = {str(i): None for i in sorted(keep)} or None
+    # Choix des parties à garder : refait par l'IA au début du nouveau plan.
+    course.kept_modules = None
     course.brief = brief.strip() or None
     course.level = level
     # Un cours en chapitres n'a qu'un niveau.
@@ -142,6 +144,40 @@ def kept_modules(course: Course, position: int | None = None) -> list[Module]:
     )
 
 
+async def _choose_kept(session: Session, provider: Provider, course: Course) -> None:
+    """Réorientation : l'IA choisit les modules déjà écrits qui servent encore la nouvelle
+    direction (rien à choisir pour un cours neuf)."""
+    candidates = sorted(
+        (
+            m
+            for m in course.modules
+            if m.kind == "module" and any(le.blocks is not None for le in m.lessons)
+        ),
+        key=lambda m: (m.course_level.position if m.course_level else 0, m.position),
+    )
+    if not candidates:
+        return
+    parts = [
+        (n, m.title, m.level or "", [le.title for le in m.lessons])
+        for n, m in enumerate(candidates, 1)
+    ]
+    levels = level_range_text(course)
+    with meter.context(purpose="plan", **meter.of(course)):
+        choice = await generate(
+            provider,
+            prompts.PLAN_SYSTEM,
+            prompts.with_brief(prompts.keep_prompt(course.topic, levels, parts), course.brief),
+            KeepChoice,
+        )
+    chosen = [candidates[n - 1] for n in dict.fromkeys(choice.keep) if 1 <= n <= len(candidates)]
+    course.kept_modules = {str(m.id): None for m in chosen} or None
+
+
+def level_range_text(course: Course) -> str:
+    end = level_end(course)
+    return course.level if end == course.level else f"{course.level} à {end}"
+
+
 def _kept_outline(modules: list[Module]) -> list[tuple[str, str, list[str]]]:
     return [(m.title, m.level or "", [le.title for le in m.lessons]) for m in modules]
 
@@ -158,9 +194,12 @@ def _closest_level(level: str | None, bases: list[str]) -> int:
 async def plan_course(session: Session, provider: Provider, course: Course) -> None:
     """Découpe le cours en niveaux (étapes), chacun « planning » jusqu'à son plan détaillé.
 
-    Modules gardés à la réorientation : détachés de l'ancien plan (avec leurs leçons et la
-    progression), puis rattachés au plan détaillé du nouveau niveau qui leur correspond."""
+    Réorientation : l'IA choisit d'abord les modules à garder, détachés de l'ancien plan
+    (avec leurs leçons et la progression), puis rattachés au plan détaillé du nouveau niveau
+    qui leur correspond."""
     start, end = course.level, level_end(course)
+    if course.kept_modules is None:
+        await _choose_kept(session, provider, course)
     kept = kept_modules(course)
     extracts = documents.format_passages(
         documents.overview(session, [d.id for d in course.documents])

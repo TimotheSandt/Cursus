@@ -131,6 +131,16 @@ class ChaptersOutline(BaseModel):
         return self
 
 
+class KeepChoice(BaseModel):
+    """Réorientation : parties de l'ancien cours que l'IA garde telles quelles."""
+
+    keep: list[int] = Field(
+        default_factory=list,
+        description="Numéros des parties à garder (vide : tout refaire).",
+    )
+    reason: str = Field(default="", description="En une phrase, pourquoi ces parties.")
+
+
 class LessonPlan(BaseModel):
     title: str
     summary: str

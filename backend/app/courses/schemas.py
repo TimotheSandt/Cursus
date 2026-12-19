@@ -60,9 +60,6 @@ class CourseReorient(BaseModel):
     level_end: Level | None = None
     # Générer tout le nouveau cours en arrière-plan.
     generate_all: bool = False
-    # Modules (parties) de l'ancien plan à garder tels quels, avec leur contenu et la
-    # progression de chacun.
-    keep_module_ids: list[int] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode="after")
     def _check_range(self) -> "CourseReorient":

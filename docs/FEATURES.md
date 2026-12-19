@@ -156,7 +156,7 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 | CAD-01 | Discussion facultative avec l'IA avant de créer un cours : questions sur le but, ce que l'élève sait déjà, ce qu'il veut (ou pas) voir | 12 | ✅ |
 | CAD-02 | Résumé du cadrage, modifiable, transmis au plan et aux leçons | 12 | ✅ |
 | CAD-03 | Réorienter un cours qui ne plaît pas : discussion avec l'IA (qui voit le plan actuel), nouvelles attentes et niveaux modifiables, puis nouveau plan et nouvelles leçons ; seulement avant la publication (demande du 2026-12-19) | 12 | ✅ |
-| CAD-04 | Garder des parties en réorientant : modules choisis gardés tels quels (leçons, tests, progression), replacés dans le niveau du nouveau plan le plus proche, l'IA planifie le reste autour (demande du 2026-12-19) | 12 | ✅ |
+| CAD-04 | Garder des parties en réorientant : l'IA qui refait le cours choisit les modules déjà écrits qui servent encore la nouvelle direction ; ils restent tels quels (leçons, tests, progression), replacés dans le niveau du nouveau plan le plus proche (cours en chapitres : chapitre de même rang), et l'IA planifie le reste autour (demande du 2026-12-19) | 12 | ✅ |
 
 ## Profil d'apprenant
 

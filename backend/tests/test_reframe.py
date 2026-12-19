@@ -80,7 +80,8 @@ def test_reorient_replaces_the_plan_lessons_and_progress(
     first = next(le for le in _lessons(course) if le["kind"] == "lesson")
     _done(client, first["id"])
 
-    fake_provider.responses.extend([outline("intermediaire"), LEVEL_PLAN])
+    # L'IA ne garde rien : tout est refait.
+    fake_provider.responses.extend([{"keep": []}, outline("intermediaire"), LEVEL_PLAN])
     started = client.post(
         f"/api/courses/{course['id']}/reorient",
         json={"brief": f" {NEW_BRIEF} ", "level": "intermediaire"},
@@ -196,7 +197,7 @@ def test_publication_requires_the_author_to_finish_the_course(
     assert other.get(f"/api/courses/{course['id']}").json()["author_steps_left"] is None
 
 
-def test_reorient_keeps_chosen_parts_with_their_content_and_progress(
+def test_ai_keeps_parts_that_still_fit_with_their_content_and_progress(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
     course = _course(client, fake_provider, full=True)
@@ -208,20 +209,18 @@ def test_reorient_keeps_chosen_parts_with_their_content_and_progress(
     _done(client, dropped["lessons"][0]["id"])
     url = f"/api/courses/{course['id']}/reorient"
 
-    # Module inconnu (ou d'un autre cours) : refusé, rien ne change.
-    unknown = client.post(url, json={"brief": NEW_BRIEF, "keep_module_ids": [9999]})
-    assert unknown.status_code == 422 and "introuvables" in unknown.json()["detail"]
-
-    # Nouveau parcours intermédiaire → avancé : la partie débutant gardée va dans le niveau
-    # le plus proche (intermédiaire).
-    fake_provider.responses.extend([outline("intermediaire", "avance"), LEVEL_PLAN, LEVEL_PLAN])
-    body = {
-        "brief": NEW_BRIEF,
-        "level": "intermediaire",
-        "level_end": "avance",
-        "keep_module_ids": [kept["id"]],
-    }
+    # Nouveau parcours intermédiaire → avancé. L'IA garde la partie n° 1 (« Les bases » ; un
+    # numéro inconnu et un doublon sont ignorés), qui va dans le niveau le plus proche.
+    keep = {"keep": [1, 1, 7], "reason": "Les bases servent toujours."}
+    fake_provider.responses.extend(
+        [keep, outline("intermediaire", "avance"), LEVEL_PLAN, LEVEL_PLAN]
+    )
+    body = {"brief": NEW_BRIEF, "level": "intermediaire", "level_end": "avance"}
     assert client.post(url, json=body).status_code == 202
+    choice = fake_provider.prompts[-4]
+    # L'IA voit les parties écrites, numérotées, et les nouvelles attentes.
+    assert "1. « Les bases »" in choice and "2. « La loi d'Ohm »" in choice
+    assert "Arduino" in choice and "<parties_existantes>" in choice
     plan_prompts = fake_provider.prompts[-3:]
     # L'IA sait ce qui est gardé, au découpage et dans le plan du niveau qui le reçoit.
     assert all("<parties_gardees>" in p and "« Les bases »" in p for p in plan_prompts[:2])
