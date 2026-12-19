@@ -14,7 +14,7 @@ from app.ai.roles import label_of
 from app.courses import prompts
 from app.courses.blocks import ExamContent, LessonContent, RecapContent, TestContent
 from app.courses.classify import clean_discipline
-from app.courses.plan import CourseOutline, LevelPlan
+from app.courses.plan import ChapterOutline, ChaptersOutline, CourseOutline, LevelPlan
 from app.documents import service as documents
 from app.learning.rules import match_notions
 from app.models import (
@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 PASS_RATIO = 0.7
 EXAM_TITLE = "Examen du niveau"
+CHAPTER_EXAM_TITLE = "Examen du chapitre"
 RECAP_TITLE = "Résumé express"
 
 
@@ -60,10 +61,12 @@ def new_course(
     use_papers: bool = False,
     brief: str | None = None,
     ai_options: dict[str, Any] | None = None,
+    format_: str = "parcours",
 ) -> Course:
     """Crée le cours sans plan (état « planning ») : le plan est généré en arrière-plan."""
     course = Course(
         user_id=user_id,
+        format=format_,
         documents=_documents(session, user_id, document_ids),
         topic=topic,
         level=level,
@@ -95,6 +98,9 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
             # Étape facultative : sans papiers, le cours se fait quand même. Une IA en panne
             # (quota, clé) fera de toute façon échouer le plan juste après, avec son message.
             logger.warning("Papiers du cours %s : %s", course.id, exc)
+    if is_chapters(course):
+        await _plan_chapters(session, provider, course, extracts)
+        return
     with meter.context(purpose="plan", **meter.of(course)):
         outline = await generate(
             provider,
@@ -132,6 +138,88 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
     session.commit()
 
 
+def is_chapters(course: Course) -> bool:
+    """Cours « classique » en chapitres (un seul niveau), et non parcours en niveaux."""
+    return course.format == "cours"
+
+
+async def _plan_chapters(
+    session: Session, provider: Provider, course: Course, extracts: str
+) -> None:
+    """Découpe un cours en chapitres, tous au niveau du cours."""
+    with meter.context(purpose="plan", **meter.of(course)):
+        outline = await generate(
+            provider,
+            prompts.PLAN_SYSTEM,
+            _with_memory(
+                prompts.with_brief(
+                    prompts.chapters_outline_prompt(
+                        course.topic, course.level, extracts, papers.format_for_prompt(course)
+                    ),
+                    course.brief,
+                ),
+                memory_prompt(session, course.user_id, course.topic),
+            ),
+            ChaptersOutline,
+        )
+    for module in list(course.modules):
+        session.delete(module)
+    course.levels = [
+        CourseLevel(
+            position=i,
+            level=course.level,
+            title=ch.title,
+            description=ch.description,
+            notions=ch.notions,
+            status="planning",
+        )
+        for i, ch in enumerate(outline.chapters)
+    ]
+    course.title = outline.title
+    course.description = outline.description
+    course.domain = outline.domain
+    course.discipline = clean_discipline(outline.discipline)
+    course.status = "ready"
+    course.error = None
+    session.commit()
+
+
+async def new_chapter(
+    session: Session, provider: Provider, course: Course, subject: str
+) -> CourseLevel:
+    """Ajoute un chapitre à la fin d'un cours en chapitres (son plan reste à faire)."""
+    with meter.context(purpose="plan", **meter.of(course)):
+        chapter = await generate(
+            provider,
+            prompts.PLAN_SYSTEM,
+            _with_memory(
+                prompts.with_brief(
+                    prompts.new_chapter_prompt(
+                        course.topic,
+                        course.title,
+                        course.level,
+                        [(lv.title, lv.notions) for lv in course.levels],
+                        subject,
+                    ),
+                    course.brief,
+                ),
+                memory_prompt(session, course.user_id, course.topic),
+            ),
+            ChapterOutline,
+        )
+    level = CourseLevel(
+        position=max((lv.position for lv in course.levels), default=-1) + 1,
+        level=course.level,
+        title=chapter.title,
+        description=chapter.description,
+        notions=chapter.notions,
+        status="planning",
+    )
+    course.levels.append(level)
+    session.commit()
+    return level
+
+
 def _steps(course: Course) -> list[tuple[str, str, list[str]]]:
     return [(lv.level, lv.title, lv.notions) for lv in course.levels]
 
@@ -157,6 +245,7 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
                         course.levels.index(level),
                         extracts,
                         papers.format_for_prompt(course),
+                        chapters=is_chapters(course),
                     ),
                     course.brief,
                 ),
@@ -179,15 +268,16 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
             level=level.level,
         )
 
+    unit = "chapitre" if is_chapters(course) else "niveau"
     recap = make_module(
-        0, "recap", RECAP_TITLE, ["Revoir l'essentiel du niveau en quelques minutes"]
+        0, "recap", RECAP_TITLE, [f"Revoir l'essentiel du {unit} en quelques minutes"]
     )
     recap.lessons = [
         Lesson(
             position=0,
             kind="recap",
             title=f"{RECAP_TITLE} : {level.title}",
-            summary="Fiche de rappel et petit test : réussi, il valide le niveau.",
+            summary=f"Fiche de rappel et petit test : réussi, il valide le {unit}.",
         )
     ]
     modules = [recap]
@@ -215,13 +305,16 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
             ),
         ]
         modules.append(regular)
-    exam = make_module(len(modules), "exam", EXAM_TITLE, ["Mobiliser toutes les notions du niveau"])
+    exam_title = CHAPTER_EXAM_TITLE if is_chapters(course) else EXAM_TITLE
+    exam = make_module(
+        len(modules), "exam", exam_title, [f"Mobiliser toutes les notions du {unit}"]
+    )
     exam.lessons = [
         Lesson(
             position=0,
             kind="exam",
-            title=f"{EXAM_TITLE} : {level.title}",
-            summary="Toutes les notions du niveau.",
+            title=f"{exam_title} : {level.title}",
+            summary=f"Toutes les notions du {unit}.",
         )
     ]
     modules.append(exam)

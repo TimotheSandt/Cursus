@@ -163,6 +163,10 @@ class Course(Base):
     # (texte libre, choisi par l'IA au découpage ; modifiable par l'auteur). None : non classé.
     domain: Mapped[str | None] = mapped_column(String(30), nullable=True)
     discipline: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # « parcours » : de débutant à expert, découpé en niveaux ; « cours » : un seul niveau,
+    # découpé en chapitres comme un cours classique, et complétable par de nouveaux chapitres.
+    # Les chapitres sont des CourseLevel (même modèle : résumé express, modules, examen).
+    format: Mapped[str] = mapped_column(String(10), default="parcours", server_default="parcours")
 
     documents: Mapped[list["Document"]] = relationship(secondary=course_documents)
     papers: Mapped[list["CoursePaper"]] = relationship(

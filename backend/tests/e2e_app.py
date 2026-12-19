@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.ai.roles import AISet, LabeledProvider
 from app.ai.routes import get_ai, get_provider
 from app.auth.routes import UserDep
+from app.courses.routes import ideas_provider
 from app.courses.schemas import LEVEL_ORDER
 from app.db import get_session_factory
 from app.documents import web
@@ -123,6 +124,49 @@ class ScriptedProvider:
                 "picks": [
                     {"number": 2, "reason": "Une synthèse claire."},
                     {"number": 1, "reason": "Le papier fondateur."},
+                ]
+            }
+        if "chapters" in properties:  # cours en chapitres (CRS-06)
+            return {
+                "title": "La théorie des couleurs",
+                "description": "Comprendre comment les couleurs se mélangent et s'accordent.",
+                "domain": "arts",
+                "discipline": "Peinture",
+                "chapters": [
+                    {
+                        "title": t,
+                        "description": f"{t}, en pratique.",
+                        "notions": [f"{t} : base", f"{t} : usage"],
+                    }
+                    for t in ("Le cercle chromatique", "Les contrastes", "Les harmonies")
+                ],
+            }
+        if "notions" in properties and "<souhait>" in prompt:  # nouveau chapitre
+            wish = prompt.split("<souhait>\n", 1)[1].split("\n", 1)[0]
+            return {
+                "title": wish[:1].upper() + wish[1:],
+                "description": "Le chapitre demandé.",
+                "notions": [f"{wish} : base", f"{wish} : usage"],
+            }
+        if "ideas" in properties:  # idées de sujets d'après les cours (CRS-07)
+            return {
+                "ideas": [
+                    {
+                        "topic": "Les circuits RC",
+                        "kind": "proche",
+                        "reason": "La suite de tes circuits.",
+                    },
+                    {"topic": "L'électromagnétisme", "kind": "proche", "reason": "Même domaine."},
+                    {
+                        "topic": "L'électronique avec Arduino",
+                        "kind": "a_cote",
+                        "reason": "La pratique.",
+                    },
+                    {
+                        "topic": "L'histoire de la photographie",
+                        "kind": "loin",
+                        "reason": "Pour changer d'air.",
+                    },
                 ]
             }
         if "levels" in properties:  # découpage en niveaux : une étape par niveau demandé
@@ -274,3 +318,4 @@ def _ai(user: UserDep, factory: FactoryDep) -> AISet:
 
 app.dependency_overrides[get_provider] = _provider
 app.dependency_overrides[get_ai] = _ai
+app.dependency_overrides[ideas_provider] = _provider

@@ -68,6 +68,42 @@ class CourseOutline(BaseModel):
         return type("CourseOutline", (cls,), {"REQUIRED": required, "__module__": __name__})
 
 
+# Nombre de chapitres d'un cours en chapitres, au découpage.
+MIN_CHAPTERS = 2
+MAX_CHAPTERS = 10
+
+
+class ChapterOutline(BaseModel):
+    """Un chapitre d'un cours en chapitres : titre, ce qu'on sait faire à la fin, notions."""
+
+    title: str
+    description: str
+    notions: list[str] = Field(min_length=2)
+
+
+class ChaptersOutline(BaseModel):
+    """Découpage d'un cours en chapitres, dans l'ordre d'un cours classique (un seul niveau)."""
+
+    title: str
+    description: str
+    domain: Domain = Field(default="autre", description="Grand domaine du sujet (liste fixe).")
+    discipline: str = Field(
+        default="",
+        description="Discipline du sujet dans ce domaine, en un ou deux mots "
+        "(« Mathématiques », « Physique », « Python », « Anglais », « Histoire »…).",
+    )
+    chapters: list[ChapterOutline]
+
+    @model_validator(mode="after")
+    def _check(self) -> "ChaptersOutline":
+        if not MIN_CHAPTERS <= len(self.chapters) <= MAX_CHAPTERS:
+            raise ValueError(
+                f"le cours doit contenir de {MIN_CHAPTERS} à {MAX_CHAPTERS} chapitres "
+                f"({len(self.chapters)} trouvés)"
+            )
+        return self
+
+
 class LessonPlan(BaseModel):
     title: str
     summary: str
