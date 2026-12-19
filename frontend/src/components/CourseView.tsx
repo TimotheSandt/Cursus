@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api, LEVEL_LABELS, levelRange } from "@/lib/api";
+import { canReorient } from "@/lib/publish";
 import { courseBusy, currentLevel, levelNodeState, levelsProgress, validatedLabel } from "@/lib/levels";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
@@ -12,6 +13,7 @@ import { ErrorBox } from "./ErrorBox";
 import { PaperCard } from "./PaperCard";
 import { type PathNode, PathView } from "./PathView";
 import { MapPlacement } from "./MapPlacement";
+import { ReorientPanel } from "./ReorientPanel";
 import { SharePanel } from "./SharePanel";
 import { NotionsMastery } from "./NotionsMastery";
 
@@ -239,6 +241,7 @@ export function CourseView() {
               <p className="mt-1 whitespace-pre-line text-zinc-600 dark:text-zinc-400">{course.brief}</p>
             </details>
           )}
+          {canReorient(course) && <ReorientPanel key={course.id} course={course} onChange={setData} />}
           {course.documents.length > 0 && (
             <p className="text-sm text-zinc-500">
               📚 D&apos;après : {course.documents.map((d) => d.filename).join(", ")}
