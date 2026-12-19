@@ -217,3 +217,16 @@ def test_author_cards_belong_to_the_course_reader_cards_stay_personal(
         client.post(f"/api/courses/{course_id}/cards", json={"front": " ", "back": "x"}).status_code
         == 422
     )
+
+
+def test_redoing_the_course_drops_the_cards_of_its_old_lessons(
+    client: TestClient, cards_ai: FakeProvider
+) -> None:
+    course_id, _ = _course_with_lesson(client, cards_ai)
+    cards_ai.responses.append(CARDS)
+    client.post(f"/api/courses/{course_id}/cards/generate")
+    client.post(f"/api/courses/{course_id}/cards", json={"front": "À moi", "back": "Gardée"})
+    cards_ai.responses.extend(PLAN)
+    assert client.post(f"/api/courses/{course_id}/reorient", json={"brief": "Autre"}).status_code
+    fronts = [c["front"] for c in client.get(f"/api/courses/{course_id}/cards").json()["cards"]]
+    assert fronts == ["À moi"]  # les cartes tirées des anciennes leçons partent avec elles

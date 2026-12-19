@@ -22,6 +22,8 @@ from app.models import (
     CourseLevel,
     CourseReader,
     Document,
+    Flashcard,
+    FlashcardState,
     Lesson,
     LessonAdaptation,
     LessonProgress,
@@ -175,10 +177,13 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
 def _drop_old_plan(session: Session, course: Course) -> None:
     """Ancien plan (relance après échec, réorientation) : ses leçons disparaissent, et la
     progression de chacun sur elles aussi (explicite : toutes les bases n'appliquent pas
-    ON DELETE CASCADE)."""
+    ON DELETE CASCADE), ainsi que les cartes de mémorisation tirées de ces leçons (les cartes
+    ajoutées à la main restent)."""
     old_ids = [le.id for m in course.modules for le in m.lessons]
     if old_ids:
-        for table in (LessonProgress, LessonAdaptation, Mistake):
+        old_cards = select(Flashcard.id).where(Flashcard.lesson_id.in_(old_ids))
+        session.execute(delete(FlashcardState).where(FlashcardState.card_id.in_(old_cards)))
+        for table in (LessonProgress, LessonAdaptation, Mistake, Flashcard):
             session.execute(delete(table).where(table.lesson_id.in_(old_ids)))
     for module in list(course.modules):
         session.delete(module)
