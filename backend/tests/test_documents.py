@@ -151,3 +151,15 @@ def test_deleting_a_document_keeps_the_course(
     course = client.post("/api/courses", json={"topic": "x y", "document_ids": [doc["id"]]}).json()
     client.delete(f"/api/documents/{doc['id']}")
     assert client.get(f"/api/courses/{course['id']}").json()["documents"] == []
+
+
+def test_list_counts_the_courses_using_each_document(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    used = _upload(client, "a.txt", b"Contenu du document.")
+    free = _upload(client, "b.txt", b"Autre contenu.")
+    fake_provider.responses.extend(PLAN)
+    client.post("/api/courses", json={"topic": "x y", "document_ids": [used["id"]]})
+    counts = {d["filename"]: d["course_count"] for d in client.get("/api/documents").json()}
+    assert counts == {"a.txt": 1, "b.txt": 0}
+    assert free["course_count"] == 0

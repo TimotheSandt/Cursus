@@ -65,7 +65,7 @@ export function PathView({
             d={s.d}
             fill="none"
             strokeLinecap="round"
-            style={{ stroke: s.walked ? "var(--navy)" : "var(--lock)" }}
+            style={{ stroke: s.walked ? "var(--ink-line)" : "var(--lock)" }}
             strokeWidth={s.walked ? 5 : 4}
             strokeDasharray={s.walked ? undefined : "2 12"}
           />

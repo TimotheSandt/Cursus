@@ -71,8 +71,8 @@ export function ProfileView() {
 
       <BadgesSection />
 
-      <section className="grid gap-3">
-        <h2 className="text-xl font-semibold">🧠 Mémoire</h2>
+      <section className="sheet">
+        <h2 className="sheet-title">🧠 Mémoire</h2>
         {profile.notes.length === 0 && (
           <p className="text-sm text-zinc-500">
             Rien pour l&apos;instant. Dis comment tu aimes apprendre, ce que tu sais déjà : l&apos;IA
@@ -124,8 +124,8 @@ export function ProfileView() {
         </form>
       </section>
 
-      <section className="grid gap-3">
-        <h2 className="text-xl font-semibold">📈 Progression</h2>
+      <section className="sheet">
+        <h2 className="sheet-title">📈 Progression</h2>
         {profile.courses.length === 0 ? (
           <p className="text-sm text-zinc-500">Aucun cours pour l&apos;instant.</p>
         ) : (
@@ -152,8 +152,8 @@ export function ProfileView() {
         )}
       </section>
 
-      <section className="grid gap-3">
-        <h2 className="text-xl font-semibold">🤝 Confiance sur le contenu</h2>
+      <section className="sheet">
+        <h2 className="sheet-title">🤝 Confiance sur le contenu</h2>
         <p className="text-sm text-zinc-500">
           Quand tu signales une erreur, l&apos;IA vérifie. Plus tes remarques sont justes dans un domaine,
           plus elle te fait confiance sur les points difficiles à trancher. En tout :{" "}
@@ -170,8 +170,8 @@ export function ProfileView() {
         )}
       </section>
 
-      <section className="grid gap-3">
-        <h2 className="text-xl font-semibold">💡 Mes suggestions</h2>
+      <section className="sheet">
+        <h2 className="sheet-title">💡 Mes suggestions</h2>
         <SuggestPanel />
         {profile.suggestions.some((s) => s.lesson_id !== null) && (
           <details className="text-sm">
@@ -216,8 +216,8 @@ function NoteItem({ note, onDelete }: { note: MemoryNote; onDelete: () => void }
 function GlobalMemory() {
   const { data: notes, error, reload } = useResource(useCallback(() => api.globalMemory(), []));
   return (
-    <section className="grid gap-3">
-      <h2 className="text-xl font-semibold">🌍 Mémoire commune (administrateur)</h2>
+    <section className="sheet">
+      <h2 className="sheet-title">🌍 Mémoire commune (administrateur)</h2>
       <p className="text-sm text-zinc-500">
         Bonnes pratiques et corrections validées, utilisées pour les cours de tout le monde. Retire ce qui ne
         doit pas y être.

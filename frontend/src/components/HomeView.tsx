@@ -6,7 +6,7 @@ import { api, type CourseSummary, levelRange } from "@/lib/api";
 import { homeStats, resumeCourse } from "@/lib/home";
 import { usePolling, useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
-import { LearningCards } from "./LearningCards";
+import { LastBadge, TodayCard } from "./LearningCards";
 
 /** Accueil (maquette M02) : reprendre où on en était, sa progression et ses cours. */
 export function HomeView() {
@@ -15,6 +15,7 @@ export function HomeView() {
     error: loadError,
     reload: load,
   } = useResource(useCallback(() => api.listCourses(), []));
+  const { data: learning } = useResource(useCallback(() => api.getBadges(), []));
   usePolling(Boolean(courses?.some((c) => c.status === "planning" || c.generating)), load, 4000);
   const resume = courses ? resumeCourse(courses) : null;
   const stats = courses ? homeStats(courses) : null;
@@ -25,13 +26,10 @@ export function HomeView() {
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="grid gap-1">
+        <div className="grid gap-2">
           <p className="eyebrow">{today}</p>
-          <h1 className="text-4xl font-bold">Bon retour, explorateur</h1>
+          <h1 className="text-4xl font-bold sm:text-5xl">Bon retour, explorateur</h1>
         </div>
-        <Link href="/nouveau" className="btn btn-rust">
-          + Nouveau cours
-        </Link>
       </div>
 
       {loadError && <ErrorBox message={loadError} onRetry={load} />}
@@ -39,32 +37,25 @@ export function HomeView() {
 
       {resume && <ResumeCard course={resume} />}
 
-      {courses && courses.length > 0 && <LearningCards />}
-
-      {stats && stats.courses > 0 && (
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Stat label="Cours suivis" value={stats.courses} detail={`${stats.inProgress} en cours`} />
-          <Stat
-            label="Étapes terminées"
-            value={stats.lessonsCompleted}
-            detail={`sur ${stats.lessonsTotal} étapes écrites ou prévues`}
-          />
-          <Stat
-            label="Niveaux validés"
-            value={stats.levelsValidated}
-            detail={`sur ${stats.levelsTotal} niveaux`}
-          />
-        </div>
-      )}
+      {courses && courses.length > 0 && learning && <TodayCard data={learning} />}
 
       {courses && (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <section className="card grid content-start gap-4" aria-labelledby="mes-cours">
-            <h2 id="mes-cours" className="text-2xl font-bold">
-              Mes cours
-            </h2>
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <section className="grid content-start gap-5" aria-labelledby="mes-cours">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h2 id="mes-cours" className="text-2xl font-bold">
+                Mes cours
+              </h2>
+              {stats && stats.courses > 0 && (
+                <p className="text-sm text-zinc-500">
+                  {stats.courses} cours · {stats.lessonsCompleted}/{stats.lessonsTotal} étapes ·{" "}
+                  {stats.levelsValidated}/{stats.levelsTotal} niveau{stats.levelsTotal > 1 ? "x" : ""} validé
+                  {stats.levelsValidated > 1 ? "s" : ""}
+                </p>
+              )}
+            </div>
             {courses.length === 0 ? (
-              <div className="grid justify-items-start gap-3">
+              <div className="card grid justify-items-start gap-4">
                 <p className="reading">
                   Ton carnet est encore vierge. Choisis un sujet : l&apos;IA trace le chemin.
                 </p>
@@ -77,24 +68,39 @@ export function HomeView() {
                 {courses.map((c) => (
                   <CourseRow key={c.id} course={c} />
                 ))}
+                <li>
+                  <Link
+                    href="/nouveau"
+                    className="flex items-center justify-center gap-2 rounded-[18px] border-2 border-dashed border-zinc-300 px-6 py-5 font-bold text-zinc-500 hover:border-red-400 dark:border-zinc-700"
+                  >
+                    + Nouveau cours
+                  </Link>
+                </li>
               </ul>
             )}
           </section>
-          <aside className="card grid content-start gap-3" aria-label="Explorer">
-            <h2 className="text-xl font-bold">Explorer</h2>
-            <p className="text-sm text-zinc-500">
-              Les cours publics des autres explorateurs : suis-en un, ou inspire-toi pour créer le tien.
-            </p>
-            <Link href="/catalogue" className="btn btn-ghost btn-sm w-fit">
-              Ouvrir le catalogue
-            </Link>
-            <Link href="/carte" className="text-sm font-semibold text-indigo-600">
-              Ouvrir la carte du savoir
-            </Link>
-            <p className="note-hand">Une question en passant ? L&apos;assistant connaît tes cours.</p>
-            <Link href="/assistant" className="text-sm font-semibold text-indigo-600">
-              Parler à l&apos;assistant
-            </Link>
+          <aside className="grid content-start gap-6" aria-label="Explorer">
+            {learning && courses.length > 0 && (
+              <div className="card">
+                <LastBadge data={learning} />
+              </div>
+            )}
+            <div className="card grid content-start gap-3">
+              <h2 className="text-xl font-bold">Explorer</h2>
+              <p className="text-sm text-zinc-500">
+                Les cours publics des autres explorateurs : suis-en un, ou inspire-toi pour créer le tien.
+              </p>
+              <Link href="/catalogue" className="btn btn-ghost btn-sm w-fit">
+                Ouvrir le catalogue
+              </Link>
+              <Link href="/carte" className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">
+                Ouvrir la carte du savoir →
+              </Link>
+              <p className="note-hand mt-2">Une question en passant ? L&apos;assistant connaît tes cours.</p>
+              <Link href="/assistant" className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">
+                Parler à l&apos;assistant →
+              </Link>
+            </div>
           </aside>
         </div>
       )}
@@ -102,22 +108,12 @@ export function HomeView() {
   );
 }
 
-function Stat({ label, value, detail }: { label: string; value: number; detail: string }) {
-  return (
-    <div className="card grid gap-1">
-      <h2 className="font-sans text-sm font-bold text-zinc-600 dark:text-zinc-400">{label}</h2>
-      <p className="font-display text-3xl font-bold text-indigo-600 dark:text-indigo-300">{value}</p>
-      <p className="text-sm text-zinc-500">{detail}</p>
-    </div>
-  );
-}
-
 /** Carte « Reprendre » : un aperçu du chemin et la prochaine étape. */
 function ResumeCard({ course }: { course: CourseSummary }) {
   const done = Math.min(course.levels_validated, 2);
   return (
-    <div className="card flex flex-wrap items-center gap-6 px-6 py-5">
-      <div className="flex items-center gap-3" aria-hidden>
+    <div className="card flex flex-wrap items-center gap-x-8 gap-y-5 px-7 py-7">
+      <div className="hidden items-center gap-3 sm:flex" aria-hidden>
         {Array.from({ length: done }, (_, i) => (
           <span key={i} className="flex items-center gap-3">
             <span className="node node-done !h-11 !w-11">✓</span>
@@ -128,12 +124,12 @@ function ResumeCard({ course }: { course: CourseSummary }) {
         <span className="w-6 border-t-[3px] border-dashed border-zinc-400" />
         <span className="node node-lock !h-11 !w-11">?</span>
       </div>
-      <div className="grid min-w-0 flex-1 gap-1">
-        <span className="text-sm font-semibold text-zinc-500">
+      <div className="grid min-w-56 flex-1 gap-1.5">
+        <span className="eyebrow">
           {course.lessons_completed ? "Reprendre" : "Commencer"} ·{" "}
           {levelRange(course.level, course.level_end)}
         </span>
-        <strong className="font-display text-2xl text-indigo-600 dark:text-indigo-300">{course.title}</strong>
+        <strong className="font-display text-3xl text-indigo-600 dark:text-indigo-300">{course.title}</strong>
         <span className="text-sm text-zinc-500">
           {course.lessons_completed}/{course.lessons_total} étapes · {course.levels_validated}/
           {course.levels_total} niveaux validés
@@ -141,9 +137,9 @@ function ResumeCard({ course }: { course: CourseSummary }) {
       </div>
       <Link
         href={course.next_lesson_id ? `/lessons/${course.next_lesson_id}` : `/courses/${course.id}`}
-        className="btn"
+        className="btn btn-rust"
       >
-        Continuer
+        Continuer →
       </Link>
     </div>
   );
@@ -160,17 +156,28 @@ function CourseRow({ course: c }: { course: CourseSummary }) {
           ? `✨ génération ${c.lessons_generated}/${c.lessons_total}`
           : `${c.lessons_completed}/${c.lessons_total} étapes`;
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <span className="tag">{levelRange(c.level, c.level_end)}</span>
-      <Link href={`/courses/${c.id}`} className="min-w-40 flex-1 font-bold">
-        {c.title}
-        {c.visibility === "public" && <span className="tag tag-teal ml-2">public</span>}
-        {c.role === "reader" && <span className="tag ml-2">partagé avec toi</span>}
+    <li>
+      <Link
+        href={`/courses/${c.id}`}
+        className="card flex flex-wrap items-center gap-x-6 gap-y-3 transition-colors hover:border-zinc-400"
+      >
+        <span className="grid min-w-48 flex-1 gap-1.5">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="tag">{levelRange(c.level, c.level_end)}</span>
+            {c.visibility === "public" && <span className="tag tag-teal">public</span>}
+            {c.role === "reader" && <span className="tag">partagé avec toi</span>}
+          </span>
+          <span className="font-display text-xl font-bold text-indigo-600 dark:text-indigo-300">
+            {c.title}
+          </span>
+        </span>
+        <span className="grid w-full gap-1.5 sm:w-48">
+          <span className="bar" aria-hidden>
+            <span style={{ width: `${pct}%` }} />
+          </span>
+          <span className="text-sm text-zinc-500">{status}</span>
+        </span>
       </Link>
-      <div className="bar w-40" aria-hidden>
-        <span style={{ width: `${pct}%` }} />
-      </div>
-      <span className="w-36 text-sm text-zinc-500">{status}</span>
     </li>
   );
 }

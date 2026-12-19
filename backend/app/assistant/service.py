@@ -6,7 +6,7 @@ pointer ce qui résiste, proposer des sujets ou une méthode. Ce qu'il apprend d
 l'élève est gardé en mémoire (notes « assistant », visibles et supprimables dans le profil).
 """
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import delete, select
@@ -55,18 +55,41 @@ class AssistantAnswer(BaseModel):
         return self
 
 
-def history(session: Session, user_id: int, limit: int = 200) -> list[AssistantMessage]:
+def _of(user_id: int, course_id: int | None) -> Any:
+    """Messages d'un compte : la discussion globale (sans cours) ou celle d'un cours."""
+    course = (
+        AssistantMessage.course_id.is_(None)
+        if course_id is None
+        else AssistantMessage.course_id == course_id
+    )
+    return (AssistantMessage.user_id == user_id) & course
+
+
+def history(
+    session: Session, user_id: int, limit: int = 200, course_id: int | None = None
+) -> list[AssistantMessage]:
     stmt = (
         select(AssistantMessage)
-        .where(AssistantMessage.user_id == user_id)
+        .where(_of(user_id, course_id))
         .order_by(AssistantMessage.id.desc())
         .limit(limit)
     )
     return list(reversed(list(session.scalars(stmt))))
 
 
-def clear(session: Session, user_id: int) -> None:
-    session.execute(delete(AssistantMessage).where(AssistantMessage.user_id == user_id))
+def clear(session: Session, user_id: int, course_id: int | None = None) -> None:
+    session.execute(delete(AssistantMessage).where(_of(user_id, course_id)))
+    session.commit()
+
+
+def save_course_exchange(
+    session: Session, user_id: int, course_id: int, question: str, answer: str
+) -> None:
+    """Garde une question et sa réponse dans la discussion du cours."""
+    for role, content in (("user", question), ("assistant", answer)):
+        session.add(
+            AssistantMessage(user_id=user_id, course_id=course_id, role=role, content=content)
+        )
     session.commit()
 
 

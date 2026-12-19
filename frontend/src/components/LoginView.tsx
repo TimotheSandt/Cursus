@@ -127,12 +127,12 @@ function KnowledgeMap() {
     <svg width="100%" viewBox="0 0 520 260" className="max-w-lg" aria-hidden>
       <path
         d="M60 200C110 200 110 120 160 120S220 150 270 150 330 70 380 70 430 120 470 120M160 120C160 80 200 80 200 40M270 150C270 190 330 190 330 230"
-        style={{ stroke: "var(--navy)" }}
+        style={{ stroke: "var(--ink-line)" }}
         strokeWidth="2"
         fill="none"
       />
-      <circle cx="60" cy="200" r="16" style={{ fill: "var(--navy)" }} />
-      <circle cx="160" cy="120" r="22" style={{ fill: "var(--navy)" }} />
+      <circle cx="60" cy="200" r="16" style={{ fill: "var(--ink-line)" }} />
+      <circle cx="160" cy="120" r="22" style={{ fill: "var(--ink-line)" }} />
       <circle
         cx="270"
         cy="150"
