@@ -161,3 +161,36 @@ def test_users_are_stored_without_plain_password(
     with session_factory() as s:
         user = s.query(User).one()
         assert PASSWORD not in user.password_hash
+
+
+def test_mobile_token_login(anonymous_client: TestClient) -> None:
+    """MOB-02 : l'app mobile se connecte par jeton (en-tête Authorization), sans cookie."""
+    c = anonymous_client
+    register(c, "mobile@example.com")
+    c.post("/api/auth/logout")
+    c.cookies.clear()
+
+    bad = c.post("/api/auth/token", json={"email": "mobile@example.com", "password": "faux"})
+    assert bad.status_code == 401
+    response = c.post("/api/auth/token", json={"email": "Mobile@example.com", "password": PASSWORD})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["user"]["email"] == "mobile@example.com"
+    assert "set-cookie" not in response.headers and not c.cookies
+
+    headers = {"Authorization": f"Bearer {body['token']}"}
+    assert c.get("/api/auth/me", headers=headers).json()["email"] == "mobile@example.com"
+    assert c.get("/api/courses", headers=headers).status_code == 200
+    assert c.get("/api/auth/me", headers={"Authorization": "Bearer faux"}).status_code == 401
+    assert c.get("/api/auth/me", headers={"Authorization": body["token"]}).status_code == 401
+
+    assert c.post("/api/auth/logout", headers=headers).status_code == 204
+    assert c.get("/api/auth/me", headers=headers).status_code == 401
+
+
+def test_mobile_token_is_rate_limited(anonymous_client: TestClient) -> None:
+    c = anonymous_client
+    for _ in range(10):
+        c.post("/api/auth/token", json={"email": "x@example.com", "password": "faux"})
+    blocked = c.post("/api/auth/token", json={"email": "x@example.com", "password": "faux"})
+    assert blocked.status_code == 429
