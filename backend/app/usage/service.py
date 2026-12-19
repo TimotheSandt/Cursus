@@ -29,6 +29,7 @@ PURPOSES: dict[str, str] = {
     "suggestion": "Suggestions",
     "adaptation": "Leçons adaptées",
     "ideas": "Idées de cours",
+    "culture": "Culture générale",
     "other": "Autre",
 }
 

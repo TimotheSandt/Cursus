@@ -1,0 +1,140 @@
+"""Schémas de l'API de culture générale."""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.learning.schemas import Reward
+
+QuizKind = Literal["theme", "mix", "subject", "daily", "review"]
+
+
+class ThemeOut(BaseModel):
+    code: str
+    label: str
+    icon: str
+    level: int
+    level_label: str
+    answered: int
+    correct: int
+    # Questions de la banque dans ce thème, et celles jamais vues par le compte.
+    available: int
+    unseen: int
+
+
+class DailyOut(BaseModel):
+    day: str
+    # Partie du défi du jour du compte (None : pas encore commencée).
+    quiz_id: int | None
+    finished: bool
+    correct: int | None
+    players: int
+
+
+class SubjectOut(BaseModel):
+    subject: str
+    theme: str
+    questions: int
+    # Questions de ce sujet que le compte n'a jamais vues.
+    unseen: int
+
+
+class QuizSummary(BaseModel):
+    id: int
+    kind: QuizKind
+    title: str
+    day: str
+    correct: int
+    answered: int
+    total: int
+    finished: bool
+
+
+class CultureOverview(BaseModel):
+    themes: list[ThemeOut]
+    daily: DailyOut
+    reviews_due: int
+    reviews_open: int
+    subjects: list[SubjectOut]
+    recent: list[QuizSummary]
+    answered: int
+    correct: int
+    # Le compte peut faire écrire des questions (une IA est configurée).
+    has_ai: bool
+
+
+class QuizIn(BaseModel):
+    kind: Literal["theme", "mix", "subject", "daily", "review"]
+    theme: str | None = None
+    subject: str = Field(default="", max_length=120)
+
+
+class AnswerStats(BaseModel):
+    # Premières réponses de tous les comptes à cette question.
+    count: int
+    correct: int
+    rate: int | None
+
+
+class QuestionOut(BaseModel):
+    id: int
+    theme: str
+    difficulty: int
+    kind: Literal["vrai_faux", "qcm"]
+    question: str
+    choices: list[str]
+    # Connus seulement une fois la question répondue.
+    choice: int | None = None
+    correct: bool | None = None
+    correct_index: int | None = None
+    explanation: str | None = None
+    topic: str | None = None
+    stats: AnswerStats | None = None
+    reported: bool = False
+
+
+class RankingOut(BaseModel):
+    players: int
+    average: float
+    beaten: int | None
+
+
+class QuizResult(BaseModel):
+    correct: int
+    total: int
+    level_before: int | None
+    level_after: int | None
+    ranking: RankingOut | None
+    # XP et récompenses : seulement dans la réponse qui termine la partie.
+    reward: Reward | None = None
+
+
+class QuizOut(BaseModel):
+    id: int
+    kind: QuizKind
+    title: str
+    theme: str | None
+    subject: str
+    level: int | None
+    questions: list[QuestionOut]
+    result: QuizResult | None
+
+
+class AnswerIn(BaseModel):
+    question_id: int
+    choice: int = Field(ge=0, le=3)
+
+
+class AnswerOut(BaseModel):
+    question: QuestionOut
+    # Toutes les questions sont répondues.
+    finished: bool
+    result: QuizResult | None
+
+
+class ReportIn(BaseModel):
+    reason: str = Field(default="", max_length=500)
+
+
+class ReportOut(BaseModel):
+    hidden: bool

@@ -632,3 +632,134 @@ class Mistake(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     lesson: Mapped[Lesson] = relationship()
+
+
+# --- Culture générale (CUL-*) -------------------------------------------------------------
+
+
+class TriviaQuestion(Base):
+    """Question de culture générale écrite par l'IA, dans la banque commune à tous les comptes."""
+
+    __tablename__ = "trivia_questions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Thème (voir culture/themes.py).
+    theme: Mapped[str] = mapped_column(String(20), index=True)
+    # Sujet précis demandé (« Les volcans ») ; vide pour une question de thème.
+    subject: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # Sujet normalisé (minuscules, sans accents) pour retrouver les questions d'un sujet.
+    subject_key: Mapped[str] = mapped_column(String(120), default="", server_default="", index=True)
+    # 1 facile, 2 moyen, 3 difficile.
+    difficulty: Mapped[int] = mapped_column(Integer)
+    # vrai_faux ou qcm.
+    kind: Mapped[str] = mapped_column(String(10))
+    question: Mapped[str] = mapped_column(Text)
+    choices: Mapped[list[str]] = mapped_column(JSON)
+    correct_index: Mapped[int] = mapped_column(Integer)
+    # « Le saviez-vous ? » montré après la réponse.
+    explanation: Mapped[str] = mapped_column(Text)
+    # Sujet de cours proposé par « En faire un cours ».
+    topic: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # Texte normalisé de la question : écarte les doublons.
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
+    # active ou hidden (retirée après signalements).
+    status: Mapped[str] = mapped_column(String(10), default="active", server_default="active")
+    # Fois où elle a été servie dans une partie (le défi du jour prend les moins servies).
+    served: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # IA qui l'a écrite (« Gemini · gemini-3.5-flash »).
+    ai: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TriviaQuiz(Base):
+    """Partie de 10 questions d'un compte."""
+
+    __tablename__ = "trivia_quizzes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # theme, mix, subject, daily ou review.
+    kind: Mapped[str] = mapped_column(String(10))
+    theme: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    subject: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # Jour local de création (AAAA-MM-JJ) : défi du jour.
+    day: Mapped[str] = mapped_column(String(10), index=True)
+    # Niveau du thème au début de la partie (parties de thème).
+    level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    question_ids: Mapped[list[int]] = mapped_column(JSON)
+    correct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TriviaAnswer(Base):
+    """Réponse d'un compte à une question d'une partie."""
+
+    __tablename__ = "trivia_answers"
+    __table_args__ = (UniqueConstraint("quiz_id", "question_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    quiz_id: Mapped[int] = mapped_column(ForeignKey("trivia_quizzes.id", ondelete="CASCADE"))
+    question_id: Mapped[int] = mapped_column(
+        ForeignKey("trivia_questions.id", ondelete="CASCADE"), index=True
+    )
+    choice: Mapped[int] = mapped_column(Integer)
+    correct: Mapped[bool] = mapped_column(Boolean)
+    # Première réponse du compte à cette question : seule comptée dans « X % ont trouvé ».
+    first: Mapped[bool] = mapped_column(Boolean)
+    answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TriviaProgress(Base):
+    """Niveau d'un compte dans un thème (1 facile, 2 moyen, 3 difficile)."""
+
+    __tablename__ = "trivia_progress"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    theme: Mapped[str] = mapped_column(String(20), primary_key=True)
+    level: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+
+
+class TriviaReview(Base):
+    """Question ratée, à revoir (mêmes délais que le carnet d'erreurs)."""
+
+    __tablename__ = "trivia_reviews"
+    __table_args__ = (UniqueConstraint("user_id", "question_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    question_id: Mapped[int] = mapped_column(ForeignKey("trivia_questions.id", ondelete="CASCADE"))
+    # open (à revoir) ou fixed (acquise : juste deux fois de suite).
+    status: Mapped[str] = mapped_column(String(10), default="open", server_default="open")
+    streak: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    due: Mapped[str] = mapped_column(String(10))
+
+
+class TriviaReport(Base):
+    """Signalement d'une question (fausse, ambiguë…)."""
+
+    __tablename__ = "trivia_reports"
+    __table_args__ = (UniqueConstraint("user_id", "question_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    question_id: Mapped[int] = mapped_column(
+        ForeignKey("trivia_questions.id", ondelete="CASCADE"), index=True
+    )
+    reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TriviaDaily(Base):
+    """Défi du jour : les mêmes questions pour tous les comptes ce jour-là."""
+
+    __tablename__ = "trivia_daily"
+
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    question_ids: Mapped[list[int]] = mapped_column(JSON)

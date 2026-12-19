@@ -14,6 +14,7 @@ from app.chat.routes import router as chat_router
 from app.config import get_settings
 from app.courses.routes import router as courses_router
 from app.courses.sharing_routes import router as sharing_router
+from app.culture.routes import router as culture_router
 from app.db import database_is_up
 from app.documents.routes import router as documents_router
 from app.learning.routes import router as learning_router
@@ -61,6 +62,7 @@ app.include_router(profile_router)
 app.include_router(assistant_router)
 app.include_router(usage_router)
 app.include_router(learning_router)
+app.include_router(culture_router)
 
 
 class Health(BaseModel):
