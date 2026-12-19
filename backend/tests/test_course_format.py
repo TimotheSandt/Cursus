@@ -184,6 +184,12 @@ def test_ideas_follow_the_courses_and_are_kept_until_they_change(
     assert "Les circuits RC" in fake_provider.prompts[1]
     assert "déjà proposées" in fake_provider.prompts[1]
 
+    # Échec d'un « D'autres idées » : les idées restent, avec le message.
+    failed = client.get("/api/courses/ideas?refresh=true").json()
+    assert failed["personalized"] is True and failed["ideas"] == out["ideas"]
+    assert failed["error"].startswith("Idées adaptées indisponibles")
+    assert client.get("/api/courses/ideas").json()["error"] is None
+
     # Les cours changent : les idées aussi.
     client.delete(f"/api/courses/{course['id']}")
     assert client.get("/api/courses/ideas").json()["personalized"] is False

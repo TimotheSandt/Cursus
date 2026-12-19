@@ -193,6 +193,11 @@ class _Cache:
 cache = _Cache()
 
 
+def _keep(cached: IdeasOut | None, message: str) -> IdeasOut:
+    """Idées gardées (ou liste de départ) avec le message, pour que l'échec se voie."""
+    return cached.model_copy(update={"error": message}) if cached else defaults(message)
+
+
 async def ideas_for(
     session: Session, provider: Provider | None, user_id: int, refresh: bool = False
 ) -> IdeasOut:
@@ -217,7 +222,7 @@ async def ideas_for(
             answer = await generate(provider, IDEAS_SYSTEM, ideas_prompt(courses, avoid), AIIdeas)
     except AIError as exc:
         log_ai_failure(exc, provider, user_id, "idées de cours")
-        return cached or defaults(f"Idées adaptées indisponibles : {exc}")
+        return _keep(cached, f"Idées adaptées indisponibles : {exc}")
     order = {"proche": 0, "a_cote": 1, "loin": 2}
     ideas = IdeasOut(
         ideas=[
@@ -231,6 +236,6 @@ async def ideas_for(
     )
     if not ideas.ideas:
         # L'IA n'a reproposé que des sujets déjà suivis : rien à garder.
-        return cached or defaults("L'IA n'a proposé que des sujets que tu as déjà : réessaie.")
+        return _keep(cached, "L'IA n'a proposé que des sujets que tu as déjà : réessaie.")
     cache.put(user_id, signature, ideas)
     return ideas
