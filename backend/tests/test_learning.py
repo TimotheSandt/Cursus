@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.learning import rules
 from app.learning import service as learning
-from tests.conftest import LESSON, LEVEL_PLAN, PLAN, TEST, FakeProvider
+from tests.conftest import LESSON, LEVEL_PLAN, PLAN, TEST, FakeProvider, outline
 
 D = date(2026, 12, 1)
 
@@ -43,6 +43,22 @@ def test_replay_gives_only_improvement_and_one_small_bonus_a_day() -> None:
         "passed": 20,
     }
     assert rules.lesson_xp(correct=1, replayed_today=True, **{**args, "passed": False}) == []
+
+
+def test_xp_grows_with_the_level_and_the_module_difficulty() -> None:
+    assert rules.xp_factor("debutant", "moyen") == 1.0
+    assert rules.xp_factor("expert", "difficile") == 2.5
+    assert rules.xp_factor("debutant", "facile") == 0.8
+    assert rules.xp_factor(None, None) == 1.0  # cours d'avant : barème de base
+    gains = [("lesson", 10), ("exercises", 5), ("mistake_review", 2), ("perfect", 0)]
+    assert rules.scale_gains(gains, 1.875) == [
+        ("lesson", 19),
+        ("exercises", 9),
+        ("mistake_review", 2),  # les révisions gardent leur barème
+        ("perfect", 0),
+    ]
+    assert rules.scale_gains([("replay", 1)], 0.8) == [("replay", 1)]  # jamais 0
+    assert rules.level_bonus("debutant") == 50 and rules.level_bonus("expert") == 100
 
 
 def test_streak_counts_consecutive_days_and_today_is_not_missed_yet() -> None:
@@ -368,3 +384,33 @@ def test_score_without_answers_gives_no_exercise_xp(
         "reward"
     ]
     assert {g["reason"] for g in reward["gains"]} == {"lesson"}
+
+
+def test_hard_module_of_an_advanced_level_gives_more_xp(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    modules: list[Any] = LEVEL_PLAN["modules"]
+    plan = {"modules": [{**modules[0], "difficulty": "difficile"}, modules[1]]}
+    fake_provider.responses.extend([outline("avance"), plan])
+    created = client.post("/api/courses", json={"topic": "circuits", "level": "avance"}).json()
+    course = client.get(f"/api/courses/{created['id']}").json()
+    found = {m["title"]: m for m in course["levels"][0]["modules"]}
+    assert found["Les bases"]["difficulty"] == "difficile"
+    assert found["La loi d'Ohm"]["difficulty"] == "moyen"
+    exam = [m for m in course["levels"][0]["modules"] if m["kind"] == "exam"]
+    assert [m["difficulty"] for m in exam] == ["difficile"]
+
+    first = found["Les bases"]["lessons"][0]["id"]
+    _generate(client, fake_provider, first, LESSON)
+    reward = client.post(
+        f"/api/lessons/{first}/progress",
+        json={"correct": 1, "total": 1, "answers": [{"index": 2, "correct": True}]},
+    ).json()["reward"]
+    # Avancé ×1,5 et difficile ×1,25 : 10 + 5 + 10 devient 19 + 9 + 19.
+    assert reward["factor"] == {"value": 1.88, "level": "avance", "difficulty": "difficile"}
+    assert {g["reason"]: g["amount"] for g in reward["gains"]} == {
+        "lesson": 19,
+        "exercises": 9,
+        "perfect": 19,
+    }
+    assert reward["xp"] == 47

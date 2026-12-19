@@ -503,6 +503,7 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
     for i, m in enumerate(plan.modules, 1 + offset):
         regular = make_module(i, "module", m.title, m.objectives)
         regular.simple = m.simple
+        regular.difficulty = m.difficulty
         regular.branch = m.branch  # déjà nettoyée par ModulePlan
         regular.lessons = [
             *(

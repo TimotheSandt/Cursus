@@ -335,6 +335,8 @@ def level_plan_prompt(
         "(recopiées telles quelles depuis la liste ci-dessus). Ne prévois ni test, ni résumé, "
         "ni examen : ils sont ajoutés automatiquement. Pour chaque module, indique `simple` : "
         "true s'il est assez simple pour être bien écrit par une IA moins puissante. "
+        "Indique aussi sa `difficulty` (« facile », « moyen » ou « difficile ») par rapport "
+        "aux autres modules de l'étape : elle règle les points gagnés par l'élève. "
         f"{BRANCHES_RULES}" + _papers_part(papers)
     )
 

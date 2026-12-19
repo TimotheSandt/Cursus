@@ -251,6 +251,11 @@ class ModulePlan(BaseModel):
         text = " ".join((value or "").split())[:100]
         return text or None
 
+    difficulty: Literal["facile", "moyen", "difficile"] = Field(
+        default="moyen",
+        description="Difficulté du module par rapport aux autres modules de l'étape : "
+        "« facile », « moyen » ou « difficile ».",
+    )
     simple: bool = Field(
         default=False,
         description="true si ce module est assez simple pour être bien écrit par une IA moins "

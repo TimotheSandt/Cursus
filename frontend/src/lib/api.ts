@@ -90,11 +90,20 @@ export type LevelStatus = "planning" | "ready" | "failed" | "todo";
 export type LevelPart = "bases" | "coeur" | "approfondi" | "plus_loin";
 /** recap : le résumé express ; module : un module de leçons ; exam : l'examen du niveau. */
 export type ModuleKind = "module" | "recap" | "exam";
+/** Difficulté d'un module par rapport aux autres de son niveau : multiplie les XP. */
+export type Difficulty = "facile" | "moyen" | "difficile";
+export const DIFFICULTY_LABELS: Record<Difficulty, string> = {
+  facile: "Facile",
+  moyen: "Moyen",
+  difficile: "Difficile",
+};
 export type CourseModule = {
   id: number;
   kind: ModuleKind;
   /** Branche du chemin ; null : tronc commun. */
   branch?: string | null;
+  /** Examen : difficile ; cours d'avant : moyen. */
+  difficulty?: Difficulty;
   title: string;
   level: Level | null;
   objectives: string[];
@@ -361,7 +370,12 @@ export type Reward = {
   notions: NotionState[];
   new_mistakes: number;
   mistakes_fixed: number;
+  /** Multiplicateur d'XP de l'étape (absent pour une révision). */
+  factor?: XPFactor | null;
 };
+
+/** Multiplicateur d'XP : niveau du cours (×1 à ×2) fois difficulté du module (×0,8 à ×1,25). */
+export type XPFactor = { value: number; level: Level; difficulty: Difficulty };
 
 /** Barre du haut et accueil. */
 export type LearningStats = {
