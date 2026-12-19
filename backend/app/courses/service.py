@@ -681,6 +681,8 @@ class Progress(dict[int, LessonProgress]):
     def __init__(self, done: dict[int, LessonProgress] | None = None, seen: set[int] | None = None):
         super().__init__(done or {})
         self.seen: set[int] = seen or set()
+        # Calculé une fois par requête : niveau -> raison de le garder fermé (None : ouvert).
+        self.level_locks: dict[int, str | None] = {}
 
 
 def progress_of(session: Session, user_id: int, course: Course) -> Progress:
@@ -741,14 +743,22 @@ def module_cleared(module: Module, progress: Progress) -> bool:
     )
 
 
-def _level_open(level: CourseLevel, progress: Progress) -> bool:
+def _level_lock(level: CourseLevel, progress: Progress) -> str | None:
     """On entre dans un niveau (ou un chapitre) une fois les précédents validés ; la partie
-    « pour aller plus loin », facultative, est libre."""
-    if is_further(level):
-        return True
-    core = core_levels(level.course)
-    before = core[: core.index(level)]
-    return all(validated_by(lv, progress) is not None for lv in before)
+    « pour aller plus loin », facultative, est libre. Mis en cache dans `progress`."""
+    if level.id in progress.level_locks:
+        return progress.level_locks[level.id]
+    reason = None
+    if not is_further(level):
+        unit = "chapitre" if is_chapters(level.course) else "niveau"
+        core = core_levels(level.course)
+        before = core[: core.index(level)]
+        if any(lv.status != "ready" for lv in before):
+            reason = f"Un {unit} d'avant n'est pas encore prêt : il faut d'abord le préparer."
+        elif any(validated_by(lv, progress) is None for lv in before):
+            reason = f"Valide d'abord le {unit} d'avant (son examen ou son résumé express)."
+    progress.level_locks[level.id] = reason
+    return reason
 
 
 def _module_open(module: Module, progress: Progress) -> bool:
@@ -779,8 +789,9 @@ def lock_reason(lesson: Lesson, progress: Progress) -> str | None:
     if lesson.id in progress or validated_by(level, progress) is not None:
         return None
     unit = "chapitre" if is_chapters(level.course) else "niveau"
-    if not _level_open(level, progress):
-        return f"Valide d'abord le {unit} d'avant (son examen ou son résumé express)."
+    closed = _level_lock(level, progress)
+    if closed is not None:
+        return closed
     if lesson.kind == "recap":
         return None
     if lesson.kind == "exam":
