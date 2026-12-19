@@ -15,7 +15,7 @@ import {
 import { FORMAT_LABELS } from "@/lib/courseFormat";
 import { courseAIOptions, EMPTY_COURSE_AI, type CourseAIDraft } from "@/lib/aiRoles";
 import { papersByDefault } from "@/lib/papers";
-import { useResource } from "@/lib/useResource";
+import { useResetOnHide, useResource } from "@/lib/useResource";
 import { CostEstimateBox } from "./CostEstimateBox";
 import { CourseAIAdvanced } from "./CourseAIAdvanced";
 import { ErrorBox } from "./ErrorBox";
@@ -67,6 +67,8 @@ export function NewCourseView() {
   const levels = Object.keys(LEVEL_LABELS) as Level[];
   const similar = useSimilar(topic);
   const [creating, setCreating] = useState(false);
+  // Au retour sur la page (gardée par Next), le cours créé n'est plus « en création ».
+  useResetOnHide(() => setCreating(false));
   // Discussion de cadrage (facultative) et son résumé, modifiable avant la création.
   const [framing, setFraming] = useState(false);
   const [brief, setBrief] = useState("");

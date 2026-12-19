@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
 import { type CultureTheme, type QuizRequest, successRate } from "@/lib/culture";
-import { useResource } from "@/lib/useResource";
+import { useResetOnHide, useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 
 const LEVEL_TAG: Record<number, string> = { 1: "tag-moss", 2: "tag-sun", 3: "tag-rust" };
@@ -18,6 +18,11 @@ export function CultureView() {
   const [busy, setBusy] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [subject, setSubject] = useState("");
+  // Au retour sur la page (gardée par Next), la partie lancée n'est plus « en préparation ».
+  useResetOnHide(() => {
+    setBusy(null);
+    setStartError(null);
+  });
 
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   if (!data) return <p className="text-zinc-500">Chargement…</p>;

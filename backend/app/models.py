@@ -737,8 +737,11 @@ class TriviaQuestion(Base):
     topic: Mapped[str] = mapped_column(String(120), default="", server_default="")
     # Texte normalisé de la question : écarte les doublons.
     fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
-    # active ou hidden (retirée après signalements).
+    # active ou hidden (retirée après signalements, ou écartée à la vérification).
     status: Mapped[str] = mapped_column(String(10), default="active", server_default="active")
+    # Réponse confirmée par une vérification de l'IA (CUL-10). Les questions d'avant la
+    # vérification sont vérifiées au moment d'être servies.
+    checked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Fois où elle a été servie dans une partie (le défi du jour prend les moins servies).
     served: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_by: Mapped[int | None] = mapped_column(

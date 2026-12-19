@@ -6,6 +6,7 @@
 - **Q8. Papiers scientifiques** (2026-12-17, d'abord numérotée Q6 par erreur) : seuls les résumés (abstracts) servent à écrire les cours, pas le texte complet des PDF (lecture de PDF possible plus tard). Les papiers sont en général en anglais ; l'IA les présente en français. Choix appliqué en attendant confirmation.
 
 - **Q10. Culture générale** (2026-12-19) : choix faits seul, à valider (détail dans `docs/CULTURE.md`) : questions communes à tous les comptes (écrites par l'IA de celui qui en manque) ; parties de 10 questions sans chrono ; niveau par thème ; défi du jour commun ; XP comptés dans la série ; « Culture G » ajoutée comme 5e entrée de la navigation principale (au lieu de 4).
+- **Q11. XP par niveau** (2026-12-19) : Timothe a demandé « de ×0,25 à ×2 (pour expert) ». Valeurs intermédiaires choisies seul : intermédiaire ×0,5, avancé ×1 (doublé à chaque niveau ; l'avancé devient le barème de base). L'XP déjà gagné n'est pas recalculé.
 
 - **Q12. Avancer dans l'ordre, sauter par les tests** (2026-12-19, NIV-04 à 06) : choix faits seul, à valider : « voir le résumé » = ouvrir le résumé express (sa fiche s'affiche), sans devoir réussir son petit test ; une section dont toutes les étapes sont faites est franchie même si son test est raté (comme avant) ; les niveaux s'ouvrent l'un après l'autre (examen ou résumé express réussi), les chapitres « pour aller plus loin » restent libres ; le résumé express réussi valide toujours le niveau (NIV-03 gardé) ; l'auteur peut faire écrire ses leçons à l'avance (seul l'examen attend d'être ouvert).
 

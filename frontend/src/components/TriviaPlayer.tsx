@@ -19,7 +19,7 @@ import {
   type TriviaQuestion,
 } from "@/lib/culture";
 import { notifyLearning } from "@/lib/learning";
-import { useResource } from "@/lib/useResource";
+import { useResetOnHide, useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 import { RewardPanel } from "./RewardPanel";
 
@@ -275,6 +275,7 @@ function Results({
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useResetOnHide(() => setBusy(false));
   const change = levelChange(result);
   const replay = replayRequest(quiz);
   const theme = quiz.theme ? THEME_INFO[quiz.theme] : null;
