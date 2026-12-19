@@ -20,6 +20,7 @@ class City:
     country: str  # code ISO à deux lettres
     admin1: str
     timezone: str
+    timezone_key: str  # fuseau normalisé (« europe paris »), calculé une fois
     population: int
     key: str  # nom principal, normalisé
     keys: tuple[str, ...]  # autres noms, normalisés
@@ -56,6 +57,7 @@ def _cities() -> tuple[City, ...]:
                 country=c["countrycode"],
                 admin1=c.get("admin1code") or "",
                 timezone=c["timezone"],
+                timezone_key=normalize(c["timezone"]),
                 population=int(c.get("population") or 0),
                 key=key,
                 keys=tuple(sorted(keys)),
@@ -95,7 +97,7 @@ def search(query: str, limit: int = MAX_RESULTS) -> list[Match]:
         return []
     tiers: tuple[list[City], list[City], list[City]] = ([], [], [])
     for c in _cities():  # de la plus peuplée à la moins peuplée
-        if c.key.startswith(q) or normalize(c.timezone) == q:
+        if c.key.startswith(q) or c.timezone_key == q:
             tiers[0].append(c)
             if len(tiers[0]) >= limit:
                 break
