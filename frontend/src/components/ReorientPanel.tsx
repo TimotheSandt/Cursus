@@ -35,8 +35,11 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
 
   const ready = (turn: FramingTurn) => {
     setBrief(turn.brief ?? "");
-    if (turn.level) setLevel(turn.level);
-    if (turn.level_end || turn.level) setLevelEnd(turn.level_end ?? turn.level ?? levelEnd);
+    // Niveau d'arrivée jamais avant le départ (l'IA peut n'en proposer qu'un des deux).
+    const start = turn.level ?? level;
+    const end = turn.level_end ?? levelEnd;
+    setLevel(start);
+    setLevelEnd(LEVELS.indexOf(end) < LEVELS.indexOf(start) ? start : end);
   };
 
   const done = course.lessons_completed;

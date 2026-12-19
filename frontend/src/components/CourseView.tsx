@@ -53,6 +53,20 @@ export function CourseView() {
     }
   };
 
+  // Plan raté après une réorientation : l'ancien contenu (et la progression) est encore là, et
+  // le nouveau plan va le remplacer.
+  const replan = () => {
+    const done = course.lessons_completed;
+    if (
+      done > 0 &&
+      !window.confirm(
+        `Refaire le plan remplacera les leçons actuelles : ta progression (${done} étape${done > 1 ? "s" : ""}) et celle des personnes avec qui tu l'as partagé seront perdues.`,
+      )
+    )
+      return;
+    void generateAll();
+  };
+
   const owner = course.role === "owner";
   const leave = async () => {
     if (!window.confirm(`Retirer « ${course.title} » de tes cours ? Ta progression sera gardée.`)) return;
@@ -105,7 +119,7 @@ export function CourseView() {
         <h1 className="text-2xl font-bold">{course.topic}</h1>
         <ErrorBox message={`La création du plan a échoué : ${course.error ?? "erreur inconnue"}`} />
         {owner && (
-          <button type="button" className={`${buttonClass} w-fit`} onClick={generateAll}>
+          <button type="button" className={`${buttonClass} w-fit`} onClick={replan}>
             Relancer
           </button>
         )}
