@@ -12,8 +12,8 @@ export function BadgesSection() {
   const earned = data.badges.filter((b) => b.earned_at).length;
   const notions = data.notions_mastered ?? 0;
   return (
-    <section id="badges" className="grid gap-3">
-      <h2 className="text-xl font-semibold">🏅 Badges et tampons</h2>
+    <section id="badges" className="sheet">
+      <h2 className="sheet-title">🏅 Badges et tampons</h2>
       <p className="text-sm text-zinc-500">
         {earned} sur {data.badges.length} · {formatXp(data.total_xp)} XP · record de série :{" "}
         {data.streak.best} jour

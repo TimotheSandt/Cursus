@@ -79,28 +79,11 @@ export function SettingsView() {
       {error && <ErrorBox message={error} onRetry={load} />}
 
       {settings && (
-        <section className="grid gap-3">
-          <h2 className="text-xl font-semibold">Tes IA par rôle</h2>
-          {settings.connections.length === 0 ? (
-            <p className="text-sm text-amber-600">
-              Aucun fournisseur configuré : ajoute une connexion ci-dessous pour créer des cours.
-            </p>
-          ) : (
-            <RolesForm
-              key={JSON.stringify(draftFrom(settings))}
-              settings={settings}
-              onSave={(roles) => run(() => api.updateRoles(roles))}
-            />
-          )}
-        </section>
-      )}
-
-      {settings && (
-        <section className="grid gap-3">
-          <h2 className="text-xl font-semibold">Tes connexions aux IA</h2>
+        <section className="sheet">
+          <h2 className="sheet-title">Tes connexions aux IA</h2>
           <p className="text-sm text-zinc-500">
             Une connexion = une clé (ou une adresse) chez un fournisseur. Tu peux en avoir plusieurs chez le
-            même fournisseur, et utiliser plusieurs modèles avec la même clé (choix par rôle ci-dessus).
+            même fournisseur, et utiliser plusieurs modèles avec la même clé (choix par rôle ci-dessous).
           </p>
           {!settings.can_store_keys && (
             <p className="text-sm text-amber-600">
@@ -160,11 +143,28 @@ export function SettingsView() {
         </section>
       )}
 
+      {settings && (
+        <section className="sheet">
+          <h2 className="sheet-title">Tes IA par rôle</h2>
+          {settings.connections.length === 0 ? (
+            <p className="text-sm text-amber-600">
+              Aucun fournisseur configuré : ajoute une connexion ci-dessus pour créer des cours.
+            </p>
+          ) : (
+            <RolesForm
+              key={JSON.stringify(draftFrom(settings))}
+              settings={settings}
+              onSave={(roles) => run(() => api.updateRoles(roles))}
+            />
+          )}
+        </section>
+      )}
+
       <LearnerSettingsSection />
 
       {user?.is_admin && (
-        <section className="grid gap-2">
-          <h2 className="text-xl font-semibold">État du système</h2>
+        <section className="sheet">
+          <h2 className="sheet-title">État du système</h2>
           <ApiStatus />
         </section>
       )}
