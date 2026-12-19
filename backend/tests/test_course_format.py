@@ -207,6 +207,24 @@ def test_ideas_drop_a_topic_already_followed_and_check_the_mix(
     ]  # fmt: skip
 
 
+def test_ideas_that_are_all_followed_already_are_not_kept(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    for topic in ("électricité", "magnétisme", "optique"):
+        fake_provider.responses.extend(PLAN)
+        client.post("/api/courses", json={"topic": topic})
+    _with_ideas_ai(fake_provider)
+    known = ["Électricité", "magnétisme ", "optique", "Les circuits électriques"]
+    same = {"ideas": [{**idea, "topic": t} for idea, t in zip(IDEAS["ideas"], known, strict=True)]}
+    fake_provider.responses.append(same)
+
+    out = client.get("/api/courses/ideas").json()
+
+    assert out["personalized"] is False and "déjà" in out["error"]
+    fake_provider.responses.append(IDEAS)
+    assert client.get("/api/courses/ideas").json()["personalized"] is True
+
+
 def test_ideas_fall_back_to_the_starting_list_when_the_ai_fails(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:

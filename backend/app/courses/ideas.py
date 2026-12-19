@@ -6,16 +6,19 @@ un peu et un qui s'en écarte beaucoup. Le résultat est gardé en mémoire tant
 compte et leur état ne changent pas : la page de création ne relance pas l'IA à chaque visite.
 """
 
+import asyncio
 from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider, generate
 from app.ai.routes import log_ai_failure
 from app.courses import service
 from app.courses.classify import DOMAINS
+from app.models import LessonProgress
 from app.usage import meter
 
 IdeaKind = Literal["depart", "proche", "a_cote", "loin"]
@@ -99,11 +102,29 @@ def defaults(error: str | None = None) -> IdeasOut:
 def _courses(session: Session, user_id: int) -> list[_CourseInfo]:
     """Cours du compte (les siens et ceux qu'il suit), avec où il en est."""
     out: list[_CourseInfo] = []
-    for course in service.list_courses(session, user_id)[:MAX_COURSES]:
-        if course.status != "ready":
-            continue
-        progress = service.progress_of(session, user_id, course)
-        total = len(service.ordered_lessons(course))
+    courses = [
+        c for c in service.list_courses(session, user_id)[:MAX_COURSES] if c.status == "ready"
+    ]
+    lessons = {c.id: service.ordered_lessons(c) for c in courses}
+    ids = [le.id for found in lessons.values() for le in found]
+    # Progression de tous les cours en une requête.
+    all_progress: dict[int, LessonProgress] = (
+        {
+            p.lesson_id: p
+            for p in session.scalars(
+                select(LessonProgress).where(
+                    LessonProgress.user_id == user_id, LessonProgress.lesson_id.in_(ids)
+                )
+            )
+        }
+        if ids
+        else {}
+    )
+    for course in courses:
+        progress = {
+            le.id: all_progress[le.id] for le in lessons[course.id] if le.id in all_progress
+        }
+        total = len(lessons[course.id])
         levels = course.levels
         done = bool(levels) and all(service.validated_by(lv, progress) is not None for lv in levels)
         if done or (total and len(progress) >= total):
@@ -176,7 +197,8 @@ async def ideas_for(
     session: Session, provider: Provider | None, user_id: int, refresh: bool = False
 ) -> IdeasOut:
     """Idées pour ce compte ; `refresh` : en redemander d'autres à l'IA."""
-    courses = _courses(session, user_id)
+    # Lecture de la base hors de la boucle d'événements (la session n'est utilisée que là).
+    courses = await asyncio.to_thread(_courses, session, user_id)
     if not courses:
         return defaults()
     if provider is None:
@@ -207,5 +229,8 @@ async def ideas_for(
         personalized=True,
         by=provider.name,
     )
+    if not ideas.ideas:
+        # L'IA n'a reproposé que des sujets déjà suivis : rien à garder.
+        return cached or defaults("L'IA n'a proposé que des sujets que tu as déjà : réessaie.")
     cache.put(user_id, signature, ideas)
     return ideas
