@@ -53,6 +53,17 @@ def test_chapter_course_is_split_in_chapters_at_one_level(
     assert (course["domain"], course["discipline"]) == ("arts", "Peinture")
 
 
+def test_chapter_notions_lose_their_source_markers(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    outline = _chapters("Un", "Deux")
+    outline["chapters"][0]["notions"] = ["Vulkan [S1]", "Shaders [S2, S3]"]
+    fake_provider.responses.extend([outline, LEVEL_PLAN, LEVEL_PLAN])
+    created = client.post("/api/courses", json={"topic": "3D", "format": "cours"}).json()
+    course = client.get(f"/api/courses/{created['id']}").json()
+    assert course["levels"][0]["notions"] == ["Vulkan", "Shaders"]
+
+
 def test_chapter_course_has_a_single_level(client: TestClient) -> None:
     response = client.post(
         "/api/courses",

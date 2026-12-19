@@ -97,7 +97,15 @@ class ChapterOutline(BaseModel):
 
     title: str
     description: str
-    notions: list[str] = Field(min_length=2)
+    notions: list[str] = Field(
+        min_length=2,
+        description="Notions courtes (quelques mots chacune), sans renvoi aux sources [S1].",
+    )
+
+    @field_validator("notions")
+    @classmethod
+    def _clean(cls, notions: list[str]) -> list[str]:
+        return _clean_notions(notions)
 
 
 class ChaptersOutline(BaseModel):
