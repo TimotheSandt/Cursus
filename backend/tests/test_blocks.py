@@ -239,3 +239,22 @@ def test_outline_must_cover_the_requested_levels_in_order() -> None:
             model.model_validate(
                 {"title": "t", "description": "d", "levels": [step(lv) for lv in levels]}
             )
+
+
+def test_notions_drop_source_markers() -> None:
+    """Les notions s'affichent sur la carte : sans les renvois [S1] aux extraits de documents."""
+    from app.courses.plan import LessonPlan, LevelOutline
+
+    level = LevelOutline(
+        level="debutant",
+        title="Bases",
+        description="d",
+        notions=[
+            "Installer avec install.sh [S1]",
+            "Une scène : start et update [S4] [S2]",
+            "Vulkan [S1, S3]",
+        ],
+    )
+    assert level.notions == ["Installer avec install.sh", "Une scène : start et update", "Vulkan"]
+    plan = LessonPlan(title="t", summary="s", notions=["Vulkan [S1]"])
+    assert plan.notions == ["Vulkan"]

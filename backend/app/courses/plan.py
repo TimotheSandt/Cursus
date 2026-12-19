@@ -1,11 +1,22 @@
 """Schémas des plans produits par l'IA : découpage du cours en niveaux, puis plan d'un niveau."""
 
+import re
 from typing import ClassVar
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.courses.classify import Domain
 from app.courses.schemas import LEVEL_ORDER, Level
+
+# Renvois aux extraits de documents ([S1], [S2, S3]…) : utiles dans une leçon, pas dans une notion.
+_SOURCE_MARKER = re.compile(r"\s*\[S\d+(?:\s*,\s*S?\d+)*\]")
+
+
+def _clean_notions(notions: list[str]) -> list[str]:
+    """Notions sans renvois aux sources ni espaces superflus (affichées sur la carte du savoir)."""
+    cleaned = [_SOURCE_MARKER.sub("", n).strip() for n in notions]
+    return [n for n in cleaned if n]
+
 
 # Étapes intermédiaires possibles en plus d'une étape par niveau de base.
 MAX_EXTRA_STEPS = 3
@@ -19,7 +30,15 @@ class LevelOutline(BaseModel):
     level: Level
     title: str
     description: str
-    notions: list[str] = Field(min_length=2)
+    notions: list[str] = Field(
+        min_length=2,
+        description="Notions courtes (quelques mots chacune), sans renvoi aux sources [S1].",
+    )
+
+    @field_validator("notions")
+    @classmethod
+    def _clean(cls, notions: list[str]) -> list[str]:
+        return _clean_notions(notions)
 
 
 class CourseOutline(BaseModel):
@@ -112,6 +131,11 @@ class LessonPlan(BaseModel):
         description="Notions de l'étape travaillées dans cette leçon, recopiées telles quelles "
         "depuis la liste des notions de l'étape (1 à 3).",
     )
+
+    @field_validator("notions")
+    @classmethod
+    def _clean(cls, notions: list[str]) -> list[str]:
+        return _clean_notions(notions)
 
 
 class ModulePlan(BaseModel):

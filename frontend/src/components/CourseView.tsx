@@ -203,7 +203,7 @@ export function CourseView() {
           {course.levels.length === 0 ? (
             <p className="text-zinc-500">✨ L&apos;IA prépare les {unit.many} du cours…</p>
           ) : (
-            <div className="relative">
+            <div className="relative xl:min-h-56">
               <PathView nodes={nodes} label={chapters ? "Chapitres du cours" : "Niveaux du parcours"} />
               <p className="note-hand absolute top-24 right-0 hidden w-56 rotate-[-3deg] xl:block">
                 {chapters

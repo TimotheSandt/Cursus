@@ -70,6 +70,19 @@ export function NewCourseView() {
   const [brief, setBrief] = useState("");
   const [suggested, setSuggested] = useState<{ level: Level; levelEnd: Level } | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
+  // Documents déjà pris par un autre cours : cachés, sauf sur demande ou s'ils sont cochés.
+  const [showUsed, setShowUsed] = useState(false);
+  const shownDocuments = (documents ?? []).filter(
+    (d) => showUsed || d.course_count === 0 || selected.includes(d.id),
+  );
+  const hiddenDocuments = (documents?.length ?? 0) - shownDocuments.length;
+  const optionsSummary = [
+    selected.length ? `${selected.length} source${selected.length > 1 ? "s" : ""}` : "sans document",
+    usePapers ? "papiers scientifiques" : null,
+    generateAll ? "tout générer" : "écrit au fil de l'eau",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -101,7 +114,7 @@ export function NewCourseView() {
           <p className="eyebrow">Nouveau cours</p>
           <h1 className="text-4xl font-bold">Qu&apos;as-tu envie d&apos;explorer ?</h1>
         </div>
-        <form onSubmit={create} className="card grid gap-4">
+        <form onSubmit={create} className="card grid gap-6 p-7">
           <input
             aria-label="Sujet"
             placeholder="Ex. : la loi d'Ohm, l'histoire de l'art, les shaders…"
@@ -185,36 +198,8 @@ export function NewCourseView() {
               </button>
             </p>
           )}
-          {documents && (
-            <fieldset className="grid gap-1 text-sm">
-              <legend className="mb-1 text-zinc-600 dark:text-zinc-400">
-                Partir de mes documents ou d&apos;une page web (facultatif) :
-              </legend>
-              {documents.map((d) => (
-                <label key={d.id} className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    disabled={creating}
-                    checked={selected.includes(d.id)}
-                    onChange={(e) =>
-                      setSelected((s) => (e.target.checked ? [...s, d.id] : s.filter((id) => id !== d.id)))
-                    }
-                    className="accent-indigo-600"
-                  />
-                  {d.source_url ? "🌐" : "📄"} {d.filename}
-                </label>
-              ))}
-              <UrlImport
-                disabled={creating}
-                onImported={(doc) => {
-                  setSelected((s) => [...s, doc.id]);
-                  reloadDocuments();
-                }}
-              />
-            </fieldset>
-          )}
           <fieldset className="grid gap-1 text-sm">
-            <legend className="mb-1 text-zinc-600 dark:text-zinc-400">Forme :</legend>
+            <legend className="mb-1 font-bold text-zinc-600 dark:text-zinc-400">Forme</legend>
             <div className="flex flex-wrap gap-2">
               {(Object.keys(FORMAT_LABELS) as CourseFormat[]).map((value) => (
                 <label
@@ -237,9 +222,12 @@ export function NewCourseView() {
             </div>
             <p className="text-zinc-500">{FORMAT_LABELS[format].help}</p>
           </fieldset>
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <label className="flex items-center gap-2">
-              {format === "cours" ? "Niveau" : "De"}
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm font-bold text-zinc-600 dark:text-zinc-400">
+              {format === "cours" ? "Niveau" : "Niveaux"}
+            </span>
+            <label className="flex items-center gap-2 text-sm">
+              {format === "cours" ? "" : "De"}
               <select
                 aria-label="Niveau de départ"
                 value={level}
@@ -259,7 +247,7 @@ export function NewCourseView() {
               </select>
             </label>
             {format === "parcours" && (
-              <label className="flex items-center gap-2">
+              <label className="flex items-center gap-2 text-sm">
                 à
                 <select
                   aria-label="Niveau d'arrivée"
@@ -281,39 +269,106 @@ export function NewCourseView() {
               </label>
             )}
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={generateAll}
-              disabled={creating}
-              onChange={(e) => setGenerateAll(e.target.checked)}
-              className="accent-indigo-600"
+          <details className="group rounded-2xl border border-zinc-200 dark:border-zinc-800">
+            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-5 py-4">
+              <span className="font-bold">Options</span>
+              <span className="text-sm text-zinc-500">{optionsSummary}</span>
+              <span className="ml-auto text-zinc-400 transition-transform group-open:rotate-180" aria-hidden>
+                ▾
+              </span>
+            </summary>
+            <div className="grid gap-6 border-t border-zinc-200 px-5 py-5 dark:border-zinc-800">
+              {documents && (
+                <fieldset className="grid gap-2 text-sm">
+                  <legend className="mb-2 font-bold text-zinc-600 dark:text-zinc-400">
+                    Partir de mes documents ou d&apos;une page web
+                  </legend>
+                  {shownDocuments.map((d) => (
+                    <label key={d.id} className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        disabled={creating}
+                        checked={selected.includes(d.id)}
+                        onChange={(e) =>
+                          setSelected((s) =>
+                            e.target.checked ? [...s, d.id] : s.filter((id) => id !== d.id),
+                          )
+                        }
+                      />
+                      {d.source_url ? "🌐" : "📄"} {d.filename}
+                    </label>
+                  ))}
+                  {hiddenDocuments > 0 && (
+                    <button
+                      type="button"
+                      className="w-fit text-zinc-500 hover:underline"
+                      onClick={() => setShowUsed(true)}
+                    >
+                      Réutiliser un document déjà pris par un autre cours ({hiddenDocuments})
+                    </button>
+                  )}
+                  <UrlImport
+                    disabled={creating}
+                    onImported={(doc) => {
+                      setSelected((s) => [...s, doc.id]);
+                      reloadDocuments();
+                    }}
+                  />
+                </fieldset>
+              )}
+              <fieldset className="grid gap-3 text-sm">
+                <legend className="mb-2 font-bold text-zinc-600 dark:text-zinc-400">Écriture du cours</legend>
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={generateAll}
+                    disabled={creating}
+                    onChange={(e) => setGenerateAll(e.target.checked)}
+                    className="mt-1"
+                  />
+                  <span>
+                    Tout générer maintenant
+                    <span className="block text-zinc-500">
+                      Tous les {format === "cours" ? "chapitres" : "niveaux"} (leçons, tests, résumés express,
+                      examens) sans attendre de les ouvrir.
+                    </span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={usePapers}
+                    disabled={creating}
+                    onChange={(e) => setPapersChoice(e.target.checked)}
+                    className="mt-1"
+                  />
+                  <span>
+                    S&apos;appuyer sur de vrais papiers scientifiques
+                    <span className="block text-zinc-500">
+                      Cités dans les leçons ; conseillé à partir du niveau avancé.
+                    </span>
+                  </span>
+                </label>
+              </fieldset>
+              <CourseAIAdvanced draft={aiDraft} onChange={setAIDraft} disabled={creating} />
+            </div>
+          </details>
+          <div className="grid gap-3">
+            <button
+              type="submit"
+              className="btn btn-rust w-fit px-8 py-3 text-base"
+              disabled={creating || topic.trim().length < 2}
+            >
+              {creating ? "Création…" : "Tracer le chemin"}
+            </button>
+            <CostEstimateBox
+              format={format}
+              level={level}
+              levelEnd={levelEnd}
+              generateAll={generateAll}
+              usePapers={usePapers}
             />
-            Générer tout le cours maintenant (tous les {format === "cours" ? "chapitres" : "niveaux"} :
-            leçons, tests, résumés express et examens), sans attendre de l&apos;ouvrir
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={usePapers}
-              disabled={creating}
-              onChange={(e) => setPapersChoice(e.target.checked)}
-              className="accent-indigo-600"
-            />
-            S&apos;appuyer sur de vrais papiers scientifiques (cités dans les leçons ; conseillé à partir du
-            niveau avancé)
-          </label>
-          <CourseAIAdvanced draft={aiDraft} onChange={setAIDraft} disabled={creating} />
-          <CostEstimateBox
-            format={format}
-            level={level}
-            levelEnd={levelEnd}
-            generateAll={generateAll}
-            usePapers={usePapers}
-          />
-          <button type="submit" className="btn btn-rust w-fit" disabled={creating || topic.trim().length < 2}>
-            {creating ? "Création…" : "Tracer le chemin"}
-          </button>
+          </div>
           {createError && <ErrorBox message={createError} />}
         </form>
       </section>

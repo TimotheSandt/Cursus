@@ -4,13 +4,13 @@ import asyncio
 import re
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.documents.extract import chunk_pages, extract_pages, file_kind
 from app.documents.search import bm25
 from app.documents.web import fetch_page
-from app.models import Chunk, Document
+from app.models import Chunk, Document, course_documents
 
 
 def import_document(session: Session, user_id: int, filename: str, data: bytes) -> Document:
@@ -47,6 +47,19 @@ async def import_url(session: Session, user_id: int, url: str) -> Document:
     session.add(document)
     session.commit()
     return document
+
+
+def course_counts(session: Session, document_ids: list[int]) -> dict[int, int]:
+    """Nombre de cours rattachés à chacun de ces documents (absent : aucun)."""
+    if not document_ids:
+        return {}
+    col = course_documents.c
+    rows = session.execute(
+        select(col.document_id, func.count())
+        .where(col.document_id.in_(document_ids))
+        .group_by(col.document_id)
+    )
+    return {doc_id: count for doc_id, count in rows}
 
 
 def list_documents(session: Session, user_id: int) -> list[Document]:

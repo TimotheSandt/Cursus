@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
 from app.ai.routes import ai_failure, get_provider
+from app.assistant.service import save_course_exchange
 from app.auth.routes import UserDep
 from app.chat.service import ChatMessage, answer
 from app.courses.routes import paper_out
@@ -60,6 +61,9 @@ async def chat(
         text, sources, found = await answer(session, provider, body.messages, course, lesson)
     except AIError as exc:
         raise ai_failure(exc, provider, user, "tuteur") from exc
+    if course is not None:
+        # Discussion propre au cours, gardée d'une visite à l'autre (GET /api/assistant?course_id=).
+        save_course_exchange(session, user.id, course.id, body.messages[-1].content, text)
     return ChatOut(
         answer=text,
         sources=[ChatSource(**s) for s in sources],

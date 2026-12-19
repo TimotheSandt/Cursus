@@ -489,12 +489,19 @@ class LessonAdaptation(Base):
 
 
 class AssistantMessage(Base):
-    """Conversation d'un compte avec l'assistant global (gardée d'une visite à l'autre)."""
+    """Conversation d'un compte avec l'assistant (gardée d'une visite à l'autre).
+
+    Sans cours : l'assistant global. Avec un cours : la discussion propre à ce cours (tuteur),
+    séparée de la discussion globale.
+    """
 
     __tablename__ = "assistant_messages"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[int | None] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     # « user » ou « assistant ».
     role: Mapped[str] = mapped_column(String(10))
     content: Mapped[str] = mapped_column(Text)
