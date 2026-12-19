@@ -488,7 +488,12 @@ def _review_after(
 def answer(
     session: Session, user_id: int, quiz: TriviaQuiz, question_id: int, choice: int
 ) -> tuple[QuestionOut, bool, QuizResult | None]:
-    """Corrige une réponse ; à la dernière, termine la partie (niveau, XP)."""
+    """Corrige une réponse ; à la dernière, termine la partie (niveau, XP).
+
+    La partie est verrouillée (SELECT … FOR UPDATE) le temps de la réponse : deux réponses
+    envoyées en même temps passent l'une après l'autre, donc la dernière voit l'autre, termine
+    bien la partie et le score n'en perd aucune."""
+    session.refresh(quiz, with_for_update=True)
     if question_id not in quiz.question_ids:
         raise CultureError("Cette question n'est pas dans la partie.", 404)
     question = session.get(TriviaQuestion, question_id)

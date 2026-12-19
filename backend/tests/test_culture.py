@@ -1,5 +1,6 @@
 """Culture générale : banque de questions, parties, défi du jour, révisions, signalements."""
 
+import os
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -414,3 +415,47 @@ def test_encyclopedia_counts_distinct_questions(
         user_id = session.scalars(select(User.id)).one()
         stats = learning._stats(session, user_id, {}, learning.today_of(session, user_id))
     assert stats["culture_correct"] == 10  # 9 justes du premier coup + 1 revue, pas 11
+
+
+@pytest.mark.skipif(
+    not os.environ.get("TEST_DATABASE_URL", "").startswith("postgresql"),
+    reason="verrou de ligne : PostgreSQL seulement (SQLite n'a qu'une connexion ici)",
+)
+def test_last_two_answers_sent_together_finish_the_quiz(
+    client: TestClient, writer: FakeProvider, session_factory: Any
+) -> None:
+    """Deux réponses envoyées en même temps : la partie se termine et le score les compte."""
+    import threading
+
+    from app.culture import service
+    from app.models import TriviaQuestion, TriviaQuiz
+
+    writer.responses = [batch("histoire")]
+    quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "histoire"}).json()
+    questions = quiz["questions"]
+    for q in questions[:-2]:
+        client.post(
+            f"/api/culture/quizzes/{quiz['id']}/answers",
+            json={"question_id": q["id"], "choice": _right(q)},
+        )
+    barrier = threading.Barrier(2)
+    errors: list[BaseException] = []
+
+    def send(q: dict[str, Any]) -> None:
+        with session_factory() as session:
+            row = session.get(TriviaQuiz, quiz["id"])
+            right = session.get(TriviaQuestion, q["id"]).correct_index
+            barrier.wait()
+            try:
+                service.answer(session, row.user_id, row, q["id"], right)
+            except BaseException as exc:  # noqa: BLE001 - remonté au test
+                errors.append(exc)
+
+    threads = [threading.Thread(target=send, args=(q,)) for q in questions[-2:]]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    final = client.get(f"/api/culture/quizzes/{quiz['id']}").json()
+    assert final["result"] is not None and final["result"]["correct"] == 10
