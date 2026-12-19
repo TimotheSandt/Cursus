@@ -106,6 +106,31 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # App mobile (Expo) : vérifications et paquet Android (JS seulement, sans build natif).
+  mobile:
+    needs: commit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run format:check
+      - run: npm test
+      - run: npx expo export --platform android --output-dir dist
+
   docker:
     needs: commit
     runs-on: ubuntu-latest

@@ -9,6 +9,7 @@ Plateforme d'apprentissage ludique : l'IA génère des parcours de cours interac
 4. `docs/ROADMAP.md` : jalons.
 5. `docs/STATUS.md` (prouvé), `docs/GAPS.md` (manques), `docs/QUESTIONS.md` (en attente).
 6. `frontend/AGENTS.md` : Next.js 16, lire `node_modules/next/dist/docs/` avant d'écrire du code front.
+7. `mobile/AGENTS.md` : Expo SDK 58, lire la doc de la version avant d'écrire du code de l'app.
 
 ## Git
 - `main` : réservée à Timothe. Ne jamais commiter ni pousser dessus.
@@ -48,6 +49,12 @@ npm ci
 npm run dev                             # web sur :3000
 npm test && npm run lint && npm run typecheck && npm run format:check && npm run build
 
+cd mobile                               # app Expo (Android, iPhone)
+npm ci
+npx expo start                          # QR code à scanner avec Expo Go ; --web pour l'aperçu navigateur
+npm test && npm run lint && npm run typecheck && npm run format:check
+npx expo export --platform android      # vérifie que le paquet JS se construit
+
 # Déploiement (serveur) : voir docs/DEPLOIEMENT.md
 shellcheck deploy/install.sh
 ./deploy/install.sh --non-interactive --no-start   # avec les variables CURSUS_DOMAIN, SSL_*…
@@ -65,3 +72,5 @@ shellcheck deploy/install.sh
 - `deploy/install.sh` réécrit `backend/.env` et, en mode `hote`, `/etc/nginx` : ne pas le lancer dans un clone de développement.
 - Ne pas modifier `deploy/nginx/cursus.conf` (généré) : modifier `cursus.conf.template`. Pas de `listen [::]` : nginx ne démarre pas sur un noyau sans IPv6.
 - Next.js 16 : API différentes de l'habitude, voir `frontend/AGENTS.md`.
+- L'app mobile importe `frontend/src/lib/{blocks,answers,cards,home,steps,learning}.ts` et les types de `api.ts` (`@shared/*`) : après une modification de ces fichiers, lancer aussi les vérifications de `mobile/`. N'y importer que des fonctions pures (pas de `window`, `next/*`, `process.env`).
+- App mobile : `npx expo install` (versions du SDK) plutôt que `npm install` ; sans accès à api.expo.dev, `EXPO_OFFLINE=1 npx expo install …`.

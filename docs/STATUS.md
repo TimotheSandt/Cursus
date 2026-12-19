@@ -1,9 +1,15 @@
 # État prouvé
 
-Mis à jour le 2026-12-19 (cartes de mémorisation, culture générale).
+Mis à jour le 2026-12-19 (cartes de mémorisation, culture générale, app mobile).
 
 | ID | Preuve |
 |---|---|
+| MOB-01 | `mobile/` (Expo SDK 58, expo-router, `src/app/`) ; `npm run typecheck`, `npm run lint`, `npm run format:check` sans erreur ; `npm test` → 21 passed (`server` dont http refusé hors réseau local, `markdown` dont snake_case et prix, `lesson`, `api`) ; `npx expo export --platform android` → paquet Android de 2,6 Mo, imports `@shared/*` compris ; parcours rejoué dans Chromium (aperçu web, 390 × 844, clair et sombre), aucune erreur console ; captures `cursus/app-mobile/` |
+| MOB-02 | `backend/app/auth/routes.py:request_token`, `mobile_token` ; `tests/test_auth.py:test_mobile_token_login` (jeton sans cookie, `Bearer` accepté sur `/api/auth/me` et `/api/courses`, jeton faux ou sans « Bearer » refusé, déconnexion qui ferme le jeton), `test_mobile_token_is_rate_limited` (429) ; `uv run pytest` → 348 passed (après fusion de dev) ; app : `mobile/src/lib/session.tsx` (expo-secure-store), `lib/server.ts:normalizeServer` (testé) ; connexion à `tests.e2e_app` réussie depuis l'aperçu web |
+| MOB-03 | `mobile/src/app/(onglets)/index.tsx` (`resumeCourse`, `goalPercent` du site) ; Chromium : série 1 🔥, 15 XP, « 15 / 50 XP aujourd'hui » après une leçon |
+| MOB-04 | `(onglets)/cours.tsx`, `cours/[id].tsx` (`stepStatus` du site) ; Chromium : leçon faite ✅, prochaine étape ▶ encadrée, étapes pas écrites signalées |
+| MOB-05 | Partiel : `components/LessonPlayer.tsx`, `components/blocks/*`, `lib/lesson.ts` (`hasWebOnlyExercise` testé : une étape avec un mini-jeu noté se valide sur le site, l'API exigeant une réponse par exercice ; Chromium : « Pendule, orbite et projectile » → « Terminer sur le site », pas d'envoi) ; Chromium : leçon de démo jusqu'au bout (QCM, numérique, texte à trous, ordre), « Valider la leçon » → « +5 XP », « Suivant → » ; « Faire écrire par l'IA » (auteur) → leçon affichée après suivi. Blocs riches : carte « Ouvrir la leçon sur le site » (MOB-07) |
+| MOB-06 | `(onglets)/revisions.tsx`, `cartes/[id].tsx` (`nextQueue`, `delayLabel` du site) ; Chromium : 3 cartes, recto → verso, boutons « Je ne savais pas · dans 1 min / Hésitant · demain / Je savais · dans 4 jours » |
 | APP-01 | `backend/app/main.py:health` ; `uv run pytest` → 4 passed (dont `tests/test_db.py` : `database_is_up` sur base joignable / injoignable) ; avec `docker compose up -d db` et `uv run uvicorn app.main:app`, `curl localhost:8000/api/health` → `{"status":"ok","database":true}`, et `"database":false` base arrêtée |
 | APP-02 | `frontend/src/components/ApiStatus.tsx`, `frontend/src/lib/api.ts:fetchHealth` ; `npm test` → 4 passed (dont abandon après délai) ; `npm run build` OK ; page ouverte dans Chromium → « API : ✅ en ligne / Base de données : ✅ connectée » |
 | APP-03 | `compose.yaml` service `db` (pgvector/pgvector:pg16) → état `healthy` |

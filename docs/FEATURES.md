@@ -256,6 +256,24 @@ Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœu
 | MEM-07 | Page `/cartes` (tous les paquets, cours sans cartes) sous « Révisions » ; cartes à revoir sur l'accueil ; lien depuis la page du cours | cartes | ✅ |
 | MEM-08 | Autres modes de la maquette : Apprendre, Associer, Écrire, Test | plus tard | ⬜ |
 
+## App mobile
+
+Demandée par Timothe le 2026-12-19. Choix de techno et périmètre : `QUESTIONS.md` Q10.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| MOB-01 | App Expo (React Native, TypeScript) dans `mobile/` : Android et iPhone, essai par Expo Go, style « Carnet lumineux » clair et nuit ; fonctions pures du site réutilisées (`@shared/*` → `frontend/src/lib`) | mobile | ✅ |
+| MOB-02 | Connexion : adresse du serveur, e-mail, mot de passe ; jeton de session gardé dans le trousseau du téléphone (`POST /api/auth/token`, en-tête `Authorization: Bearer`) ; déconnexion | mobile | ✅ |
+| MOB-03 | Accueil : série, XP, objectif du jour, cours à reprendre, révisions du jour | mobile | ✅ |
+| MOB-04 | Mes cours et page d'un cours : niveaux, modules, étapes et leur état, prochaine étape | mobile | ✅ |
+| MOB-05 | Lecteur de leçon natif (texte, formule, QCM, numérique, texte à trous, remise en ordre) ; score, XP et récompenses enregistrés ; l'auteur fait écrire une étape ; graphiques, schémas, 3D, simulations et mini-jeux ouverts sur le site | mobile | 🟡 |
+| MOB-06 | Révisions : paquets de cartes de mémorisation et séance recto-verso | mobile | ✅ |
+| MOB-07 | Blocs riches dans l'app (graphique, schéma, 3D, simulation, mini-jeu), formules rendues | mobile | ⬜ |
+| MOB-08 | Carnet d'erreurs, carte du savoir, Culture G dans l'app | mobile | ⬜ |
+| MOB-09 | Rappel du jour (notification) pour la série et les cartes | mobile | ⬜ |
+| MOB-10 | Création de cours depuis l'app | mobile | ⬜ |
+| MOB-11 | Build installable (APK / TestFlight) par EAS, publié par la CI | mobile | ⬜ |
+
 ## Plus tard
 
 | ID | Fonctionnalité | Jalon | État |
