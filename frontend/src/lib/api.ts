@@ -25,12 +25,16 @@ export type Visibility = "private" | "public";
 export type Reader = { id: number; email: string | null; via: "account" | "link" | "public" };
 export type Sharing = { link_token: string | null; visibility: Visibility; readers: Reader[] };
 
+/** parcours : de débutant à expert en niveaux ; cours : un seul niveau, en chapitres. */
+export type CourseFormat = "parcours" | "cours";
+
 export type CourseSummary = {
   id: number;
   role: Role;
   visibility: Visibility;
   title: string;
   topic: string;
+  format: CourseFormat;
   level: Level;
   level_end: Level;
   description: string;
@@ -126,6 +130,8 @@ export type CourseLevel = {
 
 export type CourseInput = {
   topic: string;
+  /** « parcours » par défaut. Un cours en chapitres a un seul niveau (levelEnd = level). */
+  format?: CourseFormat;
   level: Level;
   levelEnd: Level;
   documentIds?: number[];
@@ -135,6 +141,16 @@ export type CourseInput = {
   brief?: string;
   /** Paramètres avancés (IA, plage, relecture) ; null : réglages du compte. */
   aiOptions?: CourseAIOptions | null;
+};
+
+/** Idée de sujet : liste de départ, ou tirée des cours du compte (proche, un peu / très à côté). */
+export type CourseIdea = { topic: string; kind: "depart" | "proche" | "a_cote" | "loin"; reason: string };
+export type CourseIdeas = {
+  ideas: CourseIdea[];
+  personalized: boolean;
+  by: string | null;
+  /** Pourquoi la liste de départ est montrée malgré des cours (pas d'IA, échec). */
+  error: string | null;
 };
 
 /** Discussion de cadrage avant la création (rien n'est enregistré côté serveur). */
@@ -700,6 +716,7 @@ export const api = {
   /** Crée le cours ; le plan est écrit en arrière-plan (suivre `status`). */
   createCourse: ({
     topic,
+    format = "parcours",
     level,
     levelEnd,
     documentIds = [],
@@ -712,6 +729,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({
         topic,
+        format,
         level,
         level_end: levelEnd,
         document_ids: documentIds,
@@ -733,6 +751,15 @@ export const api = {
   generateLevel: (courseId: number, levelId: number) =>
     request<Course>(`/api/courses/${courseId}/levels/${levelId}/generate`, { method: "POST" }),
   getCourse: (id: number) => request<Course>(`/api/courses/${id}`),
+  /** Idées de sujets d'après les cours du compte ; `refresh` : en demander d'autres. */
+  courseIdeas: (refresh = false) =>
+    request<CourseIdeas>(`/api/courses/ideas${refresh ? "?refresh=true" : ""}`),
+  /** Complète un cours en chapitres par un nouveau chapitre (en arrière-plan). */
+  addChapter: (courseId: number, subject: string) =>
+    request<Course>(`/api/courses/${courseId}/chapters`, {
+      method: "POST",
+      body: JSON.stringify({ subject }),
+    }),
   getCourseSources: (id: number) => request<CourseSources>(`/api/courses/${id}/sources`),
   rankCourseSources: (id: number) =>
     request<CourseSources>(`/api/courses/${id}/sources/rank`, { method: "POST" }),
@@ -883,14 +910,21 @@ export const api = {
   costs: (days?: number) => request<CostSummary>(`/api/usage${days ? `?days=${days}` : ""}`),
   /** Coût probable d'un cours avant sa création, avec les IA du compte. */
   estimateCourse: ({
+    format = "parcours",
     level,
     levelEnd,
     generateAll = false,
     usePapers = false,
-  }: Pick<CourseInput, "level" | "levelEnd" | "generateAll" | "usePapers">) =>
+  }: Pick<CourseInput, "format" | "level" | "levelEnd" | "generateAll" | "usePapers">) =>
     request<CostEstimate>("/api/usage/estimate", {
       method: "POST",
-      body: JSON.stringify({ level, level_end: levelEnd, generate_all: generateAll, use_papers: usePapers }),
+      body: JSON.stringify({
+        format,
+        level,
+        level_end: levelEnd,
+        generate_all: generateAll,
+        use_papers: usePapers,
+      }),
     }),
   prices: () => request<ModelPrices>("/api/usage/prices"),
   savePrice: (price: ModelPrice) =>

@@ -3,7 +3,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { api, type CourseSummary, type FramingTurn, type Level, LEVEL_LABELS, levelRange } from "@/lib/api";
+import {
+  api,
+  type CourseFormat,
+  type CourseSummary,
+  type FramingTurn,
+  type Level,
+  LEVEL_LABELS,
+  levelRange,
+} from "@/lib/api";
+import { FORMAT_LABELS } from "@/lib/courseFormat";
 import { courseAIOptions, EMPTY_COURSE_AI, type CourseAIDraft } from "@/lib/aiRoles";
 import { papersByDefault } from "@/lib/papers";
 import { useResource } from "@/lib/useResource";
@@ -11,14 +20,8 @@ import { CostEstimateBox } from "./CostEstimateBox";
 import { CourseAIAdvanced } from "./CourseAIAdvanced";
 import { ErrorBox } from "./ErrorBox";
 import { FramingChat } from "./FramingChat";
+import { TopicIdeas } from "./TopicIdeas";
 import { UrlImport } from "./UrlImport";
-
-const SUGGESTIONS = [
-  "L'électricité",
-  "La théorie des couleurs",
-  "Les bases de Blender",
-  "La mécanique newtonienne",
-];
 
 /** Cours publics proches du sujet tapé (après une courte pause de frappe). */
 function useSimilar(topic: string): CourseSummary[] {
@@ -49,8 +52,11 @@ export function NewCourseView() {
   );
   const [selected, setSelected] = useState<number[]>([]);
   const [topic, setTopic] = useState("");
+  const [format, setFormat] = useState<CourseFormat>("parcours");
   const [level, setLevel] = useState<Level>("debutant");
-  const [levelEnd, setLevelEnd] = useState<Level>("expert");
+  const [chosenEnd, setLevelEnd] = useState<Level>("expert");
+  // Un cours en chapitres a un seul niveau.
+  const levelEnd = format === "cours" ? level : chosenEnd;
   const [generateAll, setGenerateAll] = useState(false);
   const [aiDraft, setAIDraft] = useState<CourseAIDraft>(EMPTY_COURSE_AI);
   // null : choix par défaut selon le niveau d'arrivée, tant que l'élève n'a pas coché/décoché.
@@ -85,6 +91,7 @@ export function NewCourseView() {
     try {
       const course = await api.createCourse({
         topic: topic.trim(),
+        format,
         level,
         levelEnd,
         documentIds: selected,
@@ -116,20 +123,7 @@ export function NewCourseView() {
             disabled={creating}
             className="input text-lg"
           />
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-zinc-500">Idées :</span>
-            {SUGGESTIONS.map((s) => (
-              <button
-                key={s}
-                type="button"
-                disabled={creating}
-                onClick={() => setTopic(s)}
-                className="chip hover:border-indigo-400"
-              >
-                {s}
-              </button>
-            ))}
-          </div>
+          <TopicIdeas disabled={creating} onPick={setTopic} />
           {similar.length > 0 && (
             <div className="rounded-2xl border-[1.5px] border-teal-200 bg-teal-100 p-3 text-sm dark:border-teal-700 dark:bg-teal-700/20">
               <p className="font-bold text-teal-700">Un cours public existe déjà sur ce sujet :</p>
@@ -204,17 +198,43 @@ export function NewCourseView() {
               </button>
             </p>
           )}
+          <fieldset className="grid gap-1 text-sm">
+            <legend className="mb-1 font-bold text-zinc-600 dark:text-zinc-400">Forme</legend>
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(FORMAT_LABELS) as CourseFormat[]).map((value) => (
+                <label
+                  key={value}
+                  className={`chip cursor-pointer ${format === value ? "border-indigo-500" : ""}`}
+                  title={FORMAT_LABELS[value].help}
+                >
+                  <input
+                    type="radio"
+                    name="format"
+                    value={value}
+                    checked={format === value}
+                    disabled={creating}
+                    onChange={() => setFormat(value)}
+                    className="accent-indigo-600"
+                  />
+                  {FORMAT_LABELS[value].title}
+                </label>
+              ))}
+            </div>
+            <p className="text-zinc-500">{FORMAT_LABELS[format].help}</p>
+          </fieldset>
           <div className="flex flex-wrap items-center gap-3">
-            <span className="text-sm font-bold text-zinc-600 dark:text-zinc-400">Niveaux</span>
+            <span className="text-sm font-bold text-zinc-600 dark:text-zinc-400">
+              {format === "cours" ? "Niveau" : "Niveaux"}
+            </span>
             <label className="flex items-center gap-2 text-sm">
-              De
+              {format === "cours" ? "" : "De"}
               <select
                 aria-label="Niveau de départ"
                 value={level}
                 onChange={(e) => {
                   const start = e.target.value as Level;
                   setLevel(start);
-                  if (levels.indexOf(levelEnd) < levels.indexOf(start)) setLevelEnd(start);
+                  if (levels.indexOf(chosenEnd) < levels.indexOf(start)) setLevelEnd(start);
                 }}
                 disabled={creating}
                 className="input"
@@ -226,22 +246,28 @@ export function NewCourseView() {
                 ))}
               </select>
             </label>
-            <label className="flex items-center gap-2 text-sm">
-              à
-              <select
-                aria-label="Niveau d'arrivée"
-                value={levelEnd}
-                onChange={(e) => setLevelEnd(e.target.value as Level)}
-                disabled={creating}
-                className="input"
-              >
-                {levels.map((value) => (
-                  <option key={value} value={value} disabled={levels.indexOf(value) < levels.indexOf(level)}>
-                    {LEVEL_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {format === "parcours" && (
+              <label className="flex items-center gap-2 text-sm">
+                à
+                <select
+                  aria-label="Niveau d'arrivée"
+                  value={levelEnd}
+                  onChange={(e) => setLevelEnd(e.target.value as Level)}
+                  disabled={creating}
+                  className="input"
+                >
+                  {levels.map((value) => (
+                    <option
+                      key={value}
+                      value={value}
+                      disabled={levels.indexOf(value) < levels.indexOf(level)}
+                    >
+                      {LEVEL_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
           <details className="group rounded-2xl border border-zinc-200 dark:border-zinc-800">
             <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-5 py-4">
@@ -303,7 +329,8 @@ export function NewCourseView() {
                   <span>
                     Tout générer maintenant
                     <span className="block text-zinc-500">
-                      Tous les niveaux (leçons, tests, résumés express, examens) sans attendre de les ouvrir.
+                      Tous les {format === "cours" ? "chapitres" : "niveaux"} (leçons, tests, résumés express,
+                      examens) sans attendre de les ouvrir.
                     </span>
                   </span>
                 </label>
@@ -335,6 +362,7 @@ export function NewCourseView() {
               {creating ? "Création…" : "Tracer le chemin"}
             </button>
             <CostEstimateBox
+              format={format}
               level={level}
               levelEnd={levelEnd}
               generateAll={generateAll}

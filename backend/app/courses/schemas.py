@@ -19,10 +19,14 @@ CourseStatus = Literal["planning", "ready", "failed"]
 # ouvert sans le suivre.
 Role = Literal["owner", "reader", "visitor"]
 Visibility = Literal["private", "public"]
+# « parcours » : de débutant à expert en niveaux séparés ; « cours » : un seul niveau, en
+# chapitres comme un cours classique, complétable par de nouveaux chapitres.
+CourseFormat = Literal["parcours", "cours"]
 
 
 class CourseCreate(BaseModel):
     topic: str = Field(min_length=2, max_length=300)
+    format: CourseFormat = "parcours"
     # Plage de niveaux : de `level` à `level_end` (même niveau si absent).
     level: Level = "debutant"
     level_end: Level | None = None
@@ -43,7 +47,15 @@ class CourseCreate(BaseModel):
             self.level
         ):
             raise ValueError("le niveau d'arrivée doit être au moins le niveau de départ")
+        if self.format == "cours" and self.level_end not in (None, self.level):
+            raise ValueError("un cours en chapitres a un seul niveau (level_end = level)")
         return self
+
+
+class ChapterCreate(BaseModel):
+    """Nouveau chapitre d'un cours en chapitres : ce qu'il doit traiter, en quelques mots."""
+
+    subject: str = Field(min_length=2, max_length=300)
 
 
 class DocumentRef(BaseModel):
@@ -151,6 +163,7 @@ class CourseSummary(BaseModel):
     visibility: Visibility
     title: str
     topic: str
+    format: CourseFormat = "parcours"
     level: Level
     level_end: Level
     description: str

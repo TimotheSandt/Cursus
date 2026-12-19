@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api, LEVEL_LABELS, levelRange } from "@/lib/api";
+import { countUnits, unitWords } from "@/lib/courseFormat";
 import { courseBusy, currentLevel, levelNodeState, levelsProgress, validatedLabel } from "@/lib/levels";
 import { usePolling, useResource } from "@/lib/useResource";
+import { AddChapterForm } from "./AddChapterForm";
 import { buttonClass } from "./blocks/Feedback";
 import { CourseSources } from "./CourseSources";
 import { ErrorBox } from "./ErrorBox";
@@ -52,6 +54,12 @@ export function CourseView() {
   };
 
   const owner = course.role === "owner";
+  const unit = unitWords(course.format);
+  const chapters = course.format === "cours";
+  // Un cours en chapitres : un seul niveau ; un parcours : la plage de niveaux.
+  const levelsText = chapters
+    ? `Cours · ${LEVEL_LABELS[course.level]}`
+    : levelRange(course.level, course.level_end);
   const leave = async () => {
     if (!window.confirm(`Retirer « ${course.title} » de tes cours ? Ta progression sera gardée.`)) return;
     try {
@@ -88,7 +96,7 @@ export function CourseView() {
   if (course.status === "planning") {
     return (
       <div className="card grid gap-2 border-dashed p-6 text-center">
-        <p className="text-sm text-zinc-500">{levelRange(course.level, course.level_end)}</p>
+        <p className="text-sm text-zinc-500">{levelsText}</p>
         <p className="text-lg">✨ L&apos;IA prépare le plan de « {course.topic} »…</p>
         <p className="text-sm text-zinc-500">
           Ça prend en général une à deux minutes. Tu peux quitter la page, ça continue sans toi.
@@ -127,14 +135,14 @@ export function CourseView() {
       state,
       glyph: state === "done" ? "✓" : state === "now" ? "▶" : String(i + 1),
       href: `/courses/${course.id}/niveaux/${level.id}`,
-      ariaLabel: `Niveau ${i + 1} : ${level.title}`,
+      ariaLabel: `${unit.One} ${i + 1} : ${level.title}`,
       label: level.title,
       detail:
         level.status === "planning"
-          ? "✨ l'IA prépare ce niveau…"
+          ? `✨ l'IA prépare ${unit.this}…`
           : level.status === "failed"
             ? "⚠️ préparation échouée"
-            : `${LEVEL_LABELS[level.level]} · ${validated ?? `${level.lessons_completed}/${level.lessons_total} étapes`}${
+            : `${chapters ? `${unit.One} ${i + 1}` : LEVEL_LABELS[level.level]} · ${validated ?? `${level.lessons_completed}/${level.lessons_total} étapes`}${
                 level.generating ? ` · ✨ écriture ${level.lessons_generated}/${level.lessons_total}` : ""
               }`,
     };
@@ -148,7 +156,7 @@ export function CourseView() {
       <div className="grid content-start gap-6">
         <header className="grid gap-2">
           <p className="eyebrow">
-            {levelRange(course.level, course.level_end)}
+            {levelsText}
             {course.visibility === "public" && " · public"}
             {course.role === "reader" && " · partagé avec toi"}
           </p>
@@ -193,16 +201,21 @@ export function CourseView() {
             Le chemin du cours
           </h2>
           {course.levels.length === 0 ? (
-            <p className="text-zinc-500">✨ L&apos;IA prépare les niveaux du parcours…</p>
+            <p className="text-zinc-500">✨ L&apos;IA prépare les {unit.many} du cours…</p>
           ) : (
             <div className="relative xl:min-h-56">
-              <PathView nodes={nodes} label="Niveaux du parcours" />
+              <PathView nodes={nodes} label={chapters ? "Chapitres du cours" : "Niveaux du parcours"} />
               <p className="note-hand absolute top-24 right-0 hidden w-56 rotate-[-3deg] xl:block">
-                Chaque niveau est un cours complet : son résumé express ou son examen le valide.
+                {chapters
+                  ? "Chaque chapitre se valide par son résumé express ou son examen. Ajoute-en quand tu veux."
+                  : "Chaque niveau est un cours complet : son résumé express ou son examen le valide."}
               </p>
             </div>
           )}
         </section>
+        {owner && chapters && course.visibility === "private" && (
+          <AddChapterForm course={course} onChange={setData} />
+        )}
         <CourseSources courseId={course.id} owner={owner} version={course.lessons_generated} />
         {deleteLink}
       </div>
@@ -210,25 +223,27 @@ export function CourseView() {
       <aside className="grid content-start gap-4" aria-label="À propos de ce cours">
         {current && current.status === "ready" && (
           <div className="card grid gap-2">
-            <p className="eyebrow">En cours · niveau {course.levels.indexOf(current) + 1}</p>
+            <p className="eyebrow">
+              En cours · {unit.one} {course.levels.indexOf(current) + 1}
+            </p>
             <h2 className="text-xl font-bold">{current.title}</h2>
             {current.description && <p className="text-sm text-zinc-500">{current.description}</p>}
             <Link href={`/courses/${course.id}/niveaux/${current.id}`} className="btn btn-rust btn-sm w-fit">
-              Ouvrir ce niveau
+              Ouvrir {unit.this}
             </Link>
           </div>
         )}
         {current && current.notions.length > 0 && (
           <div className="card grid gap-2">
-            <h2 className="font-sans text-base font-bold">Notions du niveau</h2>
+            <h2 className="font-sans text-base font-bold">Notions du {unit.one}</h2>
             <NotionsMastery level={current} />
           </div>
         )}
         <div className="card grid gap-2">
           <h2 className="font-sans text-base font-bold">Ce cours</h2>
           <p className="text-sm text-zinc-500">
-            {progress.validated}/{progress.total} niveaux validés · {course.lessons_completed}/
-            {course.lessons_total} étapes terminées
+            {progress.validated}/{countUnits(course.format, progress.total)} validés ·{" "}
+            {course.lessons_completed}/{course.lessons_total} étapes terminées
           </p>
           <div className="bar" aria-hidden>
             <span style={{ width: `${coursePct}%` }} />

@@ -2,11 +2,18 @@
 
 import Link from "next/link";
 import { useCallback } from "react";
-import { api, type CostEstimatePart, type Level } from "@/lib/api";
+import { api, type CostEstimatePart, type CourseFormat, type Level } from "@/lib/api";
+import { countUnits } from "@/lib/courseFormat";
 import { basisLabel, formatCo2, formatTokens, formatUsd, ROLE_LABELS } from "@/lib/costs";
 import { useResource } from "@/lib/useResource";
 
-type Props = { level: Level; levelEnd: Level; generateAll: boolean; usePapers: boolean };
+type Props = {
+  format?: CourseFormat;
+  level: Level;
+  levelEnd: Level;
+  generateAll: boolean;
+  usePapers: boolean;
+};
 
 function amount(part: CostEstimatePart): string {
   const parts = [`≈ ${formatUsd(part.cost_usd)}`];
@@ -15,11 +22,11 @@ function amount(part: CostEstimatePart): string {
 }
 
 /** Estimation du prix en jetons d'IA du cours, avant de le créer. */
-export function CostEstimateBox({ level, levelEnd, generateAll, usePapers }: Props) {
+export function CostEstimateBox({ format = "parcours", level, levelEnd, generateAll, usePapers }: Props) {
   const { data, error } = useResource(
     useCallback(
-      () => api.estimateCourse({ level, levelEnd, generateAll, usePapers }),
-      [level, levelEnd, generateAll, usePapers],
+      () => api.estimateCourse({ format, level, levelEnd, generateAll, usePapers }),
+      [format, level, levelEnd, generateAll, usePapers],
     ),
   );
   // Sans IA configurée (503), rien à estimer : le formulaire le dira à la création.
@@ -38,10 +45,11 @@ export function CostEstimateBox({ level, levelEnd, generateAll, usePapers }: Pro
       </summary>
       <div className="mt-2 grid gap-2 text-zinc-600 dark:text-zinc-400">
         <p>
-          Estimation {basisLabel(data.basis)}, pour {data.levels} niveau{data.levels > 1 ? "x" : ""}{" "}
-          d&apos;environ {Math.round(data.steps_per_level.lesson ?? 0)} leçons,{" "}
-          {Math.round(data.steps_per_level.test ?? 0)} tests, un résumé express et un examen chacun. Le vrai
-          coût dépend de la longueur des réponses de l&apos;IA.
+          Estimation {basisLabel(data.basis)}, pour {countUnits(format, data.levels)}
+          {format === "cours" && " (nombre supposé : l'IA en choisit 3 à 8)"} d&apos;environ{" "}
+          {Math.round(data.steps_per_level.lesson ?? 0)} leçons, {Math.round(data.steps_per_level.test ?? 0)}{" "}
+          tests, un résumé express et un examen chacun. Le vrai coût dépend de la longueur des réponses de
+          l&apos;IA.
         </p>
         <table className="w-full text-left">
           <thead>
