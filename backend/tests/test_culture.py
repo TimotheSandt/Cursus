@@ -367,3 +367,24 @@ def test_write_batch_raises_on_writer_failure() -> None:
 
     with pytest.raises(AIError):
         asyncio.run(generate.write_batch(FakeProvider(), None, "arts", "", []))
+
+
+def test_long_questions_with_the_same_start_are_not_duplicates() -> None:
+    start = "Parmi ces animaux, lequel est le seul mammifère vraiment capable de "
+    assert rules.fingerprint(start + "voler ?") != rules.fingerprint(start + "pondre des œufs ?")
+    assert len(rules.fingerprint(start)) == 64  # tient dans la colonne
+
+
+def test_subject_questions_only_serve_their_subject(
+    client: TestClient, writer: FakeProvider
+) -> None:
+    writer.responses = [batch("nature"), batch("nature")]
+    subject = client.post(
+        "/api/culture/quizzes", json={"kind": "subject", "subject": "Les volcans"}
+    ).json()
+    theme = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "nature"})
+    assert theme.status_code == 201, theme.text
+    # La partie de thème a fait écrire son propre lot : aucune question du sujet n'y figure.
+    assert len(writer.prompts) == 2 and "Thème : nature" in writer.prompts[1]
+    subject_ids = {q["id"] for q in subject["questions"]}
+    assert not subject_ids & {q["id"] for q in theme.json()["questions"]}

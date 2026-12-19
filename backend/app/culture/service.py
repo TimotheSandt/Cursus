@@ -78,14 +78,14 @@ def _reported(session: Session, user_id: int) -> set[int]:
 
 
 def _active(
-    session: Session, theme: str | None = None, subject_key: str | None = None
+    session: Session, theme: str | None = None, subject_key: str = ""
 ) -> Select[TriviaQuestion]:
+    """Questions actives. Celles d'un sujet précis ne servent qu'à ce sujet : sans
+    `subject_key`, seules les questions de thème (sujet vide) sont prises."""
     stmt = select(TriviaQuestion).where(TriviaQuestion.status == "active")
     if theme:
         stmt = stmt.where(TriviaQuestion.theme == theme)
-    if subject_key is not None:
-        stmt = stmt.where(TriviaQuestion.subject_key == subject_key)
-    return stmt
+    return stmt.where(TriviaQuestion.subject_key == subject_key)
 
 
 def level_of(session: Session, user_id: int, theme: str) -> int:
@@ -350,7 +350,8 @@ def _pick_daily(session: Session) -> list[int]:
         if per_theme[q.theme] < 2:
             spread.append(q)
             per_theme[q.theme] += 1
-    spread += [q for q in pool if q not in spread]
+    chosen = {q.id for q in spread}
+    spread += [q for q in pool if q.id not in chosen]
     return rules.pick([(q.id, q.difficulty) for q in spread], {1: 3, 2: 5, 3: 2})
 
 

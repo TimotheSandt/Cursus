@@ -1,5 +1,6 @@
 """Règles de la culture générale : fonctions pures, testées sans base."""
 
+import hashlib
 import re
 import unicodedata
 from collections.abc import Sequence
@@ -28,8 +29,9 @@ def normalize(text: str) -> str:
 
 
 def fingerprint(question: str) -> str:
-    """Empreinte d'une question : écarte les doublons qui ne diffèrent que par la forme."""
-    return normalize(question)[:64]
+    """Empreinte d'une question : écarte les doublons qui ne diffèrent que par la forme
+    (texte normalisé complet, haché : 64 caractères)."""
+    return hashlib.sha256(normalize(question).encode()).hexdigest()
 
 
 def level_mix(level: int) -> dict[int, int]:
