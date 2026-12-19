@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 from app.ai.options import CourseAIOptions
+from app.learning.rules import Difficulty
 from app.learning.schemas import AnswerIn, NotionState, Reward
 from app.profile.schemas import AdaptationOut
 
@@ -176,6 +177,8 @@ class ModuleOut(BaseModel):
     kind: ModuleKind
     # Branche du chemin (None : tronc commun).
     branch: str | None = None
+    # facile, moyen ou difficile : multiplie les XP (examen : difficile).
+    difficulty: Difficulty = "moyen"
     title: str
     level: Level | None
     objectives: list[str]

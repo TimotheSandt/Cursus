@@ -198,6 +198,7 @@ def _level_out(
                 id=m.id,
                 kind=m.kind,
                 branch=m.branch,
+                difficulty=learning.module_difficulty(m),
                 title=m.title,
                 level=m.level,
                 objectives=m.objectives,

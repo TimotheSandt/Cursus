@@ -335,6 +335,8 @@ def level_plan_prompt(
         "(recopiées telles quelles depuis la liste ci-dessus). Ne prévois ni test, ni résumé, "
         "ni examen : ils sont ajoutés automatiquement. Pour chaque module, indique `simple` : "
         "true s'il est assez simple pour être bien écrit par une IA moins puissante. "
+        "Indique aussi sa `difficulty` (« facile », « moyen » ou « difficile ») par rapport "
+        "aux autres modules de l'étape : elle règle les points gagnés par l'élève. "
         f"{BRANCHES_RULES}" + _papers_part(papers)
     )
 
@@ -346,18 +348,18 @@ def lesson_prompt(
     objectives: list[str],
     lesson_title: str,
     lesson_summary: str,
-    previous_titles: list[str],
+    course_map: str,
     extracts: str = "",
     papers: str = "",
 ) -> str:
-    previous = "\n".join(f"- {t}" for t in previous_titles) or "(aucune, c'est la première)"
+    """`course_map` : carte du cours (`context.map_part`), pour ne pas refaire les autres
+    modules."""
     goals = "\n".join(f"- {o}" for o in objectives)
     documents = f"{DOCUMENTS_RULES}\n\nExtraits :\n{extracts}\n\n" if extracts else ""
     return (
         f"{documents}Cours : {course_title}\nNiveau : {LEVELS[level]}\n"
         f"Module : {module_title}\nObjectifs du module :\n{goals}\n\n"
-        f"Leçons déjà vues :\n{previous}\n\n"
-        f"Écris la leçon « {lesson_title} » : {lesson_summary}" + _papers_part(papers)
+        f"Écris la leçon « {lesson_title} » : {lesson_summary}" + course_map + _papers_part(papers)
     )
 
 

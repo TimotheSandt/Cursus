@@ -21,6 +21,36 @@ XP_LEVEL = 50  # niveau validé pour la première fois
 XP_MISTAKE_REVIEW = 2  # erreur revue juste
 XP_MISTAKE_FIXED = 10  # erreur corrigée (juste deux fois de suite)
 
+# Une étape rapporte plus quand son niveau est élevé et son module difficile.
+Difficulty = Literal["facile", "moyen", "difficile"]
+DIFFICULTIES: tuple[Difficulty, ...] = ("facile", "moyen", "difficile")
+# Niveau : de ×0,25 (débutant) à ×2 (expert), doublé à chaque niveau.
+LEVEL_XP_FACTOR = {"debutant": 0.25, "intermediaire": 0.5, "avance": 1.0, "expert": 2.0}
+DIFFICULTY_XP_FACTOR = {"facile": 0.8, "moyen": 1.0, "difficile": 1.25}
+# Gains qui dépendent du travail de l'étape : multipliés. Les révisions d'erreurs et de
+# cartes gardent leur barème.
+SCALED_REASONS = frozenset({"lesson", "exercises", "perfect", "passed", "replay", "improved"})
+
+
+def xp_factor(level: str | None, difficulty: str | None) -> float:
+    """Multiplicateur d'une étape : niveau (×0,25 à ×2) fois difficulté du module (×0,8 à ×1,25)."""
+    return LEVEL_XP_FACTOR.get(level or "", 1.0) * DIFFICULTY_XP_FACTOR.get(
+        difficulty or "moyen", 1.0
+    )
+
+
+def scale_gains(gains: list[tuple[str, int]], factor: float) -> list[tuple[str, int]]:
+    """Applique le multiplicateur aux gains de l'étape (arrondi, jamais moins de 1 XP)."""
+    return [
+        (r, max(1, int(a * factor + 0.5)) if r in SCALED_REASONS and a > 0 else a) for r, a in gains
+    ]
+
+
+def level_bonus(level: str | None) -> int:
+    """Bonus de niveau validé : plus grand pour un niveau élevé."""
+    return int(XP_LEVEL * LEVEL_XP_FACTOR.get(level or "", 1.0) + 0.5)
+
+
 REASON_LABELS = {
     "lesson": "Étape terminée",
     "exercises": "Exercices justes",
@@ -257,7 +287,7 @@ BADGES: tuple[Badge, ...] = (
     Badge(
         "encyclopedie",
         "Encyclopédie",
-        "200 bonnes réponses en culture G.",
+        "200 questions de culture G différentes trouvées.",
         "📜",
         "culture_correct",
         200,

@@ -1,6 +1,13 @@
 /** Mécaniques d'apprentissage côté interface : fonctions pures, testées. */
 
-import type { AnswerResult, Badge, DayGoal } from "./api";
+import {
+  DIFFICULTY_LABELS,
+  LEVEL_LABELS,
+  type AnswerResult,
+  type Badge,
+  type DayGoal,
+  type XPFactor,
+} from "./api";
 import type { Block } from "./blocks";
 
 /** Événement de fenêtre envoyé après un gain d'XP : la barre du haut se recharge. */
@@ -78,4 +85,12 @@ export function earnedBadges(badges: Badge[]): Badge[] {
 /** Nombre avec espace des milliers (« 1 240 »), comme dans les maquettes. */
 export function formatXp(xp: number): string {
   return new Intl.NumberFormat("fr-FR").format(xp).replace(/\u202f|\u00a0/g, " ");
+}
+
+/** « ×0,25 · Débutant, module moyen » ; null quand le barème est celui de base. */
+export function factorLabel(factor: XPFactor | null | undefined): string | null {
+  if (!factor || factor.value === 1) return null;
+  const value = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(factor.value);
+  const hardness = DIFFICULTY_LABELS[factor.difficulty].toLowerCase();
+  return `×${value} · ${LEVEL_LABELS[factor.level]}, module ${hardness}`;
 }

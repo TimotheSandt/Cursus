@@ -28,6 +28,7 @@ from app.learning.schemas import (
     NotionState,
     Reward,
     StreakOut,
+    XPFactor,
     XPGain,
 )
 from app.models import (
@@ -281,10 +282,11 @@ def _stats(session: Session, user_id: int, by_day: dict[str, int], today: date) 
         .select_from(TriviaQuiz)
         .where(TriviaQuiz.user_id == user_id, TriviaQuiz.finished_at.is_not(None))
     )
+    # Questions distinctes trouvées au moins une fois (une révision juste ne compte pas deux fois).
     culture_correct = session.scalar(
-        select(func.count())
-        .select_from(TriviaAnswer)
-        .where(TriviaAnswer.user_id == user_id, TriviaAnswer.correct.is_(True))
+        select(func.count(func.distinct(TriviaAnswer.question_id))).where(
+            TriviaAnswer.user_id == user_id, TriviaAnswer.correct.is_(True)
+        )
     )
     return {
         "lessons": len(done),
@@ -613,8 +615,11 @@ def after_step(
         # Score sans le détail des réponses (ancien client) : il n'est pas recoupé, donc
         # pas d'XP liés aux exercices justes.
         gains = [g for g in gains if g[0] not in UNCHECKED_GAINS]
+    difficulty = module_difficulty(lesson.module)
+    factor = rules.xp_factor(level.level, difficulty)
+    gains = rules.scale_gains(gains, factor)
     if not before.level_validated and courses.validated_by(level, progress):
-        gains.append(("level", rules.XP_LEVEL))
+        gains.append(("level", rules.level_bonus(level.level)))
     new, fixed, review_gains = _record_answers(
         session, user_id, lesson, blocks, answers, adapted, today
     )
@@ -624,7 +629,19 @@ def after_step(
     own = lesson_notions(lesson, level) if lesson.kind != "recap" else []
     mistakes = _open_mistakes(session, user_id, [le.id for le in courses.level_lessons(level)])
     notions = [s for s in level_mastery(level, progress, mistakes) if s.notion in own]
-    return _reward(session, user_id, today, snap, gains, notions, new_mistakes=new, fixed=fixed)
+    reward = _reward(session, user_id, today, snap, gains, notions, new_mistakes=new, fixed=fixed)
+    reward.factor = XPFactor(value=round(factor, 2), level=level.level, difficulty=difficulty)
+    return reward
+
+
+def module_difficulty(module: Module) -> rules.Difficulty:
+    """Difficulté d'un module (examen : difficile ; résumé et cours d'avant : moyen)."""
+    if module.kind == "exam":
+        return "difficile"
+    for found in rules.DIFFICULTIES:
+        if module.kind == "module" and module.difficulty == found:
+            return found
+    return "moyen"
 
 
 def grant(session: Session, user_id: int, gains: list[tuple[str, int]]) -> Reward:

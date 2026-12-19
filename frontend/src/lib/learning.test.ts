@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Badge } from "./api";
 import {
+  factorLabel,
   answerResults,
   dueLabel,
   earnedBadges,
@@ -70,5 +71,16 @@ describe("learning", () => {
     expect(
       earnedBadges([badge("a", "2026-12-01"), badge("b", null), badge("c", "2026-12-03")]).map((b) => b.code),
     ).toEqual(["c", "a"]);
+  });
+
+  it("décrit le multiplicateur d'XP seulement s'il change le barème", () => {
+    expect(factorLabel({ value: 1.25, level: "avance", difficulty: "difficile" })).toBe(
+      "×1,25 · Avancé, module difficile",
+    );
+    expect(factorLabel({ value: 0.25, level: "debutant", difficulty: "moyen" })).toBe(
+      "×0,25 · Débutant, module moyen",
+    );
+    expect(factorLabel({ value: 1, level: "avance", difficulty: "moyen" })).toBeNull();
+    expect(factorLabel(null)).toBeNull();
   });
 });

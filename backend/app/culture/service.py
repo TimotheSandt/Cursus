@@ -4,6 +4,7 @@ Les questions sont communes à tous les comptes (banque) ; les parties, réponse
 révisions et signalements sont propres à chaque compte (filtrés par `user_id`).
 """
 
+import logging
 import random
 from collections import Counter
 from collections.abc import Iterable
@@ -13,10 +14,17 @@ from sqlalchemy import Select, case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.ai.base import Provider
+from app.ai.base import AIError, Provider
 from app.ai.roles import label_of
 from app.culture import rules
-from app.culture.generate import AIQuestion, write_batch
+from app.culture.generate import (
+    AIQuestion,
+    ToCheck,
+    check,
+    clean_explanation,
+    contradicts,
+    write_batch,
+)
 from app.culture.schemas import (
     AnswerStats,
     CultureOverview,
@@ -49,6 +57,10 @@ MIN_UNSEEN = rules.QUIZ_SIZE
 MAX_SUBJECTS = 12
 # Questions récentes passées à l'IA pour qu'elle ne les répète pas.
 AVOID = 60
+# Tours de « choisir, vérifier, remplacer les questions écartées » avant de servir une partie.
+CONFIRM_ROUNDS = 3
+
+logger = logging.getLogger(__name__)
 
 
 class CultureError(Exception):
@@ -152,7 +164,7 @@ def question_out(
         out.choice = answer.choice
         out.correct = answer.correct
         out.correct_index = q.correct_index
-        out.explanation = q.explanation
+        out.explanation = clean_explanation(q.explanation)
         out.topic = q.topic or None
         out.stats = stats or AnswerStats(count=0, correct=0, rate=None)
     return out
@@ -249,6 +261,8 @@ def store(
             explanation=q.explanation.strip(),
             topic=q.topic.strip()[:120],
             fingerprint=print_,
+            # write_batch ne renvoie que des questions confirmées par la vérification.
+            checked=True,
             created_by=user_id,
             ai=ai[:120],
         )
@@ -292,6 +306,59 @@ async def _fill(
         writer, reviewer, theme, subject, _recent_questions(session, theme, key)
     )
     return store(session, user_id, label_of(writer), subject, written)
+
+
+# --- Vérification des questions d'avant la vérification (CUL-10) -------------------------
+
+
+async def confirm(
+    session: Session, verifier: Provider | None, questions: list[TriviaQuestion]
+) -> bool:
+    """Vérifie les questions pas encore vérifiées parmi `questions` : confirmées, elles sont
+    marquées ; sinon retirées pour tous. Sans IA, seules les contradictions évidentes sont
+    retirées. Une vérification qui échoue laisse les questions telles quelles (la partie se
+    joue quand même). Renvoie True si au moins une question a été retirée."""
+    pending = [q for q in questions if not q.checked and q.status == "active"]
+    if not pending:
+        return False
+    items = [ToCheck(q.question, list(q.choices), q.explanation, q.correct_index) for q in pending]
+    verdicts: list[bool | None] = [False if contradicts(i) else None for i in items]
+    if verifier is not None:
+        try:
+            confirmed = await check(verifier, items)
+        except AIError as exc:
+            logger.warning("Vérification des questions impossible : %s", exc)
+        else:
+            verdicts = [v if v is False else ok for v, ok in zip(verdicts, confirmed, strict=True)]
+    removed = False
+    for q, verdict in zip(pending, verdicts, strict=True):
+        if verdict is True:
+            q.checked = True
+        elif verdict is False:
+            q.status = "hidden"
+            removed = True
+    session.commit()
+    return removed
+
+
+async def _pick_confirmed(
+    session: Session,
+    verifier: Provider | None,
+    found: list[TriviaQuestion],
+    wanted: dict[int, int],
+) -> list[int]:
+    """Choisit les questions d'une partie, vérifie celles qui ne l'ont jamais été et remplace
+    celles qui sont écartées."""
+    pool = list(found)
+    ids: list[int] = []
+    for _ in range(CONFIRM_ROUNDS):
+        ids = rules.pick([(q.id, q.difficulty) for q in pool], wanted)
+        picked = set(ids)
+        chosen = [q for q in pool if q.id in picked]
+        if not await confirm(session, verifier, chosen):
+            return ids
+        pool = [q for q in pool if q.status == "active"]
+    return rules.pick([(q.id, q.difficulty) for q in pool], wanted)
 
 
 # --- Création d'une partie --------------------------------------------------------------
@@ -338,6 +405,16 @@ def _open_daily(session: Session, user_id: int, day: str) -> TriviaQuiz | None:
     )
 
 
+async def _pick_daily_confirmed(session: Session, verifier: Provider | None) -> list[int]:
+    ids: list[int] = []
+    for _ in range(CONFIRM_ROUNDS):
+        ids = _pick_daily(session)
+        chosen = list(session.scalars(select(TriviaQuestion).where(TriviaQuestion.id.in_(ids))))
+        if not await confirm(session, verifier, chosen):
+            return ids
+    return _pick_daily(session)
+
+
 def _pick_daily(session: Session) -> list[int]:
     """10 questions de thèmes variés, surtout moyennes, les moins servies d'abord ;
     au plus 2 par thème quand c'est possible."""
@@ -364,24 +441,28 @@ async def create_quiz(
     writer: Provider | None,
     reviewer: Provider | None,
 ) -> TriviaQuiz:
-    """Nouvelle partie (ou défi du jour déjà commencé). Lève CultureError, Refused, AIError."""
+    """Nouvelle partie (ou défi du jour déjà commencé). Lève CultureError, Refused, AIError.
+    Les questions jamais vérifiées le sont avant d'être servies (IA de revue, sinon `writer`)."""
     uid = user.id
+    verifier = reviewer or writer
     if kind == "review":
         today = learning.today_of(session, uid).isoformat()
-        due = list(
-            session.scalars(
-                select(TriviaReview.question_id)
-                .join(TriviaQuestion, TriviaQuestion.id == TriviaReview.question_id)
-                .where(
-                    TriviaReview.user_id == uid,
-                    TriviaReview.status == "open",
-                    TriviaReview.due <= today,
-                    TriviaQuestion.status == "active",
-                )
-                .order_by(TriviaReview.due, TriviaReview.id)
-                .limit(rules.QUIZ_SIZE)
+        due_stmt = (
+            select(TriviaQuestion)
+            .join(TriviaReview, TriviaQuestion.id == TriviaReview.question_id)
+            .where(
+                TriviaReview.user_id == uid,
+                TriviaReview.status == "open",
+                TriviaReview.due <= today,
+                TriviaQuestion.status == "active",
             )
+            .order_by(TriviaReview.due, TriviaReview.id)
+            .limit(rules.QUIZ_SIZE)
         )
+        for _ in range(CONFIRM_ROUNDS):
+            if not await confirm(session, verifier, list(session.scalars(due_stmt))):
+                break
+        due = [q.id for q in session.scalars(due_stmt)]
         if not due:
             raise CultureError("Rien à revoir aujourd'hui.")
         return _new_quiz(session, uid, "review", due)
@@ -396,7 +477,7 @@ async def create_quiz(
             bank = session.scalar(select(func.count()).select_from(_active(session).subquery()))
             if (bank or 0) < rules.QUIZ_SIZE:
                 await _fill(session, uid, writer, reviewer, None, "")
-            ids = _pick_daily(session)
+            ids = await _pick_daily_confirmed(session, verifier)
             if len(ids) < rules.QUIZ_SIZE:
                 raise CultureError("Pas encore assez de questions pour le défi du jour.")
             daily = TriviaDaily(day=day, question_ids=ids)
@@ -419,7 +500,7 @@ async def create_quiz(
         if len(found) < MIN_UNSEEN or at_level < wanted[level] // 2:
             await _fill(session, uid, writer, reviewer, theme, "")
             found = _unseen(session, uid, _active(session, theme))
-        ids = rules.pick([(q.id, q.difficulty) for q in found], wanted)
+        ids = await _pick_confirmed(session, verifier, found, wanted)
         if len(ids) < rules.QUIZ_SIZE:
             raise CultureError("Pas assez de questions dans ce thème pour l'instant : réessaie.")
         return _new_quiz(session, uid, "theme", ids, theme=theme, level=level)
@@ -429,7 +510,7 @@ async def create_quiz(
         if len(found) < MIN_UNSEEN:
             await _fill(session, uid, writer, reviewer, None, "")
             found = _unseen(session, uid, _active(session))
-        ids = rules.pick([(q.id, q.difficulty) for q in found], {1: 3, 2: 4, 3: 3})
+        ids = await _pick_confirmed(session, verifier, found, {1: 3, 2: 4, 3: 3})
         if len(ids) < rules.QUIZ_SIZE:
             raise CultureError("Pas assez de questions pour l'instant : réessaie.")
         return _new_quiz(session, uid, "mix", ids)
@@ -447,7 +528,7 @@ async def create_quiz(
             )
             await _fill(session, uid, writer, reviewer, None, known or clean)
             found = _unseen(session, uid, _active(session, subject_key=key[:120]))
-        ids = rules.pick([(q.id, q.difficulty) for q in found], {1: 3, 2: 4, 3: 3})
+        ids = await _pick_confirmed(session, verifier, found, {1: 3, 2: 4, 3: 3})
         if len(ids) < rules.QUIZ_SIZE:
             raise CultureError("Pas assez de questions sur ce sujet pour l'instant : réessaie.")
         stored = session.scalar(
@@ -488,7 +569,12 @@ def _review_after(
 def answer(
     session: Session, user_id: int, quiz: TriviaQuiz, question_id: int, choice: int
 ) -> tuple[QuestionOut, bool, QuizResult | None]:
-    """Corrige une réponse ; à la dernière, termine la partie (niveau, XP)."""
+    """Corrige une réponse ; à la dernière, termine la partie (niveau, XP).
+
+    La partie est verrouillée (SELECT … FOR UPDATE) le temps de la réponse : deux réponses
+    envoyées en même temps passent l'une après l'autre, donc la dernière voit l'autre, termine
+    bien la partie et le score n'en perd aucune."""
+    session.refresh(quiz, with_for_update=True)
     if question_id not in quiz.question_ids:
         raise CultureError("Cette question n'est pas dans la partie.", 404)
     question = session.get(TriviaQuestion, question_id)
