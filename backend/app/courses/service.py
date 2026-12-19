@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.ai.base import AIError, Provider, generate
 from app.ai.roles import label_of
-from app.courses import framing, prompts
+from app.courses import context, framing, prompts
 from app.courses.blocks import ExamContent, LessonContent, RecapContent, TestContent
 from app.courses.classify import clean_discipline
 from app.courses.plan import (
@@ -415,6 +415,19 @@ async def new_chapter(
     return level
 
 
+def _unit(course: Course) -> str:
+    return "Chapitre" if is_chapters(course) else "Étape"
+
+
+def _map_for_plan(course: Course, level: CourseLevel) -> str:
+    """Modules et leçons déjà prévus dans les autres niveaux : le plan ne les refait pas."""
+    others = [lv for lv in course.levels if lv.id != level.id]
+    if not any(m.kind == "module" for lv in others for m in lv.modules):
+        return ""  # Rien de planifié ailleurs : les notions des autres étapes suffisent.
+    text = context.course_map(course.levels, _unit(course), level, include_here=False)
+    return context.map_part(text, planning=True)
+
+
 def _steps(course: Course) -> list[tuple[str, str, list[str]]]:
     return [(lv.level, lv.title, lv.notions) for lv in course.levels]
 
@@ -446,7 +459,8 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
                         papers.format_for_prompt(course),
                         chapters=is_chapters(course),
                     )
-                    + prompts.kept_part(_kept_outline(kept), in_level=True),
+                    + prompts.kept_part(_kept_outline(kept), in_level=True)
+                    + _map_for_plan(course, level),
                     course.brief,
                 ),
                 memory_prompt(session, course.user_id, course.topic),
@@ -839,9 +853,11 @@ async def generate_lesson(
             TestContent,
         )
     else:
-        # Leçons déjà vues : celles du même niveau (les niveaux sont séparés).
-        lessons = level_lessons(step)
-        previous = [le.title for le in lessons[: lessons.index(lesson)] if le.kind == "lesson"]
+        # Carte du cours : les autres modules (de ce niveau et des autres) et l'essentiel
+        # des leçons déjà écrites, pour ne pas les refaire.
+        course_map = context.map_part(
+            context.course_map(course.levels, _unit(course), step, lesson)
+        )
         passages = documents.search(
             session,
             doc_ids,
@@ -857,7 +873,7 @@ async def generate_lesson(
                     module.objectives,
                     lesson.title,
                     lesson.summary,
-                    previous,
+                    course_map,
                     documents.format_passages(passages),
                     papers.format_for_prompt(course),
                 ),
