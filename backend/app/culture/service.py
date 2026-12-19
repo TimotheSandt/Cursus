@@ -1,0 +1,715 @@
+"""Culture générale : banque de questions, parties, réponses, défi du jour, révisions.
+
+Les questions sont communes à tous les comptes (banque) ; les parties, réponses, niveaux,
+révisions et signalements sont propres à chaque compte (filtrés par `user_id`).
+"""
+
+import random
+from collections import Counter
+from collections.abc import Iterable
+from datetime import UTC, date, datetime
+
+from sqlalchemy import Select, case, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.ai.base import Provider
+from app.ai.roles import label_of
+from app.culture import rules
+from app.culture.generate import AIQuestion, write_batch
+from app.culture.schemas import (
+    AnswerStats,
+    CultureOverview,
+    DailyOut,
+    QuestionOut,
+    QuizOut,
+    QuizResult,
+    QuizSummary,
+    RankingOut,
+    SubjectOut,
+    ThemeOut,
+)
+from app.culture.themes import THEME_BY_CODE, THEMES
+from app.learning import rules as learning_rules
+from app.learning import service as learning
+from app.models import (
+    TriviaAnswer,
+    TriviaDaily,
+    TriviaProgress,
+    TriviaQuestion,
+    TriviaQuiz,
+    TriviaReport,
+    TriviaReview,
+    User,
+)
+
+# Une partie de thème relance l'IA quand il reste moins de questions jamais vues :
+MIN_UNSEEN = rules.QUIZ_SIZE
+# Sujets précis montrés dans « Quiz prêts ».
+MAX_SUBJECTS = 12
+# Questions récentes passées à l'IA pour qu'elle ne les répète pas.
+AVOID = 60
+
+
+class CultureError(Exception):
+    """Partie impossible : la raison est montrée à l'élève."""
+
+    def __init__(self, message: str, status: int = 409) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+# --- Lectures ---------------------------------------------------------------------------
+
+
+def _seen(session: Session, user_id: int) -> set[int]:
+    """Questions déjà servies au compte, dans n'importe quelle partie."""
+    seen: set[int] = set()
+    stmt = select(TriviaQuiz.question_ids).where(TriviaQuiz.user_id == user_id)
+    for ids in session.scalars(stmt):
+        seen.update(ids)
+    return seen
+
+
+def _reported(session: Session, user_id: int) -> set[int]:
+    return set(
+        session.scalars(select(TriviaReport.question_id).where(TriviaReport.user_id == user_id))
+    )
+
+
+def _active(
+    session: Session, theme: str | None = None, subject_key: str = ""
+) -> Select[TriviaQuestion]:
+    """Questions actives. Celles d'un sujet précis ne servent qu'à ce sujet : sans
+    `subject_key`, seules les questions de thème (sujet vide) sont prises."""
+    stmt = select(TriviaQuestion).where(TriviaQuestion.status == "active")
+    if theme:
+        stmt = stmt.where(TriviaQuestion.theme == theme)
+    return stmt.where(TriviaQuestion.subject_key == subject_key)
+
+
+def level_of(session: Session, user_id: int, theme: str) -> int:
+    found = session.get(TriviaProgress, (user_id, theme))
+    return found.level if found else rules.MIN_LEVEL
+
+
+def _stats(session: Session, question_ids: Iterable[int]) -> dict[int, AnswerStats]:
+    ids = list(question_ids)
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(
+            TriviaAnswer.question_id,
+            func.count(),
+            func.sum(case((TriviaAnswer.correct.is_(True), 1), else_=0)),
+        )
+        .where(TriviaAnswer.question_id.in_(ids), TriviaAnswer.first.is_(True))
+        .group_by(TriviaAnswer.question_id)
+    ).all()
+    out: dict[int, AnswerStats] = {}
+    for qid, count, correct in rows:
+        good = int(correct or 0)
+        out[qid] = AnswerStats(
+            count=int(count), correct=good, rate=round(100 * good / count) if count else None
+        )
+    return out
+
+
+def _title(quiz: TriviaQuiz) -> str:
+    if quiz.kind == "theme" and quiz.theme in THEME_BY_CODE:
+        return THEME_BY_CODE[quiz.theme].label
+    return {
+        "mix": "Mélange",
+        "subject": quiz.subject,
+        "daily": "Défi du jour",
+        "review": "À revoir",
+    }.get(quiz.kind, "Culture G")
+
+
+def _answers(session: Session, quiz: TriviaQuiz) -> dict[int, TriviaAnswer]:
+    return {
+        a.question_id: a
+        for a in session.scalars(select(TriviaAnswer).where(TriviaAnswer.quiz_id == quiz.id))
+    }
+
+
+def question_out(
+    q: TriviaQuestion,
+    answer: TriviaAnswer | None,
+    stats: AnswerStats | None,
+    reported: bool,
+) -> QuestionOut:
+    out = QuestionOut(
+        id=q.id,
+        theme=q.theme,
+        difficulty=q.difficulty,
+        kind="qcm" if q.kind == "qcm" else "vrai_faux",
+        question=q.question,
+        choices=list(q.choices),
+        reported=reported,
+    )
+    if answer is not None:
+        out.choice = answer.choice
+        out.correct = answer.correct
+        out.correct_index = q.correct_index
+        out.explanation = q.explanation
+        out.topic = q.topic or None
+        out.stats = stats or AnswerStats(count=0, correct=0, rate=None)
+    return out
+
+
+def _daily_ranking(session: Session, quiz: TriviaQuiz) -> RankingOut:
+    others = list(
+        session.scalars(
+            select(TriviaQuiz.correct).where(
+                TriviaQuiz.kind == "daily",
+                TriviaQuiz.day == quiz.day,
+                TriviaQuiz.finished_at.is_not(None),
+                TriviaQuiz.id != quiz.id,
+            )
+        )
+    )
+    r = rules.ranking(quiz.correct, others)
+    return RankingOut(players=r.players, average=round(r.average, 1), beaten=r.beaten)
+
+
+def _result(session: Session, quiz: TriviaQuiz, level_after: int | None) -> QuizResult:
+    return QuizResult(
+        correct=quiz.correct,
+        total=len(quiz.question_ids),
+        level_before=quiz.level,
+        level_after=level_after,
+        ranking=_daily_ranking(session, quiz) if quiz.kind == "daily" else None,
+    )
+
+
+def quiz_out(session: Session, user_id: int, quiz: TriviaQuiz) -> QuizOut:
+    questions = {
+        q.id: q
+        for q in session.scalars(
+            select(TriviaQuestion).where(TriviaQuestion.id.in_(quiz.question_ids))
+        )
+    }
+    answers = _answers(session, quiz)
+    stats = _stats(session, answers)
+    reported = _reported(session, user_id)
+    result = None
+    if quiz.finished_at is not None:
+        themed = quiz.kind == "theme" and quiz.theme
+        after = level_of(session, user_id, quiz.theme) if themed and quiz.theme else None
+        result = _result(session, quiz, after)
+    return QuizOut(
+        id=quiz.id,
+        kind=quiz.kind,
+        title=_title(quiz),
+        theme=quiz.theme,
+        subject=quiz.subject,
+        level=quiz.level,
+        questions=[
+            question_out(questions[qid], answers.get(qid), stats.get(qid), qid in reported)
+            for qid in quiz.question_ids
+            if qid in questions
+        ],
+        result=result,
+    )
+
+
+def get_quiz(session: Session, user_id: int, quiz_id: int) -> TriviaQuiz | None:
+    quiz = session.get(TriviaQuiz, quiz_id)
+    return quiz if quiz is not None and quiz.user_id == user_id else None
+
+
+# --- Banque -----------------------------------------------------------------------------
+
+
+def store(
+    session: Session,
+    user_id: int,
+    ai: str,
+    subject: str,
+    questions: list[AIQuestion],
+) -> int:
+    """Ajoute un lot à la banque, sans les doublons ; renvoie le nombre ajouté."""
+    added = 0
+    for q in questions:
+        print_ = rules.fingerprint(q.question)
+        if not print_ or session.scalar(
+            select(TriviaQuestion.id).where(TriviaQuestion.fingerprint == print_)
+        ):
+            continue
+        row = TriviaQuestion(
+            theme=q.theme,
+            subject=subject.strip()[:120],
+            subject_key=rules.normalize(subject)[:120],
+            difficulty=q.difficulty,
+            kind=q.kind,
+            question=q.question.strip(),
+            choices=[c.strip() for c in q.choices],
+            correct_index=q.correct_index,
+            explanation=q.explanation.strip(),
+            topic=q.topic.strip()[:120],
+            fingerprint=print_,
+            created_by=user_id,
+            ai=ai[:120],
+        )
+        try:
+            with session.begin_nested():
+                session.add(row)
+        except IntegrityError:
+            continue  # même question ajoutée en même temps par une autre requête
+        added += 1
+    session.commit()
+    return added
+
+
+def _recent_questions(session: Session, theme: str | None, subject_key: str) -> list[str]:
+    stmt = select(TriviaQuestion.question).order_by(TriviaQuestion.id.desc()).limit(AVOID)
+    if subject_key:
+        stmt = stmt.where(TriviaQuestion.subject_key == subject_key)
+    elif theme:
+        stmt = stmt.where(TriviaQuestion.theme == theme)
+    return list(session.scalars(stmt))
+
+
+async def _fill(
+    session: Session,
+    user_id: int,
+    writer: Provider | None,
+    reviewer: Provider | None,
+    theme: str | None,
+    subject: str,
+) -> int:
+    """Fait écrire un lot de questions par l'IA du compte. Lève CultureError sans IA ;
+    Refused et AIError remontent."""
+    if writer is None:
+        raise CultureError(
+            "Il n'y a plus assez de questions nouvelles : ajoute une IA dans Réglages pour "
+            "en faire écrire d'autres.",
+            503,
+        )
+    key = rules.normalize(subject)
+    written = await write_batch(
+        writer, reviewer, theme, subject, _recent_questions(session, theme, key)
+    )
+    return store(session, user_id, label_of(writer), subject, written)
+
+
+# --- Création d'une partie --------------------------------------------------------------
+
+
+def _unseen(session: Session, user_id: int, stmt: Select[TriviaQuestion]) -> list[TriviaQuestion]:
+    excluded = _seen(session, user_id) | _reported(session, user_id)
+    found = [q for q in session.scalars(stmt) if q.id not in excluded]
+    random.shuffle(found)
+    return found
+
+
+def _new_quiz(
+    session: Session,
+    user_id: int,
+    kind: str,
+    ids: list[int],
+    *,
+    theme: str | None = None,
+    subject: str = "",
+    level: int | None = None,
+) -> TriviaQuiz:
+    quiz = TriviaQuiz(
+        user_id=user_id,
+        kind=kind,
+        theme=theme,
+        subject=subject,
+        level=level,
+        day=learning.today_of(session, user_id).isoformat(),
+        question_ids=ids,
+    )
+    session.add(quiz)
+    for q in session.scalars(select(TriviaQuestion).where(TriviaQuestion.id.in_(ids))):
+        q.served += 1
+    session.commit()
+    return quiz
+
+
+def _open_daily(session: Session, user_id: int, day: str) -> TriviaQuiz | None:
+    return session.scalar(
+        select(TriviaQuiz).where(
+            TriviaQuiz.user_id == user_id, TriviaQuiz.kind == "daily", TriviaQuiz.day == day
+        )
+    )
+
+
+def _pick_daily(session: Session) -> list[int]:
+    """10 questions de thèmes variés, surtout moyennes, les moins servies d'abord ;
+    au plus 2 par thème quand c'est possible."""
+    pool = list(session.scalars(_active(session)))
+    random.shuffle(pool)
+    pool.sort(key=lambda q: q.served)
+    per_theme: Counter[str] = Counter()
+    spread: list[TriviaQuestion] = []
+    for q in pool:
+        if per_theme[q.theme] < 2:
+            spread.append(q)
+            per_theme[q.theme] += 1
+    chosen = {q.id for q in spread}
+    spread += [q for q in pool if q.id not in chosen]
+    return rules.pick([(q.id, q.difficulty) for q in spread], {1: 3, 2: 5, 3: 2})
+
+
+async def create_quiz(
+    session: Session,
+    user: User,
+    kind: str,
+    theme: str | None,
+    subject: str,
+    writer: Provider | None,
+    reviewer: Provider | None,
+) -> TriviaQuiz:
+    """Nouvelle partie (ou défi du jour déjà commencé). Lève CultureError, Refused, AIError."""
+    uid = user.id
+    if kind == "review":
+        today = learning.today_of(session, uid).isoformat()
+        due = list(
+            session.scalars(
+                select(TriviaReview.question_id)
+                .join(TriviaQuestion, TriviaQuestion.id == TriviaReview.question_id)
+                .where(
+                    TriviaReview.user_id == uid,
+                    TriviaReview.status == "open",
+                    TriviaReview.due <= today,
+                    TriviaQuestion.status == "active",
+                )
+                .order_by(TriviaReview.due, TriviaReview.id)
+                .limit(rules.QUIZ_SIZE)
+            )
+        )
+        if not due:
+            raise CultureError("Rien à revoir aujourd'hui.")
+        return _new_quiz(session, uid, "review", due)
+
+    if kind == "daily":
+        day = learning.today_of(session, uid).isoformat()
+        mine = _open_daily(session, uid, day)
+        if mine is not None:
+            return mine
+        daily = session.get(TriviaDaily, day)
+        if daily is None:
+            bank = session.scalar(select(func.count()).select_from(_active(session).subquery()))
+            if (bank or 0) < rules.QUIZ_SIZE:
+                await _fill(session, uid, writer, reviewer, None, "")
+            ids = _pick_daily(session)
+            if len(ids) < rules.QUIZ_SIZE:
+                raise CultureError("Pas encore assez de questions pour le défi du jour.")
+            daily = TriviaDaily(day=day, question_ids=ids)
+            try:
+                with session.begin_nested():
+                    session.add(daily)
+            except IntegrityError:
+                # Choisi en même temps par un autre compte : on prend le sien.
+                daily = session.get(TriviaDaily, day)
+                assert daily is not None
+        return _new_quiz(session, uid, "daily", list(daily.question_ids))
+
+    if kind == "theme":
+        if theme not in THEME_BY_CODE:
+            raise CultureError("Thème inconnu.", 422)
+        level = level_of(session, uid, theme)
+        wanted = rules.level_mix(level)
+        found = _unseen(session, uid, _active(session, theme))
+        at_level = sum(1 for q in found if q.difficulty == level)
+        if len(found) < MIN_UNSEEN or at_level < wanted[level] // 2:
+            await _fill(session, uid, writer, reviewer, theme, "")
+            found = _unseen(session, uid, _active(session, theme))
+        ids = rules.pick([(q.id, q.difficulty) for q in found], wanted)
+        if len(ids) < rules.QUIZ_SIZE:
+            raise CultureError("Pas assez de questions dans ce thème pour l'instant : réessaie.")
+        return _new_quiz(session, uid, "theme", ids, theme=theme, level=level)
+
+    if kind == "mix":
+        found = _unseen(session, uid, _active(session))
+        if len(found) < MIN_UNSEEN:
+            await _fill(session, uid, writer, reviewer, None, "")
+            found = _unseen(session, uid, _active(session))
+        ids = rules.pick([(q.id, q.difficulty) for q in found], {1: 3, 2: 4, 3: 3})
+        if len(ids) < rules.QUIZ_SIZE:
+            raise CultureError("Pas assez de questions pour l'instant : réessaie.")
+        return _new_quiz(session, uid, "mix", ids)
+
+    if kind == "subject":
+        clean = " ".join(subject.split())
+        key = rules.normalize(clean)
+        if len(key) < 2:
+            raise CultureError("Indique un sujet.", 422)
+        found = _unseen(session, uid, _active(session, subject_key=key[:120]))
+        if len(found) < MIN_UNSEEN:
+            # Garde l'orthographe du sujet déjà connu, s'il l'est.
+            known = session.scalar(
+                select(TriviaQuestion.subject).where(TriviaQuestion.subject_key == key[:120])
+            )
+            await _fill(session, uid, writer, reviewer, None, known or clean)
+            found = _unseen(session, uid, _active(session, subject_key=key[:120]))
+        ids = rules.pick([(q.id, q.difficulty) for q in found], {1: 3, 2: 4, 3: 3})
+        if len(ids) < rules.QUIZ_SIZE:
+            raise CultureError("Pas assez de questions sur ce sujet pour l'instant : réessaie.")
+        stored = session.scalar(
+            select(TriviaQuestion.subject).where(TriviaQuestion.subject_key == key[:120])
+        )
+        return _new_quiz(session, uid, "subject", ids, subject=stored or clean)
+
+    raise CultureError("Sorte de partie inconnue.", 422)
+
+
+# --- Réponses ---------------------------------------------------------------------------
+
+
+def _review_after(
+    session: Session, user_id: int, question_id: int, correct: bool, revising: bool, today: date
+) -> None:
+    """Met à jour « À revoir » : une erreur y entre (ou y revient) ; en révision, deux bonnes
+    réponses d'affilée la rendent acquise."""
+    found = session.scalar(
+        select(TriviaReview).where(
+            TriviaReview.user_id == user_id, TriviaReview.question_id == question_id
+        )
+    )
+    if found is None:
+        if not correct:
+            r = learning_rules.review_mistake(0, False, today)
+            session.add(
+                TriviaReview(
+                    user_id=user_id, question_id=question_id, streak=0, due=r.due.isoformat()
+                )
+            )
+        return
+    if revising or not correct:
+        r = learning_rules.review_mistake(found.streak, correct, today)
+        found.status, found.streak, found.due = r.status, r.streak, r.due.isoformat()
+
+
+def answer(
+    session: Session, user_id: int, quiz: TriviaQuiz, question_id: int, choice: int
+) -> tuple[QuestionOut, bool, QuizResult | None]:
+    """Corrige une réponse ; à la dernière, termine la partie (niveau, XP)."""
+    if question_id not in quiz.question_ids:
+        raise CultureError("Cette question n'est pas dans la partie.", 404)
+    question = session.get(TriviaQuestion, question_id)
+    if question is None:
+        raise CultureError("Question introuvable.", 404)
+    if choice >= len(question.choices):
+        raise CultureError("Choix inconnu.", 422)
+    answers = _answers(session, quiz)
+    if question_id in answers:
+        raise CultureError("Tu as déjà répondu à cette question.")
+    first = not session.scalar(
+        select(func.count())
+        .select_from(TriviaAnswer)
+        .where(TriviaAnswer.user_id == user_id, TriviaAnswer.question_id == question_id)
+    )
+    correct = choice == question.correct_index
+    row = TriviaAnswer(
+        user_id=user_id,
+        quiz_id=quiz.id,
+        question_id=question_id,
+        choice=choice,
+        correct=correct,
+        first=first,
+    )
+    try:
+        with session.begin_nested():
+            session.add(row)
+    except IntegrityError as exc:
+        raise CultureError("Tu as déjà répondu à cette question.") from exc
+    today = learning.today_of(session, user_id)
+    _review_after(session, user_id, question_id, correct, quiz.kind == "review", today)
+    if correct:
+        quiz.correct += 1
+    answers[question_id] = row
+    finished = all(qid in answers for qid in quiz.question_ids)
+    result: QuizResult | None = None
+    level_after: int | None = None
+    if finished:
+        quiz.finished_at = datetime.now(UTC)
+        if quiz.kind == "theme" and quiz.theme:
+            progress = session.get(TriviaProgress, (user_id, quiz.theme))
+            if progress is None:
+                progress = TriviaProgress(user_id=user_id, theme=quiz.theme, level=rules.MIN_LEVEL)
+                session.add(progress)
+            progress.level = rules.next_level(
+                quiz.level or progress.level, quiz.correct, len(quiz.question_ids)
+            )
+            level_after = progress.level
+    session.commit()
+    if finished:
+        gains = rules.quiz_xp(quiz.correct, len(quiz.question_ids), quiz.kind == "daily")
+        result = _result(session, quiz, level_after)
+        result.reward = learning.grant(session, user_id, gains)
+    stats = _stats(session, [question_id]).get(question_id)
+    out = question_out(question, row, stats, question_id in _reported(session, user_id))
+    return out, finished, result
+
+
+def report(session: Session, user: User, question_id: int, reason: str) -> bool | None:
+    """Signale une question servie au compte ; renvoie si elle est retirée pour tous
+    (None : question jamais servie à ce compte)."""
+    question = session.get(TriviaQuestion, question_id)
+    if question is None or question_id not in _seen(session, user.id):
+        return None
+    if question_id not in _reported(session, user.id):
+        try:
+            with session.begin_nested():
+                session.add(
+                    TriviaReport(user_id=user.id, question_id=question_id, reason=reason.strip())
+                )
+        except IntegrityError:
+            pass
+    count = session.scalar(
+        select(func.count(func.distinct(TriviaReport.user_id))).where(
+            TriviaReport.question_id == question_id
+        )
+    )
+    if user.is_admin or (count or 0) >= rules.REPORTS_TO_HIDE:
+        question.status = "hidden"
+    session.commit()
+    return question.status == "hidden"
+
+
+# --- Vue d'ensemble ---------------------------------------------------------------------
+
+
+def _summary(session: Session, quiz: TriviaQuiz) -> QuizSummary:
+    answered = session.scalar(
+        select(func.count()).select_from(TriviaAnswer).where(TriviaAnswer.quiz_id == quiz.id)
+    )
+    return QuizSummary(
+        id=quiz.id,
+        kind=quiz.kind,
+        title=_title(quiz),
+        day=quiz.day,
+        correct=quiz.correct,
+        answered=int(answered or 0),
+        total=len(quiz.question_ids),
+        finished=quiz.finished_at is not None,
+    )
+
+
+def overview(session: Session, user_id: int, has_ai: bool) -> CultureOverview:
+    seen = _seen(session, user_id)
+    hidden_for_me = _reported(session, user_id)
+    active = list(
+        session.execute(
+            select(
+                TriviaQuestion.id,
+                TriviaQuestion.theme,
+                TriviaQuestion.subject,
+                TriviaQuestion.subject_key,
+            ).where(TriviaQuestion.status == "active")
+        )
+    )
+    available: Counter[str] = Counter()
+    unseen: Counter[str] = Counter()
+    subjects: dict[str, list[tuple[int, str, str]]] = {}
+    for qid, theme, subject, key in active:
+        if qid in hidden_for_me:
+            continue
+        if key:
+            subjects.setdefault(key, []).append((qid, theme, subject))
+            continue
+        available[theme] += 1
+        if qid not in seen:
+            unseen[theme] += 1
+    per_theme = {
+        theme: (int(total), int(good or 0))
+        for theme, total, good in session.execute(
+            select(
+                TriviaQuestion.theme,
+                func.count(),
+                func.sum(case((TriviaAnswer.correct.is_(True), 1), else_=0)),
+            )
+            .join(TriviaQuestion, TriviaQuestion.id == TriviaAnswer.question_id)
+            .where(TriviaAnswer.user_id == user_id)
+            .group_by(TriviaQuestion.theme)
+        )
+    }
+    levels = {
+        p.theme: p.level
+        for p in session.scalars(select(TriviaProgress).where(TriviaProgress.user_id == user_id))
+    }
+    themes = []
+    for t in THEMES:
+        lv = levels.get(t.code, rules.MIN_LEVEL)
+        done, good = per_theme.get(t.code, (0, 0))
+        themes.append(
+            ThemeOut(
+                code=t.code,
+                label=t.label,
+                icon=t.icon,
+                level=lv,
+                level_label=rules.LEVEL_LABELS[lv],
+                answered=done,
+                correct=good,
+                available=available[t.code],
+                unseen=unseen[t.code],
+            )
+        )
+    ready = sorted(
+        (
+            SubjectOut(
+                subject=rows[0][2],
+                theme=Counter(r[1] for r in rows).most_common(1)[0][0],
+                questions=len(rows),
+                unseen=sum(1 for r in rows if r[0] not in seen),
+            )
+            for rows in subjects.values()
+            if len(rows) >= rules.QUIZ_SIZE
+        ),
+        key=lambda s: (-s.unseen, -s.questions, s.subject),
+    )[:MAX_SUBJECTS]
+
+    today = learning.today_of(session, user_id).isoformat()
+    mine = _open_daily(session, user_id, today)
+    players = session.scalar(
+        select(func.count())
+        .select_from(TriviaQuiz)
+        .where(
+            TriviaQuiz.kind == "daily",
+            TriviaQuiz.day == today,
+            TriviaQuiz.finished_at.is_not(None),
+        )
+    )
+    reviews = list(
+        session.scalars(
+            select(TriviaReview.due)
+            .join(TriviaQuestion, TriviaQuestion.id == TriviaReview.question_id)
+            .where(
+                TriviaReview.user_id == user_id,
+                TriviaReview.status == "open",
+                TriviaQuestion.status == "active",
+            )
+        )
+    )
+    recent = list(
+        session.scalars(
+            select(TriviaQuiz)
+            .where(TriviaQuiz.user_id == user_id)
+            .order_by(TriviaQuiz.id.desc())
+            .limit(6)
+        )
+    )
+    total = sum(v[0] for v in per_theme.values())
+    good = sum(v[1] for v in per_theme.values())
+    return CultureOverview(
+        themes=themes,
+        daily=DailyOut(
+            day=today,
+            quiz_id=mine.id if mine else None,
+            finished=bool(mine and mine.finished_at),
+            correct=mine.correct if mine and mine.finished_at else None,
+            players=int(players or 0),
+        ),
+        reviews_due=sum(1 for d in reviews if d <= today),
+        reviews_open=len(reviews),
+        subjects=ready,
+        recent=[_summary(session, q) for q in recent],
+        answered=total,
+        correct=good,
+        has_ai=has_ai,
+    )

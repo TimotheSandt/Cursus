@@ -1,0 +1,171 @@
+"""Questions de culture générale de l'IA scriptée (tests de l'interface).
+
+De vrais faits, simples et vérifiés, pour que les captures restent justes.
+"""
+
+import itertools
+from typing import Any
+
+
+def _vf(theme: str, d: int, q: str, true: bool, why: str, topic: str) -> dict[str, Any]:
+    return {
+        "theme": theme,
+        "difficulty": d,
+        "kind": "vrai_faux",
+        "question": q,
+        "choices": ["Vrai", "Faux"],
+        "correct_index": 0 if true else 1,
+        "explanation": why,
+        "topic": topic,
+    }
+
+
+def _qcm(
+    theme: str, d: int, q: str, choices: list[str], good: int, why: str, topic: str
+) -> dict[str, Any]:
+    return {
+        "theme": theme,
+        "difficulty": d,
+        "kind": "qcm",
+        "question": q,
+        "choices": choices,
+        "correct_index": good,
+        "explanation": why,
+        "topic": topic,
+    }
+
+
+POOL: list[dict[str, Any]] = [
+    _vf(
+        "nature",
+        1,
+        "Le poulpe a trois cœurs.",
+        True,
+        "Deux cœurs envoient le sang vers les branchies, le troisième vers le reste du corps. "
+        "Son sang est bleu : il transporte l'oxygène grâce à l'hémocyanine, à base de cuivre.",
+        "La biologie des céphalopodes",
+    ),
+    _qcm(
+        "geographie",
+        1,
+        "Quelle est la capitale de l'Australie ?",
+        ["Sydney", "Melbourne", "Canberra", "Perth"],
+        2,
+        "Canberra a été construite pour départager Sydney et Melbourne, rivales pour le titre. "
+        "Le Parlement s'y est installé en 1927.",
+        "L'histoire de l'Australie",
+    ),
+    _vf(
+        "histoire",
+        1,
+        "La tour Eiffel a été construite pour l'Exposition universelle de 1889.",
+        True,
+        "Elle célébrait aussi le centenaire de la Révolution. Elle devait être démontée "
+        "au bout de 20 ans : son rôle d'antenne radio l'a sauvée.",
+        "La tour Eiffel",
+    ),
+    _qcm(
+        "sciences",
+        1,
+        "Quelle planète est la plus proche du Soleil ?",
+        ["Vénus", "Mercure", "Mars", "La Terre"],
+        1,
+        "Mercure tourne autour du Soleil en 88 jours seulement. Pourtant la planète la plus chaude "
+        "est Vénus, à cause de son épaisse atmosphère de CO₂.",
+        "Le système solaire",
+    ),
+    _vf(
+        "langue",
+        2,
+        "Le mot « chandail » vient des marchands d'ail des Halles de Paris.",
+        True,
+        "Les vendeurs d'ail (les « marchands d'ail ») portaient ce tricot, d'où « chand d'ail » "
+        "puis « chandail ».",
+        "L'étymologie des mots français",
+    ),
+    _qcm(
+        "arts",
+        2,
+        "Qui a peint « La Jeune Fille à la perle » ?",
+        ["Rembrandt", "Vermeer", "Van Gogh", "Rubens"],
+        1,
+        "Johannes Vermeer l'a peinte vers 1665 à Delft. On ne connaît pas l'identité du modèle ; "
+        "le tableau est au Mauritshuis, à La Haye.",
+        "La peinture hollandaise du Siècle d'or",
+    ),
+    _vf(
+        "sport",
+        2,
+        "Un marathon mesure exactement 42,195 km.",
+        True,
+        "La distance a été fixée en 1921, d'après le parcours des Jeux de Londres de 1908, "
+        "allongé pour partir du château de Windsor.",
+        "L'histoire des Jeux olympiques",
+    ),
+    _qcm(
+        "musique",
+        2,
+        "Combien de touches compte un piano moderne standard ?",
+        ["76", "85", "88", "92"],
+        2,
+        "52 blanches et 36 noires, soit plus de sept octaves. Ce nombre s'est imposé à la fin du "
+        "XIXe siècle.",
+        "Le fonctionnement du piano",
+    ),
+    _vf(
+        "histoire",
+        2,
+        "Napoléon Bonaparte était particulièrement petit pour son époque.",
+        False,
+        "Il mesurait environ 1,69 m, dans la moyenne. La légende vient de la différence entre "
+        "pouces français et anglais, et des caricatures britanniques.",
+        "Napoléon Ier",
+    ),
+    _qcm(
+        "ecrans",
+        2,
+        "Quel film d'animation a été le premier long métrage entièrement en images de synthèse ?",
+        ["Shrek", "Toy Story", "Le Roi lion", "Fourmiz"],
+        1,
+        "Toy Story, de Pixar, est sorti en 1995. Il a fallu environ 800 000 heures de calcul "
+        "pour en produire les images.",
+        "L'histoire du cinéma d'animation",
+    ),
+    _vf(
+        "sciences",
+        3,
+        "Le diamant et le graphite sont faits du même élément chimique.",
+        True,
+        "Tous deux sont du carbone pur ; seule la façon dont les atomes sont liés change. "
+        "C'est pourquoi l'un est le minéral naturel le plus dur et l'autre se casse dans "
+        "un crayon.",
+        "Les formes du carbone",
+    ),
+    _qcm(
+        "societe",
+        3,
+        "Dans quel pays est née la Croix-Rouge ?",
+        ["France", "Suisse", "Belgique", "Italie"],
+        1,
+        "Henry Dunant l'a fondée à Genève en 1863, après avoir vu les blessés de la bataille de "
+        "Solférino. Son drapeau inverse les couleurs du drapeau suisse.",
+        "Le droit humanitaire",
+    ),
+]
+
+_starts = itertools.count()
+
+
+def culture_batch(subject: bool) -> dict[str, Any]:
+    """Lot de 12 questions : la liste ci-dessus, avec un numéro qui les rend uniques après le
+    premier lot (la banque écarte les doublons)."""
+    n = next(_starts)
+    out = []
+    for q in POOL:
+        item = dict(q)
+        if n:
+            item["question"] = f"{q['question']} (série {n + 1})"
+        if subject:
+            item["theme"] = "nature"
+        out.append(item)
+    return {"refused": "", "questions": out}

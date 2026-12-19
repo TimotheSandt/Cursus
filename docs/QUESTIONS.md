@@ -5,6 +5,8 @@
 - **Q4. Révision et planning** : rangés après le jalon 8 (REV-*), à préciser plus tard.
 - **Q8. Papiers scientifiques** (2026-12-17, d'abord numérotée Q6 par erreur) : seuls les résumés (abstracts) servent à écrire les cours, pas le texte complet des PDF (lecture de PDF possible plus tard). Les papiers sont en général en anglais ; l'IA les présente en français. Choix appliqué en attendant confirmation.
 
+- **Q10. Culture générale** (2026-12-19) : choix faits seul, à valider (détail dans `docs/CULTURE.md`) : questions communes à tous les comptes (écrites par l'IA de celui qui en manque) ; parties de 10 questions sans chrono ; niveau par thème ; défi du jour commun ; XP comptés dans la série ; « Culture G » ajoutée comme 5e entrée de la navigation principale (au lieu de 4).
+
 ## Réglées
 
 - **Q9. Réorienter et publier** (réglée le 2026-12-19 par Timothe) : réorienter refait le cours, mais l'IA qui le réécrit garde les parties qui servent encore (CAD-04) ; la progression hors de ces parties est effacée (l'XP reste) ; « complété par l'auteur » = chaque leçon, test et examen fait, de chaque branche, sans obligation de réussite (résumés express non comptés) ; un cours publié ne se réoriente pas.

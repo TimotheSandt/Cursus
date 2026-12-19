@@ -1,4 +1,5 @@
 import type { Block } from "./blocks";
+import type { AnswerOut, CultureOverview, Quiz, QuizRequest } from "./culture";
 
 export type Health = { status: string; database: boolean };
 export type Level = "debutant" | "intermediaire" | "avance" | "expert";
@@ -882,6 +883,21 @@ export const api = {
     request<MistakeReview>(`/api/mistakes/${id}/review`, {
       method: "POST",
       body: JSON.stringify({ correct, given }),
+    }),
+  getCulture: () => request<CultureOverview>("/api/culture"),
+  /** Nouvelle partie de culture G (l'IA écrit des questions s'il en manque : quelques secondes). */
+  createQuiz: (body: QuizRequest) =>
+    request<Quiz>("/api/culture/quizzes", { method: "POST", body: JSON.stringify(body) }),
+  getQuiz: (id: number) => request<Quiz>(`/api/culture/quizzes/${id}`),
+  answerQuiz: (id: number, questionId: number, choice: number) =>
+    request<AnswerOut>(`/api/culture/quizzes/${id}/answers`, {
+      method: "POST",
+      body: JSON.stringify({ question_id: questionId, choice }),
+    }),
+  reportQuestion: (id: number, reason: string) =>
+    request<{ hidden: boolean }>(`/api/culture/questions/${id}/report`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
     }),
   listDecks: () => request<{ decks: DeckSummary[]; due: number }>("/api/cards"),
   getDeck: (courseId: number) => request<Deck>(`/api/courses/${courseId}/cards`),

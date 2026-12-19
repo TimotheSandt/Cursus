@@ -22,12 +22,14 @@ from app.auth.routes import UserDep
 from app.cards.routes import cards_provider
 from app.courses.routes import ideas_provider
 from app.courses.schemas import LEVEL_ORDER
+from app.culture.routes import CultureAI, culture_ai
 from app.db import get_session_factory
 from app.documents import web
 from app.main import app
 from app.papers import client as papers_client
 from app.usage import meter
 from tests.conftest import EXAM, LESSON, LEVEL_PLAN, RECAP, TEST
+from tests.e2e_culture import culture_batch
 
 # Délai simulé de chaque réponse (s), pour voir le suivi de génération dans l'interface.
 DELAY = float(os.environ.get("E2E_DELAY", "0"))
@@ -184,6 +186,10 @@ class ScriptedProvider:
                 "notions": [f"{wish} : base", f"{wish} : usage"],
                 "part": "approfondi",
             }
+        if "refused" in properties:  # questions de culture générale (CUL-01)
+            return culture_batch("<sujet>" in prompt)
+        if "verdicts" in properties:  # relecture des questions : tout est gardé
+            return {"verdicts": [{"number": n, "keep": True} for n in range(1, 13)]}
         if "ideas" in properties:  # idées de sujets d'après les cours (CRS-07)
             return {
                 "ideas": [
@@ -355,4 +361,11 @@ def _ai(user: UserDep, factory: FactoryDep) -> AISet:
 app.dependency_overrides[get_provider] = _provider
 app.dependency_overrides[get_ai] = _ai
 app.dependency_overrides[ideas_provider] = _provider
+
+
+def _culture(user: UserDep, factory: FactoryDep) -> CultureAI:
+    return CultureAI(_provider(user, factory), None)
+
+
+app.dependency_overrides[culture_ai] = _culture
 app.dependency_overrides[cards_provider] = _provider

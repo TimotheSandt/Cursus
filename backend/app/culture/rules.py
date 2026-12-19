@@ -1,0 +1,112 @@
+"""Règles de la culture générale : fonctions pures, testées sans base."""
+
+import hashlib
+import re
+import unicodedata
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+QUIZ_SIZE = 10
+MIN_LEVEL, MAX_LEVEL = 1, 3
+LEVEL_LABELS = {1: "Facile", 2: "Moyen", 3: "Difficile"}
+# Fin d'une partie de thème : au moins UP bonnes réponses fait monter, au plus DOWN descendre.
+LEVEL_UP, LEVEL_DOWN = 8, 4
+
+XP_QUIZ = 5  # partie terminée
+XP_PER_CORRECT = 2  # bonne réponse
+XP_PERFECT = 5  # 10 sur 10
+XP_DAILY = 10  # défi du jour terminé
+
+# Signalements de comptes différents qui retirent une question pour tous.
+REPORTS_TO_HIDE = 2
+
+
+def normalize(text: str) -> str:
+    """Minuscules, sans accents ni ponctuation, espaces simples."""
+    plain = unicodedata.normalize("NFKD", text.casefold())
+    plain = "".join(c for c in plain if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", plain).split())
+
+
+def fingerprint(question: str) -> str:
+    """Empreinte d'une question : écarte les doublons qui ne diffèrent que par la forme
+    (texte normalisé complet, haché : 64 caractères)."""
+    text = normalize(question)
+    # Vide pour un texte sans lettres ni chiffres : `store` l'écarte.
+    return hashlib.sha256(text.encode()).hexdigest() if text else ""
+
+
+def level_mix(level: int) -> dict[int, int]:
+    """Nombre de questions par difficulté dans une partie de thème au niveau `level` :
+    6 au niveau, 2 en dessous, 2 au-dessus (reportées au niveau quand elles n'existent pas)."""
+    mix = {level: QUIZ_SIZE - 4}
+    for other in (level - 1, level + 1):
+        if MIN_LEVEL <= other <= MAX_LEVEL:
+            mix[other] = 2
+        else:
+            mix[level] += 2
+    return mix
+
+
+def pick(
+    candidates: Sequence[tuple[int, int]], wanted: dict[int, int], size: int = QUIZ_SIZE
+) -> list[int]:
+    """Choisit `size` questions parmi `candidates` (id, difficulté), dans l'ordre donné
+    (les préférées d'abord), en suivant `wanted` ; il en manque d'une difficulté : on prend
+    les plus proches. Renvoie les ids, mélangés par difficulté croissante."""
+    chosen: list[tuple[int, int]] = []
+    used: set[int] = set()
+    for difficulty, count in wanted.items():
+        for qid, d in candidates:
+            if count == 0:
+                break
+            if d == difficulty and qid not in used:
+                chosen.append((qid, d))
+                used.add(qid)
+                count -= 1
+    if len(chosen) < size:
+        center = sum(d * n for d, n in wanted.items()) / max(1, sum(wanted.values()))
+        rest = sorted(
+            ((qid, d) for qid, d in candidates if qid not in used),
+            key=lambda c: abs(c[1] - center),
+        )
+        chosen += rest[: size - len(chosen)]
+    return [qid for qid, _ in sorted(chosen[:size], key=lambda c: c[1])]
+
+
+def next_level(level: int, correct: int, total: int = QUIZ_SIZE) -> int:
+    """Niveau du thème après une partie de thème."""
+    if total < QUIZ_SIZE:
+        return level
+    if correct >= LEVEL_UP:
+        return min(MAX_LEVEL, level + 1)
+    if correct <= LEVEL_DOWN:
+        return max(MIN_LEVEL, level - 1)
+    return level
+
+
+def quiz_xp(correct: int, total: int, daily: bool) -> list[tuple[str, int]]:
+    """XP d'une partie terminée, par raison."""
+    gains = [("culture", XP_QUIZ)]
+    if correct:
+        gains.append(("culture_answers", XP_PER_CORRECT * correct))
+    if total and correct == total:
+        gains.append(("culture_perfect", XP_PERFECT))
+    if daily:
+        gains.append(("culture_daily", XP_DAILY))
+    return gains
+
+
+@dataclass(frozen=True)
+class Ranking:
+    players: int
+    average: float
+    # Part des autres joueurs qui ont fait moins bien (0 à 100), None si personne d'autre.
+    beaten: int | None
+
+
+def ranking(mine: int, others: Sequence[int]) -> Ranking:
+    """Place d'un score parmi ceux des autres joueurs du défi du jour."""
+    scores = [mine, *others]
+    beaten = round(100 * sum(1 for s in others if s < mine) / len(others)) if others else None
+    return Ranking(players=len(scores), average=sum(scores) / len(scores), beaten=beaten)
