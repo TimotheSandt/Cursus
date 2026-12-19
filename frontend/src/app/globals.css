@@ -111,6 +111,9 @@
   --soft: #efe7d6;
   --lock: #a89f8e;
   --heading: var(--navy);
+  /* Traits du chemin et liens : l'encre, éclaircie la nuit. */
+  --ink-line: #1f3a5f;
+  --link: #1f3a5f;
 }
 
 /* Carnet de nuit : mêmes repères, papier sombre. */
@@ -119,8 +122,9 @@
     --paper: #171512;
     --card: #22201c;
     --ink: #ede6d8;
-    --navy: #5f80a8;
-    --navy-d: #2f5682;
+    /* Fond des boutons et nœuds : assez sombre pour que le texte blanc reste lisible. */
+    --navy: #2f5682;
+    --navy-d: #132740;
     --rust: #cd7a52;
     --rust-d: #8a3d1d;
     --moss: #8fb27a;
@@ -133,6 +137,8 @@
     --soft: #2f2b25;
     --lock: #7a7163;
     --heading: #dbe3ef;
+    --ink-line: #5f80a8;
+    --link: #8ea6c6;
   }
 }
 
@@ -586,6 +592,18 @@
   }
 }
 
+/*
+ * Carnet de nuit : l'encre (indigo 600/700) est illisible sur le papier sombre. Beaucoup de liens et
+ * de titres n'ont pas de variante « dark: » ; on les éclaircit tous ici (hors couches, donc
+ * prioritaire sur les utilitaires).
+ */
+@media (prefers-color-scheme: dark) {
+  .text-indigo-600,
+  .text-indigo-700 {
+    color: var(--color-indigo-300);
+  }
+}
+
 /* Texte généré par l'IA (Markdown) : lecture « beau livre ». */
 .prose-cursus {
   font-family: var(--font-serif);
@@ -622,6 +640,6 @@
   margin: 1rem 0 0.5rem;
 }
 .prose-cursus a {
-  color: var(--navy);
+  color: var(--link);
   text-decoration: underline;
 }
