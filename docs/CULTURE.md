@@ -48,7 +48,7 @@ défi, les sujets précis et les révisions ne changent pas le niveau.
 - Partie terminée : 5 XP, plus 2 XP par bonne réponse, plus 5 XP sans faute.
 - Défi du jour : 10 XP de plus.
 - Les XP comptent dans la série et l'objectif du jour (comme les cours). Deux badges :
-  « Curieux » (une partie terminée) et « Encyclopédie » (200 bonnes réponses).
+  « Curieux » (une partie terminée) et « Encyclopédie » (200 questions différentes trouvées : une révision juste ne compte pas deux fois).
 
 ## Questions : d'où elles viennent
 - **Banque commune** : chaque question écrite par l'IA est gardée et resservie à tous les

@@ -1,5 +1,6 @@
 """Culture générale : banque de questions, parties, défi du jour, révisions, signalements."""
 
+import os
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -389,3 +390,72 @@ def test_subject_questions_only_serve_their_subject(
     assert len(writer.prompts) == 2 and "Thème : nature" in writer.prompts[1]
     subject_ids = {q["id"] for q in subject["questions"]}
     assert not subject_ids & {q["id"] for q in theme.json()["questions"]}
+
+
+def test_encyclopedia_counts_distinct_questions(
+    client: TestClient, writer: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Une question revue et juste plusieurs fois ne compte qu'une fois pour « Encyclopédie »."""
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from app.db import get_session_factory
+    from app.models import User
+
+    writer.responses = [batch("histoire")]
+    quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "histoire"}).json()
+    _play(client, quiz, good=lambda i: i > 0)  # la première ratée : elle part dans « À revoir »
+    for days in (1, 4):  # revue juste le lendemain, puis 3 jours plus tard
+        moment = datetime.now(UTC) + timedelta(days=days)
+        monkeypatch.setattr(learning, "now", lambda m=moment: m)
+        review = client.post("/api/culture/quizzes", json={"kind": "review"}).json()
+        _play(client, review)
+    factory: Callable[[], Session] = app.dependency_overrides[get_session_factory]()
+    with factory() as session:
+        user_id = session.scalars(select(User.id)).one()
+        stats = learning._stats(session, user_id, {}, learning.today_of(session, user_id))
+    assert stats["culture_correct"] == 10  # 9 justes du premier coup + 1 revue, pas 11
+
+
+@pytest.mark.skipif(
+    not os.environ.get("TEST_DATABASE_URL", "").startswith("postgresql"),
+    reason="verrou de ligne : PostgreSQL seulement (SQLite n'a qu'une connexion ici)",
+)
+def test_last_two_answers_sent_together_finish_the_quiz(
+    client: TestClient, writer: FakeProvider, session_factory: Any
+) -> None:
+    """Deux réponses envoyées en même temps : la partie se termine et le score les compte."""
+    import threading
+
+    from app.culture import service
+    from app.models import TriviaQuestion, TriviaQuiz
+
+    writer.responses = [batch("histoire")]
+    quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "histoire"}).json()
+    questions = quiz["questions"]
+    for q in questions[:-2]:
+        client.post(
+            f"/api/culture/quizzes/{quiz['id']}/answers",
+            json={"question_id": q["id"], "choice": _right(q)},
+        )
+    barrier = threading.Barrier(2)
+    errors: list[BaseException] = []
+
+    def send(q: dict[str, Any]) -> None:
+        with session_factory() as session:
+            row = session.get(TriviaQuiz, quiz["id"])
+            right = session.get(TriviaQuestion, q["id"]).correct_index
+            barrier.wait()
+            try:
+                service.answer(session, row.user_id, row, q["id"], right)
+            except BaseException as exc:  # noqa: BLE001 - remonté au test
+                errors.append(exc)
+
+    threads = [threading.Thread(target=send, args=(q,)) for q in questions[-2:]]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    final = client.get(f"/api/culture/quizzes/{quiz['id']}").json()
+    assert final["result"] is not None and final["result"]["correct"] == 10

@@ -76,7 +76,8 @@ async def create_quiz(
     except Refused as exc:
         raise HTTPException(status_code=422, detail=f"Sujet refusé : {exc}") from exc
     except AIError as exc:
-        assert ai.writer is not None
+        if ai.writer is None:  # sans IA, service lève CultureError : ne devrait pas arriver
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         raise ai_failure(exc, ai.writer, user, "questions de culture générale") from exc
     return service.quiz_out(session, user.id, quiz)
 

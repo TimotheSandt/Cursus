@@ -286,7 +286,7 @@ BADGES: tuple[Badge, ...] = (
     Badge(
         "encyclopedie",
         "Encyclopédie",
-        "200 bonnes réponses en culture G.",
+        "200 questions de culture G différentes trouvées.",
         "📜",
         "culture_correct",
         200,
