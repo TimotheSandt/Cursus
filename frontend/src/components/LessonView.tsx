@@ -7,6 +7,7 @@ import { api, type Lesson } from "@/lib/api";
 
 import { KIND_LABELS } from "@/lib/levels";
 import { displayedLesson } from "@/lib/profile";
+import { moduleProgress } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { AssistantDock } from "./AssistantDock";
@@ -45,6 +46,8 @@ export function LessonView() {
   );
   // Version affichée quand une adaptation est prête : la sienne (par défaut) ou l'originale.
   const [showAdapted, setShowAdapted] = useState(true);
+  // Emplacement, dans la barre flottante du haut, de l'avancement dans la leçon (UI-18).
+  const [progressSlot, setProgressSlot] = useState<HTMLDivElement | null>(null);
   const error = loadError ?? actionError;
 
   const start = async (force: boolean) => {
@@ -98,8 +101,10 @@ export function LessonView() {
             </span>
             <Link href={levelHref}>{lesson.level_title}</Link>
           </nav>
+          <ModuleSteps lesson={lesson} />
         </>
       }
+      progress={<div ref={setProgressSlot} />}
     >
       <header className="grid gap-1">
         <p className="eyebrow">{kindLabel ?? lesson.module_title}</p>
@@ -199,6 +204,7 @@ export function LessonView() {
             lesson={displayedLesson(lesson, showAdapted)}
             adapted={showAdapted && lesson.adaptation?.status === "ready"}
             onCompleted={setData}
+            progressSlot={progressSlot}
           />
           <footer className="flex flex-wrap items-center gap-4 border-t border-zinc-200 pt-6 text-sm dark:border-zinc-800">
             {lesson.previous_lesson_id && (
@@ -259,13 +265,77 @@ export function LessonView() {
   );
 }
 
-/** Mise en page d'une leçon (M07) : barre de leçon en haut, colonne de lecture centrée. */
-function LessonFrame({ bar, children }: { bar?: ReactNode; children: ReactNode }) {
+/**
+ * Mise en page d'une leçon (M07) : barre de leçon flottante en haut (fil d'Ariane, avancement
+ * du module, puis avancement dans la leçon), colonne de lecture centrée.
+ */
+function LessonFrame({
+  bar,
+  progress,
+  children,
+}: {
+  bar?: ReactNode;
+  progress?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <>
-      <header className="topbar sticky top-0 z-10">{bar}</header>
+      <header className="topbar sticky top-0 z-10 flex-col items-stretch gap-2">
+        <div className="flex items-center gap-4">{bar}</div>
+        {progress}
+      </header>
       <div className="mx-auto grid w-full max-w-3xl gap-8 px-6 py-8">{children}</div>
     </>
+  );
+}
+
+const STEP_STATE_LABELS = { done: "faite", current: "en cours", todo: "à faire" } as const;
+
+/**
+ * Avancement du module en haut de la leçon (UI-18) : une pastille par étape (carré pour un
+ * test ou un examen), la leçon ouverte en allongé ; chaque pastille mène à son étape.
+ */
+function ModuleSteps({ lesson }: { lesson: Lesson }) {
+  const steps = lesson.module_steps;
+  if (steps.length < 2) return null;
+  const { states, position, done } = moduleProgress(steps, lesson.id);
+  return (
+    <nav
+      aria-label={`Module « ${lesson.module_title} » : étape ${position} sur ${steps.length}, ${done} faite${done > 1 ? "s" : ""}`}
+      className="flex shrink-0 items-center gap-2"
+    >
+      <span aria-hidden className="hidden max-w-56 truncate text-sm text-zinc-500 md:inline">
+        {lesson.module_title}
+      </span>
+      <ol className="flex items-center gap-1">
+        {steps.map((step, i) => {
+          const state = states[i];
+          return (
+            <li key={step.id} className="flex">
+              <Link
+                href={`/lessons/${step.id}`}
+                title={`${i + 1}. ${step.title} (${STEP_STATE_LABELS[state]})`}
+                aria-current={state === "current" ? "step" : undefined}
+                className={`block h-2.5 transition-all ${state === "current" ? "w-5" : "w-2.5"} ${
+                  step.kind === "lesson" ? "rounded-full" : "rounded-[3px]"
+                } ${
+                  state === "done"
+                    ? "bg-emerald-600"
+                    : state === "current"
+                      ? "bg-red-600"
+                      : "bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-700 dark:hover:bg-zinc-600"
+                }`}
+              >
+                <span className="sr-only">{step.title}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ol>
+      <span className="text-sm font-bold whitespace-nowrap text-zinc-500 tabular-nums">
+        {position}/{steps.length}
+      </span>
+    </nav>
   );
 }
 

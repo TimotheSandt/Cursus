@@ -297,6 +297,8 @@ class LessonOut(BaseModel):
     # Version réécrite pour ce compte (« Adapter pour moi »), None s'il n'en a pas.
     adaptation: AdaptationOut | None = None
     notions: list[str] = []
+    # Étapes du module de la leçon, dans l'ordre : avancement affiché en haut de la leçon.
+    module_steps: list[LessonSummary] = []
     # Récompenses de l'étape qui vient d'être enregistrée (réponse de /progress seulement).
     reward: Reward | None = None
 

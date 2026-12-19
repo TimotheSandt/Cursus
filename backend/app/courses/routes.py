@@ -273,6 +273,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         if locked
         else adaptation_out(user.id, profile.adaptation_of(session, user.id, lesson.id)),
         notions=learning.lesson_notions(lesson, step),
+        module_steps=[_lesson_summary(le, progress) for le in lesson.module.lessons],
     )
 
 

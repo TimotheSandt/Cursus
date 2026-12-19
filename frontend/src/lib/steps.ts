@@ -55,3 +55,22 @@ export function stepGlyph(l: LessonSummary, state: NodeState, number: number): s
   if (l.completed && l.passed === false) return "↻";
   return STEP_GLYPHS[l.kind] || String(number);
 }
+
+/** État d'une étape dans l'avancement du module affiché en haut d'une leçon (UI-18). */
+export type ModuleStepState = "done" | "current" | "todo";
+
+/**
+ * Avancement du module en haut d'une leçon : état de chaque étape (la leçon ouverte est
+ * « current », même déjà faite), sa place dans le module et le nombre d'étapes faites.
+ */
+export function moduleProgress(
+  steps: LessonSummary[],
+  currentId: number,
+): { states: ModuleStepState[]; position: number; done: number } {
+  const states = steps.map((s): ModuleStepState => {
+    if (s.id === currentId) return "current";
+    return stepNodeState(s, null) === "done" ? "done" : "todo";
+  });
+  const done = steps.filter((s) => stepNodeState(s, null) === "done").length;
+  return { states, position: steps.findIndex((s) => s.id === currentId) + 1, done };
+}

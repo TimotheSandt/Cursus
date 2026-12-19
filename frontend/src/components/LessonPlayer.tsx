@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, type Lesson } from "@/lib/api";
 import { isExercise } from "@/lib/blocks";
 import { answerResults, notifyLearning } from "@/lib/learning";
@@ -41,11 +42,14 @@ export function LessonPlayer({
   lesson,
   onCompleted,
   adapted = false,
+  progressSlot = null,
 }: {
   lesson: Lesson;
   onCompleted: (l: Lesson) => void;
   /** Les blocs affichés sont ceux de la version adaptée au compte. */
   adapted?: boolean;
+  /** Emplacement de la barre d'avancement (haut de page flottant) ; sinon, au-dessus des blocs. */
+  progressSlot?: HTMLElement | null;
 }) {
   const blocks = lesson.blocks ?? [];
   const [revealed, setRevealed] = useState(1);
@@ -80,29 +84,33 @@ export function LessonPlayer({
     }
   };
 
+  const progressBar = (
+    <div
+      className="flex gap-1"
+      role="progressbar"
+      aria-label="Avancement dans la leçon"
+      aria-valuemin={0}
+      aria-valuemax={blocks.length}
+      aria-valuenow={revealed}
+    >
+      {blocks.map((_, i) => (
+        <span
+          key={i}
+          className={`h-1.5 flex-1 rounded-full transition-colors ${
+            i < current || (i === current && finished)
+              ? "bg-emerald-600"
+              : i === current
+                ? "bg-red-600"
+                : "bg-zinc-200 dark:bg-zinc-700"
+          }`}
+        />
+      ))}
+    </div>
+  );
+
   return (
     <div className="grid gap-6">
-      <div
-        className="flex gap-1.5"
-        role="progressbar"
-        aria-label="Avancement dans la leçon"
-        aria-valuemin={0}
-        aria-valuemax={blocks.length}
-        aria-valuenow={revealed}
-      >
-        {blocks.map((_, i) => (
-          <span
-            key={i}
-            className={`h-2 flex-1 rounded-full transition-colors ${
-              i < current || (i === current && finished)
-                ? "bg-emerald-600"
-                : i === current
-                  ? "bg-red-600"
-                  : "bg-zinc-100 dark:bg-zinc-800"
-            }`}
-          />
-        ))}
-      </div>
+      {progressSlot ? createPortal(progressBar, progressSlot) : progressBar}
 
       {blocks.slice(0, revealed).map((block, i) => (
         <section key={i} className="animate-[fadein_.3s_ease-out]" data-block-type={block.type}>
