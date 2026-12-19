@@ -29,7 +29,7 @@ export default function Connexion() {
   const submit = async () => {
     const address = normalizeServer(server);
     if (!address) {
-      setError("Adresse du serveur invalide (ex. cursus.exemple.fr).");
+      setError("Adresse invalide (ex. cursus.exemple.fr). http:// n'est accepté que sur le réseau local.");
       return;
     }
     setBusy(true);

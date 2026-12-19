@@ -15,6 +15,17 @@ describe("parseInline", () => {
       { kind: "text", text: "." },
     ]);
   });
+  it("ne touche ni aux noms en snake_case ni aux prix", () => {
+    for (const text of ["snake_case et autre_chose", "5 $ et 10 $", "$5 et $10", "a_b_c"]) {
+      expect(parseInline(text)).toEqual([{ kind: "text", text }]);
+    }
+    expect(parseInline("un _mot_ et $x$")).toEqual([
+      { kind: "text", text: "un " },
+      { kind: "italic", text: "mot" },
+      { kind: "text", text: " et " },
+      { kind: "math", text: "x" },
+    ]);
+  });
   it("laisse le texte sans marque tel quel", () => {
     expect(parseInline("2 * 3 = 6")).toEqual([{ kind: "text", text: "2 * 3 = 6" }]);
   });

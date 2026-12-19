@@ -24,7 +24,7 @@ function WebOnly({ block, webUrl }: { block: Block; webUrl: string }) {
       </Text>
       <Muted>
         {scoredGame
-          ? "Ce mini-jeu se fait sur le site ; il ne compte pas dans le score enregistré depuis le téléphone."
+          ? "Ce mini-jeu noté se joue sur le site : c'est là que se valide cette étape."
           : "Ce bloc s'affiche sur le site pour l'instant."}
       </Muted>
       <Button label="Ouvrir la leçon sur le site" tone="ghost" onPress={() => void Linking.openURL(webUrl)} />

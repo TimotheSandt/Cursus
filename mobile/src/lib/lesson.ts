@@ -17,12 +17,17 @@ export function isNative(block: Block): boolean {
   return NATIVE_TYPES.has(block.type);
 }
 
-/**
- * Exercices notés dans l'app : ceux qu'elle affiche. Un mini-jeu (sandbox) noté ne peut pas
- * être fait ici : il ne compte pas dans le score enregistré depuis le téléphone.
- */
+/** Exercices notés dans l'app : ceux qu'elle affiche. */
 export function scoredIndexes(blocks: Block[]): number[] {
   return blocks.flatMap((b, i) => (isExercise(b) && isNative(b) ? [i] : []));
+}
+
+/**
+ * Mini-jeu noté que l'app ne sait pas jouer. L'API exige une réponse par exercice : le score
+ * d'une telle étape ne s'enregistre que sur le site.
+ */
+export function hasWebOnlyExercise(blocks: Block[]): boolean {
+  return blocks.some((b) => isExercise(b) && !isNative(b));
 }
 
 /** Blocs qui demandent le site (graphiques, schémas, 3D, simulations, mini-jeux). */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "@shared/blocks";
-import { blockTitle, passed, scoredIndexes, webOnlyCount } from "./lesson";
+import { blockTitle, hasWebOnlyExercise, passed, scoredIndexes, webOnlyCount } from "./lesson";
 
 const quiz: Block = { type: "quiz", question: "?", choices: ["a", "b"], correct_index: 0, explanation: "" };
 const game: Block = {
@@ -25,6 +25,10 @@ const plot: Block = {
 describe("leçon dans l'app", () => {
   it("ne note que les exercices affichés par l'app", () => {
     expect(scoredIndexes([text, quiz, game, quiz])).toEqual([1, 3]);
+  });
+  it("repère un mini-jeu noté (score à enregistrer sur le site)", () => {
+    expect(hasWebOnlyExercise([text, quiz, game])).toBe(true);
+    expect(hasWebOnlyExercise([text, quiz, plot, { ...game, is_exercise: false }])).toBe(false);
   });
   it("compte les blocs à ouvrir sur le site", () => {
     expect(webOnlyCount([text, quiz, game, plot])).toBe(2);

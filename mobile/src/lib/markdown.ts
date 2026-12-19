@@ -19,7 +19,20 @@ export type MdBlock =
   | { kind: "code"; text: string }
   | { kind: "math"; text: string };
 
-const INLINE = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|_[^_\s][^_]*_|`[^`]+`|\$[^$]+\$)/g;
+// « _ » n'ouvre ni ne ferme au milieu d'un mot (snake_case) ; « $ » ne touche pas d'espace à
+// l'intérieur (« 5 $ et 10 $ » reste du texte).
+const W = "A-Za-z0-9À-ÿ";
+const INLINE = new RegExp(
+  [
+    "\\*\\*[^*]+\\*\\*",
+    `(?<![${W}_])__[^_]+__(?![${W}_])`,
+    "\\*[^*\\s][^*]*\\*",
+    `(?<![${W}_])_[^_\\s](?:[^_]*[^_\\s])?_(?![${W}_])`,
+    "`[^`]+`",
+    "\\$(?!\\s)[^$\\n]*[^$\\s]\\$|\\$[^$\\s]\\$",
+  ].join("|"),
+  "g",
+);
 
 export function parseInline(text: string): Inline[] {
   const out: Inline[] = [];
@@ -28,7 +41,7 @@ export function parseInline(text: string): Inline[] {
     const token = match[0];
     const at = match.index ?? 0;
     if (at > last) out.push({ kind: "text", text: text.slice(last, at) });
-    if (token.startsWith("**") || token.startsWith("__"))
+    if ((token.startsWith("**") || token.startsWith("__")) && token.length > 4)
       out.push({ kind: "bold", text: token.slice(2, -2) });
     else if (token.startsWith("`")) out.push({ kind: "code", text: token.slice(1, -1) });
     else if (token.startsWith("$")) out.push({ kind: "math", text: token.slice(1, -1) });

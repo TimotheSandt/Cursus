@@ -1,12 +1,13 @@
 /** Lecteur de leçon : les blocs apparaissent un par un ; un exercice se vérifie avant de continuer. */
 
+import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { ScrollView, Text, View, type ScrollViewInstance } from "react-native";
 import { isExercise } from "@shared/blocks";
 import { answerResults, formatXp } from "@shared/learning";
 import type { Lesson } from "@/lib/api";
-import { isNative, passed, scoredIndexes } from "@/lib/lesson";
+import { hasWebOnlyExercise, isNative, passed, scoredIndexes } from "@/lib/lesson";
 import { webLessonUrl } from "@/lib/server";
 import { useApi, useSession } from "@/lib/session";
 import { fonts, useTheme } from "@/theme";
@@ -39,6 +40,8 @@ export function LessonPlayer({ lesson }: { lesson: Lesson }) {
   const total = scored.length;
   const correct = scored.filter((i) => answers[i]?.correct).length;
   const webUrl = webLessonUrl(server ?? "", lesson.id);
+  // L'API veut une réponse par exercice : un mini-jeu noté ne se valide que sur le site.
+  const webOnlyExercise = hasWebOnlyExercise(blocks);
 
   const finish = async () => {
     setSaving(true);
@@ -82,7 +85,18 @@ export function LessonPlayer({ lesson }: { lesson: Lesson }) {
 
       {!finished && !waiting && <Button label="Continuer" onPress={() => setRevealed((r) => r + 1)} />}
 
-      {finished && !saved && (
+      {finished && webOnlyExercise && (
+        <Card style={{ backgroundColor: t.sunSoft, borderColor: t.sun, gap: 10 }}>
+          <Text style={{ fontWeight: "700", fontSize: 18, color: t.text }}>Fin de l&apos;étape</Text>
+          <Muted>
+            Elle contient un mini-jeu noté que l&apos;app ne sait pas encore jouer : termine-la sur le site
+            pour enregistrer ton score.
+          </Muted>
+          <Button label="Terminer sur le site" onPress={() => void Linking.openURL(webUrl)} />
+        </Card>
+      )}
+
+      {finished && !webOnlyExercise && !saved && (
         <Card style={{ backgroundColor: t.mossSoft, borderColor: t.moss, gap: 10 }}>
           {lesson.kind === "lesson" ? (
             <>
