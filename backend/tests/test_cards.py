@@ -229,7 +229,8 @@ def test_redoing_the_course_drops_the_cards_of_its_old_lessons(
     cards_ai.responses.append(CARDS)
     client.post(f"/api/courses/{course_id}/cards/generate")
     client.post(f"/api/courses/{course_id}/cards", json={"front": "À moi", "back": "Gardée"})
-    cards_ai.responses.extend(PLAN)
+    # L'IA ne garde aucune partie écrite, puis refait le plan.
+    cards_ai.responses.extend([{"keep": [], "reason": "Tout change."}, *PLAN])
     assert client.post(f"/api/courses/{course_id}/reorient", json={"brief": "Autre"}).status_code
     fronts = [c["front"] for c in client.get(f"/api/courses/{course_id}/cards").json()["cards"]]
     assert fronts == ["À moi"]  # les cartes tirées des anciennes leçons partent avec elles

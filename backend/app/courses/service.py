@@ -14,7 +14,15 @@ from app.ai.roles import label_of
 from app.courses import prompts
 from app.courses.blocks import ExamContent, LessonContent, RecapContent, TestContent
 from app.courses.classify import clean_discipline
-from app.courses.plan import FURTHER, ChaptersOutline, CourseOutline, LevelPlan, NewChapter
+from app.courses.plan import (
+    FURTHER,
+    ChaptersOutline,
+    CourseOutline,
+    KeepChoice,
+    LevelPlan,
+    NewChapter,
+)
+from app.courses.schemas import LEVEL_ORDER
 from app.documents import service as documents
 from app.learning.rules import match_notions
 from app.models import (
@@ -103,13 +111,16 @@ def reorient(
     """Prépare un nouveau plan selon les nouvelles attentes (CAD-03).
 
     Le plan, les leçons et la progression de tous sur ce cours sont remplacés au prochain
-    plan (lancé par la route, en arrière-plan). Interdit sur un cours public : la
-    réorientation se fait avant de publier."""
+    plan (lancé par la route, en arrière-plan), sauf les modules que l'IA choisit de garder :
+    ils sont replacés tels quels (contenu et progression) dans le nouveau plan. Interdit sur un
+    cours public : la réorientation se fait avant de publier."""
     if course.visibility == "public":
         raise ReorientRefused(
             "Ce cours est dans le catalogue : réoriente-le avant de le publier (ou retire-le "
             "d'abord du catalogue)."
         )
+    # Choix des parties à garder : refait par l'IA au début du nouveau plan.
+    course.kept_modules = None
     course.brief = brief.strip() or None
     course.level = level
     # Un cours en chapitres n'a qu'un niveau.
@@ -122,9 +133,77 @@ def reorient(
     session.commit()
 
 
+def kept_modules(course: Course, position: int | None = None) -> list[Module]:
+    """Modules gardés à la réorientation, pas encore replacés (`position` : seulement ceux
+    destinés à ce niveau), dans leur ancien ordre."""
+    wanted = course.kept_modules or {}
+    found = [
+        m
+        for m in course.modules
+        if str(m.id) in wanted and (position is None or wanted[str(m.id)] == position)
+    ]
+    return sorted(
+        found, key=lambda m: (m.course_level.position if m.course_level else -1, m.position)
+    )
+
+
+async def _choose_kept(session: Session, provider: Provider, course: Course) -> None:
+    """Réorientation : l'IA choisit les modules déjà écrits qui servent encore la nouvelle
+    direction (rien à choisir pour un cours neuf)."""
+    candidates = sorted(
+        (
+            m
+            for m in course.modules
+            if m.kind == "module" and any(le.blocks is not None for le in m.lessons)
+        ),
+        key=lambda m: (m.course_level.position if m.course_level else 0, m.position),
+    )
+    if not candidates:
+        return
+    parts = [
+        (n, m.title, m.level or "", [le.title for le in m.lessons])
+        for n, m in enumerate(candidates, 1)
+    ]
+    levels = level_range_text(course)
+    with meter.context(purpose="plan", **meter.of(course)):
+        choice = await generate(
+            provider,
+            prompts.PLAN_SYSTEM,
+            prompts.with_brief(prompts.keep_prompt(course.topic, levels, parts), course.brief),
+            KeepChoice,
+        )
+    chosen = [candidates[n - 1] for n in dict.fromkeys(choice.keep) if 1 <= n <= len(candidates)]
+    course.kept_modules = {str(m.id): None for m in chosen} or None
+
+
+def level_range_text(course: Course) -> str:
+    end = level_end(course)
+    return course.level if end == course.level else f"{course.level} à {end}"
+
+
+def _kept_outline(modules: list[Module]) -> list[tuple[str, str, list[str]]]:
+    return [(m.title, m.level or "", [le.title for le in m.lessons]) for m in modules]
+
+
+def _closest_level(level: str | None, bases: list[str]) -> int:
+    """Niveau du nouveau plan où replacer un module gardé : le premier de même niveau de base,
+    sinon le plus proche."""
+    if level in bases:
+        return bases.index(level)
+    rank = LEVEL_ORDER.index(level) if level in LEVEL_ORDER else 0
+    return min(range(len(bases)), key=lambda i: abs(LEVEL_ORDER.index(bases[i]) - rank))
+
+
 async def plan_course(session: Session, provider: Provider, course: Course) -> None:
-    """Découpe le cours en niveaux (étapes), chacun « planning » jusqu'à son plan détaillé."""
+    """Découpe le cours en niveaux (étapes), chacun « planning » jusqu'à son plan détaillé.
+
+    Réorientation : l'IA choisit d'abord les modules à garder, détachés de l'ancien plan
+    (avec leurs leçons et la progression), puis rattachés au plan détaillé du nouveau niveau
+    qui leur correspond."""
     start, end = course.level, level_end(course)
+    if course.kept_modules is None:
+        await _choose_kept(session, provider, course)
+    kept = kept_modules(course)
     extracts = documents.format_passages(
         documents.overview(session, [d.id for d in course.documents])
     )
@@ -136,7 +215,7 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
             # (quota, clé) fera de toute façon échouer le plan juste après, avec son message.
             logger.warning("Papiers du cours %s : %s", course.id, exc)
     if is_chapters(course):
-        await _plan_chapters(session, provider, course, extracts)
+        await _plan_chapters(session, provider, course, extracts, kept)
         return
     with meter.context(purpose="plan", **meter.of(course)):
         outline = await generate(
@@ -146,14 +225,15 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
                 prompts.with_brief(
                     prompts.outline_prompt(
                         course.topic, start, end, extracts, papers.format_for_prompt(course)
-                    ),
+                    )
+                    + prompts.kept_part(_kept_outline(kept)),
                     course.brief,
                 ),
                 memory_prompt(session, course.user_id, course.topic),
             ),
             CourseOutline.for_range(start, end),
         )
-    _drop_old_plan(session, course)
+    _drop_old_plan(session, course, kept)
     course.levels = [
         CourseLevel(
             position=i,
@@ -165,6 +245,8 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
         )
         for i, lv in enumerate(outline.levels)
     ]
+    bases: list[str] = [lv.level for lv in outline.levels]
+    course.kept_modules = {str(m.id): _closest_level(m.level, bases) for m in kept} or None
     course.title = outline.title
     course.description = outline.description
     course.domain = outline.domain
@@ -174,19 +256,29 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
     session.commit()
 
 
-def _drop_old_plan(session: Session, course: Course) -> None:
+def _drop_old_plan(session: Session, course: Course, kept: list[Module]) -> None:
     """Ancien plan (relance après échec, réorientation) : ses leçons disparaissent, et la
     progression de chacun sur elles aussi (explicite : toutes les bases n'appliquent pas
     ON DELETE CASCADE), ainsi que les cartes de mémorisation tirées de ces leçons (les cartes
-    ajoutées à la main restent)."""
-    old_ids = [le.id for m in course.modules for le in m.lessons]
+    ajoutées à la main restent). Les modules gardés (`kept`) sont seulement détachés de leur
+    niveau, avec leurs leçons, leur progression et leurs cartes, en attente de leur place dans
+    le nouveau plan."""
+    kept_ids = {m.id for m in kept}
+    old_ids = [le.id for m in course.modules if m.id not in kept_ids for le in m.lessons]
     if old_ids:
         old_cards = select(Flashcard.id).where(Flashcard.lesson_id.in_(old_ids))
         session.execute(delete(FlashcardState).where(FlashcardState.card_id.in_(old_cards)))
         for table in (LessonProgress, LessonAdaptation, Mistake, Flashcard):
             session.execute(delete(table).where(table.lesson_id.in_(old_ids)))
     for module in list(course.modules):
-        session.delete(module)
+        if module.id in kept_ids:
+            # Ordre global de l'ancien cours figé avant le détachement (niveau, puis rang).
+            old_level = module.course_level.position if module.course_level else 0
+            module.position = old_level * 1000 + module.position
+            module.course_level = None
+        else:
+            session.delete(module)
+    session.flush()
 
 
 def is_chapters(course: Course) -> bool:
@@ -210,10 +302,12 @@ def core_levels(course: Course) -> list[CourseLevel]:
 
 
 async def _plan_chapters(
-    session: Session, provider: Provider, course: Course, extracts: str
+    session: Session, provider: Provider, course: Course, extracts: str, kept: list[Module]
 ) -> None:
     """Découpe un cours en chapitres, tous au niveau du cours (à partir de deux documents,
-    chacun garde ses propres chapitres), plus la partie « pour aller plus loin »."""
+    chacun garde ses propres chapitres), plus la partie « pour aller plus loin ». Un module
+    gardé à la réorientation retrouve le chapitre de même rang (le dernier du cours s'il y en
+    a moins)."""
     names = [d.filename for d in course.documents]
     schema = ChaptersOutline.for_documents(names) if len(names) >= 2 else ChaptersOutline
     with meter.context(purpose="plan", **meter.of(course)):
@@ -228,14 +322,18 @@ async def _plan_chapters(
                         extracts,
                         papers.format_for_prompt(course),
                         names,
-                    ),
+                    )
+                    + prompts.kept_part(_kept_outline(kept)),
                     course.brief,
                 ),
                 memory_prompt(session, course.user_id, course.topic),
             ),
             schema,
         )
-    _drop_old_plan(session, course)
+    old_rank = {m.id: m.course_level.position if m.course_level else 0 for m in kept}
+    _drop_old_plan(session, course, kept)
+    last = len(outline.chapters) - 1
+    course.kept_modules = {str(m.id): min(old_rank[m.id], last) for m in kept} or None
     core = [
         CourseLevel(
             level=course.level,
@@ -319,8 +417,12 @@ def _steps(course: Course) -> list[tuple[str, str, list[str]]]:
 
 
 async def plan_level(session: Session, provider: Provider, level: CourseLevel) -> None:
-    """Plan détaillé d'un niveau : résumé express, modules (leçons + test), examen du niveau."""
+    """Plan détaillé d'un niveau : résumé express, modules (leçons + test), examen du niveau.
+
+    Les modules gardés à la réorientation destinés à ce niveau viennent juste après le résumé
+    express, tels quels ; l'IA planifie le reste autour."""
     course = level.course
+    kept = kept_modules(course, course.levels.index(level))
     extracts = documents.format_passages(
         documents.search(
             session, [d.id for d in course.documents], f"{level.title} {' '.join(level.notions)}"
@@ -340,7 +442,8 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
                         extracts,
                         papers.format_for_prompt(course),
                         chapters=is_chapters(course),
-                    ),
+                    )
+                    + prompts.kept_part(_kept_outline(kept), in_level=True),
                     course.brief,
                 ),
                 memory_prompt(session, course.user_id, course.topic),
@@ -375,7 +478,26 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
         )
     ]
     modules = [recap]
-    for i, m in enumerate(plan.modules, 1):
+    for module in kept:
+        module.course_level = level
+        module.position = len(modules)
+        module.level = level.level
+        # Tronc commun : l'ancienne branche n'existe pas forcément dans le nouveau plan, et le
+        # module passe avant ses modules (tronc d'abord, puis les branches).
+        module.branch = None
+        for lesson in module.lessons:
+            if lesson.kind == "lesson":
+                lesson.notions = (
+                    match_notions(lesson.notions or [lesson.title], level.notions) or None
+                )
+        modules.append(module)
+    if kept:
+        left = {
+            k: v for k, v in (course.kept_modules or {}).items() if v != course.levels.index(level)
+        }
+        course.kept_modules = left or None
+    offset = len(modules) - 1
+    for i, m in enumerate(plan.modules, 1 + offset):
         regular = make_module(i, "module", m.title, m.objectives)
         regular.simple = m.simple
         regular.branch = m.branch  # déjà nettoyée par ModulePlan

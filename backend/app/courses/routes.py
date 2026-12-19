@@ -411,7 +411,8 @@ def reorient_course(
     factory: FactoryDep,
     background: BackgroundTasks,
 ) -> CourseOut:
-    """Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées.
+    """Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées,
+    sauf les modules que l'IA choisit de garder, replacés tels quels dans le nouveau plan.
 
     Seulement avant la publication. Si le nouveau plan échoue, l'ancien contenu reste
     (« Relancer » refait le plan avec les nouvelles attentes)."""

@@ -1,7 +1,7 @@
 """cartes de mémorisation (M10) : cartes d'un cours et répétition espacée par compte
 
 Revision ID: c6d2e8a4f190
-Revises: b8e2d5f1c4a7
+Revises: a3f9d2c61e47
 Create Date: 2026-12-19 05:00:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'c6d2e8a4f190'
-down_revision: Union[str, Sequence[str], None] = 'b8e2d5f1c4a7'
+down_revision: Union[str, Sequence[str], None] = 'a3f9d2c61e47'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

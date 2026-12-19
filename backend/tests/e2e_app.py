@@ -127,6 +127,8 @@ class ScriptedProvider:
                     {"number": 1, "reason": "Le papier fondateur."},
                 ]
             }
+        if "keep" in properties:  # réorientation : garder la première partie écrite (CAD-04)
+            return {"keep": [1], "reason": "Les bases servent toujours."}
         if "cards" in properties:  # cartes de mémorisation (M10)
             count = prompt.count("<lecon numero=")
             return {

@@ -10,7 +10,8 @@ const LEVELS = Object.keys(LEVEL_LABELS) as Level[];
 
 /**
  * Réorienter un cours qui ne plaît pas (CAD-03) : discussion avec l'IA, qui voit le plan actuel,
- * puis nouvelles attentes (modifiables) et nouveau plan. Seulement avant de publier.
+ * puis nouvelles attentes (modifiables) et nouveau plan ; l'IA garde les parties qui servent encore.
+ * Seulement avant de publier.
  */
 export function ReorientPanel({ course, onChange }: { course: Course; onChange: (c: Course) => void }) {
   const [open, setOpen] = useState(false);
@@ -44,12 +45,12 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
     setLevelEnd(LEVELS.indexOf(end) < LEVELS.indexOf(start) ? start : end);
   };
 
-  const done = course.lessons_completed;
   const apply = async () => {
     if (!brief?.trim()) return;
+    const done = course.lessons_completed;
     const lost =
       done > 0
-        ? ` Ta progression (${done} étape${done > 1 ? "s" : ""}) et celle des personnes avec qui tu l'as partagé seront perdues.`
+        ? ` Ta progression sur les parties que l'IA ne garde pas (${done} étape${done > 1 ? "s" : ""}) et celle des personnes avec qui tu l'as partagé seront perdues.`
         : "";
     if (!window.confirm(`Refaire le plan et les leçons de « ${course.title} » dans cette direction ?${lost}`))
       return;
@@ -155,8 +156,9 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
             Générer tout le nouveau cours tout de suite
           </label>
           <p className="text-zinc-500">
-            Le plan et les leçons sont refaits dans cette direction. Si le nouveau plan échoue, l&apos;ancien
-            cours reste en place.
+            Le plan et les leçons sont refaits dans cette direction. L&apos;IA garde les parties qui la
+            servent encore (avec ta progression) et les replace dans le niveau qui leur correspond. Si le
+            nouveau plan échoue, l&apos;ancien cours reste en place.
           </p>
           {error && <ErrorBox message={error} />}
           <button

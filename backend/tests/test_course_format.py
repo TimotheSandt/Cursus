@@ -11,7 +11,7 @@ from app.courses.prompts import chapters_outline_prompt
 from app.courses.routes import ideas_provider
 from app.main import app
 from app.models import CourseReader
-from tests.conftest import LEVEL_CONTENT, LEVEL_PLAN, PLAN, FakeProvider, finish_course
+from tests.conftest import LESSON, LEVEL_CONTENT, LEVEL_PLAN, PLAN, FakeProvider, finish_course
 
 
 def _chapter(title: str, part: str = "coeur", document: str = "") -> dict[str, Any]:
@@ -469,3 +469,21 @@ def test_chapter_course_can_be_reoriented_at_one_level(
     )
     assert [lv["title"] for lv in after["levels"]] == ["Peindre", "Mélanger", "Éclairer"]
     assert {lv["level"] for lv in after["levels"]} == {"debutant"}
+
+
+def test_chapter_course_reorientation_keeps_a_chapter_part(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _create_chapters(client, fake_provider, "Le cercle chromatique", "Les contrastes")
+    kept = next(m for m in course["levels"][1]["modules"] if m["kind"] == "module")
+    fake_provider.responses.append(LESSON)
+    client.post(f"/api/lessons/{kept['lessons'][0]['id']}/generate")
+    fake_provider.responses.extend(
+        [{"keep": [1]}, _chapters("Peindre", "Mélanger", "Éclairer"), *[LEVEL_PLAN] * 3]
+    )
+    body = {"brief": "- Plus de pratique", "level": "avance"}
+    assert client.post(f"/api/courses/{course['id']}/reorient", json=body).status_code == 202
+    after = client.get(f"/api/courses/{course['id']}").json()
+    # Gardé dans le chapitre de même rang (le 2e), juste après le résumé express.
+    assert after["levels"][1]["modules"][1]["id"] == kept["id"]
+    assert all(kept["id"] not in [m["id"] for m in lv["modules"]] for lv in after["levels"][::2])
