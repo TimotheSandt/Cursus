@@ -1,7 +1,7 @@
 """difficulte des modules
 
 Revision ID: 65dc4a7edd81
-Revises: c6d2e8a4f190
+Revises: f2c8b5e1d3a9
 Create Date: 2026-12-19 05:23:29.460209
 
 """
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "65dc4a7edd81"
-down_revision: Union[str, Sequence[str], None] = "c6d2e8a4f190"
+down_revision: Union[str, Sequence[str], None] = "f2c8b5e1d3a9"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
