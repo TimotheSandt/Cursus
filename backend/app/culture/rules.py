@@ -31,7 +31,9 @@ def normalize(text: str) -> str:
 def fingerprint(question: str) -> str:
     """Empreinte d'une question : écarte les doublons qui ne diffèrent que par la forme
     (texte normalisé complet, haché : 64 caractères)."""
-    return hashlib.sha256(normalize(question).encode()).hexdigest()
+    text = normalize(question)
+    # Vide pour un texte sans lettres ni chiffres : `store` l'écarte.
+    return hashlib.sha256(text.encode()).hexdigest() if text else ""
 
 
 def level_mix(level: int) -> dict[int, int]:

@@ -373,6 +373,7 @@ def test_long_questions_with_the_same_start_are_not_duplicates() -> None:
     start = "Parmi ces animaux, lequel est le seul mammifère vraiment capable de "
     assert rules.fingerprint(start + "voler ?") != rules.fingerprint(start + "pondre des œufs ?")
     assert len(rules.fingerprint(start)) == 64  # tient dans la colonne
+    assert rules.fingerprint("?!… ¿") == ""  # rien à comparer : écartée par store
 
 
 def test_subject_questions_only_serve_their_subject(
