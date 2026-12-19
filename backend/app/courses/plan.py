@@ -1,6 +1,7 @@
 """Schémas des plans produits par l'IA : découpage du cours en niveaux, puis plan d'un niveau."""
 
 import re
+import unicodedata
 from typing import ClassVar, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -256,6 +257,14 @@ class ModulePlan(BaseModel):
         description="Difficulté du module par rapport aux autres modules de l'étape : "
         "« facile », « moyen » ou « difficile ».",
     )
+
+    @field_validator("difficulty", mode="before")
+    @classmethod
+    def _clean_difficulty(cls, value: object) -> str:
+        """« Difficile. » → « difficile » ; valeur inconnue → « moyen » (ne sert qu'aux XP)."""
+        text = re.sub(r"[^a-z]", "", unicodedata.normalize("NFKD", str(value or "")).lower())
+        return text if text in ("facile", "moyen", "difficile") else "moyen"
+
     simple: bool = Field(
         default=False,
         description="true si ce module est assez simple pour être bien écrit par une IA moins "

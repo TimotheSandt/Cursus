@@ -188,6 +188,20 @@ def test_public_courses_are_counted_on_others_maps(
     assert all(d["disciplines"] == [] for d in domains)
 
 
+def test_module_difficulty_is_normalised_and_never_blocks_the_plan() -> None:
+    values = ["Difficile.", " FACILE ", "moderate", None, "intermédiaire"]
+    plan = LevelPlan.model_validate(
+        {"modules": [{**_module(str(i)), "difficulty": v} for i, v in enumerate(values)]}
+    )
+    assert [m.difficulty for m in plan.modules] == [
+        "difficile",
+        "facile",
+        "moyen",
+        "moyen",
+        "moyen",
+    ]
+
+
 def test_blank_branch_names_are_trunk_modules() -> None:
     plan = LevelPlan.model_validate(
         {"modules": [_module("A", "  "), _module("B", " x "), _module("C", "y")]}
