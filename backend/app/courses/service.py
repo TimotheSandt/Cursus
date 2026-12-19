@@ -14,7 +14,7 @@ from app.ai.roles import label_of
 from app.courses import prompts
 from app.courses.blocks import ExamContent, LessonContent, RecapContent, TestContent
 from app.courses.classify import clean_discipline
-from app.courses.plan import ChapterOutline, ChaptersOutline, CourseOutline, LevelPlan
+from app.courses.plan import FURTHER, ChaptersOutline, CourseOutline, LevelPlan, NewChapter
 from app.documents import service as documents
 from app.learning.rules import match_notions
 from app.models import (
@@ -143,10 +143,28 @@ def is_chapters(course: Course) -> bool:
     return course.format == "cours"
 
 
+# Chapitre « pour aller plus loin » pas encore préparé : son plan se fait à la demande.
+TODO = "todo"
+
+
+def is_further(level: CourseLevel) -> bool:
+    """Chapitre de la partie « pour aller plus loin » (facultative, hors du cours)."""
+    return level.part == FURTHER
+
+
+def core_levels(course: Course) -> list[CourseLevel]:
+    """Niveaux (ou chapitres) du cours lui-même, sans la partie « pour aller plus loin » : ce
+    qui compte pour finir le cours, et ce que « Tout générer » écrit."""
+    return [lv for lv in course.levels if not is_further(lv)]
+
+
 async def _plan_chapters(
     session: Session, provider: Provider, course: Course, extracts: str
 ) -> None:
-    """Découpe un cours en chapitres, tous au niveau du cours."""
+    """Découpe un cours en chapitres, tous au niveau du cours (à partir de deux documents,
+    chacun garde ses propres chapitres), plus la partie « pour aller plus loin »."""
+    names = [d.filename for d in course.documents]
+    schema = ChaptersOutline.for_documents(names) if len(names) >= 2 else ChaptersOutline
     with meter.context(purpose="plan", **meter.of(course)):
         outline = await generate(
             provider,
@@ -154,27 +172,45 @@ async def _plan_chapters(
             _with_memory(
                 prompts.with_brief(
                     prompts.chapters_outline_prompt(
-                        course.topic, course.level, extracts, papers.format_for_prompt(course)
+                        course.topic,
+                        course.level,
+                        extracts,
+                        papers.format_for_prompt(course),
+                        names,
                     ),
                     course.brief,
                 ),
                 memory_prompt(session, course.user_id, course.topic),
             ),
-            ChaptersOutline,
+            schema,
         )
     for module in list(course.modules):
         session.delete(module)
-    course.levels = [
+    core = [
         CourseLevel(
-            position=i,
             level=course.level,
             title=ch.title,
             description=ch.description,
             notions=ch.notions,
+            part=ch.part,
             status="planning",
         )
-        for i, ch in enumerate(outline.chapters)
+        for ch in outline.chapters
     ]
+    further = [
+        CourseLevel(
+            level=course.level,
+            title=ch.title,
+            description=ch.description,
+            notions=ch.notions,
+            part=FURTHER,
+            status=TODO,
+        )
+        for ch in outline.further
+    ]
+    course.levels = core + further
+    for i, level in enumerate(course.levels):
+        level.position = i
     course.title = outline.title
     course.description = outline.description
     course.domain = outline.domain
@@ -185,9 +221,10 @@ async def _plan_chapters(
 
 
 async def new_chapter(
-    session: Session, provider: Provider, course: Course, subject: str
+    session: Session, provider: Provider, course: Course, subject: str, further: bool = False
 ) -> CourseLevel:
-    """Ajoute un chapitre à la fin d'un cours en chapitres (son plan reste à faire)."""
+    """Ajoute un chapitre à un cours en chapitres : à la fin du cours, ou à la fin de la
+    partie « pour aller plus loin » (son plan reste à faire)."""
     with meter.context(purpose="plan", **meter.of(course)):
         chapter = await generate(
             provider,
@@ -200,22 +237,29 @@ async def new_chapter(
                         course.level,
                         [(lv.title, lv.notions) for lv in course.levels],
                         subject,
+                        further,
                     ),
                     course.brief,
                 ),
                 memory_prompt(session, course.user_id, course.topic),
             ),
-            ChapterOutline,
+            NewChapter,
         )
     level = CourseLevel(
-        position=max((lv.position for lv in course.levels), default=-1) + 1,
         level=course.level,
         title=chapter.title,
         description=chapter.description,
         notions=chapter.notions,
+        part=FURTHER if further else chapter.part,
         status="planning",
     )
-    course.levels.append(level)
+    levels = list(course.levels)
+    # Un chapitre du cours se place avant la partie « pour aller plus loin ».
+    index = len(levels) if further else len(core_levels(course))
+    levels.insert(index, level)
+    course.levels = levels
+    for i, lv in enumerate(levels):
+        lv.position = i
     session.commit()
     return level
 
@@ -487,13 +531,15 @@ def next_lesson(lessons: list[Lesson], progress: Progress) -> Lesson | None:
 
 
 def course_next_lesson(course: Course, progress: Progress) -> Lesson | None:
-    """Prochaine étape : dans le premier niveau pas encore validé (sinon n'importe où)."""
-    for level in course.levels:
+    """Prochaine étape : dans le premier niveau pas encore validé (sinon n'importe où dans le
+    cours, sans la partie « pour aller plus loin », facultative)."""
+    for level in core_levels(course):
         if validated_by(level, progress) is None:
             found = next_lesson(level_lessons(level), progress)
             if found is not None:
                 return found
-    return next_lesson(path_lessons(course), progress)
+    core = {lv.id for lv in core_levels(course)}
+    return next_lesson([le for le in path_lessons(course) if lesson_level(le).id in core], progress)
 
 
 async def generate_lesson(

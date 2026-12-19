@@ -228,8 +228,9 @@ async def _plan_level(session: Session, ai: AISet, level: CourseLevel, user_id: 
 
 
 async def _plan_missing(session: Session, ai: AISet, course: Course, user_id: int) -> None:
-    """Plans des niveaux pas encore prêts, dans l'ordre ; un échec n'arrête pas les suivants."""
-    for level in list(course.levels):
+    """Plans des niveaux pas encore prêts, dans l'ordre ; un échec n'arrête pas les suivants.
+    La partie « pour aller plus loin » attend que l'élève l'ouvre."""
+    for level in service.core_levels(course):
         if level.status == "ready":
             continue
         jobs.levels.add(level.id)
@@ -257,8 +258,9 @@ async def _fill_level(session: Session, ai: AISet, level: CourseLevel, user_id: 
 
 
 async def _generate_remaining(session: Session, ai: AISet, course: Course, user_id: int) -> None:
-    """Génère, niveau par niveau, tout ce qui manque ; s'arrête à la 1re erreur."""
-    for level in list(course.levels):
+    """Génère, niveau par niveau, tout ce qui manque au cours (sans la partie « pour aller
+    plus loin », facultative) ; s'arrête à la 1re erreur."""
+    for level in service.core_levels(course):
         error = await _fill_level(session, ai, level, user_id)
         if error:
             course.error = error
@@ -338,7 +340,12 @@ async def run_level(
 
 
 async def run_chapter(
-    factory: SessionFactory, ai: AISet, course_id: int, subject: str, user_id: int
+    factory: SessionFactory,
+    ai: AISet,
+    course_id: int,
+    subject: str,
+    user_id: int,
+    further: bool = False,
 ) -> None:
     """Nouveau chapitre d'un cours en chapitres : titre et notions, puis son plan détaillé."""
     try:
@@ -347,7 +354,7 @@ async def run_chapter(
             if course is None:
                 return
             try:
-                level = await service.new_chapter(session, ai.main, course, subject)
+                level = await service.new_chapter(session, ai.main, course, subject, further)
             except AIError as exc:
                 log_ai_failure(exc, ai.main, user_id, "nouveau chapitre")
                 session.rollback()
