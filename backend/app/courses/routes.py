@@ -331,12 +331,12 @@ def ideas_provider(ai: AccountAIDep) -> Provider | None:
 @router.get("/courses/ideas", response_model=ideas.IdeasOut)
 async def course_ideas(
     user: UserDep,
-    session: SessionDep,
+    factory: FactoryDep,
     provider: Annotated[Provider | None, Depends(ideas_provider)],
     refresh: bool = False,
 ) -> ideas.IdeasOut:
     """Idées de sujets d'après les cours du compte : 2 proches, 1 un peu à côté, 1 très à côté."""
-    return await ideas.ideas_for(session, provider, user.id, refresh)
+    return await ideas.ideas_for(factory, provider, user.id, refresh)
 
 
 @router.post("/courses/framing", response_model=framing.FramingTurn)

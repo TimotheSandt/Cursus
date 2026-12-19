@@ -7,6 +7,7 @@ compte et leur état ne changent pas : la page de création ne relance pas l'IA 
 """
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -198,12 +199,22 @@ def _keep(cached: IdeasOut | None, message: str) -> IdeasOut:
     return cached.model_copy(update={"error": message}) if cached else defaults(message)
 
 
+def _read_courses(factory: Callable[[], Session], user_id: int) -> list[_CourseInfo]:
+    """Lecture dans le thread qui l'appelle, avec une session à lui (une session SQLAlchemy ne
+    se partage pas entre threads)."""
+    with factory() as session:
+        return _courses(session, user_id)
+
+
 async def ideas_for(
-    session: Session, provider: Provider | None, user_id: int, refresh: bool = False
+    factory: Callable[[], Session],
+    provider: Provider | None,
+    user_id: int,
+    refresh: bool = False,
 ) -> IdeasOut:
     """Idées pour ce compte ; `refresh` : en redemander d'autres à l'IA."""
-    # Lecture de la base hors de la boucle d'événements (la session n'est utilisée que là).
-    courses = await asyncio.to_thread(_courses, session, user_id)
+    # Lecture de la base hors de la boucle d'événements, avec sa propre session.
+    courses = await asyncio.to_thread(_read_courses, factory, user_id)
     if not courses:
         return defaults()
     if provider is None:
