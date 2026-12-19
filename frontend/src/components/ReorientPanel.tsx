@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api, type Course, type FramingTurn, LEVEL_LABELS, type Level, levelRange } from "@/lib/api";
+import { keepableParts, lostSteps } from "@/lib/reorient";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
 import { FramingChat } from "./FramingChat";
@@ -10,7 +11,7 @@ const LEVELS = Object.keys(LEVEL_LABELS) as Level[];
 
 /**
  * Réorienter un cours qui ne plaît pas (CAD-03) : discussion avec l'IA, qui voit le plan actuel,
- * puis nouvelles attentes (modifiables) et nouveau plan. Seulement avant de publier.
+ * puis nouvelles attentes (modifiables), parties à garder et nouveau plan. Seulement avant de publier.
  */
 export function ReorientPanel({ course, onChange }: { course: Course; onChange: (c: Course) => void }) {
   const [open, setOpen] = useState(false);
@@ -18,6 +19,7 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
   const [level, setLevel] = useState<Level>(course.level);
   const [levelEnd, setLevelEnd] = useState<Level>(course.level_end);
   const [generateAll, setGenerateAll] = useState(false);
+  const [keep, setKeep] = useState<ReadonlySet<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Un cours en chapitres n'a qu'un niveau.
@@ -44,12 +46,19 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
     setLevelEnd(LEVELS.indexOf(end) < LEVELS.indexOf(start) ? start : end);
   };
 
-  const done = course.lessons_completed;
+  const parts = keepableParts(course);
+  const toggle = (id: number) =>
+    setKeep((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   const apply = async () => {
     if (!brief?.trim()) return;
+    const done = lostSteps(course, keep);
     const lost =
       done > 0
-        ? ` Ta progression (${done} étape${done > 1 ? "s" : ""}) et celle des personnes avec qui tu l'as partagé seront perdues.`
+        ? ` Ta progression hors des parties gardées (${done} étape${done > 1 ? "s" : ""}) et celle des personnes avec qui tu l'as partagé seront perdues.`
         : "";
     if (!window.confirm(`Refaire le plan et les leçons de « ${course.title} » dans cette direction ?${lost}`))
       return;
@@ -62,6 +71,7 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
           level,
           level_end: chapters ? level : levelEnd,
           generate_all: generateAll,
+          keep_module_ids: [...keep],
         }),
       );
       setOpen(false);
@@ -145,6 +155,40 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
               {levelRange(level, chapters ? level : levelEnd)}
             </p>
           )}
+          {parts.length > 0 && (
+            <fieldset className="grid gap-1">
+              <legend className="mb-1 text-zinc-600 dark:text-zinc-400">
+                Parties à garder telles quelles (leçons, tests et progression) ; le reste est refait :
+              </legend>
+              {parts.map((group) => (
+                <div key={group.level} className="grid gap-1">
+                  <p className="text-xs text-zinc-500">{group.level}</p>
+                  {group.modules.map((m) => {
+                    const doneHere = m.lessons.filter((le) => le.completed).length;
+                    return (
+                      <label key={m.id} className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={keep.has(m.id)}
+                          disabled={busy}
+                          onChange={() => toggle(m.id)}
+                        />
+                        <span>
+                          {m.title}
+                          {doneHere > 0 && (
+                            <span className="text-zinc-500">
+                              {" "}
+                              · {doneHere}/{m.lessons.length} faites
+                            </span>
+                          )}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              ))}
+            </fieldset>
+          )}
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
@@ -155,8 +199,8 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
             Générer tout le nouveau cours tout de suite
           </label>
           <p className="text-zinc-500">
-            Le plan et les leçons sont refaits dans cette direction. Si le nouveau plan échoue, l&apos;ancien
-            cours reste en place.
+            Le plan et les leçons sont refaits dans cette direction ; les parties gardées sont replacées dans
+            le niveau qui leur correspond. Si le nouveau plan échoue, l&apos;ancien cours reste en place.
           </p>
           {error && <ErrorBox message={error} />}
           <button
