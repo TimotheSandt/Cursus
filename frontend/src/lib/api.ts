@@ -377,7 +377,7 @@ export type Reward = {
   factor?: XPFactor | null;
 };
 
-/** Multiplicateur d'XP : niveau du cours (×1 à ×2) fois difficulté du module (×0,8 à ×1,25). */
+/** Multiplicateur d'XP : niveau du cours (×0,25 à ×2) fois difficulté du module (×0,8 à ×1,25). */
 export type XPFactor = { value: number; level: Level; difficulty: Difficulty };
 
 /** Barre du haut et accueil. */

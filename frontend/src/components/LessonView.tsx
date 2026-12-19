@@ -46,7 +46,7 @@ export function LessonView() {
   );
   // Version affichée quand une adaptation est prête : la sienne (par défaut) ou l'originale.
   const [showAdapted, setShowAdapted] = useState(true);
-  // Emplacement, dans la barre flottante du haut, de l'avancement dans la leçon (UI-18).
+  // Emplacement, dans la barre flottante du haut, de l'avancement dans la leçon (UI-19).
   const [progressSlot, setProgressSlot] = useState<HTMLDivElement | null>(null);
   const error = loadError ?? actionError;
 
@@ -292,7 +292,7 @@ function LessonFrame({
 const STEP_STATE_LABELS = { done: "faite", current: "en cours", todo: "à faire" } as const;
 
 /**
- * Avancement du module en haut de la leçon (UI-18) : une pastille par étape (carré pour un
+ * Avancement du module en haut de la leçon (UI-19) : une pastille par étape (carré pour un
  * test ou un examen), la leçon ouverte en allongé ; chaque pastille mène à son étape.
  */
 function ModuleSteps({ lesson }: { lesson: Lesson }) {

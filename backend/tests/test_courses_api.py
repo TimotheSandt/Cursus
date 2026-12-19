@@ -514,7 +514,7 @@ def test_running_mark_stays_while_another_task_still_targets_the_lesson() -> Non
 def test_lesson_lists_the_steps_of_its_module(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
-    """UI-18 : la leçon donne les étapes de son module, pour l'avancement affiché en haut."""
+    """UI-19 : la leçon donne les étapes de son module, pour l'avancement affiché en haut."""
     course = _create(client, fake_provider)
     module = course["levels"][0]["modules"][1]
     first, second, test = (le["id"] for le in module["lessons"])

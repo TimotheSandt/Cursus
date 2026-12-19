@@ -56,7 +56,7 @@ export function stepGlyph(l: LessonSummary, state: NodeState, number: number): s
   return STEP_GLYPHS[l.kind] || String(number);
 }
 
-/** État d'une étape dans l'avancement du module affiché en haut d'une leçon (UI-18). */
+/** État d'une étape dans l'avancement du module affiché en haut d'une leçon (UI-19). */
 export type ModuleStepState = "done" | "current" | "todo";
 
 /**
