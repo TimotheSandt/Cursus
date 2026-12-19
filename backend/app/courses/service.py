@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.ai.base import AIError, Provider, generate
 from app.ai.roles import label_of
-from app.courses import prompts
+from app.courses import framing, prompts
 from app.courses.blocks import ExamContent, LessonContent, RecapContent, TestContent
 from app.courses.classify import clean_discipline
 from app.courses.plan import (
@@ -76,7 +76,7 @@ def new_course(
     course = Course(
         user_id=user_id,
         format=format_,
-        documents=_documents(session, user_id, document_ids),
+        documents=owned_documents(session, user_id, document_ids),
         topic=topic,
         level=level,
         level_end=level_end_,
@@ -538,7 +538,24 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
     session.refresh(level)
 
 
-def _documents(session: Session, user_id: int, ids: list[int]) -> list[Document]:
+def framing_sources(session: Session, docs: list[Document], course: Course | None = None) -> str:
+    """Ce que lit l'IA de la discussion de cadrage ou de réorientation : une vue d'ensemble des
+    documents et pages web fournis, et les papiers déjà trouvés pour le cours."""
+    extracts = documents.format_passages(
+        documents.overview(session, [d.id for d in docs], budget=framing.SOURCES_BUDGET)
+    )
+    listed = papers.format_for_prompt(course) if course is not None else ""
+    if listed:
+        listed = (
+            "Papiers scientifiques du cours :\n<papiers>\n"
+            + listed.replace("<", "‹").replace(">", "›")
+            + "\n</papiers>"
+        )
+    return "\n\n".join(part for part in (extracts, listed) if part)
+
+
+def owned_documents(session: Session, user_id: int, ids: list[int]) -> list[Document]:
+    """Les documents du compte (LookupError si l'un n'existe pas ou n'est pas à lui)."""
     stmt = select(Document).where(Document.id.in_(ids), Document.user_id == user_id)
     found = list(session.scalars(stmt)) if ids else []
     missing = set(ids) - {d.id for d in found}

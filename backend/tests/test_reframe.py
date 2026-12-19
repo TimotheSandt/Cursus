@@ -321,3 +321,22 @@ def test_keep_choice_is_remembered_when_the_new_plan_is_retried(
         # Remet du contenu écrit pour le tour suivant.
         fake_provider.responses.extend(LEVEL_CONTENT)
         client.post(f"/api/courses/{course['id']}/generate")
+
+
+def test_reframe_discussion_reads_the_course_sources(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    upload = client.post(
+        "/api/documents",
+        files={"file": ("poly.md", b"# Partie A\nLes ponts de Wheatstone.")},
+    )
+    fake_provider.responses.extend(PLAN)
+    created = client.post(
+        "/api/courses", json={"topic": "électricité", "document_ids": [upload.json()["id"]]}
+    )
+    assert created.status_code == 201, created.text
+    fake_provider.responses.append({"reply": "Qu'est-ce qui ne va pas ?", "ready": False})
+    assert client.post(f"/api/courses/{created.json()['id']}/reframe", json={}).status_code == 200
+    prompt = fake_provider.prompts[-1]
+    assert "<cours_actuel>" in prompt
+    assert "<extraits>" in prompt and "ponts de Wheatstone" in prompt
