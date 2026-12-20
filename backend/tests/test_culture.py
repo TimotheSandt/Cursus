@@ -541,6 +541,9 @@ def test_few_true_false_with_traps() -> None:
         generate.AIBatch.model_validate({"questions": always_true})
     prompt = generate.write_prompt("histoire", "", [])
     assert "3 vrai ou faux" in prompt and "piège" in prompt
+    # Cours proposé : une famille de faits, ni la question seule ni tout le thème.
+    assert "Les capitales du monde" in generate.WRITE_SYSTEM
+    assert "famille de faits" in str(generate.AIQuestion.model_json_schema())
     assert "trop facile à deviner" in generate.CHECK_SYSTEM
 
 

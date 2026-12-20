@@ -63,6 +63,12 @@ Règles :
 - QCM : varie ce qui est demandé d'une question à l'autre (une date, un lieu, une personne,
   une œuvre, un nombre, une cause, une conséquence, une définition…), avec 4 choix de même
   nature et plausibles ;
+- topic (le cours proposé après la réponse) : plus large que la question, mais
+  spécialisé. Il couvre toute une famille de faits semblables, jamais le seul fait de la
+  question ni le thème entier. Exemples : capitale du Canada → « Les capitales du monde et
+  leur histoire » (pas « La capitale du Canada », pas « La géographie ») ; bosse du chameau →
+  « Les stratégies de survie des animaux en milieu extrême » (pas « Les adaptations du
+  chameau ») ; Le Voyage de Chihiro → « Le cinéma d'animation japonais » ;
 - jamais de question sur une personne privée ni d'information personnelle.
 """
     + MCQ_RULES
@@ -106,7 +112,10 @@ class AIQuestion(BaseModel):
     topic: str = Field(
         min_length=2,
         max_length=120,
-        description="Sujet d'un cours pour approfondir, comme un titre court",
+        description=(
+            "Titre court d'un cours qui élargit la question à toute une famille de faits "
+            "semblables, assez précis pour un vrai cours (voir les règles)"
+        ),
     )
 
     @model_validator(mode="after")

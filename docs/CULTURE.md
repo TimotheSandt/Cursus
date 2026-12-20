@@ -36,7 +36,9 @@ erreurs, et « en faire un cours » quand un sujet donne envie d'aller plus loin
   « Le saviez-vous ? » n'est jamais répété dans l'explication (CUL-11).
 - Après chaque réponse : juste ou faux, la bonne réponse, l'explication, « X % des joueurs ont
   trouvé (N réponses) » (première réponse de chaque compte), et deux liens : **Signaler une
-  erreur** et **En faire un cours** (ouvre la création de cours sur le sujet de la question).
+  erreur** et **En faire un cours** (ouvre la création de cours sur un sujet plus large que
+  la question mais spécialisé : capitale du Canada → « Les capitales du monde et leur
+  histoire » ; bosse du chameau → « Les stratégies de survie des animaux en milieu extrême »).
 - La réponse est corrigée par le serveur : la bonne réponse n'est envoyée qu'après coup.
 - Fin de partie : score, XP gagnés (avec la série et l'objectif du jour), changement de niveau
   du thème, et pour le défi la comparaison avec les autres joueurs.
