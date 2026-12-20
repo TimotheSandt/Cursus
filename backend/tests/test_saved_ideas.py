@@ -4,8 +4,10 @@ from collections.abc import Callable
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.courses import saved_ideas
+from app.models import SavedIdea
 from tests.conftest import PLAN, FakeProvider
 
 
@@ -87,3 +89,27 @@ def test_ideas_are_private(client: TestClient, new_client: Callable[[str], TestC
     assert stranger.post("/api/ideas", json={"topic": "Les fractales"}).status_code == 200
     assert len(client.get("/api/ideas").json()) == 1
     assert client.get("/api/ideas").json()[0]["id"] == idea["id"]
+
+
+def test_same_idea_saved_twice_at_once(
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deux POST simultanés : le second voit la contrainte d'unicité et renvoie l'idée gardée."""
+    real_ideas_of = saved_ideas.ideas_of
+
+    def other_request_first(session: Session, user_id: int) -> list[SavedIdea]:
+        # L'autre requête insère la même idée entre la vérification et l'insertion.
+        with session_factory() as other:
+            other.add(SavedIdea(user_id=user_id, topic="Les fractales", topic_key="les fractales"))
+            other.commit()
+        monkeypatch.setattr(saved_ideas, "ideas_of", real_ideas_of)
+        return []
+
+    monkeypatch.setattr(saved_ideas, "ideas_of", other_request_first)
+
+    saved = client.post("/api/ideas", json={"topic": "Les fractales"})
+
+    assert saved.status_code == 200, saved.text
+    assert [i["id"] for i in client.get("/api/ideas").json()] == [saved.json()["id"]]

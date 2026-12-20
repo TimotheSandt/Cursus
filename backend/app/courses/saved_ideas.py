@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.routes import UserDep
@@ -107,7 +108,17 @@ def save_idea(body: SavedIdeaIn, user: UserDep, session: SessionDep) -> SavedIde
         user_id=user.id, topic=body.topic, topic_key=key, reason=body.reason, source=body.source
     )
     session.add(idea)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:
+        # Même idée gardée au même moment (double clic, deux onglets) : renvoyer celle-ci.
+        session.rollback()
+        existing = session.scalar(
+            select(SavedIdea).where(SavedIdea.user_id == user.id, SavedIdea.topic_key == key)
+        )
+        if existing is None:
+            raise
+        return _out(existing)
     return _out(idea)
 
 

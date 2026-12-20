@@ -23,7 +23,7 @@ export function useSavedIdeas(): SavedIdeas {
     setError(null);
     try {
       await api.deleteIdea(idea.id);
-      setData((data ?? []).filter((i) => i.id !== idea.id));
+      setData((previous) => (previous ?? []).filter((i) => i.id !== idea.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -34,7 +34,8 @@ export function useSavedIdeas(): SavedIdeas {
     if (found) return remove(found);
     setError(null);
     try {
-      setData(withIdea(data, await api.saveIdea(input)));
+      const added = await api.saveIdea(input);
+      setData((previous) => withIdea(previous, added));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
