@@ -269,7 +269,7 @@ def estimate(body: EstimateIn, user: UserDep, session: SessionDep, ai: AIDep) ->
     """Coût probable d'un cours avant sa création, avec les IA du compte."""
     end = body.level_end or body.level
     levels = LEVEL_ORDER[LEVEL_ORDER.index(body.level) : LEVEL_ORDER.index(end) + 1]
-    if body.format == "cours":
+    if body.format in ("cours", "revision"):
         # Un seul niveau, en chapitres : chaque chapitre compte comme une étape de ce niveau.
         levels = [body.level] * CHAPTERS_ESTIMATE
     result = service.estimate(

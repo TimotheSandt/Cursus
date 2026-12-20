@@ -24,14 +24,19 @@ CourseStatus = Literal["planning", "ready", "failed"]
 Role = Literal["owner", "reader", "visitor"]
 Visibility = Literal["private", "public"]
 # « parcours » : de débutant à expert en niveaux séparés ; « cours » : un seul niveau, en
-# chapitres comme un cours classique, complétable par de nouveaux chapitres.
-CourseFormat = Literal["parcours", "cours"]
+# chapitres comme un cours classique, complétable par de nouveaux chapitres ; « revision » :
+# révision d'examen, en chapitres au niveau du cours révisé (choisi par l'IA), chacun avec
+# l'essentiel puis des détails facultatifs.
+CourseFormat = Literal["parcours", "cours", "revision"]
+# Façons dont un niveau (ou un chapitre) est validé.
+ValidatedBy = Literal["exam", "recap", "essentiel"]
 
 
 class CourseCreate(BaseModel):
     topic: str = Field(min_length=2, max_length=300)
     format: CourseFormat = "parcours"
-    # Plage de niveaux : de `level` à `level_end` (même niveau si absent).
+    # Plage de niveaux : de `level` à `level_end` (même niveau si absent). Révision d'examen :
+    # ignorée, l'IA prend le niveau du cours révisé.
     level: Level = "debutant"
     level_end: Level | None = None
     document_ids: list[int] = []
@@ -53,7 +58,16 @@ class CourseCreate(BaseModel):
             raise ValueError("le niveau d'arrivée doit être au moins le niveau de départ")
         if self.format == "cours" and self.level_end not in (None, self.level):
             raise ValueError("un cours en chapitres a un seul niveau (level_end = level)")
+        if self.format == "revision":
+            # Pas de niveau à choisir : l'IA le déduit du sujet et des documents.
+            self.level, self.level_end = "intermediaire", None
         return self
+
+
+class CourseUnlockIn(BaseModel):
+    """Révision d'examen : lever (ou remettre) l'ordre imposé, pour ce compte."""
+
+    unlocked: bool
 
 
 class CourseReorient(BaseModel):
@@ -181,6 +195,8 @@ class ModuleOut(BaseModel):
     branch: str | None = None
     # facile, moyen ou difficile : multiplie les XP (examen : difficile).
     difficulty: Difficulty = "moyen"
+    # Révision d'examen : « détails » du chapitre (facultatifs, jamais bloquants).
+    detail: bool = False
     title: str
     level: Level | None
     objectives: list[str]
@@ -213,6 +229,8 @@ class CourseSummary(BaseModel):
     levels_total: int
     levels_validated: int
     next_lesson_id: int | None
+    # Révision d'examen : ce compte a levé l'ordre imposé (toutes les étapes ouvertes).
+    unlocked: bool = False
 
 
 class LevelOut(BaseModel):
@@ -232,9 +250,10 @@ class LevelOut(BaseModel):
     lessons_total: int
     lessons_generated: int
     lessons_completed: int
-    # Validé par l'examen du niveau ou par le résumé express, réussis (≥ 70 %).
+    # Validé par l'examen du niveau ou par le résumé express, réussis (≥ 70 %) ; révision
+    # d'examen : aussi par l'essentiel du chapitre franchi (ses tests réussis).
     validated: bool
-    validated_by: Literal["exam", "recap"] | None
+    validated_by: ValidatedBy | None
     recap_lesson_id: int | None
     exam_lesson_id: int | None
     next_lesson_id: int | None
