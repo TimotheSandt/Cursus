@@ -7,7 +7,9 @@ est, elle, mélangée à l'affichage. Les autres biais (mots repris de l'énonc�
 seulement sur la bonne réponse, distracteurs absurdes…) sont décrits à l'IA dans `RULES`.
 """
 
+import math
 import re
+from collections.abc import Sequence
 from statistics import mean
 
 # Consignes communes aux IA qui écrivent des QCM.
@@ -16,9 +18,10 @@ connaître le sujet.
 - Tous les choix ont à peu près la même longueur et la même forme (même nature, même
   construction grammaticale, accordés avec l'énoncé) ; la bonne réponse n'est pas la plus
   longue ni la plus précise.
-- Les précisions entre parenthèses sont permises, mais ne doivent jamais signaler la
-  bonne réponse : mets-en aussi sur des distracteurs (parfois sur un seul distracteur et
-  pas sur la bonne réponse), avec des commentaires aussi crédibles que les siens. Les
+- Les précisions entre parenthèses sont permises, mais ne doivent pas signaler la bonne
+  réponse : mets-en aussi sur des distracteurs, avec des commentaires aussi crédibles. Quand
+  un seul choix a une précision (ou un seul n'en a pas), ce n'est la bonne réponse que de
+  temps en temps, pas plus souvent que le hasard (1 fois sur 4 avec 4 choix). Les
   notations comme f(x) ou O(n) ne comptent pas.
 - Pas de « toutes les réponses », « aucune de ces réponses », « A et B ».
 - Les nuances (« souvent », « en général ») et les mots absolus (« toujours », « jamais »)
@@ -58,14 +61,35 @@ def cue_problems(choices: list[str], correct_index: int) -> list[str]:
             "la bonne réponse est nettement plus longue que les autres choix : donne-leur "
             "à peu près la même longueur"
         )
-    # Seule la bonne réponse avec une précision (ou seule sans) : c'est un indice. Un
-    # distracteur isolé avec parenthèses ne trahit rien.
-    aside = [bool(_ASIDE.search(c)) for c in choices]
-    if sum(aside) in (1, len(choices) - 1) and aside.count(aside[correct_index]) == 1:
-        problems.append(
-            "seule la bonne réponse a (ou n'a pas) de précision entre parenthèses : "
-            "mets-en aussi sur des distracteurs, ou retire-la"
-        )
     if any(_ALL_OR_NONE.search(c) for c in choices):
         problems.append("pas de choix « toutes les réponses », « aucune » ou « A et B »")
     return problems
+
+
+def lone_aside(choices: list[str]) -> int | None:
+    """Index du choix qui est seul à avoir une précision entre parenthèses, ou seul à ne pas
+    en avoir (None sinon, ou avec moins de 3 choix)."""
+    if len(choices) < 3:
+        return None
+    aside = [bool(_ASIDE.search(c)) for c in choices]
+    for flag in (True, False):
+        if aside.count(flag) == 1:
+            return aside.index(flag)
+    return None
+
+
+def aside_problems(quizzes: Sequence[tuple[list[str], int]]) -> list[str]:
+    """Sur un ensemble de QCM (choix, bonne réponse) : le choix seul avec (ou seul sans)
+    parenthèses ne doit pas être la bonne réponse plus souvent que le hasard. Une fois de
+    temps en temps est permise ; c'est l'habitude qui trahit."""
+    lone = [(lone_aside(c), i, len(c)) for c, i in quizzes]
+    lone = [(at, i, n) for at, i, n in lone if at is not None]
+    hits = sum(1 for at, i, _ in lone if at == i)
+    allowed = math.ceil(sum(1 / n for _, _, n in lone) - 1e-9)
+    if hits > allowed:
+        return [
+            f"le choix seul avec (ou seul sans) parenthèses est la bonne réponse {hits} fois "
+            f"sur {len(lone)} : c'est un indice ; mets aussi des précisions sur des "
+            "distracteurs, ou retire-les"
+        ]
+    return []
