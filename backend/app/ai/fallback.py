@@ -11,10 +11,10 @@ Exemple : la revue est sur Argon et Argon ne répond pas → Gemini 3, puis GPT 
 
 import logging
 import time
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Awaitable, Callable, Hashable, Sequence
 from typing import Any
 
-from app.ai.base import AIError
+from app.ai.base import AIError, Image, sees_images
 from app.ai.roles import LabeledProvider
 
 logger = logging.getLogger("cursus.ai")
@@ -47,7 +47,10 @@ class FallbackProvider(LabeledProvider):
     Une IA de secours qui a répondu reste la première essayée pendant RETRY_PRIMARY_AFTER
     secondes (inutile de redemander à chaque leçon une IA en panne), puis l'IA du rôle est
     réessayée. Les appels d'un même fournisseur se font l'un après l'autre (pas d'appels en
-    parallèle dans les générations) : le libellé lu après un appel est celui de cet appel."""
+    parallèle dans les générations) : le libellé lu après un appel est celui de cet appel.
+
+    Avec des images (`complete_json_images`), seules les IA qui savent les lire sont
+    essayées : une IA sans vision ne remplace pas une IA qui devait regarder l'image."""
 
     def __init__(
         self,
@@ -67,6 +70,21 @@ class FallbackProvider(LabeledProvider):
     def backup_labels(self) -> list[str]:
         return self._labels[1:]
 
+    @property
+    def vision(self) -> bool:
+        """Vrai si au moins une IA de la chaîne lit les images (secours construits au besoin)."""
+        for index in range(len(self._makers)):
+            try:
+                if sees_images(self._get(index)):
+                    return True
+            except AIError:
+                continue
+        return False
+
+    @vision.setter
+    def vision(self, value: bool) -> None:
+        """Ignoré : la vision dépend de l'IA qui répondra (voir la propriété)."""
+
     def _get(self, index: int) -> LabeledProvider:
         if index not in self._built:
             self._built[index] = self._makers[index]()
@@ -79,6 +97,18 @@ class FallbackProvider(LabeledProvider):
         self.usage = provider.usage
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        return await self._first_answer(lambda p: p.complete_json(system, prompt, schema))
+
+    async def complete_json_images(
+        self, system: str, prompt: str, schema: dict[str, Any], images: Sequence[Image]
+    ) -> Any:
+        return await self._first_answer(
+            lambda p: p.complete_json_images(system, prompt, schema, images), needs_vision=True
+        )
+
+    async def _first_answer(
+        self, call: Callable[[LabeledProvider], Awaitable[Any]], needs_vision: bool = False
+    ) -> Any:
         count = len(self._makers)
         if self._start and time.monotonic() - self._since >= RETRY_PRIMARY_AFTER:
             self._start = 0
@@ -87,7 +117,9 @@ class FallbackProvider(LabeledProvider):
         for index in tries:
             try:
                 provider = self._get(index)
-                result = await provider.complete_json(system, prompt, schema)
+                if needs_vision and not sees_images(provider):
+                    raise AIError("ne lit pas les images")
+                result = await call(provider)
             except AIError as exc:
                 failures.append((self._labels[index], exc))
                 if index != tries[-1]:
