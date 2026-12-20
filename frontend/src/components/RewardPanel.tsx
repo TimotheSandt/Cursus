@@ -180,6 +180,14 @@ export function RewardPanel({
               {g.label} +{g.amount}
             </li>
           ))}
+          {reward.quest_xp > 0 && (
+            <li
+              className="rise-in font-semibold text-emerald-700 dark:text-emerald-400"
+              style={{ animationDelay: `${500 + reward.gains.length * 120}ms` }}
+            >
+              Quêtes du jour +{reward.quest_xp}
+            </li>
+          )}
         </ul>
         {factor && (
           <p
