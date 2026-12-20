@@ -333,3 +333,29 @@ def test_chain_sees_images_if_a_backup_does() -> None:
         labeled(FakeProvider(), "A · a"), [("B · b", lambda: labeled(FakeProvider(), "B · b"))]
     )
     assert not sees_images(blind)
+
+
+def test_blind_role_ai_is_skipped_for_images_without_counting_as_down() -> None:
+    """IA du rôle sans vision mais en état de marche : un appel avec images part vers l'IA qui
+    lit les images, puis les appels texte reviennent tout de suite à l'IA du rôle."""
+    from app.ai.base import Image
+
+    primary = FakeProvider([{"texte": True}])
+    seeing = Seeing([{"vu": True}])
+    ai = FallbackProvider(labeled(primary, "A · a"), [("B · b", lambda: labeled(seeing, "B · b"))])
+    assert asyncio.run(ai.complete_json_images("s", "p", {}, [Image(b"x", "image/png")])) == {
+        "vu": True
+    }
+    assert ai.label == "B · b"
+    assert asyncio.run(ai.complete_json("s", "p", {})) == {"texte": True}
+    assert ai.label == "A · a"
+
+
+def test_no_ai_sees_images() -> None:
+    from app.ai.base import Image
+
+    ai = FallbackProvider(
+        labeled(FakeProvider(), "A · a"), [("B · b", lambda: labeled(FakeProvider(), "B · b"))]
+    )
+    with pytest.raises(AIError, match="ne lit les images"):
+        asyncio.run(ai.complete_json_images("s", "p", {}, [Image(b"x", "image/png")]))

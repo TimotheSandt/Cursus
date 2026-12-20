@@ -118,7 +118,7 @@ class FallbackProvider(LabeledProvider):
             try:
                 provider = self._get(index)
                 if needs_vision and not sees_images(provider):
-                    raise AIError("ne lit pas les images")
+                    continue  # pas une panne : cette IA ne lit simplement pas les images
                 result = await call(provider)
             except AIError as exc:
                 failures.append((self._labels[index], exc))
@@ -129,11 +129,16 @@ class FallbackProvider(LabeledProvider):
                         exc,
                     )
                 continue
+            self._use(provider)
+            if needs_vision and not failures:
+                # Choisie pour sa vision, pas à cause d'une panne : l'IA de départ reste.
+                return result
             if index != self._start:
                 logger.info("IA de secours utilisée : %s", provider.label)
                 self._since = time.monotonic()
             self._start = index
-            self._use(provider)
             return result
+        if not failures:
+            raise AIError("Aucune IA de la liste ne lit les images.")
         details = " ; ".join(f"{label} : {exc}" for label, exc in failures)
         raise AIError(f"Aucune IA n'a répondu (secours compris). {details}")
