@@ -229,6 +229,7 @@ def review(
     xp = 0 if already_today else rules.XP_CARD
     if xp:
         learning.add_xp(session, user_id, today, [("card_review", xp)], card.lesson_id)
+        learning.award_quests(session, user_id, today)
     session.commit()
     return state, False, xp
 

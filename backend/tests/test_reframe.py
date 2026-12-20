@@ -205,7 +205,9 @@ def test_ai_keeps_parts_that_still_fit_with_their_content_and_progress(
     kept = next(m for m in level["modules"] if m["title"] == "Les bases")
     dropped = next(m for m in level["modules"] if m["title"] == "La loi d'Ohm")
     kept_lesson = kept["lessons"][0]
-    _done(client, kept_lesson["id"])
+    # On avance dans l'ordre : toute la première section, puis la suivante.
+    for lesson in kept["lessons"]:
+        _done(client, lesson["id"])
     _done(client, dropped["lessons"][0]["id"])
     url = f"/api/courses/{course['id']}/reorient"
 
@@ -237,10 +239,10 @@ def test_ai_keeps_parts_that_still_fit_with_their_content_and_progress(
     assert moved["lessons"][0]["generated"] and moved["lessons"][0]["completed"]
     assert kept["id"] not in [m["id"] for m in second["modules"]]
     # Seule la progression sur la partie gardée reste.
-    assert after["lessons_completed"] == 1
+    assert after["lessons_completed"] == len(kept["lessons"])
     lesson = client.get(f"/api/lessons/{kept_lesson['id']}").json()
     assert lesson["level"] == "intermediaire" and lesson["blocks"]
-    assert after["author_steps_left"] == after["lessons_total"] - 2 - 1
+    assert after["author_steps_left"] == after["lessons_total"] - 2 - len(kept["lessons"])
 
 
 def test_kept_part_from_a_branch_joins_the_common_trunk(

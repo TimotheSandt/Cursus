@@ -1,7 +1,16 @@
 "use client";
 
-import { useCallback, useState, type FormEvent } from "react";
-import { api, type LearnerSettings } from "@/lib/api";
+import { useCallback, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { api, type LearnerSettings, type TimezoneMatch } from "@/lib/api";
+import {
+  cityLabel,
+  GOAL_PRESETS,
+  localTime,
+  MAX_DAILY_GOAL,
+  parseGoal,
+  utcOffset,
+  zoneHint,
+} from "@/lib/timezones";
 import { notifyLearning } from "@/lib/learning";
 import { useResource } from "@/lib/useResource";
 
@@ -26,17 +35,20 @@ function browserTimezone(): string | null {
 }
 
 function Form({ initial }: { initial: LearnerSettings }) {
-  const [goal, setGoal] = useState(initial.daily_goal);
+  const [goalText, setGoalText] = useState(String(initial.daily_goal));
   const [timezone, setTimezone] = useState(initial.timezone);
+  const [chosen, setChosen] = useState<TimezoneMatch | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const detected = browserTimezone();
+  const goal = parseGoal(goalText);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (goal === null) return;
     setSaving(true);
     setMessage(null);
-    api.saveLearnerSettings({ daily_goal: goal, timezone: timezone.trim() }).then(
+    api.saveLearnerSettings({ daily_goal: goal, timezone }).then(
       () => {
         setSaving(false);
         setMessage("Enregistré ✓");
@@ -49,26 +61,62 @@ function Form({ initial }: { initial: LearnerSettings }) {
     );
   };
 
+  const pickZone = (zone: string, match: TimezoneMatch | null) => {
+    setTimezone(zone);
+    setChosen(match);
+  };
+
   return (
     <form onSubmit={submit} className="card grid gap-3">
-      <label className="grid gap-1 text-sm">
-        <span className="font-semibold">Objectif du jour : {goal} XP</span>
-        <input
-          type="range"
-          min={10}
-          max={200}
-          step={10}
-          value={goal}
-          onChange={(e) => setGoal(Number(e.target.value))}
-        />
-        <span className="text-zinc-500">
-          Une leçon rapporte environ 20 à 50 XP ; une erreur revue, 2 à 12.
-        </span>
-      </label>
-      <label className="grid gap-1 text-sm">
+      <div className="grid gap-1 text-sm">
+        <label htmlFor="daily-goal" className="font-semibold">
+          Objectif du jour (XP)
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            id="daily-goal"
+            className="input w-28"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={MAX_DAILY_GOAL}
+            step={1}
+            value={goalText}
+            onChange={(e) => setGoalText(e.target.value)}
+            aria-invalid={goal === null}
+          />
+          {GOAL_PRESETS.map((n) => (
+            <button
+              key={n}
+              type="button"
+              className="chip"
+              aria-pressed={goal === n}
+              onClick={() => setGoalText(String(n))}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+        {goal === null ? (
+          <span className="text-red-600">Un nombre entier de 1 à {MAX_DAILY_GOAL.toLocaleString("fr")}.</span>
+        ) : (
+          <span className="text-zinc-500">
+            Choisis la valeur que tu veux. Une leçon rapporte environ 20 à 50 XP ; une erreur revue, 2 à 12.
+          </span>
+        )}
+      </div>
+      <div className="grid gap-1 text-sm">
         <span className="font-semibold">Fuseau horaire</span>
-        <input className="input" value={timezone} onChange={(e) => setTimezone(e.target.value)} />
+        <p>
+          {chosen ? cityLabel(chosen) : timezone}
+          <span className="text-zinc-500">
+            {" "}
+            · {chosen ? zoneHint(chosen) : utcOffset(timezone)} · il est {localTime(timezone)}
+          </span>
+        </p>
+        <CitySearch onPick={(m) => pickZone(m.timezone, m)} />
         <span className="text-zinc-500">
+          Tape ta ville, même petite : on prend le fuseau de la grande ville la plus proche à la même heure.
           Le jour de ta série et de ton objectif change à minuit dans ce fuseau.
           {detected && detected !== timezone && (
             <>
@@ -76,20 +124,112 @@ function Form({ initial }: { initial: LearnerSettings }) {
               <button
                 type="button"
                 className="font-semibold text-indigo-600"
-                onClick={() => setTimezone(detected)}
+                onClick={() => pickZone(detected, null)}
               >
                 Utiliser celui de cet appareil ({detected})
               </button>
             </>
           )}
         </span>
-      </label>
+      </div>
       <div className="flex items-center gap-3">
-        <button type="submit" className="btn btn-sm" disabled={saving}>
+        <button type="submit" className="btn btn-sm" disabled={saving || goal === null}>
           {saving ? "Enregistrement…" : "Enregistrer"}
         </button>
         {message && <span className="text-sm">{message}</span>}
       </div>
     </form>
+  );
+}
+
+/** Recherche de ville au fil de la frappe (liste de suggestions, flèches + Entrée). */
+function CitySearch({ onPick }: { onPick: (match: TimezoneMatch) => void }) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<TimezoneMatch[]>([]);
+  const [active, setActive] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [searched, setSearched] = useState(""); // dernière recherche terminée
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef("");
+
+  const change = (text: string) => {
+    setQuery(text);
+    latest.current = text;
+    if (timer.current) clearTimeout(timer.current);
+    if (text.trim().length < 2) {
+      setResults([]);
+      return;
+    }
+    timer.current = setTimeout(() => {
+      api.searchTimezones(text).then(
+        (found) => {
+          if (latest.current !== text) return; // réponse d'une frappe précédente
+          setResults(found);
+          setSearched(text);
+          setActive(0);
+          setError(null);
+        },
+        (err: unknown) => setError(err instanceof Error ? err.message : String(err)),
+      );
+    }, 200);
+  };
+
+  const pick = (match: TimezoneMatch) => {
+    onPick(match);
+    latest.current = "";
+    setQuery("");
+    setResults([]);
+  };
+
+  const keyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (results.length === 0) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setActive((i) => (i + step + results.length) % results.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault(); // ne pas envoyer le formulaire : choisir la ville
+      pick(results[active]);
+    } else if (e.key === "Escape") {
+      setResults([]);
+    }
+  };
+
+  return (
+    <div className="relative">
+      <input
+        className="input w-full"
+        role="combobox"
+        aria-expanded={results.length > 0}
+        aria-controls="city-results"
+        aria-autocomplete="list"
+        aria-label="Chercher une ville"
+        placeholder="Chercher une ville (ex. Chicoutimi, Lyon, Tokyo…)"
+        value={query}
+        onChange={(e) => change(e.target.value)}
+        onKeyDown={keyDown}
+      />
+      {error && <p className="text-red-600">{error}</p>}
+      {results.length > 0 && (
+        <ul id="city-results" role="listbox" className="card absolute z-10 mt-1 grid w-full gap-0 p-1">
+          {results.map((m, i) => (
+            <li key={`${m.city}-${m.country}-${m.timezone}`} role="option" aria-selected={i === active}>
+              <button
+                type="button"
+                className={`w-full rounded px-2 py-1 text-left ${i === active ? "bg-indigo-50 dark:bg-indigo-950" : ""}`}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => pick(m)}
+              >
+                <span className="font-semibold">{cityLabel(m)}</span>
+                <span className="text-zinc-500"> · {zoneHint(m)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {searched === query && query.trim().length >= 2 && results.length === 0 && !error && (
+        <p className="text-zinc-500">Aucune ville trouvée.</p>
+      )}
+    </div>
   );
 }

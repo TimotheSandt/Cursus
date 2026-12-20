@@ -27,12 +27,18 @@ from app.ai.registry import (
     list_models,
 )
 from app.ai.roles import (
+    DEFAULT_GENERATION_UNIT,
+    DEFAULT_REVIEW_SCOPE,
+    GENERATION_UNITS,
     LEVELS,
     MAX_REVIEW_ITERATIONS,
+    REVIEW_SCOPES,
     ROLES,
     AISet,
+    GenerationUnit,
     LabeledProvider,
     LevelName,
+    ReviewScope,
     level_range,
 )
 from app.auth import crypto
@@ -81,6 +87,8 @@ def _user_settings(session: Session, user: User) -> UserSettings:
             light_auto=True,
             review_auto=True,
             review_iterations=1,
+            review_scope=DEFAULT_REVIEW_SCOPE,
+            generation_unit=DEFAULT_GENERATION_UNIT,
         )
         session.add(found)
     return found
@@ -199,7 +207,14 @@ def _ai_set(
         light_auto=stored.light_auto,
         review_auto=stored.review_auto,
         review_iterations=stored.review_iterations,
+        review_scope=_choice(stored.review_scope, REVIEW_SCOPES, DEFAULT_REVIEW_SCOPE),
+        generation_unit=_choice(stored.generation_unit, GENERATION_UNITS, DEFAULT_GENERATION_UNIT),
     )
+
+
+def _choice(value: str | None, allowed: tuple[str, ...], default: str) -> str:
+    """Valeur enregistrée ; une valeur inconnue (base modifiée à la main) vaut le défaut."""
+    return value if value in allowed else default
 
 
 def _levels(start: str | None, end: str | None) -> frozenset[str]:
@@ -286,6 +301,8 @@ class SettingsOut(BaseModel):
     light_auto: bool
     review_auto: bool
     review_iterations: int
+    review_scope: str
+    generation_unit: str
     can_store_keys: bool
 
 
@@ -303,6 +320,10 @@ class RolesIn(BaseModel):
     review_auto: bool = True
     # Tours « relecture → corrections par l'IA qui a écrit » ; 0 : relecture seule.
     review_iterations: int = Field(default=1, ge=0, le=MAX_REVIEW_ITERATIONS)
+    # Ce que la revue lit d'un coup (et attend d'avoir en entier) : niveau par défaut.
+    review_scope: ReviewScope = "niveau"
+    # Ce qu'une demande d'écriture génère : la leçon seule par défaut.
+    generation_unit: GenerationUnit = "lecon"
 
     @model_validator(mode="after")
     def _check_range(self) -> "RolesIn":
@@ -379,6 +400,8 @@ def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
         light_auto=stored.light_auto,
         review_auto=stored.review_auto,
         review_iterations=stored.review_iterations,
+        review_scope=_choice(stored.review_scope, REVIEW_SCOPES, DEFAULT_REVIEW_SCOPE),
+        generation_unit=_choice(stored.generation_unit, GENERATION_UNITS, DEFAULT_GENERATION_UNIT),
         can_store_keys=bool(settings.secret_key),
     )
 
@@ -467,6 +490,8 @@ def course_ai(
         review_iterations=(
             ai.review_iterations if options.review_iterations is None else options.review_iterations
         ),
+        review_scope=options.review_scope or ai.review_scope,
+        generation_unit=options.generation_unit or ai.generation_unit,
     )
 
 
@@ -501,6 +526,8 @@ def update_roles(
     stored.light_auto = body.light_auto
     stored.review_auto = body.review_auto
     stored.review_iterations = body.review_iterations
+    stored.review_scope = body.review_scope
+    stored.generation_unit = body.generation_unit
     session.commit()
     return _out(session, settings, user)
 

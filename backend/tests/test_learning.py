@@ -38,8 +38,8 @@ def test_replay_gives_only_improvement_and_one_small_bonus_a_day() -> None:
         "previously_passed": False,
     }
     assert dict(rules.lesson_xp(correct=4, replayed_today=False, **args)) == {
-        "improved": 10,
-        "replay": 5,
+        "improved": 2,  # 1 XP par exercice gagné (5 la première fois)
+        "replay": 1,
         "passed": 20,
     }
     assert rules.lesson_xp(correct=1, replayed_today=True, **{**args, "passed": False}) == []
@@ -319,7 +319,7 @@ def test_daily_goal_and_timezone_settings(
     bad = client.put("/api/learning/settings", json={"daily_goal": 20, "timezone": "Mars/Base"})
     assert bad.status_code == 422
     ok = client.put(
-        "/api/learning/settings", json={"daily_goal": 10, "timezone": "Pacific/Auckland"}
+        "/api/learning/settings", json={"daily_goal": 20, "timezone": "Pacific/Auckland"}
     )
     assert ok.status_code == 200
     # 12 h UTC le 1er décembre = 1 h du matin le 2 décembre à Auckland.
@@ -424,3 +424,40 @@ def test_hard_module_of_an_advanced_level_gives_more_xp(
         "perfect": 13,
     }
     assert reward["xp"] == 32
+
+
+def test_daily_goal_can_go_beyond_200(client: TestClient) -> None:
+    ok = client.put("/api/learning/settings", json={"daily_goal": 750, "timezone": "Europe/Paris"})
+    assert ok.status_code == 200
+    assert client.get("/api/learning/settings").json()["daily_goal"] == 750
+    for bad in (0, 100_001):
+        r = client.put("/api/learning/settings", json={"daily_goal": bad, "timezone": "UTC"})
+        assert r.status_code == 422
+
+
+def test_timezone_search_by_city(client: TestClient) -> None:
+    found = client.get("/api/learning/timezones", params={"q": "chicoutimi"}).json()
+    assert found[0] == {
+        "city": "Chicoutimi",
+        "country": "CA",
+        "timezone": "America/Toronto",
+        "reference": "Montréal",
+    }
+    # Sans accent ; la plus grande ville de sa région renvoie à la plus grande du fuseau.
+    montreal = client.get("/api/learning/timezones", params={"q": "Montreal"}).json()[0]
+    assert (montreal["city"], montreal["reference"]) == ("Montréal", "Toronto")
+    paris = client.get("/api/learning/timezones", params={"q": "par"}).json()[0]
+    assert (paris["city"], paris["timezone"], paris["reference"]) == (
+        "Paris",
+        "Europe/Paris",
+        None,
+    )
+    # Un autre nom (alternatif) marche aussi : « Londres ».
+    londres = client.get("/api/learning/timezones", params={"q": "Londres"}).json()
+    assert londres[0]["timezone"] == "Europe/London"
+    assert client.get("/api/learning/timezones", params={"q": "x"}).json() == []
+    assert len(client.get("/api/learning/timezones", params={"q": "san"}).json()) == 8
+
+
+def test_timezone_search_needs_an_account(anonymous_client: TestClient) -> None:
+    assert anonymous_client.get("/api/learning/timezones?q=paris").status_code == 401
