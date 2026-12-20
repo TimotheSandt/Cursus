@@ -757,6 +757,39 @@ export const UNAUTHORIZED_EVENT = "cursus:unauthorized";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+/** Tâche d'un script de l'IA sur une instance OVH jetable (INS-*, administrateur). */
+export type CloudJob = {
+  id: number;
+  status: "pending" | "creating" | "running" | "done" | "failed";
+  minutes: number;
+  packages: string[];
+  estimate_eur: number;
+  cost_eur: number | null;
+  error: string | null;
+  created_at: string;
+  ended_at: string | null;
+  script: string;
+  result: {
+    exit_code: number;
+    stdout: string;
+    stderr: string;
+    error?: string;
+    files: Record<string, string>;
+  } | null;
+};
+
+export type CloudOverview = {
+  provider: string;
+  ready: boolean;
+  region: string;
+  eur_per_hour: number;
+  month_spent_eur: number;
+  monthly_cap_eur: number;
+  max_minutes: number;
+  packages: string[];
+  jobs: CloudJob[];
+};
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -1014,6 +1047,9 @@ export const api = {
   deleteNote: (id: number) => request<void>(`/api/profile/notes/${id}`, { method: "DELETE" }),
   /** Mémoire commune à tous les comptes (administrateur seulement). */
   globalMemory: () => request<MemoryNote[]>("/api/memory/global"),
+  cloud: () => request<CloudOverview>("/api/cloud"),
+  startCloudJob: (body: { script: string; minutes: number; packages: string[] }) =>
+    request<CloudJob>("/api/cloud/jobs", { method: "POST", body: JSON.stringify(body) }),
   deleteGlobalNote: (id: number) => request<void>(`/api/memory/global/${id}`, { method: "DELETE" }),
   /** Envoie une suggestion ; l'IA la relit en arrière-plan (suivre `status`). */
   suggest: ({ kind, text, lessonId, courseId }: SuggestionInput) =>
