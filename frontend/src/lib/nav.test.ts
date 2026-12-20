@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ACCOUNT_NAV, assistantContext, inAccountMenu, isActive, pageWidth, PRIMARY_NAV } from "./nav";
 
 describe("navigation", () => {
-  it("garde au plus 4 entrées principales", () => {
-    expect(PRIMARY_NAV.map((i) => i.href)).toEqual(["/", "/carte", "/erreurs", "/catalogue"]);
+  it("garde 5 entrées principales, dont la culture G", () => {
+    expect(PRIMARY_NAV.map((i) => i.href)).toEqual(["/", "/carte", "/erreurs", "/culture", "/catalogue"]);
   });
 
   it("n'oublie aucune page : chaque page du menu d'avant reste accessible", () => {
@@ -32,6 +32,9 @@ describe("navigation", () => {
   it("marque une page et ses sous-pages, pas une page au nom voisin", () => {
     expect(isActive("/carte", "/carte")).toBe(true);
     expect(isActive("/catalogue", "/catalogue/3")).toBe(true);
+    // Les cartes de mémorisation sont rangées sous « Révisions ».
+    expect(isActive("/erreurs", "/cartes")).toBe(true);
+    expect(isActive("/carte", "/cartes")).toBe(false);
     expect(isActive("/couts", "/coutsX")).toBe(false);
   });
 

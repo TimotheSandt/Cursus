@@ -72,10 +72,19 @@ class UserSettings(Base):
     # L'IA principale peut confier à l'IA économique des modules simples hors de la plage
     # (jamais au niveau expert).
     light_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
-    # L'IA de revue relit chaque leçon dès qu'elle est écrite (sinon : à la demande).
+    # L'IA de revue relit le contenu dès qu'il est écrit (sinon : à la demande).
     review_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Tours « relecture → réécriture par l'IA qui a écrit la leçon » (0 : relecture seule).
     review_iterations: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # Préparations approfondies d'exercices (atelier) lancées sans demander : non par défaut.
+    workshop_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Ce que la revue lit d'un coup : lecon, section, niveau (défaut) ou cours ; elle part
+    # quand tout ce contenu est écrit.
+    review_scope: Mapped[str] = mapped_column(String(10), default="niveau", server_default="niveau")
+    # Ce qu'une demande d'écriture génère : lecon (défaut), section ou niveau.
+    generation_unit: Mapped[str] = mapped_column(
+        String(10), default="lecon", server_default="lecon"
+    )
 
 
 class AIConnection(Base):
@@ -161,7 +170,8 @@ class Course(Base):
     sources_ranking: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # Réorientation (CAD-03) : modules gardés tels quels (leçons, contenu, progression), en
     # attente de leur place dans le nouveau plan. {id du module : position du nouveau niveau,
-    # ou None avant le découpage en niveaux}. Vidé une fois tous replacés.
+    # ou None avant le découpage en niveaux} ; {} : l'IA n'a rien gardé. None : choix à faire
+    # (ou tous replacés).
     kept_modules: Mapped[dict[str, int | None] | None] = mapped_column(JSON, nullable=True)
     # Carte du savoir : grand domaine (liste fixe, voir courses/classify.py) et discipline
     # (texte libre, choisi par l'IA au découpage ; modifiable par l'auteur). None : non classé.
@@ -238,6 +248,9 @@ class Module(Base):
     kind: Mapped[str] = mapped_column(String(10), default="module", server_default="module")
     # L'IA principale a jugé le module assez simple pour l'IA économique (voir ai/roles.py).
     simple: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # « facile », « moyen » ou « difficile » (plan de l'IA) : multiplie les XP de ses étapes.
+    # None (cours d'avant) : moyen.
+    difficulty: Mapped[str | None] = mapped_column(String(10), nullable=True)
     # Branche du chemin : None pour le tronc commun, sinon le nom de la spécialisation.
     branch: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
@@ -323,6 +336,27 @@ class LessonProgress(Base):
     completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     score_correct: Mapped[int] = mapped_column(Integer)
     score_total: Mapped[int] = mapped_column(Integer)
+    # Résumé express réussi avant qu'il ne devienne une leçon condensée (sans test) : il
+    # validait le niveau, ce qui reste acquis. Toujours faux pour une nouvelle progression.
+    validates_level: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
+class LessonView(Base):
+    """Étape ouverte par un compte (affichée avec son contenu), même sans l'avoir terminée.
+
+    Sert au résumé express : l'avoir vu ouvre l'examen du niveau même si on a sauté des
+    parties (voir courses.service.lock_reason).
+    """
+
+    __tablename__ = "lesson_views"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    lesson_id: Mapped[int] = mapped_column(
+        ForeignKey("lessons.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class Document(Base):
@@ -632,3 +666,254 @@ class Mistake(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     lesson: Mapped[Lesson] = relationship()
+
+
+# --- Cartes de mémorisation (M10) ------------------------------------------------------
+
+
+class Flashcard(Base):
+    """Carte recto-verso d'un cours : question au recto, réponse au verso.
+
+    `user_id` vide : carte du cours, vue par tous ses lecteurs (écrite par l'IA pour l'auteur,
+    ou ajoutée par l'auteur). Sinon : carte personnelle d'un lecteur, vue par lui seul.
+    """
+
+    __tablename__ = "flashcards"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    # Leçon d'où vient la carte (vide : ajoutée à la main, ou leçon supprimée).
+    lesson_id: Mapped[int | None] = mapped_column(
+        ForeignKey("lessons.id", ondelete="SET NULL"), nullable=True
+    )
+    front: Mapped[str] = mapped_column(Text)
+    back: Mapped[str] = mapped_column(Text)
+    # Indice montré au recto (facultatif).
+    hint: Mapped[str] = mapped_column(Text, default="", server_default="")
+    notion: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # « ai » (écrite par l'IA) ou « user » (ajoutée à la main).
+    origin: Mapped[str] = mapped_column(String(10), default="ai", server_default="ai")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class FlashcardState(Base):
+    """Où en est un compte sur une carte (répétition espacée). Pas de ligne : carte nouvelle."""
+
+    __tablename__ = "flashcard_states"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    card_id: Mapped[int] = mapped_column(
+        ForeignKey("flashcards.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    # Intervalle actuel en jours (0 : à revoir dans la séance).
+    interval: Mapped[float] = mapped_column(Float, default=0.0)
+    # Facteur de facilité (SM-2) : multiplie l'intervalle quand la carte est sue.
+    ease: Mapped[float] = mapped_column(Float, default=2.5)
+    # Bonnes réponses d'affilée, et oublis depuis le début.
+    reps: Mapped[int] = mapped_column(Integer, default=0)
+    lapses: Mapped[int] = mapped_column(Integer, default=0)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+# --- Culture générale (CUL-*) -------------------------------------------------------------
+
+
+class TriviaQuestion(Base):
+    """Question de culture générale écrite par l'IA, dans la banque commune à tous les comptes."""
+
+    __tablename__ = "trivia_questions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Thème (voir culture/themes.py).
+    theme: Mapped[str] = mapped_column(String(20), index=True)
+    # Sujet précis demandé (« Les volcans ») ; vide pour une question de thème.
+    subject: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # Sujet normalisé (minuscules, sans accents) pour retrouver les questions d'un sujet.
+    subject_key: Mapped[str] = mapped_column(String(120), default="", server_default="", index=True)
+    # 1 facile, 2 moyen, 3 difficile.
+    difficulty: Mapped[int] = mapped_column(Integer)
+    # vrai_faux ou qcm.
+    kind: Mapped[str] = mapped_column(String(10))
+    question: Mapped[str] = mapped_column(Text)
+    choices: Mapped[list[str]] = mapped_column(JSON)
+    correct_index: Mapped[int] = mapped_column(Integer)
+    # « Le saviez-vous ? » montré après la réponse.
+    explanation: Mapped[str] = mapped_column(Text)
+    # Sujet de cours proposé par « En faire un cours ».
+    topic: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # Autres cours proposés, à une autre échelle (plus précis ou plus large).
+    more_topics: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    # Texte normalisé de la question : écarte les doublons.
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
+    # active ou hidden (retirée après signalements, ou écartée à la vérification).
+    status: Mapped[str] = mapped_column(String(10), default="active", server_default="active")
+    # Réponse confirmée par une vérification de l'IA (CUL-10). Les questions d'avant la
+    # vérification sont vérifiées au moment d'être servies.
+    checked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Fois où elle a été servie dans une partie (le défi du jour prend les moins servies).
+    served: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # IA qui l'a écrite (« Gemini · gemini-3.5-flash »).
+    ai: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TriviaQuiz(Base):
+    """Partie de 10 questions d'un compte."""
+
+    __tablename__ = "trivia_quizzes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # theme, mix, subject, daily ou review.
+    kind: Mapped[str] = mapped_column(String(10))
+    theme: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    subject: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # Jour local de création (AAAA-MM-JJ) : défi du jour.
+    day: Mapped[str] = mapped_column(String(10), index=True)
+    # Niveau du thème au début de la partie (parties de thème).
+    level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    question_ids: Mapped[list[int]] = mapped_column(JSON)
+    correct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TriviaAnswer(Base):
+    """Réponse d'un compte à une question d'une partie."""
+
+    __tablename__ = "trivia_answers"
+    __table_args__ = (UniqueConstraint("quiz_id", "question_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    quiz_id: Mapped[int] = mapped_column(ForeignKey("trivia_quizzes.id", ondelete="CASCADE"))
+    question_id: Mapped[int] = mapped_column(
+        ForeignKey("trivia_questions.id", ondelete="CASCADE"), index=True
+    )
+    choice: Mapped[int] = mapped_column(Integer)
+    correct: Mapped[bool] = mapped_column(Boolean)
+    # Première réponse du compte à cette question : seule comptée dans « X % ont trouvé ».
+    first: Mapped[bool] = mapped_column(Boolean)
+    answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TriviaProgress(Base):
+    """Niveau d'un compte dans un thème (1 facile, 2 moyen, 3 difficile)."""
+
+    __tablename__ = "trivia_progress"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    theme: Mapped[str] = mapped_column(String(20), primary_key=True)
+    level: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+
+
+class TriviaReview(Base):
+    """Question ratée, à revoir (mêmes délais que le carnet d'erreurs)."""
+
+    __tablename__ = "trivia_reviews"
+    __table_args__ = (UniqueConstraint("user_id", "question_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    question_id: Mapped[int] = mapped_column(ForeignKey("trivia_questions.id", ondelete="CASCADE"))
+    # open (à revoir), fixed (acquise : juste deux fois de suite) ou skipped (notée « pas
+    # intéressante » : ne revient plus).
+    status: Mapped[str] = mapped_column(String(10), default="open", server_default="open")
+    streak: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    due: Mapped[str] = mapped_column(String(10))
+
+
+class TriviaRating(Base):
+    """Note d'intérêt d'un compte sur une question (CUL-13) : oriente ses révisions et ses
+    prochaines parties."""
+
+    __tablename__ = "trivia_ratings"
+    __table_args__ = (UniqueConstraint("user_id", "question_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    question_id: Mapped[int] = mapped_column(
+        ForeignKey("trivia_questions.id", ondelete="CASCADE"), index=True
+    )
+    # interessant, moyen ou pas_interessant.
+    rating: Mapped[str] = mapped_column(String(20))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TriviaReport(Base):
+    """Signalement d'une question (fausse, ambiguë…)."""
+
+    __tablename__ = "trivia_reports"
+    __table_args__ = (UniqueConstraint("user_id", "question_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    question_id: Mapped[int] = mapped_column(
+        ForeignKey("trivia_questions.id", ondelete="CASCADE"), index=True
+    )
+    reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TriviaDaily(Base):
+    """Défi du jour : les mêmes questions pour tous les comptes ce jour-là."""
+
+    __tablename__ = "trivia_daily"
+
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    question_ids: Mapped[list[int]] = mapped_column(JSON)
+
+
+class Workshop(Base):
+    """Préparation approfondie d'un exercice (atelier) : l'IA analyse la vraie image avec des
+    outils (zoom, métadonnées, contraste…) lancés hors de l'API, puis réécrit le corrigé.
+    Plus longue et plus chère : proposée à l'auteur avec une estimation, lancée après son
+    accord (ou d'office si son réglage `workshop_auto` le permet)."""
+
+    __tablename__ = "workshops"
+    __table_args__ = (UniqueConstraint("lesson_id", "block_index"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lesson_id: Mapped[int] = mapped_column(ForeignKey("lessons.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    block_index: Mapped[int] = mapped_column(Integer)
+    # proposed, running, done, failed ou declined.
+    status: Mapped[str] = mapped_column(String(12), default="proposed")
+    # Pourquoi l'IA qui a écrit la leçon propose une préparation approfondie.
+    reason: Mapped[str] = mapped_column(Text)
+    # Estimation montrée avant l'accord : appels, jetons, coût, minutes.
+    estimate: Mapped[dict[str, Any]] = mapped_column(JSON)
+    # Journal des étapes (outil, ce que l'IA a trouvé), montré après coup.
+    steps: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SavedIdea(Base):
+    """Idée de cours gardée pour plus tard (CRS-12) : rien n'est généré tant que l'élève
+    ne lance pas le cours."""
+
+    __tablename__ = "saved_ideas"
+    __table_args__ = (UniqueConstraint("user_id", "topic_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    topic: Mapped[str] = mapped_column(String(200))
+    # Sujet normalisé (minuscules, espaces réduits) : une idée n'est gardée qu'une fois.
+    topic_key: Mapped[str] = mapped_column(String(200))
+    reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # creation (idées de la page de création), culture (Culture G), manuel (sujet tapé)
+    source: Mapped[str] = mapped_column(String(20), default="manuel", server_default="manuel")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

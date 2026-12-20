@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 from app.ai.options import CourseAIOptions
+from app.learning.rules import Difficulty
 from app.learning.schemas import AnswerIn, NotionState, Reward
 from app.profile.schemas import AdaptationOut
 
@@ -159,8 +160,10 @@ class LessonSummary(BaseModel):
     generating: bool
     generation_error: str | None
     completed: bool
-    # Examen final : fermé tant que les autres leçons et tests ne sont pas faits.
+    # Étape fermée tant qu'on n'y est pas arrivé (voir courses.service.lock_reason).
     locked: bool
+    # Pourquoi elle est fermée, en une phrase (None : ouverte).
+    lock_reason: str | None = None
     score_correct: int | None
     score_total: int | None
     # Tests et examen : réussi à partir de 70 % de bonnes réponses (None : pas encore fait).
@@ -176,6 +179,8 @@ class ModuleOut(BaseModel):
     kind: ModuleKind
     # Branche du chemin (None : tronc commun).
     branch: str | None = None
+    # facile, moyen ou difficile : multiplie les XP (examen : difficile).
+    difficulty: Difficulty = "moyen"
     title: str
     level: Level | None
     objectives: list[str]
@@ -266,11 +271,12 @@ class LessonOut(BaseModel):
     kind: LessonKind
     title: str
     summary: str
-    # None tant que la leçon n'est pas générée, ou tant que l'examen est fermé.
+    # None tant que la leçon n'est pas générée, ou tant que l'étape est fermée.
     blocks: list[dict[str, Any]] | None
     generating: bool
     generation_error: str | None
     locked: bool
+    lock_reason: str | None = None
     sources: list[Source]
     # IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »).
     generated_by: str | None
@@ -290,10 +296,14 @@ class LessonOut(BaseModel):
     score_total: int | None
     passed: bool | None
     previous_lesson_id: int | None
+    # Test de section : sa première leçon (pour refaire la section après un échec).
+    section_first_lesson_id: int | None = None
     next_lesson_id: int | None
     # Version réécrite pour ce compte (« Adapter pour moi »), None s'il n'en a pas.
     adaptation: AdaptationOut | None = None
     notions: list[str] = []
+    # Étapes du module de la leçon, dans l'ordre : avancement affiché en haut de la leçon.
+    module_steps: list[LessonSummary] = []
     # Récompenses de l'étape qui vient d'être enregistrée (réponse de /progress seulement).
     reward: Reward | None = None
 

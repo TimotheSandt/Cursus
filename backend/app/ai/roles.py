@@ -5,14 +5,15 @@ IA (ou des modèles) différentes.
   sert aussi au tuteur et à la vérification avant publication. Obligatoire.
 - « light » : IA économique, facultative. Écrit les leçons et tests des modules simples
   (niveau inférieur ou égal au seuil choisi par le compte).
-- « review » : IA de revue, facultative. Relit chaque leçon : problèmes, suggestions,
-  idées d'exercices.
+- « review » : IA de revue, facultative. Relit le contenu (par défaut un niveau entier, une
+  fois qu'il est tout écrit) : problèmes, suggestions, idées d'exercices.
 """
 
+from collections.abc import Coroutine, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from app.ai.base import Provider
+from app.ai.base import Image, Provider, sees_images
 from app.usage import meter
 
 ROLES: tuple[str, ...] = ("main", "light", "review")
@@ -31,13 +32,23 @@ class LabeledProvider:
         self.name = inner.name
         self.label = label
         self.usage = usage
+        self.vision = sees_images(inner)
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        return await self._metered(self.inner.complete_json(system, prompt, schema))
+
+    async def complete_json_images(
+        self, system: str, prompt: str, schema: dict[str, Any], images: Sequence[Image]
+    ) -> Any:
+        inner = getattr(self.inner, "complete_json_images")  # noqa: B009
+        return await self._metered(inner(system, prompt, schema, images))
+
+    async def _metered(self, call: Coroutine[Any, Any, Any]) -> Any:
         if self.usage is None:
-            return await self.inner.complete_json(system, prompt, schema)
+            return await call
         with meter.collect() as reports:
             try:
-                return await self.inner.complete_json(system, prompt, schema)
+                return await call
             finally:
                 # Même en cas d'échec : les jetons d'une réponse invalide sont payés.
                 self.usage.save(reports)
@@ -47,6 +58,18 @@ def label_of(provider: Provider) -> str:
     label = getattr(provider, "label", None)
     return label if isinstance(label, str) and label else provider.name
 
+
+# Ce que l'IA de revue lit d'un coup : une leçon, une section (module), un niveau entier ou
+# le cours entier. Sauf « lecon », la relecture ne part que quand tout ce contenu est écrit.
+ReviewScope = Literal["lecon", "section", "niveau", "cours"]
+REVIEW_SCOPES: tuple[str, ...] = ("lecon", "section", "niveau", "cours")
+DEFAULT_REVIEW_SCOPE = "niveau"
+
+# Ce qu'une demande d'écriture génère par défaut : la leçon demandée seule, toute sa section
+# ou tout son niveau (la leçon demandée d'abord).
+GenerationUnit = Literal["lecon", "section", "niveau"]
+GENERATION_UNITS: tuple[str, ...] = ("lecon", "section", "niveau")
+DEFAULT_GENERATION_UNIT = "lecon"
 
 # Nombre maximal de tours « relecture → réécriture » par leçon.
 MAX_REVIEW_ITERATIONS = 5
@@ -70,10 +93,12 @@ class AISet:
     # L'IA principale peut aussi confier à l'IA économique les modules qu'elle juge simples,
     # hors de la plage, sauf au niveau expert.
     light_auto: bool = False
-    # Relire chaque leçon dès qu'elle est écrite.
+    # Relire le contenu dès qu'il est écrit (en entier, selon `review_scope`).
     review_auto: bool = False
     # Tours « relecture → réécriture par l'IA qui a écrit » (0 : relecture seule).
     review_iterations: int = 0
+    review_scope: str = DEFAULT_REVIEW_SCOPE
+    generation_unit: str = DEFAULT_GENERATION_UNIT
 
     def writer(self, kind: str, level: str, simple: bool = False) -> Provider:
         """IA qui écrit une leçon (« lesson », « test », « recap » ou « exam ») d'un module de

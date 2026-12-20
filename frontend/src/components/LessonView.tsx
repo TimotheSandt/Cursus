@@ -2,17 +2,19 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { api, type Lesson } from "@/lib/api";
 
 import { KIND_LABELS } from "@/lib/levels";
 import { displayedLesson } from "@/lib/profile";
+import { moduleProgress, nextStepLabel } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { AssistantDock } from "./AssistantDock";
 import { ErrorBox } from "./ErrorBox";
 import { LessonPlayer } from "./LessonPlayer";
 import { ReviewPanel } from "./ReviewPanel";
+import { WorkshopPanel } from "./WorkshopPanel";
 import { LessonReading } from "./LessonReading";
 import { SourcesList } from "./SourcesList";
 import { SuggestPanel } from "./SuggestPanel";
@@ -43,8 +45,20 @@ export function LessonView() {
     Boolean(lesson?.generating || lesson?.reviewing || lesson?.adaptation?.status === "running"),
     reload,
   );
+  // Un résumé express affiché avec son contenu compte comme vu : il ouvre l'examen du niveau.
+  // Appel explicite (le GET ne marque rien : un préchargement n'ouvre pas l'examen).
+  const recapShown = lesson?.kind === "recap" && lesson.blocks !== null && !lesson.locked;
+  const recapId = recapShown ? lesson.id : null;
+  useEffect(() => {
+    if (recapId === null) return;
+    api.markSeen(recapId).catch(() => {
+      // Sans gravité : le résumé sera marqué à la prochaine ouverture.
+    });
+  }, [recapId]);
   // Version affichée quand une adaptation est prête : la sienne (par défaut) ou l'originale.
   const [showAdapted, setShowAdapted] = useState(true);
+  // Emplacement, dans la barre flottante du haut, de l'avancement dans la leçon (UI-19).
+  const [progressSlot, setProgressSlot] = useState<HTMLDivElement | null>(null);
   const error = loadError ?? actionError;
 
   const start = async (force: boolean) => {
@@ -75,6 +89,7 @@ export function LessonView() {
   const kindLabel = KIND_LABELS[lesson.kind];
   const noun = NOUNS[lesson.kind];
   const levelHref = `/courses/${lesson.course_id}/niveaux/${lesson.level_id}`;
+  const next = nextStepLabel(lesson);
 
   return (
     <LessonFrame
@@ -98,8 +113,10 @@ export function LessonView() {
             </span>
             <Link href={levelHref}>{lesson.level_title}</Link>
           </nav>
+          <ModuleSteps lesson={lesson} />
         </>
       }
+      progress={<div ref={setProgressSlot} />}
     >
       <header className="grid gap-1">
         <p className="eyebrow">{kindLabel ?? lesson.module_title}</p>
@@ -117,11 +134,11 @@ export function LessonView() {
             la nouvelle version.
           </p>
         )}
-        {lesson.kind !== "lesson" && lesson.completed && (
+        {(lesson.kind === "test" || lesson.kind === "exam") && lesson.completed && (
           <p className="text-sm">
-            Dernier score : {lesson.score_correct}/{lesson.score_total} ·{" "}
+            Meilleur score : {lesson.score_correct}/{lesson.score_total} ·{" "}
             {lesson.passed
-              ? lesson.kind === "recap" || lesson.kind === "exam"
+              ? lesson.kind === "exam"
                 ? "réussi ✅ · niveau validé"
                 : "réussi ✅"
               : "à retenter (70 % requis)"}
@@ -131,12 +148,11 @@ export function LessonView() {
 
       {lesson.locked && (
         <div className="rounded-xl border border-zinc-200 p-6 text-center dark:border-zinc-800">
-          <p className="text-lg">
-            🔒 L&apos;examen du niveau s&apos;ouvre quand toutes les leçons et tous les tests du niveau sont
-            faits.
-          </p>
+          <p className="text-lg">🔒 {lesson.lock_reason ?? "Cette étape n'est pas encore ouverte."}</p>
           <p className="mt-1 text-sm text-zinc-500">
-            Tu connais déjà ce niveau ? Le résumé express le valide aussi.
+            {lesson.kind === "exam"
+              ? "Le résumé express reprend tout le niveau en accéléré ; une fois lu, il ouvre l'examen."
+              : "On avance dans l'ordre. Le test d'une section, réussi (70 %), la valide sans faire ses leçons."}
           </p>
           <Link href={levelHref} className={`${buttonClass} mt-3 inline-block`}>
             Voir ce qu&apos;il reste
@@ -177,6 +193,10 @@ export function LessonView() {
 
       {error && <ErrorBox message={error} />}
 
+      {lesson.blocks && !lesson.generating && lesson.role === "owner" && (
+        <WorkshopPanel lessonId={lesson.id} onUpdated={reload} />
+      )}
+
       {lesson.blocks && !lesson.generating && (
         <>
           {lesson.kind === "lesson" && (
@@ -199,6 +219,7 @@ export function LessonView() {
             lesson={displayedLesson(lesson, showAdapted)}
             adapted={showAdapted && lesson.adaptation?.status === "ready"}
             onCompleted={setData}
+            progressSlot={progressSlot}
           />
           <footer className="flex flex-wrap items-center gap-4 border-t border-zinc-200 pt-6 text-sm dark:border-zinc-800">
             {lesson.previous_lesson_id && (
@@ -224,9 +245,11 @@ export function LessonView() {
             ) : (
               <span className="ml-auto" />
             )}
-            {lesson.next_lesson_id && (
-              <Link href={`/lessons/${lesson.next_lesson_id}`} className={buttonClass}>
-                Suivant →
+            {/* Lien vers la suite seulement pour une étape déjà faite : avant, on le confondait avec
+                « Continuer » de la leçon (UI-20) ; l'étape suivante s'ouvre alors après validation. */}
+            {lesson.completed && next && (
+              <Link href={`/lessons/${lesson.next_lesson_id}`} className="btn btn-ghost">
+                {next} →
               </Link>
             )}
           </footer>
@@ -259,13 +282,86 @@ export function LessonView() {
   );
 }
 
-/** Mise en page d'une leçon (M07) : barre de leçon en haut, colonne de lecture centrée. */
-function LessonFrame({ bar, children }: { bar?: ReactNode; children: ReactNode }) {
+/**
+ * Mise en page d'une leçon (M07) : barre de leçon flottante en haut (fil d'Ariane, avancement
+ * du module, puis avancement dans la leçon), colonne de lecture centrée.
+ */
+function LessonFrame({
+  bar,
+  progress,
+  children,
+}: {
+  bar?: ReactNode;
+  progress?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <>
-      <header className="topbar sticky top-0 z-10">{bar}</header>
+      <header className="topbar sticky top-0 z-10 flex-col items-stretch gap-2">
+        <div className="flex items-center gap-4">{bar}</div>
+        {progress}
+      </header>
       <div className="mx-auto grid w-full max-w-3xl gap-8 px-6 py-8">{children}</div>
     </>
+  );
+}
+
+const STEP_STATE_LABELS = { done: "faite", current: "en cours", todo: "à faire" } as const;
+
+/**
+ * Avancement du module en haut de la leçon (UI-19) : une pastille par étape (carré pour un
+ * test ou un examen), la leçon ouverte en allongé ; chaque pastille mène à son étape.
+ */
+function ModuleSteps({ lesson }: { lesson: Lesson }) {
+  const steps = lesson.module_steps;
+  if (steps.length < 2) return null;
+  const { states, position, done } = moduleProgress(steps, lesson.id);
+  return (
+    <nav
+      aria-label={`Module « ${lesson.module_title} » : étape ${position} sur ${steps.length}, ${done} faite${done > 1 ? "s" : ""}`}
+      className="flex shrink-0 items-center gap-2"
+    >
+      <span aria-hidden className="hidden max-w-56 truncate text-sm text-zinc-500 md:inline">
+        {lesson.module_title}
+      </span>
+      <ol className="flex items-center gap-1">
+        {steps.map((step, i) => {
+          const state = states[i];
+          return (
+            <li key={step.id} className="flex">
+              <Link
+                href={`/lessons/${step.id}`}
+                title={`${i + 1}. ${step.title} (${STEP_STATE_LABELS[state]})`}
+                aria-current={state === "current" ? "step" : undefined}
+                className={`block h-2.5 transition-all ${state === "current" ? "w-5" : "w-2.5"} ${
+                  step.kind === "lesson" ? "rounded-full" : "rounded-[3px]"
+                } ${
+                  state === "done"
+                    ? "bg-emerald-600"
+                    : state === "current"
+                      ? "bg-red-600"
+                      : "bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-700 dark:hover:bg-zinc-600"
+                }`}
+              >
+                <span className="sr-only">{step.title}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ol>
+      <span className="text-sm font-bold whitespace-nowrap text-zinc-500 tabular-nums">
+        {position}/{steps.length}
+      </span>
+      {position === steps.length && nextStepLabel(lesson) === "Module suivant" && (
+        <Link
+          href={`/lessons/${lesson.next_lesson_id}`}
+          title="Module suivant"
+          className="text-sm font-bold whitespace-nowrap text-indigo-600 hover:underline dark:text-indigo-300"
+        >
+          <span className="hidden md:inline">Module suivant </span>→
+        </Link>
+      )}
+    </nav>
   );
 }
 

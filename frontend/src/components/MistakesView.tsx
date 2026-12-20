@@ -6,7 +6,9 @@ import { api, type Mistake, type MistakeBook, type Reward } from "@/lib/api";
 import { dueLabel, expectedAnswer, exercisePrompt, notifyLearning } from "@/lib/learning";
 import { useResource } from "@/lib/useResource";
 import { BlockView } from "./blocks/BlockView";
+import { LessonIdProvider } from "./blocks/LessonContext";
 import { ErrorBox } from "./ErrorBox";
+import { RevisionTabs } from "./RevisionTabs";
 import { Markdown } from "./blocks/Markdown";
 
 type Tab = "due" | "later" | "fixed";
@@ -46,6 +48,7 @@ export function MistakesView() {
 
   return (
     <>
+      <RevisionTabs current="erreurs" />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="grid gap-1">
           <p className="eyebrow">Revenir sur ses erreurs</p>
@@ -224,7 +227,9 @@ function ReviewSession({ mistakes, onDone }: { mistakes: Mistake[]; onDone: () =
         </span>
       </header>
       <div className="card" key={current.id}>
-        <BlockView block={current.block} onAnswered={answer} />
+        <LessonIdProvider value={current.lesson_id}>
+          <BlockView block={current.block} onAnswered={answer} />
+        </LessonIdProvider>
       </div>
       {error && <ErrorBox message={error} />}
       {result && (

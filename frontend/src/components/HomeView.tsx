@@ -6,7 +6,8 @@ import { api, type CourseSummary, levelRange } from "@/lib/api";
 import { homeStats, resumeCourse } from "@/lib/home";
 import { usePolling, useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
-import { LastBadge, TodayCard } from "./LearningCards";
+import { LastBadge, PlayerCard, TodayCard } from "./LearningCards";
+import { QuestList } from "./RewardPanel";
 
 /** Accueil (maquette M02) : reprendre où on en était, sa progression et ses cours. */
 export function HomeView() {
@@ -81,10 +82,25 @@ export function HomeView() {
           </section>
           <aside className="grid content-start gap-6" aria-label="Explorer">
             {learning && courses.length > 0 && (
+              <div className="card grid gap-5">
+                <PlayerCard data={learning} />
+                <QuestList quests={learning.quests} />
+              </div>
+            )}
+            {learning && courses.length > 0 && (
               <div className="card">
                 <LastBadge data={learning} />
               </div>
             )}
+            <div className="card grid content-start gap-3">
+              <h2 className="text-xl font-bold">🧠 Culture G</h2>
+              <p className="text-sm text-zinc-500">
+                Le défi du jour : 10 questions, une explication après chaque réponse.
+              </p>
+              <Link href="/culture" className="btn btn-ghost btn-sm w-fit">
+                Jouer
+              </Link>
+            </div>
             <div className="card grid content-start gap-3">
               <h2 className="text-xl font-bold">Explorer</h2>
               <p className="text-sm text-zinc-500">

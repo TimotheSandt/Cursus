@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LessonSummary } from "./api";
-import { stepGlyph, stepNodeState, stepStatus } from "./steps";
+import { moduleProgress, nextStepLabel, stepGlyph, stepNodeState, stepStatus } from "./steps";
 
 const base: LessonSummary = {
   id: 1,
@@ -12,6 +12,7 @@ const base: LessonSummary = {
   generation_error: null,
   completed: false,
   locked: false,
+  lock_reason: null,
   score_correct: null,
   score_total: null,
   passed: null,
@@ -29,18 +30,17 @@ describe("stepStatus", () => {
     expect(stepStatus({ ...base, generating: true, completed: true }).icon).toBe("⏳");
   });
 
-  it("ferme l'examen du niveau tant que le reste du niveau n'est pas fait", () => {
-    expect(stepStatus({ ...base, kind: "exam", locked: true })).toEqual({
-      icon: "🔒",
-      note: "ouvert une fois les étapes du niveau terminées",
-    });
+  it("dit pourquoi une étape est encore fermée", () => {
+    const reason = "Fais d'abord la leçon d'avant (ou le test de la section pour la valider).";
+    expect(stepStatus({ ...base, locked: true, lock_reason: reason })).toEqual({ icon: "🔒", note: reason });
+    expect(stepStatus({ ...base, kind: "exam", locked: true }).icon).toBe("🔒");
   });
 
-  it("donne une icône propre au résumé express, et son score une fois fait", () => {
+  it("donne une icône propre au résumé express, fait comme une leçon (sans réussite)", () => {
     expect(stepStatus({ ...base, kind: "recap" })).toEqual({ icon: "⚡", note: null });
     expect(
-      stepStatus({ ...base, kind: "recap", completed: true, passed: true, score_correct: 4, score_total: 5 }),
-    ).toEqual({ icon: "✅", note: "réussi (4/5)" });
+      stepStatus({ ...base, kind: "recap", completed: true, passed: null, score_correct: 2, score_total: 4 }),
+    ).toEqual({ icon: "✅", note: null });
   });
 
   it("donne le score d'un test, réussi ou à retenter", () => {
@@ -90,5 +90,50 @@ describe("stepNodeState et stepGlyph", () => {
     expect(stepGlyph(base, "open", 2)).toBe("2");
     expect(stepGlyph({ ...base, kind: "test" }, "lock", 2)).toBe("T");
     expect(stepGlyph({ ...base, kind: "exam" }, "lock", 2)).toBe("E");
+  });
+});
+
+describe("moduleProgress", () => {
+  const steps: LessonSummary[] = [
+    { ...base, id: 1, completed: true },
+    { ...base, id: 2 },
+    { ...base, id: 3, kind: "test", completed: true, passed: false },
+    { ...base, id: 4, kind: "test", completed: true, passed: true },
+  ];
+
+  it("place la leçon ouverte et compte les étapes faites (test raté : pas fait)", () => {
+    expect(moduleProgress(steps, 2)).toEqual({
+      states: ["done", "current", "todo", "done"],
+      position: 2,
+      done: 2,
+    });
+  });
+
+  it("garde la leçon ouverte comme étape en cours même si elle est déjà faite", () => {
+    const progress = moduleProgress(steps, 1);
+    expect(progress.states[0]).toBe("current");
+    expect(progress.done).toBe(2);
+  });
+
+  it("ne place rien si la leçon n'est pas dans la liste", () => {
+    expect(moduleProgress([], 9)).toEqual({ states: [], position: 0, done: 0 });
+  });
+});
+
+describe("nextStepLabel", () => {
+  const steps: LessonSummary[] = [
+    { ...base, id: 1 },
+    { ...base, id: 2 },
+  ];
+
+  it("nomme l'étape suivante du module, puis le module suivant après sa dernière étape", () => {
+    expect(nextStepLabel({ kind: "lesson", next_lesson_id: 2, module_steps: steps })).toBe("Étape suivante");
+    expect(nextStepLabel({ kind: "test", next_lesson_id: 7, module_steps: steps })).toBe("Module suivant");
+  });
+
+  it("mène au niveau suivant après un résumé express ou l'examen, à rien en fin de cours", () => {
+    expect(nextStepLabel({ kind: "recap", next_lesson_id: 7, module_steps: [] })).toBe("Niveau suivant");
+    expect(nextStepLabel({ kind: "exam", next_lesson_id: 7, module_steps: steps })).toBe("Niveau suivant");
+    expect(nextStepLabel({ kind: "lesson", next_lesson_id: null, module_steps: steps })).toBeNull();
   });
 });

@@ -5,13 +5,15 @@
  * - Menu du compte (avatar) : ce qu'on ouvre de temps en temps (profil, documents, réglages…).
  */
 
-export type NavItem = { href: string; label: string; icon: string };
+/** `also` : autres pages qui allument cette entrée (et leurs sous-pages). */
+export type NavItem = { href: string; label: string; icon: string; also?: readonly string[] };
 
-/** Entrées principales : apprendre, revoir, explorer. */
+/** Entrées principales : apprendre, revoir, jouer (culture G), explorer. */
 export const PRIMARY_NAV: readonly NavItem[] = [
   { href: "/", label: "Accueil", icon: "🏠" },
   { href: "/carte", label: "Carte", icon: "🗺️" },
-  { href: "/erreurs", label: "Révisions", icon: "🔁" },
+  { href: "/erreurs", label: "Révisions", icon: "🔁", also: ["/cartes"] },
+  { href: "/culture", label: "Culture G", icon: "🧠" },
   { href: "/catalogue", label: "Catalogue", icon: "📚" },
 ];
 
@@ -27,7 +29,8 @@ export const ACCOUNT_NAV: readonly NavItem[] = [
 /** Vrai si `href` est la page affichée (ou une de ses sous-pages ; l'accueil seulement en exact). */
 export function isActive(href: string, pathname: string): boolean {
   if (href === "/") return pathname === "/";
-  return pathname === href || pathname.startsWith(`${href}/`);
+  const item = [...PRIMARY_NAV, ...ACCOUNT_NAV].find((i) => i.href === href);
+  return [href, ...(item?.also ?? [])].some((h) => pathname === h || pathname.startsWith(`${h}/`));
 }
 
 /** Vrai si la page affichée est une entrée du menu du compte (pour marquer l'avatar). */
@@ -38,7 +41,9 @@ export function inAccountMenu(pathname: string): boolean {
 /** Largeur du contenu : large pour l'accueil, les cours et la carte ; moyenne pour les listes ; étroite sinon. */
 export function pageWidth(pathname: string): string {
   if (pathname === "/" || pathname.startsWith("/courses/") || pathname === "/carte") return "max-w-6xl";
-  if (pathname === "/couts" || pathname === "/catalogue" || pathname === "/erreurs") return "max-w-5xl";
+  if (pathname === "/couts" || pathname === "/catalogue" || pathname === "/erreurs" || pathname === "/cartes")
+    return "max-w-5xl";
+  if (pathname === "/culture") return "max-w-5xl";
   return "max-w-3xl";
 }
 

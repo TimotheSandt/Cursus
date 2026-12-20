@@ -9,6 +9,12 @@ const VERDICTS = {
   a_ameliorer: "🛠️ À améliorer",
   a_reecrire: "⚠️ À réécrire",
 } as const;
+/** Ce que la relecture d'ensemble a lu d'un coup. */
+const SCOPES = {
+  section: "toute la section",
+  niveau: "tout le niveau",
+  cours: "tout le cours",
+} as const;
 const SEVERITY = {
   grave: "text-red-600",
   moyen: "text-amber-600",
@@ -81,6 +87,11 @@ export function ReviewPanel({ lesson, onChange }: { lesson: Lesson; onChange: (l
               </span>
             )}
           </p>
+          {review.overview && (
+            <p className="text-zinc-600 dark:text-zinc-400">
+              <strong>Sur {SCOPES[review.scope ?? "niveau"]}</strong> · {review.overview}
+            </p>
+          )}
           {review.issues.length > 0 && (
             <div className="grid gap-1">
               <h3 className="font-medium">Problèmes</h3>

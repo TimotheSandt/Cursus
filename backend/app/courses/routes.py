@@ -1,9 +1,11 @@
 """Routes HTTP des cours, leçons et réglages."""
 
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
+from pydantic import BaseModel, StringConstraints
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
@@ -19,8 +21,8 @@ from app.ai.routes import (
 )
 from app.auth.routes import UserDep
 from app.config import Settings
-from app.courses import framing, ideas, jobs, service, sources
-from app.courses.blocks import exercise_count
+from app.courses import framing, grading, ideas, jobs, saved_ideas, service, sources
+from app.courses.blocks import OpenAnswerBlock, exercise_count
 from app.courses.schemas import (
     ChapterCreate,
     CourseCreate,
@@ -42,7 +44,7 @@ from app.courses.schemas import (
 from app.db import get_session, get_session_factory
 from app.learning import service as learning
 from app.learning.schemas import NotionState
-from app.models import Course, CourseLevel, Lesson, Paper, User
+from app.models import Course, CourseLevel, Lesson, Mistake, Paper, User
 from app.papers import service as papers
 from app.papers.client import PaperSearchError
 from app.profile import service as profile
@@ -109,6 +111,7 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
 
 def _lesson_summary(lesson: Lesson, progress: service.Progress) -> LessonSummary:
     done = progress.get(lesson.id)
+    reason = service.lock_reason(lesson, progress)
     return LessonSummary(
         id=lesson.id,
         kind=lesson.kind,
@@ -119,7 +122,8 @@ def _lesson_summary(lesson: Lesson, progress: service.Progress) -> LessonSummary
         generation_error=lesson.generation_error,
         completed=done is not None,
         updated=service.updated_since(lesson, done),
-        locked=service.is_locked(lesson, progress),
+        locked=reason is not None,
+        lock_reason=reason,
         score_correct=done.score_correct if done else None,
         score_total=done.score_total if done else None,
         passed=service.passed(lesson, progress),
@@ -198,6 +202,7 @@ def _level_out(
                 id=m.id,
                 kind=m.kind,
                 branch=m.branch,
+                difficulty=learning.module_difficulty(m),
                 title=m.title,
                 level=m.level,
                 objectives=m.objectives,
@@ -220,17 +225,15 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
     step = service.lesson_level(lesson)
     lessons = service.path_lessons(course)
     if lesson.kind == "recap":
-        # Résumé express : à part du parcours ; ensuite, on passe au niveau suivant.
-        later = course.levels[course.levels.index(step) + 1 :]
-        following = next(
-            (le for lv in later for le in service.level_lessons(lv) if le.kind != "recap"), None
-        )
-        previous_id, next_id = None, following.id if following else None
+        # Résumé express : à part du parcours ; ensuite, l'examen du niveau, directement.
+        exam = next((le for le in service.level_lessons(step) if le.kind == "exam"), None)
+        previous_id, next_id = None, exam.id if exam else None
     else:
         index = [le.id for le in lessons].index(lesson.id)
         previous_id = lessons[index - 1].id if index > 0 else None
         next_id = lessons[index + 1].id if index + 1 < len(lessons) else None
-    locked = service.is_locked(lesson, progress)
+    reason = service.lock_reason(lesson, progress)
+    locked = reason is not None
     role = service.role(session, course, user.id)
     owner = role == "owner"
     return LessonOut(
@@ -249,6 +252,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         generating=jobs.jobs.lesson_running(lesson.id),
         generation_error=lesson.generation_error,
         locked=locked,
+        lock_reason=reason,
         sources=lesson.sources or [],
         generated_by=lesson.generated_by,
         # La relecture est un outil de l'auteur : les lecteurs ne la voient pas.
@@ -268,10 +272,17 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         passed=service.passed(lesson, progress),
         previous_lesson_id=previous_id,
         next_lesson_id=next_id,
+        # Test raté : on peut refaire la section depuis sa première leçon, ou retenter.
+        section_first_lesson_id=next(
+            (le.id for le in lesson.module.lessons if le.kind == "lesson"), None
+        )
+        if lesson.kind == "test"
+        else None,
         adaptation=None
         if locked
         else adaptation_out(user.id, profile.adaptation_of(session, user.id, lesson.id)),
         notions=learning.lesson_notions(lesson, step),
+        module_steps=[_lesson_summary(le, progress) for le in lesson.module.lessons],
     )
 
 
@@ -345,9 +356,10 @@ async def course_ideas(
 
 @router.post("/courses/framing", response_model=framing.FramingTurn)
 async def frame_course(
-    body: framing.FramingIn, user: UserDep, provider: ProviderDep
+    body: framing.FramingIn, user: UserDep, session: SessionDep, provider: ProviderDep
 ) -> framing.FramingTurn:
-    """Un tour de la discussion de cadrage, avant la création (sans rien enregistrer)."""
+    """Un tour de la discussion de cadrage, avant la création (sans rien enregistrer).
+    L'IA lit les documents et pages web choisis pour le cours."""
     if body.finish and not any(m.role == "user" for m in body.messages):
         # Sans aucune réponse de l'élève, le résumé ne reposerait que sur le sujet.
         raise HTTPException(
@@ -356,7 +368,12 @@ async def frame_course(
     if body.messages and body.messages[-1].role != "user" and not body.finish:
         raise HTTPException(status_code=422, detail="Le dernier message doit venir de l'élève")
     try:
-        return await framing.turn(provider, body.topic, body)
+        docs = service.owned_documents(session, user.id, body.document_ids)
+    except LookupError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    sources = service.framing_sources(session, docs)
+    try:
+        return await framing.turn(provider, body.topic, body, sources=sources)
     except AIError as exc:
         raise ai_failure(exc, provider, user, "cadrage du cours") from exc
 
@@ -380,7 +397,11 @@ def _check_reorientable(course: Course) -> None:
 
 @router.post("/courses/{course_id}/reframe", response_model=framing.FramingTurn)
 async def reframe_course(
-    body: framing.ReframeIn, course: OwnedCourseDep, user: UserDep, provider: ProviderDep
+    body: framing.ReframeIn,
+    course: OwnedCourseDep,
+    user: UserDep,
+    session: SessionDep,
+    provider: ProviderDep,
 ) -> framing.FramingTurn:
     """Un tour de la discussion pour réorienter un cours qui ne plaît pas (rien n'est
     enregistré ; le nouveau plan se lance avec POST …/reorient)."""
@@ -394,8 +415,11 @@ async def reframe_course(
     current = service.outline_text(course) + (
         f"\n\nAttentes notées jusqu'ici :\n{course.brief}" if course.brief else ""
     )
+    sources = service.framing_sources(session, course.documents, course)
     try:
-        return await framing.turn(provider, course.topic, body, current, meter.of(course))
+        return await framing.turn(
+            provider, course.topic, body, current, meter.of(course), sources=sources
+        )
     except AIError as exc:
         raise ai_failure(exc, provider, user, "réorientation du cours") from exc
 
@@ -474,6 +498,9 @@ def create_course(
         )
     except LookupError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # L'idée gardée sur ce sujet est devenue un cours.
+    saved_ideas.forget_topic(session, user.id, course.topic)
+    session.commit()
     jobs.jobs.courses.add(course.id)
     background.add_task(jobs.run_plan, factory, ai, course.id, user.id)
     return course_out(session, course, user)
@@ -655,6 +682,19 @@ def get_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> LessonOut:
     return _lesson_out(session, _get_lesson_or_404(session, user, lesson_id), user)
 
 
+@router.post("/lessons/{lesson_id}/seen", status_code=204)
+def mark_lesson_seen(lesson_id: int, user: UserDep, session: SessionDep) -> None:
+    """Le front l'appelle quand un résumé express s'affiche avec son contenu : l'examen du
+    niveau s'ouvre (on a vu l'essentiel). Pas dans le GET : un préchargement ne compte pas."""
+    lesson = _get_lesson_or_404(session, user, lesson_id)
+    if lesson.kind != "recap":
+        raise HTTPException(status_code=422, detail="Seul un résumé express se marque comme vu")
+    progress = service.progress_of(session, user.id, lesson.module.course)
+    if lesson.blocks is None or service.is_locked(lesson, progress):
+        raise HTTPException(status_code=409, detail="Ce résumé express n'est pas encore lisible")
+    service.mark_seen(session, user.id, lesson)
+
+
 def _writable_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> Lesson:
     """Leçon que le compte peut faire écrire (vérifié avant de chercher son IA)."""
     lesson = _get_lesson_or_404(session, user, lesson_id)
@@ -663,10 +703,12 @@ def _writable_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> Less
         raise HTTPException(
             status_code=403, detail="Seul l'auteur du cours peut faire écrire ses leçons."
         )
-    if service.is_locked(lesson, service.progress_of(session, user.id, course)):
-        raise HTTPException(
-            status_code=409, detail="Termine d'abord les leçons et les tests du niveau."
-        )
+    # L'auteur peut faire écrire ses leçons à l'avance (comme « Tout générer ») ; seul
+    # l'examen attend qu'il soit ouvert, comme avant.
+    if lesson.kind == "exam":
+        reason = service.lock_reason(lesson, service.progress_of(session, user.id, course))
+        if reason is not None:
+            raise HTTPException(status_code=409, detail=reason)
     return lesson
 
 
@@ -768,6 +810,44 @@ async def suggest_papers(
     return _lesson_out(session, lesson, user)
 
 
+class OpenAnswerIn(BaseModel):
+    block: OpenAnswerBlock
+    answer: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=grading.MAX_ANSWER_CHARS),
+    ]
+
+
+def _blocks_of(session: Session, user: User, lesson: Lesson) -> list[Any]:
+    """Blocs que ce compte peut voir pour cette leçon : la leçon, sa version adaptée, les
+    copies gardées dans son carnet d'erreurs (la leçon a pu être réécrite depuis)."""
+    found: list[Any] = list(lesson.blocks or [])
+    adapted = profile.adaptation_of(session, user.id, lesson.id)
+    if adapted is not None and adapted.blocks is not None:
+        found.extend(adapted.blocks)
+    found.extend(
+        session.scalars(
+            select(Mistake.block).where(Mistake.user_id == user.id, Mistake.lesson_id == lesson.id)
+        )
+    )
+    return found
+
+
+@router.post("/lessons/{lesson_id}/open-answer", response_model=grading.GradeOut)
+async def grade_open_answer(
+    lesson_id: int, body: OpenAnswerIn, user: UserDep, session: SessionDep, provider: ProviderDep
+) -> grading.GradeOut:
+    """Correction par l'IA (principale) du compte d'une question à réponse ouverte."""
+    lesson = _get_lesson_or_404(session, user, lesson_id)
+    if not any(grading.same_block(b, body.block) for b in _blocks_of(session, user, lesson)):
+        raise HTTPException(status_code=404, detail="Question introuvable dans cette leçon")
+    try:
+        with meter.context(purpose="grading", **meter.of(lesson.module.course)):
+            return await grading.grade(provider, body.block, body.answer.strip())
+    except AIError as exc:
+        raise ai_failure(exc, provider, user, "correction d'une réponse ouverte") from exc
+
+
 @router.post("/lessons/{lesson_id}/progress", response_model=LessonOut)
 def record_progress(
     lesson_id: int, body: ProgressIn, user: UserDep, session: SessionDep
@@ -776,10 +856,9 @@ def record_progress(
         raise HTTPException(status_code=422, detail="correct ne peut pas dépasser total")
     lesson = _get_lesson_or_404(session, user, lesson_id)
     progress = service.progress_of(session, user.id, lesson.module.course)
-    if service.is_locked(lesson, progress):
-        raise HTTPException(
-            status_code=409, detail="Termine d'abord les leçons et les tests du niveau."
-        )
+    reason = service.lock_reason(lesson, progress)
+    if reason is not None:
+        raise HTTPException(status_code=409, detail=reason)
     if lesson.blocks is None:
         raise HTTPException(status_code=409, detail="La leçon n'a pas encore été générée")
     # Le compte a pu faire la version adaptée pour lui : ses exercices comptent aussi.

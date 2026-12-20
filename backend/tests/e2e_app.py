@@ -19,14 +19,18 @@ from sqlalchemy.orm import Session
 from app.ai.roles import AISet, LabeledProvider
 from app.ai.routes import get_ai, get_provider
 from app.auth.routes import UserDep
+from app.cards.routes import cards_provider
 from app.courses.routes import ideas_provider
 from app.courses.schemas import LEVEL_ORDER
+from app.culture.routes import CultureAI, culture_ai
 from app.db import get_session_factory
 from app.documents import web
+from app.images.commons import Commons
 from app.main import app
 from app.papers import client as papers_client
 from app.usage import meter
 from tests.conftest import EXAM, LESSON, LEVEL_PLAN, RECAP, TEST
+from tests.e2e_culture import culture_batch, culture_check
 
 # Délai simulé de chaque réponse (s), pour voir le suivi de génération dans l'interface.
 DELAY = float(os.environ.get("E2E_DELAY", "0"))
@@ -44,14 +48,100 @@ def _module(title: str, lessons: list[str], branch: str | None = None) -> dict[s
 BRANCHED_PLAN = {
     "modules": [
         _module("Les bases", ["Le courant", "La tension"]),
-        _module("Électronique", ["La diode", "Le transistor"], "Électronique"),
+        {
+            **_module("Électronique", ["La diode", "Le transistor"], "Électronique"),
+            "difficulty": "difficile",
+        },
         _module("Réseau électrique", ["Le transformateur", "Les lignes"], "Énergie"),
     ]
 }
 
 
+E2E_IMAGE_URL = "https://upload.wikimedia.org/e2e/1024px-rue-tram.jpg"
+
+OPEN_ANSWER = {
+    "type": "open_answer",
+    "image": {"query": "tram street cafe", "alt": "Une rue avec un tram et un café"},
+    "prompt": "Une photo montre une rue avec un tramway rouge, un « Café Lumière » et des "
+    "ombres longues. **Que peux-tu en déduire, et comment ?**",
+    "expected": [
+        "Le nom du café, à chercher sur une carte",
+        "Le tramway : la ville a un réseau de tram",
+        "Les ombres longues : début ou fin de journée",
+        "Recouper avant de conclure",
+    ],
+    "method": "Lister les indices, les vérifier un par un, recouper, conclure avec prudence.",
+    "model_answer": "Le café se cherche sur une carte ; le tram réduit la liste des villes ; "
+    "l'ombre donne le moment de la journée. On recoupe avant de conclure.",
+}
+
+OPEN_GRADE = {
+    "points": [
+        {"index": 0, "status": "trouve", "comment": "Tu cherches « Café Lumière » sur une carte."},
+        {"index": 1, "status": "partiel", "comment": "Tram vu, sans en tirer de liste de villes."},
+        {"index": 2, "status": "manque", "comment": "Les ombres ne sont pas exploitées."},
+        {"index": 3, "status": "trouve", "comment": "Tu dis vouloir vérifier avant de conclure."},
+    ],
+    "extra": ["La langue de l'enseigne situe le pays."],
+    "overanalysis": ["« C'est à Lyon » : plusieurs villes ont un tram rouge."],
+    "errors": [],
+    "method": "a_ameliorer",
+    "method_comment": "Bon réflexe de vérification, mais les indices ne sont pas recoupés.",
+    "score": 65,
+    "confidence": "moyenne",
+    "doubts": ["Je ne vois pas la photo : je me fie à la description de la consigne."],
+    "summary": "Bonne observation des enseignes ; exploite aussi les ombres et recoupe.",
+}
+
+
+IMAGE_PICK = {
+    "choice": 0,
+    "reason": "Seule image nette de la rue.",
+    "seen": "Un tramway rouge à gauche, l'enseigne « Café Lumière » à droite, un panneau bleu "
+    "et des ombres très allongées sur la chaussée.",
+    "expected": [
+        "Le nom du café, à chercher sur une carte",
+        "Le tramway : la ville a un réseau de tram",
+        "Les ombres longues : début ou fin de journée",
+        "Recouper avant de conclure",
+    ],
+    "method": "Lister les indices, les vérifier un par un, recouper, conclure avec prudence.",
+    "model_answer": "Le café se cherche sur une carte ; le tram réduit la liste des villes ; "
+    "l'ombre donne le moment de la journée. On recoupe avant de conclure.",
+}
+
+
+def _fake_commons(request: httpx2.Request) -> httpx2.Response:
+    """Commons simulé : une rue avec un tram (l'image elle-même est servie par le test)."""
+    if request.url.host == "commons.wikimedia.org":
+        page = {
+            "title": "File:Rue avec tram.jpg",
+            "index": 1,
+            "imageinfo": [
+                {
+                    "thumburl": E2E_IMAGE_URL,
+                    "thumbwidth": 1024,
+                    "thumbheight": 683,
+                    "descriptionurl": "https://commons.wikimedia.org/wiki/File:Rue_avec_tram.jpg",
+                    "extmetadata": {
+                        "Artist": {"value": "Image de test"},
+                        "LicenseShortName": {"value": "CC0"},
+                    },
+                }
+            ],
+        }
+        return httpx2.Response(200, json={"query": {"pages": [page]}})
+    return httpx2.Response(200, content=b"\xff\xd8\xff\xe0e2e")
+
+
 class ScriptedProvider:
     name = "e2e"
+    vision = True
+
+    async def complete_json_images(
+        self, system: str, prompt: str, schema: dict[str, Any], images: Any
+    ) -> Any:
+        return await self.complete_json(system, prompt, schema)
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         result = await self._answer(system, prompt, schema)
@@ -128,6 +218,28 @@ class ScriptedProvider:
             }
         if "keep" in properties:  # réorientation : garder la première partie écrite (CAD-04)
             return {"keep": [1], "reason": "Les bases servent toujours."}
+        if "cards" in properties:  # cartes de mémorisation (M10)
+            count = prompt.count("<lecon numero=")
+            return {
+                "cards": [
+                    card
+                    for n in range(1, count + 1)
+                    for card in (
+                        {
+                            "lesson": n,
+                            "front": f"Unité du courant électrique ? (leçon {n})",
+                            "back": "L'ampère (A)",
+                            "hint": "Un physicien français",
+                        },
+                        {"lesson": n, "front": f"Loi d'Ohm ? (leçon {n})", "back": "$U = R I$"},
+                        {
+                            "lesson": n,
+                            "front": f"Que mesure un voltmètre ? (leçon {n})",
+                            "back": "Une tension, en volts",
+                        },
+                    )
+                ]
+            }
         if "chapters" in properties:  # cours en chapitres (CRS-06)
             return {
                 "title": "La théorie des couleurs",
@@ -161,6 +273,10 @@ class ScriptedProvider:
                 "notions": [f"{wish} : base", f"{wish} : usage"],
                 "part": "approfondi",
             }
+        if "refused" in properties:  # questions de culture générale (CUL-01)
+            return culture_batch("<sujet>" in prompt)
+        if "verdicts" in properties:  # vérification des questions (CUL-10)
+            return culture_check(prompt)
         if "ideas" in properties:  # idées de sujets d'après les cours (CRS-07)
             return {
                 "ideas": [
@@ -215,6 +331,10 @@ class ScriptedProvider:
                 "note": "" if wrong else "Préciser le symbole Ω de l'ohm.",
                 "general": True,
             }
+        if "choice" in properties:  # choix et analyse d'une vraie image (EXO-02)
+            return IMAGE_PICK
+        if "overanalysis" in properties:  # correction d'une réponse ouverte (EXO-01)
+            return OPEN_GRADE
         if "remember" in properties:  # assistant global
             return {
                 "answer": "**Bilan** : tu as commencé les circuits électriques. Continue !",
@@ -238,6 +358,13 @@ class ScriptedProvider:
                         {"type": "text", "markdown": "D'après [P1], le courant…"},
                     ]
                 }
+            if "« La tension »" in prompt:  # leçon avec une question ouverte (EXO-01)
+                photo = {
+                    "type": "image",
+                    "image": {"query": "tram street", "alt": "Une rue avec un tram"},
+                    "caption": "Regarde les enseignes, les véhicules et les ombres.",
+                }
+                return {"blocks": [*LESSON["blocks"], photo, OPEN_ANSWER]}
             return LESSON
         cited = [1] if "[S1]" in prompt else []
         wants_papers = "papier" in prompt.lower().rsplit("question :", 1)[-1]
@@ -332,3 +459,14 @@ def _ai(user: UserDep, factory: FactoryDep) -> AISet:
 app.dependency_overrides[get_provider] = _provider
 app.dependency_overrides[get_ai] = _ai
 app.dependency_overrides[ideas_provider] = _provider
+
+
+def _culture(user: UserDep, factory: FactoryDep) -> CultureAI:
+    return CultureAI(_provider(user, factory), None)
+
+
+app.dependency_overrides[culture_ai] = _culture
+app.dependency_overrides[cards_provider] = _provider
+# E2E_REAL_COMMONS=1 : vraie recherche sur Wikimedia Commons (réseau requis).
+if not os.environ.get("E2E_REAL_COMMONS"):
+    Commons.transport = httpx2.MockTransport(_fake_commons)

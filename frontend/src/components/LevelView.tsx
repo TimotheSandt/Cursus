@@ -7,6 +7,7 @@ import {
   api,
   type CourseLevel,
   type CourseModule,
+  DIFFICULTY_LABELS,
   type LessonSummary,
   LEVEL_LABELS,
   type Role,
@@ -70,6 +71,7 @@ export function LevelView() {
   const { recap, modules, exam } = splitModules(level);
   const recapLesson = recap?.lessons.find((l) => l.id === level.recap_lesson_id) ?? recap?.lessons[0] ?? null;
   const recapNote = recapLesson ? stepStatus(recapLesson, course.role).note : null;
+  const examLesson = exam?.lessons[0] ?? null;
   const pct = level.lessons_total ? Math.round((level.lessons_generated / level.lessons_total) * 100) : 0;
 
   const generate = async () => {
@@ -213,8 +215,9 @@ export function LevelView() {
                 Résumé express
               </h2>
               <p className="text-sm">
-                Tu connais déjà {unit.this} ? Fais la fiche de rappel et le petit test : réussi (70 %), il
-                valide {`le ${unit.one}`}.
+                Tu connais déjà {unit.this} ? Le résumé express le reprend en accéléré, avec une fiche de
+                rappel à la fin, puis tu passes directement l&apos;examen : réussi (70 %), il valide{" "}
+                {`le ${unit.one}`}.
               </p>
               {recapLesson ? (
                 <>
@@ -233,9 +236,14 @@ export function LevelView() {
                   🎓 Examen du {unit.one}
                 </h2>
                 <p className="text-sm text-zinc-500">
-                  S&apos;ouvre quand le tronc commun et une branche (s&apos;il y en a) sont faits ; réussi, il
-                  valide {`le ${unit.one}`}.
+                  Réussi, il valide {`le ${unit.one}`}. Il s&apos;ouvre quand le tronc commun et une branche
+                  (s&apos;il y en a) sont faits ; pour sauter des parties, lis au moins le résumé express.
                 </p>
+                {examLesson && !examLesson.locked && !examLesson.completed && (
+                  <Link href={`/lessons/${examLesson.id}`} className="btn btn-ghost btn-sm mt-1 w-fit">
+                    Passer l&apos;examen
+                  </Link>
+                )}
               </section>
             )}
             {modules.some((m) => m.objectives.length > 0) && (
@@ -246,6 +254,11 @@ export function LevelView() {
                     <li key={m.id}>
                       <p className="font-semibold">
                         {mi + 1}. {m.title}
+                        {m.difficulty && m.difficulty !== "moyen" && (
+                          <span className="ml-2 text-xs font-normal text-zinc-500">
+                            {DIFFICULTY_LABELS[m.difficulty]}
+                          </span>
+                        )}
                       </p>
                       <ul className="list-disc pl-5 text-zinc-600 dark:text-zinc-400">
                         {m.objectives.map((o) => (

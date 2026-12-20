@@ -1,4 +1,5 @@
-import type { Block } from "./blocks";
+import type { Block, OpenAnswerBlock } from "./blocks";
+import type { AnswerOut, CultureOverview, Quiz, QuizRequest, Rating } from "./culture";
 
 export type Health = { status: string; database: boolean };
 export type Level = "debutant" | "intermediaire" | "avance" | "expert";
@@ -71,8 +72,13 @@ export type LessonSummary = {
   generating: boolean;
   generation_error: string | null;
   completed: boolean;
-  /** Examen du niveau fermé tant que les leçons et tests du niveau ne sont pas faits. */
+  /**
+   * Étape fermée tant qu'on n'y est pas arrivé : leçon d'après, section d'après, niveau d'après
+   * (pas encore validé), examen (tout le niveau fait, ou au moins le résumé express vu).
+   */
   locked: boolean;
+  /** Pourquoi elle est fermée, en une phrase (null : ouverte). */
+  lock_reason: string | null;
   score_correct: number | null;
   score_total: number | null;
   /** Tests, résumés express et examens : réussi (≥ 70 %), raté, ou null si pas encore fait. */
@@ -90,11 +96,20 @@ export type LevelStatus = "planning" | "ready" | "failed" | "todo";
 export type LevelPart = "bases" | "coeur" | "approfondi" | "plus_loin";
 /** recap : le résumé express ; module : un module de leçons ; exam : l'examen du niveau. */
 export type ModuleKind = "module" | "recap" | "exam";
+/** Difficulté d'un module par rapport aux autres de son niveau : multiplie les XP. */
+export type Difficulty = "facile" | "moyen" | "difficile";
+export const DIFFICULTY_LABELS: Record<Difficulty, string> = {
+  facile: "Facile",
+  moyen: "Moyen",
+  difficile: "Difficile",
+};
 export type CourseModule = {
   id: number;
   kind: ModuleKind;
   /** Branche du chemin ; null : tronc commun. */
   branch?: string | null;
+  /** Examen : difficile ; cours d'avant : moyen. */
+  difficulty?: Difficulty;
   title: string;
   level: Level | null;
   objectives: string[];
@@ -150,6 +165,10 @@ export type CourseInput = {
 
 /** Idée de sujet : liste de départ, ou tirée des cours du compte (proche, un peu / très à côté). */
 export type CourseIdea = { topic: string; kind: "depart" | "proche" | "a_cote" | "loin"; reason: string };
+/** Idée de cours gardée pour plus tard (rien n'est généré avant « Créer le cours »). */
+export type IdeaSource = "creation" | "culture" | "manuel";
+export type SavedIdea = { id: number; topic: string; reason: string; source: IdeaSource };
+export type SavedIdeaInput = { topic: string; reason?: string; source: IdeaSource };
 export type CourseIdeas = {
   ideas: CourseIdea[];
   personalized: boolean;
@@ -269,6 +288,9 @@ export type Lesson = {
   generating: boolean;
   generation_error: string | null;
   locked: boolean;
+  lock_reason: string | null;
+  /** Test de section : sa première leçon, pour refaire la section après un échec. */
+  section_first_lesson_id?: number | null;
   sources: Source[];
   /** IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »). */
   generated_by: string | null;
@@ -292,6 +314,8 @@ export type Lesson = {
   /** Version réécrite pour ce compte (« Adapter pour moi »), null s'il n'en a pas. */
   adaptation: Adaptation | null;
   notions: string[];
+  /** Étapes du module de la leçon, dans l'ordre (avancement affiché en haut de la leçon). */
+  module_steps: LessonSummary[];
   /** Récompenses de l'étape qui vient d'être enregistrée (réponse de recordProgress). */
   reward?: Reward | null;
 };
@@ -361,21 +385,54 @@ export type Reward = {
   notions: NotionState[];
   new_mistakes: number;
   mistakes_fixed: number;
+  /** Multiplicateur d'XP de l'étape (absent pour une révision). */
+  factor?: XPFactor | null;
+  /** Niveau du compte après ce gain, et s'il vient de monter. */
+  player: Player;
+  level_up: boolean;
+  /** Quêtes du jour après ce gain, celles qui viennent d'être finies et leurs XP (en plus de `xp`). */
+  quests: Quest[];
+  quests_completed: string[];
+  quest_xp: number;
 };
+
+/** Niveau du compte (XP en tout) : XP faits dans le niveau et XP qu'il demande. */
+export type Player = { level: number; title: string; into: number; needed: number };
+
+/** Quête du jour. */
+export type Quest = {
+  code: string;
+  title: string;
+  icon: string;
+  target: number;
+  progress: number;
+  done: boolean;
+  xp: number;
+};
+
+/** Multiplicateur d'XP : niveau du cours (×0,25 à ×2) fois difficulté du module (×0,8 à ×1,25). */
+export type XPFactor = { value: number; level: Level; difficulty: Difficulty };
 
 /** Barre du haut et accueil. */
 export type LearningStats = {
+  player: Player;
+  quests: Quest[];
   total_xp: number;
   today: DayGoal;
   streak: Streak;
   badges: Badge[];
   mistakes_due: number;
   mistakes_open: number;
+  /** Cartes de mémorisation déjà vues, à revoir maintenant. */
+  cards_due: number;
   /** Seulement avec getBadges (calcul sur tous les cours suivis). */
   notions_mastered: number | null;
 };
 
 export type LearnerSettings = { daily_goal: number; timezone: string };
+
+/** Ville trouvée pour choisir le fuseau ; reference : grande ville à la même heure. */
+export type TimezoneMatch = { city: string; country: string; timezone: string; reference: string | null };
 
 /** Résultat d'un exercice, pour le carnet d'erreurs. */
 export type AnswerResult = { index: number; correct: boolean; given: string };
@@ -410,6 +467,61 @@ export type MistakeBook = {
   fixed_total: number;
   by_notion: { notion: string; count: number }[];
 };
+
+export type CardGrade = "again" | "hard" | "good";
+export type CardStatus = "new" | "learning" | "known";
+/** Quand la carte reviendrait après une réponse : dans la séance (minutes) ou dans N jours. */
+export type CardDelay = { minutes: number; days: number };
+
+/** Carte de mémorisation (maquette M10) : question au recto, réponse au verso. */
+export type Flashcard = {
+  id: number;
+  course_id: number;
+  lesson_id: number | null;
+  lesson_title: string | null;
+  front: string;
+  back: string;
+  hint: string;
+  notion: string | null;
+  origin: "ai" | "user";
+  /** Carte personnelle (vue par ce compte seulement). */
+  mine: boolean;
+  editable: boolean;
+  status: CardStatus;
+  due_at: string | null;
+  next: Record<CardGrade, CardDelay>;
+};
+
+export type CardInput = { front: string; back: string; hint: string };
+
+/** Paquet de cartes d'un cours. */
+export type Deck = {
+  course_id: number;
+  course_title: string;
+  role: string;
+  cards: Flashcard[];
+  counts: { new: number; learning: number; known: number };
+  /** Cartes déjà vues à revoir maintenant. */
+  due: number;
+  /** Nouvelles cartes proposées à la prochaine séance. */
+  new_in_session: number;
+  upcoming: { day: string; count: number }[];
+  lessons_written: number;
+  lessons_without_cards: number;
+  generating: boolean;
+  error: string | null;
+};
+
+export type DeckSummary = {
+  course_id: number;
+  course_title: string;
+  total: number;
+  due: number;
+  new: number;
+  known: number;
+};
+
+export type CardReview = { card: Flashcard; practice: boolean; xp: number };
 
 export type MistakeReview = { mistake: Mistake; practice: boolean; reward: Reward | null };
 
@@ -491,6 +603,9 @@ export type LessonReview = {
   issues: ReviewIssue[];
   suggestions: string[];
   exercise_ideas: { title: string; description: string; block_type: string }[];
+  /** Relecture d'ensemble : avis sur tout ce qui a été lu d'un coup, et ce que c'était. */
+  overview?: string;
+  scope?: "section" | "niveau" | "cours";
 };
 
 /** Type de fournisseur d'IA qu'un compte peut configurer. */
@@ -548,14 +663,24 @@ export type AppSettings = {
   review_auto: boolean;
   /** Tours « relecture → corrections par l'IA qui a écrit » (0 : relecture seule). */
   review_iterations: number;
+  /** Ce que la revue lit d'un coup (et attend d'avoir en entier). */
+  review_scope: ReviewScope;
+  /** Ce qu'une demande d'écriture génère. */
+  generation_unit: GenerationUnit;
   can_store_keys: boolean;
 };
+/** Ce que l'IA de revue lit d'un coup ; sauf « lecon », elle attend que tout soit écrit. */
+export type ReviewScope = "lecon" | "section" | "niveau" | "cours";
+/** Ce qu'une demande d'écriture génère : la leçon, sa section ou son niveau. */
+export type GenerationUnit = "lecon" | "section" | "niveau";
 export type RolesInput = Partial<Record<AIRoleName, AIRoleChoice | null>> & {
   light_min_level: Level;
   light_max_level: Level;
   light_auto: boolean;
   review_auto: boolean;
   review_iterations: number;
+  review_scope: ReviewScope;
+  generation_unit: GenerationUnit;
 };
 /** Nombre maximal de tours de relecture (comme le serveur). */
 export const MAX_REVIEW_ITERATIONS = 5;
@@ -568,6 +693,8 @@ export type CourseAIOptions = Partial<Record<AIRoleName, AIRoleChoice>> & {
   light_auto?: boolean;
   review_auto?: boolean;
   review_iterations?: number;
+  review_scope?: ReviewScope;
+  generation_unit?: GenerationUnit;
 };
 export type ConnectionTest = { ok: boolean; message: string };
 /** Modèles donnés par le fournisseur ; `error` : pourquoi la liste manque. */
@@ -674,6 +801,57 @@ export const UNAUTHORIZED_EVENT = "cursus:unauthorized";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+/** Correction d'une réponse ouverte par l'IA (backend `courses.grading.GradeOut`). */
+export type OpenAnswerGrade = {
+  points: { index: number; status: "trouve" | "partiel" | "manque"; comment: string }[];
+  extra: string[];
+  overanalysis: string[];
+  errors: string[];
+  method: "bonne" | "a_ameliorer" | "absente";
+  method_comment: string;
+  score: number;
+  confidence: "haute" | "moyenne" | "basse";
+  doubts: string[];
+  summary: string;
+  found: number;
+  partial: number;
+  missed: number;
+  total: number;
+  correct: boolean;
+};
+
+/** Estimation d'une préparation approfondie (pire cas : toutes les étapes). */
+export type WorkshopEstimate = {
+  ai: string;
+  steps: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number | null;
+  included: boolean;
+  minutes_min: number;
+  minutes_max: number;
+};
+export type WorkshopStep = {
+  action: "info" | "zoom" | "enhance" | "finish";
+  args?: Record<string, number | string> | null;
+  thought?: string;
+  result?: string;
+  finding?: string;
+  doubts?: string[];
+};
+/** Préparation approfondie d'un exercice (atelier), visible de l'auteur seulement. */
+export type Workshop = {
+  id: number;
+  lesson_id: number;
+  block_index: number;
+  status: "proposed" | "running" | "done" | "failed" | "declined";
+  reason: string;
+  estimate: WorkshopEstimate;
+  steps: WorkshopStep[];
+  error: string | null;
+  finished_at: string | null;
+};
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -747,10 +925,11 @@ export const api = {
       }),
     }),
   /** Un tour de la discussion de cadrage ; `finish` demande le résumé tout de suite. */
-  frameCourse: (topic: string, messages: FramingMessage[], finish = false) =>
+  /** Un tour du cadrage avant la création ; l'IA lit les documents choisis (`documentIds`). */
+  frameCourse: (topic: string, messages: FramingMessage[], finish = false, documentIds: number[] = []) =>
     request<FramingTurn>("/api/courses/framing", {
       method: "POST",
-      body: JSON.stringify({ topic, messages, finish }),
+      body: JSON.stringify({ topic, messages, finish, document_ids: documentIds }),
     }),
   /** Un tour de la discussion pour réorienter un cours existant (rien n'est enregistré). */
   reframeCourse: (id: number, messages: FramingMessage[], finish = false) =>
@@ -772,6 +951,12 @@ export const api = {
   /** Idées de sujets d'après les cours du compte ; `refresh` : en demander d'autres. */
   courseIdeas: (refresh = false) =>
     request<CourseIdeas>(`/api/courses/ideas${refresh ? "?refresh=true" : ""}`),
+  /** Idées gardées pour plus tard, les plus récentes d'abord. */
+  savedIdeas: () => request<SavedIdea[]>("/api/ideas"),
+  /** Garde une idée (déjà gardée : la renvoie, sans doublon). */
+  saveIdea: (idea: SavedIdeaInput) =>
+    request<SavedIdea>("/api/ideas", { method: "POST", body: JSON.stringify(idea) }),
+  deleteIdea: (id: number) => request<void>(`/api/ideas/${id}`, { method: "DELETE" }),
   /** Complète un cours en chapitres par un nouveau chapitre (en arrière-plan). */
   addChapter: (courseId: number, subject: string, further = false) =>
     request<Course>(`/api/courses/${courseId}/chapters`, {
@@ -783,6 +968,8 @@ export const api = {
     request<CourseSources>(`/api/courses/${id}/sources/rank`, { method: "POST" }),
   deleteCourse: (id: number) => request<void>(`/api/courses/${id}`, { method: "DELETE" }),
   getLesson: (id: number) => request<Lesson>(`/api/lessons/${id}`),
+  /** Note qu'un résumé express a été affiché : il ouvre l'examen du niveau (NIV-06). */
+  markSeen: (id: number) => request<void>(`/api/lessons/${id}/seen`, { method: "POST" }),
   /** Lance la génération en arrière-plan ; renvoie la leçon (generating: true) ou son contenu. */
   generateLesson: (id: number, force = false) =>
     request<Lesson>(`/api/lessons/${id}/generate${force ? "?force=true" : ""}`, { method: "POST" }),
@@ -818,13 +1005,61 @@ export const api = {
   getLearnerSettings: () => request<LearnerSettings>("/api/learning/settings"),
   saveLearnerSettings: (settings: LearnerSettings) =>
     request<LearnerSettings>("/api/learning/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  searchTimezones: (q: string) =>
+    request<TimezoneMatch[]>(`/api/learning/timezones?q=${encodeURIComponent(q)}`),
   getMistakes: (courseId?: number) =>
     request<MistakeBook>(`/api/mistakes${courseId ? `?course_id=${courseId}` : ""}`),
+  /** Correction par l'IA du compte d'une question ouverte de cette leçon (ou du carnet). */
+  gradeOpenAnswer: (lessonId: number, block: OpenAnswerBlock, answer: string) =>
+    request<OpenAnswerGrade>(`/api/lessons/${lessonId}/open-answer`, {
+      method: "POST",
+      body: JSON.stringify({ block, answer }),
+    }),
+  listWorkshops: (lessonId: number) => request<Workshop[]>(`/api/lessons/${lessonId}/workshops`),
+  startWorkshop: (id: number) => request<Workshop>(`/api/workshops/${id}/start`, { method: "POST" }),
+  declineWorkshop: (id: number) => request<Workshop>(`/api/workshops/${id}/decline`, { method: "POST" }),
+  getWorkshopSettings: () => request<{ auto: boolean }>("/api/settings/workshop"),
+  saveWorkshopSettings: (auto: boolean) =>
+    request<{ auto: boolean }>("/api/settings/workshop", { method: "PUT", body: JSON.stringify({ auto }) }),
   reviewMistake: (id: number, correct: boolean, given = "") =>
     request<MistakeReview>(`/api/mistakes/${id}/review`, {
       method: "POST",
       body: JSON.stringify({ correct, given }),
     }),
+  getCulture: () => request<CultureOverview>("/api/culture"),
+  /** Nouvelle partie de culture G (l'IA écrit des questions s'il en manque : quelques secondes). */
+  createQuiz: (body: QuizRequest) =>
+    request<Quiz>("/api/culture/quizzes", { method: "POST", body: JSON.stringify(body) }),
+  getQuiz: (id: number) => request<Quiz>(`/api/culture/quizzes/${id}`),
+  answerQuiz: (id: number, questionId: number, choice: number) =>
+    request<AnswerOut>(`/api/culture/quizzes/${id}/answers`, {
+      method: "POST",
+      body: JSON.stringify({ question_id: questionId, choice }),
+    }),
+  rateQuestion: (id: number, rating: Rating | null) =>
+    request<{ rating: Rating | null }>(`/api/culture/questions/${id}/rating`, {
+      method: "PUT",
+      body: JSON.stringify({ rating }),
+    }),
+  reportQuestion: (id: number, reason: string) =>
+    request<{ hidden: boolean }>(`/api/culture/questions/${id}/report`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  listDecks: () => request<{ decks: DeckSummary[]; due: number }>("/api/cards"),
+  getDeck: (courseId: number) => request<Deck>(`/api/courses/${courseId}/cards`),
+  getCardSession: (courseId: number) =>
+    request<{ cards: Flashcard[] }>(`/api/courses/${courseId}/cards/session`),
+  /** L'IA écrit les cartes des leçons qui n'en ont pas encore (en arrière-plan). */
+  generateCards: (courseId: number) =>
+    request<Deck>(`/api/courses/${courseId}/cards/generate`, { method: "POST" }),
+  addCard: (courseId: number, card: CardInput) =>
+    request<Flashcard>(`/api/courses/${courseId}/cards`, { method: "POST", body: JSON.stringify(card) }),
+  editCard: (id: number, card: CardInput) =>
+    request<Flashcard>(`/api/cards/${id}`, { method: "PUT", body: JSON.stringify(card) }),
+  deleteCard: (id: number) => request<void>(`/api/cards/${id}`, { method: "DELETE" }),
+  reviewCard: (id: number, grade: CardGrade) =>
+    request<CardReview>(`/api/cards/${id}/review`, { method: "POST", body: JSON.stringify({ grade }) }),
   listDocuments: () => request<DocumentInfo[]>("/api/documents"),
   uploadDocument: (file: File) => {
     const form = new FormData();

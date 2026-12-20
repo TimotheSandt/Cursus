@@ -3,7 +3,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { LearningStats } from "@/lib/api";
-import { earnedBadges, goalPercent } from "@/lib/learning";
+import { earnedBadges, formatXp, goalPercent } from "@/lib/learning";
+import { percentOf } from "@/lib/motivation";
 
 /**
  * Accueil (M02) : objectif du jour, série et erreurs à revoir, réunis dans une seule carte
@@ -43,6 +44,11 @@ export function TodayCard({ data }: { data: LearningStats }) {
           {data.mistakes_due} erreur{data.mistakes_due > 1 ? "s" : ""}
         </p>
         <p className="text-sm text-zinc-500">{data.mistakes_open} dans le carnet en tout</p>
+        {data.cards_due > 0 && (
+          <Link href="/cartes" className="text-sm font-semibold text-indigo-600">
+            🃏 {data.cards_due} carte{data.cards_due > 1 ? "s" : ""} de mémorisation à revoir
+          </Link>
+        )}
         <Link href="/erreurs" className={`btn btn-sm w-fit ${data.mistakes_due ? "" : "btn-ghost"}`}>
           {data.mistakes_due ? "Lancer la révision" : "Ouvrir le carnet"}
         </Link>
@@ -84,6 +90,34 @@ export function LastBadge({ data }: { data: LearningStats }) {
       <Link href="/profil#badges" className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">
         Voir mes badges ({earned.length}/{data.badges.length}) →
       </Link>
+    </div>
+  );
+}
+
+/** Niveau du compte (MEC-11) : titre et XP vers le niveau suivant. */
+export function PlayerCard({ data }: { data: LearningStats }) {
+  const p = data.player;
+  const percent = percentOf(p.into, p.needed);
+  return (
+    <div className="grid gap-2">
+      <p className="flex items-baseline justify-between gap-2">
+        <span className="font-display text-2xl font-bold">
+          Niveau {p.level} · <span className="text-indigo-700 dark:text-indigo-300">{p.title}</span>
+        </span>
+      </p>
+      <div
+        className="bar"
+        role="progressbar"
+        aria-label="Vers le niveau suivant"
+        aria-valuenow={percent}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <span style={{ width: `${percent}%` }} />
+      </div>
+      <p className="text-sm text-zinc-500">
+        {formatXp(p.needed - p.into)} XP avant le niveau {p.level + 1}
+      </p>
     </div>
   );
 }

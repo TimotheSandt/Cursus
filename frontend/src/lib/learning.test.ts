@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Badge } from "./api";
+import { isExercise, type OpenAnswerBlock } from "./blocks";
 import {
+  factorLabel,
   answerResults,
   dueLabel,
   earnedBadges,
@@ -43,6 +45,19 @@ describe("learning", () => {
     ).toBe("Q ?");
   });
 
+  it("décrit une question ouverte par sa consigne et ses éléments attendus", () => {
+    const block: OpenAnswerBlock = {
+      type: "open_answer",
+      prompt: "Que révèle la photo ?",
+      expected: ["Le café", "Le tram"],
+      method: "Recouper.",
+      model_answer: "Le café et le tram.",
+    };
+    expect(exercisePrompt(block)).toBe("Que révèle la photo ?");
+    expect(expectedAnswer(block)).toBe("Le café ; Le tram");
+    expect(isExercise(block)).toBe(true);
+  });
+
   it("prépare les réponses pour l'API, dans l'ordre des blocs", () => {
     expect(answerResults({ 4: { correct: true, given: "b" }, 2: { correct: false, given: "a" } })).toEqual([
       { index: 2, correct: false, given: "a" },
@@ -70,5 +85,16 @@ describe("learning", () => {
     expect(
       earnedBadges([badge("a", "2026-12-01"), badge("b", null), badge("c", "2026-12-03")]).map((b) => b.code),
     ).toEqual(["c", "a"]);
+  });
+
+  it("décrit le multiplicateur d'XP seulement s'il change le barème", () => {
+    expect(factorLabel({ value: 1.25, level: "avance", difficulty: "difficile" })).toBe(
+      "×1,25 · Avancé, module difficile",
+    );
+    expect(factorLabel({ value: 0.25, level: "debutant", difficulty: "moyen" })).toBe(
+      "×0,25 · Débutant, module moyen",
+    );
+    expect(factorLabel({ value: 1, level: "avance", difficulty: "moyen" })).toBeNull();
+    expect(factorLabel(null)).toBeNull();
   });
 });

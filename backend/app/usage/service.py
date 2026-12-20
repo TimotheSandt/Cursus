@@ -1,5 +1,6 @@
 """Synthèse des coûts d'un compte et estimation du coût d'un cours avant sa création."""
 
+import math
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -20,6 +21,9 @@ PURPOSES: dict[str, str] = {
     "exam": "Examens",
     "recap": "Résumés express",
     "review": "Relectures",
+    # Relecture d'une section, d'un niveau ou du cours entier, à part : un appel lit plusieurs
+    # leçons, il fausserait la moyenne par leçon de l'estimation.
+    "review_scope": "Relectures d'ensemble",
     "framing": "Cadrage",
     "tutor": "Tuteur",
     "assistant": "Assistant",
@@ -29,6 +33,10 @@ PURPOSES: dict[str, str] = {
     "suggestion": "Suggestions",
     "adaptation": "Leçons adaptées",
     "ideas": "Idées de cours",
+    "culture": "Culture générale",
+    "cards": "Cartes de mémorisation",
+    "grading": "Corrections de réponses ouvertes",
+    "workshop": "Atelier (préparations approfondies)",
     "other": "Autre",
 }
 
@@ -209,6 +217,16 @@ DEFAULT_TOKENS: dict[str, tuple[int, int]] = {
     "review": (6_000, 1_500),
     "papers": (2_500, 600),
 }
+# Relecture d'ensemble (section, niveau ou cours) : mêmes bornes que courses.review (8 leçons
+# jugées par appel, environ 75 000 jetons lus au plus), consigne et rapport en plus du contenu.
+SCOPE_TARGETS_PER_CALL = 8
+SCOPE_MAX_INPUT_TOKENS = 75_000
+SCOPE_PROMPT_TOKENS = 1_500
+# Hypothèse : avec des allers-retours, environ une étape sur quatre est réécrite puis relue
+# (une relecture de plus, avec tout l'ensemble en contexte). Les réécritures elles-mêmes ne
+# sont pas comptées (comme pour la relecture par leçon).
+SCOPE_REWRITTEN_SHARE = 0.25
+
 # Étapes moyennes d'un niveau sans historique : 3 modules de 3 leçons, un test par module,
 # un résumé express et un examen.
 DEFAULT_STEPS: dict[str, float] = {"lesson": 9, "test": 3, "recap": 1, "exam": 1}
@@ -364,6 +382,42 @@ def _line(
         line.cost_usd += price.cost(round(tokens_in), round(tokens_out))
 
 
+def _scope_reviews(
+    scope: str,
+    level_count: int,
+    steps: dict[str, float],
+    tokens: dict[str, tuple[float, float]],
+    iterations: int,
+) -> list[tuple[float, float, float]]:
+    """Relectures d'ensemble d'un cours : (appels, jetons lus et écrits par appel), par
+    ensemble relu. Chaque appel lit tout l'ensemble (le contenu écrit : sortie des étapes,
+    plafonné comme dans courses.review) et rend un avis par étape jugée."""
+    per_level = sum(steps.values())
+    content = sum(count * tokens[kind][1] for kind, count in steps.items())
+    if scope == "cours":
+        # Un seul ensemble : tout le cours.
+        groups = [(per_level * level_count, content * level_count)]
+    elif scope == "section":
+        # Une section par test de module, plus le résumé express et l'examen.
+        sections = max(1.0, steps.get("test", 0) + steps.get("recap", 0) + steps.get("exam", 0))
+        groups = [(per_level / sections, content / sections)] * round(sections * level_count)
+    else:
+        groups = [(per_level, content)] * level_count
+    review_out = tokens["review"][1]
+    out: list[tuple[float, float, float]] = []
+    for judged, size in groups:
+        if judged <= 0:
+            continue
+        read = min(size, SCOPE_MAX_INPUT_TOKENS) + SCOPE_PROMPT_TOKENS
+        calls = math.ceil(judged / SCOPE_TARGETS_PER_CALL)
+        out.append((calls, read, judged / calls * review_out))
+        if iterations > 0:
+            again = judged * SCOPE_REWRITTEN_SHARE
+            calls = math.ceil(again / SCOPE_TARGETS_PER_CALL)
+            out.append((calls, read, again / calls * review_out))
+    return out
+
+
 def estimate(
     session: Session,
     user_id: int,
@@ -374,6 +428,8 @@ def estimate(
     light_levels: frozenset[str] = frozenset(),
     review: AIChoice | None = None,
     review_auto: bool = False,
+    review_scope: str = "lecon",
+    review_iterations: int = 0,
     use_papers: bool = False,
 ) -> EstimateResult:
     """Coût probable d'un cours sur ces niveaux : tout de suite (découpage et plans des
@@ -410,8 +466,13 @@ def estimate(
             )
             role, ai = ("light", writer) if writer is not None else ("main", main)
             _line(full_lines, role, ai, custom, count, tokens[kind])
-            if review is not None and review_auto:
+            if review is not None and review_auto and review_scope == "lecon":
                 _line(full_lines, "review", review, custom, count, tokens["review"])
+    if review is not None and review_auto and review_scope != "lecon":
+        for calls, read, written in _scope_reviews(
+            review_scope, len(level_list), steps, tokens, review_iterations
+        ):
+            _line(full_lines, "review", review, custom, calls, (read, written))
 
     order = {"main": 0, "light": 1, "review": 2}
     basis = (
@@ -426,3 +487,12 @@ def estimate(
         steps_per_level=steps,
         basis=basis,
     )
+
+
+def estimate_calls(
+    session: Session, user_id: int, ai: AIChoice, calls: float, tokens: tuple[float, float]
+) -> Estimate:
+    """Coût probable de `calls` appels de `tokens` (entrée, sortie) chacun, avec cette IA."""
+    lines: dict[str, EstimateLine] = {}
+    _line(lines, "main", ai, custom_prices(session, user_id), calls, tokens)
+    return Estimate(list(lines.values()))

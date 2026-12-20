@@ -10,15 +10,19 @@ from pydantic import BaseModel
 from app.ai.routes import router as settings_router
 from app.assistant.routes import router as assistant_router
 from app.auth.routes import router as auth_router
+from app.cards.routes import router as cards_router
 from app.chat.routes import router as chat_router
 from app.config import get_settings
 from app.courses.routes import router as courses_router
+from app.courses.saved_ideas import router as saved_ideas_router
 from app.courses.sharing_routes import router as sharing_router
+from app.culture.routes import router as culture_router
 from app.db import database_is_up
 from app.documents.routes import router as documents_router
 from app.learning.routes import router as learning_router
 from app.profile.routes import router as profile_router
 from app.usage.routes import router as usage_router
+from app.workshop.routes import router as workshop_router
 
 app = FastAPI(title="Cursus API", version="0.2.0")
 
@@ -61,6 +65,10 @@ app.include_router(profile_router)
 app.include_router(assistant_router)
 app.include_router(usage_router)
 app.include_router(learning_router)
+app.include_router(culture_router)
+app.include_router(cards_router)
+app.include_router(workshop_router)
+app.include_router(saved_ideas_router)
 
 
 class Health(BaseModel):

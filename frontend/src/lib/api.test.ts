@@ -89,6 +89,23 @@ describe("generateLevel", () => {
   });
 });
 
+describe("markSeen", () => {
+  it("marque le résumé vu par un POST explicite (204 sans corps)", async () => {
+    let seen: { url: string; method?: string } | undefined;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      seen = { url, method: init?.method };
+      return new Response(null, { status: 204 });
+    });
+    try {
+      expect(await api.markSeen(12)).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(seen?.method).toBe("POST");
+    expect(seen?.url).toMatch(/\/api\/lessons\/12\/seen$/);
+  });
+});
+
 describe("cadrage", () => {
   const capture = () => {
     const bodies: unknown[] = [];
@@ -99,14 +116,17 @@ describe("cadrage", () => {
     return bodies;
   };
 
-  it("envoie toute la discussion et la demande de terminer", async () => {
+  it("envoie toute la discussion, la demande de terminer et les sources choisies", async () => {
     const bodies = capture();
     await api.frameCourse("Le jazz", [{ role: "user", content: "Pour jouer" }], true);
+    await api.frameCourse("Le jazz", [], false, [3, 7]);
     expect(bodies[0]).toEqual({
       topic: "Le jazz",
       messages: [{ role: "user", content: "Pour jouer" }],
       finish: true,
+      document_ids: [],
     });
+    expect(bodies[1]).toEqual({ topic: "Le jazz", messages: [], finish: false, document_ids: [3, 7] });
     vi.unstubAllGlobals();
   });
 

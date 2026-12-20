@@ -205,7 +205,9 @@ def test_ai_keeps_parts_that_still_fit_with_their_content_and_progress(
     kept = next(m for m in level["modules"] if m["title"] == "Les bases")
     dropped = next(m for m in level["modules"] if m["title"] == "La loi d'Ohm")
     kept_lesson = kept["lessons"][0]
-    _done(client, kept_lesson["id"])
+    # On avance dans l'ordre : toute la première section, puis la suivante.
+    for lesson in kept["lessons"]:
+        _done(client, lesson["id"])
     _done(client, dropped["lessons"][0]["id"])
     url = f"/api/courses/{course['id']}/reorient"
 
@@ -237,10 +239,10 @@ def test_ai_keeps_parts_that_still_fit_with_their_content_and_progress(
     assert moved["lessons"][0]["generated"] and moved["lessons"][0]["completed"]
     assert kept["id"] not in [m["id"] for m in second["modules"]]
     # Seule la progression sur la partie gardée reste.
-    assert after["lessons_completed"] == 1
+    assert after["lessons_completed"] == len(kept["lessons"])
     lesson = client.get(f"/api/lessons/{kept_lesson['id']}").json()
     assert lesson["level"] == "intermediaire" and lesson["blocks"]
-    assert after["author_steps_left"] == after["lessons_total"] - 2 - 1
+    assert after["author_steps_left"] == after["lessons_total"] - 2 - len(kept["lessons"])
 
 
 def test_kept_part_from_a_branch_joins_the_common_trunk(
@@ -295,3 +297,48 @@ def test_kept_parts_from_two_levels_keep_the_old_order(
     after = client.get(f"/api/courses/{course['id']}").json()
     ids = [m["id"] for m in after["levels"][0]["modules"]]
     assert ids[1:3] == [first["id"], second["id"]]
+
+
+def test_keep_choice_is_remembered_when_the_new_plan_is_retried(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _course(client, fake_provider, full=True)
+    url = f"/api/courses/{course['id']}/reorient"
+    for keep in ([], [1]):
+        # Choix fait, puis plan raté (plus de réponse) : l'ancien contenu reste.
+        fake_provider.responses.append({"keep": keep})
+        assert client.post(url, json={"brief": NEW_BRIEF}).status_code == 202
+        assert client.get(f"/api/courses/{course['id']}").json()["status"] == "failed"
+        # « Relancer » refait le plan sans redemander le choix à l'IA.
+        calls = len(fake_provider.prompts)
+        fake_provider.responses.extend(PLAN)
+        client.post(f"/api/courses/{course['id']}/generate")
+        assert len(fake_provider.prompts) == calls + len(PLAN)
+        assert all("<parties_existantes>" not in p for p in fake_provider.prompts[calls:])
+        after = client.get(f"/api/courses/{course['id']}").json()
+        assert after["status"] == "ready"
+        modules = [m["title"] for m in after["levels"][0]["modules"]]
+        # Partie n° 1 gardée : « Les bases » en double (gardée + nouveau plan).
+        assert modules.count("Les bases") == (2 if keep else 1)
+        # Remet du contenu écrit pour le tour suivant.
+        fake_provider.responses.extend(LEVEL_CONTENT)
+        client.post(f"/api/courses/{course['id']}/generate")
+
+
+def test_reframe_discussion_reads_the_course_sources(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    upload = client.post(
+        "/api/documents",
+        files={"file": ("poly.md", b"# Partie A\nLes ponts de Wheatstone.")},
+    )
+    fake_provider.responses.extend(PLAN)
+    created = client.post(
+        "/api/courses", json={"topic": "électricité", "document_ids": [upload.json()["id"]]}
+    )
+    assert created.status_code == 201, created.text
+    fake_provider.responses.append({"reply": "Qu'est-ce qui ne va pas ?", "ready": False})
+    assert client.post(f"/api/courses/{created.json()['id']}/reframe", json={}).status_code == 200
+    prompt = fake_provider.prompts[-1]
+    assert "<cours_actuel>" in prompt
+    assert "<extraits>" in prompt and "ponts de Wheatstone" in prompt

@@ -32,6 +32,8 @@
 | CRS-09 | Partie « Pour aller plus loin » d'un cours en chapitres : 1 à 3 sujets hors du cours proposés au découpage, facultatifs (ne comptent pas pour finir le cours), préparés quand l'élève les ouvre ; « Ajouter un chapitre » peut aussi en ajouter un | — | ✅ |
 | CRS-10 | Cours en chapitres tiré de plusieurs documents : chaque document garde ses propres chapitres, dans l'ordre des documents | — | ✅ |
 | CRS-07 | Idées de sujets de la page de création tirées des cours faits / en cours : 2 proches, 1 un peu à côté, 1 très à côté (« D'autres idées ») ; liste de départ sans cours ni IA | — | ✅ |
+| CRS-11 | Les modules se connaissent : le plan d'un niveau voit les modules et leçons déjà prévus ailleurs, et chaque leçon reçoit la carte du cours (autres modules de son niveau et des autres, essentiel des leçons déjà écrites) pour ne pas réexpliquer ; un rappel bref reste permis quand il aide à apprendre, sans en abuser | — | ✅ |
+| CRS-12 | Garder une idée de cours pour plus tard (« Intéressant »), sans rien générer : étoile sur les idées de la page de création et sur le sujet tapé, bouton « ☆ Cours pour plus tard » (un par sujet proposé) après une question de Culture G ; liste des idées gardées sur la page de création (clic = sujet choisi, ✕ = retirer), l'idée quitte la liste quand le cours est créé | — | ✅ |
 
 ## BLK : blocs interactifs
 | ID | Bloc | Jalon | État |
@@ -46,6 +48,15 @@
 | BLK-08 | Scène 3D manipulable (three.js) | 2 | ✅ |
 | BLK-09 | Simulations paramétrables (équations différentielles intégrées en RK4 : pendule, ressort, circuit RC…) | 2 | ✅ |
 | BLK-10 | Mini-jeu généré par l'IA en bac à sable (iframe isolée) | 2 | ✅ |
+| BLK-11 | QCM sans indice involontaire (leçons, tests, examens, résumés, Culture G) : bonne réponse pas nettement plus longue, parenthèses sur tous les choix ou aucun, pas de « toutes les réponses » (refusé à la validation, l'IA corrige ; question de Culture G écartée) ; consignes contre les autres biais (forme, nuances, mots de l'énoncé, distracteurs absurdes) ; relecture qui les signale ; ordre des choix mélangé à l'affichage (nombres et dates triés, Vrai/Faux gardé) | 2 | ✅ |
+
+## EXO : exercices réels corrigés par l'IA
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| EXO-01 | Question à réponse ouverte (`open_answer`) corrigée par l'IA du compte : éléments trouvés / en partie / manqués, trouvailles en plus, sur-analyse, erreurs, démarche, doutes de la correction, réponse modèle ; repli « me corriger moi-même » sans IA | — | ✅ |
+| EXO-02 | Vraies images libres (Wikimedia Commons) dans les leçons et les questions ouvertes : l'IA donne des mots-clés, le serveur cherche ; une IA qui voit choisit l'image, décrit ce qu'elle montre et réécrit les éléments attendus d'après l'image ; la correction regarde l'image ; crédit auteur et licence | — | 🟡 Partiel (recherche Commons réelle non vérifiée) |
+| EXO-03 | Préparation lourde d'un exercice dans un environnement isolé temporaire (outils lancés), avec avertissement de durée et de coût et accord de l'élève | — | 🟡 Partiel (outils fixes en processus jetable ; vraie IA non vérifiée) |
+| EXO-04 | Réglage « autoriser automatiquement le travail lourd » (désactivé par défaut) | — | ✅ Fait |
 
 ## DOC : documents et chat
 | ID | Fonctionnalité | Jalon | État |
@@ -57,6 +68,7 @@
 | DOC-05 | Recherche par le sens (embeddings / pgvector) | plus tard | ⬜ |
 | DOC-06 | PDF scannés (reconnaissance de texte) | plus tard | ⬜ |
 | DOC-07 | Document depuis l'adresse d'une page web (ou d'un PDF en ligne), utilisable pour un cours et le tuteur | 3 | ✅ |
+| DOC-08 | Glisser-déposer des fichiers dans la création d'un cours (importés et cochés) et dans « Mes documents », avec une zone qui s'allume pendant le glisser | 3 | ✅ |
 
 ## DEP : déploiement
 | ID | Fonctionnalité | Jalon | État |
@@ -104,6 +116,8 @@
 | AIP-11 | Boucle de revue : le rapport va à l'IA qui a écrit la leçon, qui applique les remarques qu'elle juge justes, puis nouvelle relecture ; nombre d'allers-retours réglable (0 à 5) | 13 | ✅ |
 | AIP-12 | Paramètres avancés à la création d'un cours : IA et modèles par rôle, IA économique ou revue coupées, plage, délégation, relecture automatique, allers-retours | 13 | ✅ |
 | AIP-13 | Réécriture d'une leçon : scores des lecteurs gardés ; leçon marquée « mise à jour » (à refaire) si le changement est important (réécrite de zéro, verdict « à réécrire » ou problème grave) | 13 | ✅ |
+| AIP-15 | Relecture d'ensemble : l'IA de revue lit par défaut un niveau entier, et ne part qu'une fois tout le niveau écrit (fin de « Générer ce niveau », de « Tout générer » ou dernière leçon écrite) ; au choix dans Réglages ou les paramètres avancés du cours : le cours entier, une section entière ou chaque leçon ; avis rangé leçon par leçon avec un avis sur l'ensemble ; seules les leçons réécrites sont relues au tour suivant | 13 | ✅ |
+| AIP-16 | Génération par défaut réglable : la leçon demandée seule (défaut), toute sa section ou tout son niveau (la leçon demandée d'abord) ; Réglages ou paramètres avancés du cours | 13 | ✅ |
 | AIP-14 | Modèles proposés à la saisie : modèles connus de chaque fournisseur, et liste réelle demandée au fournisseur avec la clé de la connexion (bouton « Modèles du fournisseur ») | 13 | ✅ |
 
 ## Niveaux, tests et génération complète (jalon 7)
@@ -149,7 +163,10 @@ Demande de Timothe (2026-12-17) : chaque cours va de débutant à expert par dé
 |---|---|---|---|
 | NIV-01 | Cours en parties séparées par niveau (débutant → expert par défaut), chacune complète : modules, tests, examen de niveau ; étapes intermédiaires si le sujet le demande | 11 | ✅ |
 | NIV-02 | Génération par niveau (« Générer tout ce niveau ») et bouton pour générer le cours entier | 11 | ✅ |
-| NIV-03 | Résumé express d'un niveau (fiche de rappel + petit test) ; réussi, il valide le niveau | 11 | ✅ |
+| NIV-03 | Résumé express d'un niveau : depuis le 2026-12-20, une leçon condensée de tout le niveau qui finit par la fiche de rappel en texte, puis l'examen directement (c'est l'examen qui valide ; un niveau validé avant par un résumé réussi le reste) | 11 | ✅ |
+| NIV-04 | On avance dans l'ordre : leçon après leçon, section après section, niveau (ou chapitre) après niveau validé ; une étape déjà faite reste ouverte ; la raison du verrou est affichée (demande de Timothe 2026-12-19) | 11 | ✅ |
+| NIV-05 | Le test d'une section, ouvert dès qu'on arrive à la section, la valide s'il est réussi (70 %) : la section suivante s'ouvre sans faire ses leçons. Un test raté ne valide rien, même toutes les leçons faites : on le retente tout de suite ou on refait la section | 11 | ✅ |
+| NIV-06 | L'examen d'un niveau permet de le passer directement : il s'ouvre quand le tronc commun et une branche sont faits, ou dès que le résumé express a été vu (minimum pour sauter des parties) ; réussi, il valide le niveau | 11 | ✅ |
 
 ## Cadrage du cours (jalon 12)
 Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un sujet large.
@@ -159,6 +176,7 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 | CAD-01 | Discussion facultative avec l'IA avant de créer un cours : questions sur le but, ce que l'élève sait déjà, ce qu'il veut (ou pas) voir | 12 | ✅ |
 | CAD-02 | Résumé du cadrage, modifiable, transmis au plan et aux leçons | 12 | ✅ |
 | CAD-03 | Réorienter un cours qui ne plaît pas : discussion avec l'IA (qui voit le plan actuel), nouvelles attentes et niveaux modifiables, puis nouveau plan et nouvelles leçons ; seulement avant la publication (demande du 2026-12-19) | 12 | ✅ |
+| CAD-05 | La discussion avec l'IA (avant la création et pour réorienter) lit les sources fournies (documents importés, pages web, papiers déjà trouvés pour le cours) : ses questions partent de leur contenu, sans supposer de connaissances qu'elles n'exigent pas (demande du 2026-12-19) | 12 | ✅ |
 | CAD-04 | Garder des parties en réorientant : l'IA qui refait le cours choisit les modules déjà écrits qui servent encore la nouvelle direction ; ils restent tels quels (leçons, tests, progression), replacés dans le niveau du nouveau plan le plus proche (cours en chapitres : chapitre de même rang), et l'IA planifie le reste autour (demande du 2026-12-19) | 12 | ✅ |
 
 ## Profil d'apprenant
@@ -199,13 +217,16 @@ Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validé
 | UI-08 | XP, série de jours, objectif du jour, badges et tampons de récompense (M02, M12) : voir MEC-01 à 04 et MEC-07 | mecaniques | ✅ |
 | UI-09 | Carte du savoir domaine › discipline › cours › notions (M03) et maîtrise par notion (M05) : voir MEC-05 et MEC-08 | mecaniques | ✅ |
 | UI-10 | Branches du chemin (tronc commun puis spécialisations) (M05, voir MEC-09) ; pas de bouton « Générer cette branche » séparé | mecaniques | 🟨 |
-| UI-11 | Carnet d'erreurs et révisions (M13, voir MEC-06) ; cartes de mémorisation (M10) pas encore faites | mecaniques | 🟨 |
+| UI-11 | Carnet d'erreurs et révisions (M13, voir MEC-06) ; cartes de mémorisation (M10, voir MEM-*) en mode « Cartes » seulement | mecaniques | 🟨 |
 | UI-12 | Écrans dédiés : exercice de code (M09), examen (M11), documents (M15), réglages (M16), partage (M17) au détail des maquettes | plus tard | 🟨 |
-| UI-13 | Menu allégé : 4 entrées principales (Accueil, Carte, Révisions, Catalogue) + « Nouveau cours » ; profil, assistant, documents, coûts, réglages et déconnexion dans le menu de l'avatar ; barre d'onglets en bas sur téléphone | ux | ✅ |
+| UI-13 | Menu allégé : entrées principales (Accueil, Carte, Révisions, Culture G depuis CUL-09, Catalogue) + « Nouveau cours » ; profil, assistant, documents, coûts, réglages et déconnexion dans le menu de l'avatar ; barre d'onglets en bas sur téléphone | ux | ✅ |
 | UI-14 | Pages aérées et plus lisibles : petits textes agrandis, accueil en moins de cadres (« Aujourd'hui » en une carte, cours en cartes), outils secondaires de la leçon regroupés sous la leçon, sections des réglages, du profil et des coûts séparées par un trait et un vrai titre | ux | ✅ |
 | UI-15 | Notions lisibles (carte du savoir, cours, niveau) : barre de maîtrise en segments, pastille de couleur par notion, liste repliée au-delà de 5 ou 6 notions ; renvois [S1] retirés des notions ; titres et liens lisibles en mode sombre | ux | ✅ |
 | UI-16 | Bouton d'assistant en bas à droite sur toutes les pages : assistant global hors d'un cours ; dans un cours (page, niveaux, leçons) une discussion séparée, propre au cours, gardée d'une visite à l'autre | ux | ✅ |
 | UI-17 | Création de cours allégée : sujet et niveaux visibles, sources et options repliées sous « Options » avec un résumé ; documents déjà utilisés par un autre cours cachés (réutilisables sur demande) | ux | ✅ |
+| UI-18 | Retour sur une page déjà ouverte (Next la garde cachée) : boutons « Préparation… » / grisés remis à zéro et données rechargées sans actualiser (Culture G, fin de partie, nouveau cours) | ux | ✅ |
+| UI-19 | Avancement flottant en haut de la leçon : segments de la leçon et pastilles des étapes du module (titre, place « 2/3 », chaque pastille mène à son étape), toujours visibles en défilant | ux | ✅ |
+| UI-20 | Plus de bouton « Suivant » en bas de la leçon (confondu avec « Continuer ») : l'étape suivante s'ouvre après validation (« Étape suivante → ») ou par les pastilles du module en haut ; une étape déjà faite garde un lien « Étape suivante → » (ou « Module suivant → », « Niveau suivant → ») en bas, et la dernière étape d'un module un lien « Module suivant → » en haut | ux | ✅ |
 
 ## Mécaniques d'apprentissage
 
@@ -213,15 +234,53 @@ Demandées par Timothe le 2026-12-17 (oui : retour vivant, série, XP, chemin vi
 
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
-| MEC-01 | XP : étape terminée (10), exercice juste (5), sans faute (10), test/résumé/examen réussi (20), niveau validé (50), erreur revue (2) ou corrigée (10) ; une étape refaite ne rapporte que le score gagné et 5 XP une fois par jour | mecaniques | ✅ |
+| MEC-01 | XP : étape terminée (10), exercice juste (5), sans faute (10), test/résumé/examen réussi (20), niveau validé (50), erreur revue (2) ou corrigée (10) ; une étape refaite rapporte bien moins : 1 XP par exercice gagné sur le meilleur score et 1 XP une fois par jour (2026-12-20) | mecaniques | ✅ |
+| MEC-10 | XP d'une étape multipliés par le niveau (débutant ×0,25, intermédiaire ×0,5, avancé ×1, expert ×2) et la difficulté du module donnée par l'IA (facile ×0,8, moyen ×1, difficile ×1,25 ; examen difficile) ; bonus de niveau validé ×niveau ; révisions d'erreurs et de cartes inchangées ; multiplicateur affiché en fin d'étape | mecaniques | ✅ |
+| MEC-11 | Niveau du compte d'après les XP en tout (niveau n → n+1 : 50 × n XP) avec un titre (Curieux, Apprenti, Explorateur, Chercheur, Savant, Érudit, Sage) ; « Niveau supérieur » en fin d'étape, chip « Niv. » en haut, carte sur l'accueil | mecaniques | ✅ |
+| MEC-12 | Quêtes du jour : « terminer 2 étapes » + 2 quêtes qui changent chaque jour (leçon sans faute, revoir 3 erreurs ou cartes, partie de culture G) ; +10 XP chacune, coffre +20 XP quand les trois sont finies ; badges Aventurier, Chasseur de quêtes, Explorateur confirmé (niveau 10) | mecaniques | ✅ |
+| MEC-13 | Fin d'étape vivante : confettis, titre et étoiles selon le score (Parfait ! / Bien joué ! / C'est fait !), XP qui défilent, flamme de série, barres d'objectif et de niveau qui se remplissent, quêtes tamponnées, badges qui apparaissent, petits sons synthétisés (coupables, aucun son pour une erreur) ; animations coupées avec « réduire les animations » | mecaniques | ✅ |
+| MEC-14 | Série d'exercices justes dans une étape : bulle « 3 d'affilée, ça chauffe ! » et son un peu plus aigu à chaque bonne réponse d'affilée ; une erreur remet le compte à zéro sans rien coûter | mecaniques | ✅ |
 | MEC-02 | Série de jours (au moins un gain d'XP dans la journée locale) ; un gel gagné tous les 7 jours d'affilée (2 au plus) protège un jour manqué | mecaniques | ✅ |
-| MEC-03 | Objectif du jour en XP (50 par défaut, réglable de 10 à 200) et fuseau horaire dans Réglages | mecaniques | ✅ |
+| MEC-03 | Objectif du jour en XP (50 par défaut, valeur libre de 1 à 100 000, raccourcis 20 à 1000) et fuseau horaire choisi en tapant une ville, même petite (Chicoutimi → America/Toronto, « même heure que Montréal ») dans Réglages | mecaniques | ✅ |
 | MEC-04 | Badges (16) : premières leçons, sans faute, séries, objectif, premier niveau, cours fini, erreurs corrigées, notions maîtrisées, 1 000 XP ; attribués aussi pour la progression d'avant | mecaniques | ✅ |
 | MEC-05 | Maîtrise par notion (à venir, découverte, compétent, maîtrisé) : notions de chaque leçon choisies par l'IA dans le plan, sinon devinées par les mots du titre ; affichée sur le cours, le niveau et en fin d'étape | mecaniques | ✅ |
 | MEC-06 | Carnet d'erreurs `/erreurs` : chaque exercice raté (avec la réponse donnée) revient le lendemain, puis 3 jours plus tard ; juste deux fois de suite, il est corrigé ; révision une par une, regroupement par notion (« pourquoi je me trompe ») | mecaniques | ✅ |
 | MEC-07 | Récompenses de fin d'étape (M12) : XP détaillés, série, objectif, notions, nouveaux badges, erreurs ajoutées ; barre du haut (série, XP, objectif, erreurs à revoir) et cartes de l'accueil (M02) | mecaniques | ✅ |
 | MEC-08 | Carte du savoir `/carte` domaine › discipline › cours › notions (M03) : domaine et discipline choisis par l'IA au découpage du cours, corrigeables par l'auteur ; cours publics de la discipline comptés | mecaniques | ✅ |
 | MEC-09 | Branches du chemin (M05) : l'IA peut finir un niveau par 2 ou 3 spécialisations après le tronc commun ; on en suit une seule, puis l'examen s'ouvre ; une colonne par branche sur la page du niveau | mecaniques | ✅ |
+
+## Culture générale
+
+Demandée par Timothe le 2026-12-19 (« un truc pour la culture G », inspiré de QuipoQuiz). Conception : `docs/CULTURE.md`.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| CUL-01 | Parties de 10 questions (vrai ou faux et QCM à 4 choix), une à la fois, sans chrono ; corrigées par le serveur ; après chaque réponse : bonne réponse, explication « le saviez-vous ? » et part des joueurs qui ont trouvé | culture | ✅ |
+| CUL-02 | Banque de questions commune à tous les comptes, écrite par l'IA du compte (économique, sinon principale) seulement quand il manque des questions jamais vues ; doublons écartés ; relecture par l'IA de revue qui écarte les questions douteuses | culture | ✅ |
+| CUL-03 | 10 thèmes + mélange, avec un niveau par thème (facile, moyen, difficile) qui monte à 8/10 et descend à 4/10 | culture | ✅ |
+| CUL-04 | Quiz sur un sujet précis tapé par l'élève (sujet sur une personne privée refusé) ; « Quiz prêts » : sujets déjà écrits | culture | ✅ |
+| CUL-05 | Défi du jour : les mêmes 10 questions pour tous, une partie qui compte, moyenne du jour et part des joueurs battus | culture | ✅ |
+| CUL-06 | À revoir : question ratée revient le lendemain puis 3 jours plus tard, acquise juste deux fois de suite | culture | ✅ |
+| CUL-07 | XP (5 par partie, 2 par bonne réponse, 5 sans faute, 10 pour le défi) dans la série et l'objectif du jour ; badges « Curieux » et « Encyclopédie » | culture | ✅ |
+| CUL-08 | « En faire un cours » après une réponse (création de cours avec le sujet rempli) ; « Signaler une erreur » (retirée pour tous à 2 comptes ou par l'administrateur) | culture | ✅ |
+| CUL-09 | Entrée « Culture G » dans la navigation principale et carte sur l'accueil | culture | ✅ |
+| CUL-10 | Vérification de la réponse avant d'enregistrer une question : l'IA de revue (sinon celle qui écrit) répond sans voir la réponse enregistrée et lit l'explication ; gardée seulement si tout concorde ; questions déjà en banque vérifiées avant d'être servies, retirées si fausses | culture | ✅ |
+| CUL-11 | Questions variées : surtout des QCM (date, lieu, personne, œuvre…), 3 à 4 vrai ou faux par lot avec au moins un piège faux, pas de vrai ou faux trop précis (écarté aussi à la vérification) ; « Le saviez-vous ? » jamais répété | culture | ✅ |
+| CUL-13 | Noter chaque question « intéressant / moyen / pas intéressant » (par compte) : une question sans intérêt sort de « À revoir », les intéressantes y passent d'abord ; les prochaines parties prennent d'abord les thèmes et sujets qui plaisent, en dernier ceux qui ne plaisent pas ; l'IA qui écrit reçoit ces goûts ; goût par thème affiché (« Tu aimes », « Peu pour toi ») | culture | ✅ |
+## Cartes de mémorisation (maquette M10)
+
+Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœur »). Pas de chrono.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| MEM-01 | Cartes recto-verso d'un cours (question, réponse, indice, notion, leçon d'origine) ; les cartes de l'auteur appartiennent au cours (vues par ses lecteurs), celles d'un lecteur lui restent | cartes | ✅ |
+| MEM-02 | L'IA économique (sinon la principale) écrit 3 à 8 cartes par leçon écrite qui n'en a pas encore, en arrière-plan, par paquets de 4 leçons ; erreur affichée, relance possible | cartes | ✅ |
+| MEM-03 | Répétition espacée par compte (SM-2 simplifié) : « Je ne savais pas » → dans 1 min (revient dans la séance), « Hésitant » → demain ou un peu plus tard, « Je savais » → 4 jours puis × facilité ; maîtrisée à 21 jours ; 1 XP par carte et par jour | cartes | ✅ |
+| MEM-04 | Ajouter, modifier, supprimer ses cartes (l'auteur : celles du cours) | cartes | ✅ |
+| MEM-05 | Paquet du cours `/courses/{id}/cartes` : séance (cartes dues puis 10 nouvelles), état du paquet (maîtrisées, en apprentissage, nouvelles), révisions des 7 prochains jours, liste des cartes | cartes | ✅ |
+| MEM-06 | Séance recto-verso : carte qui se retourne (clic, Espace), réponses au clavier (1, 2, 3) avec le délai sur chaque bouton, bilan de fin | cartes | ✅ |
+| MEM-07 | Page `/cartes` (tous les paquets, cours sans cartes) sous « Révisions » ; cartes à revoir sur l'accueil ; lien depuis la page du cours | cartes | ✅ |
+| MEM-08 | Autres modes de la maquette : Apprendre, Associer, Écrire, Test | plus tard | ⬜ |
 
 ## Plus tard
 

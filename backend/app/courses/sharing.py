@@ -15,6 +15,7 @@ from app.courses.schemas import LEVEL_ORDER
 from app.courses.service import (
     COURSE_LOAD,
     TODO,
+    Progress,
     add_reader,
     author_steps_left,
     core_levels,
@@ -151,7 +152,7 @@ async def publish(session: Session, provider: Provider, course: Course) -> None:
     if any(_EMAIL.search(t) or _PHONE.search(t) for t in texts):
         raise PublishRefused("Le cours contient une adresse e-mail ou un numéro de téléphone.")
     author = course.user_id
-    left = author_steps_left(course, progress_of(session, author, course) if author else {})
+    left = author_steps_left(course, progress_of(session, author, course) if author else Progress())
     if left:
         raise PublishRefused(
             "Termine d'abord ton cours en entier (toutes les leçons, tous les tests et examens, "

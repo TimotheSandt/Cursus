@@ -6,10 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.auth.routes import UserDep
+from app.cards import service as cards
 from app.courses import service as courses
 from app.courses.classify import clean_discipline
 from app.db import get_session
-from app.learning import knowledge_map, service
+from app.learning import knowledge_map, service, timezones
 from app.learning.schemas import (
     ClassificationIn,
     KnowledgeMap,
@@ -18,6 +19,7 @@ from app.learning.schemas import (
     MistakeBook,
     MistakeReviewIn,
     MistakeReviewOut,
+    TimezoneMatch,
 )
 
 router = APIRouter(prefix="/api")
@@ -27,13 +29,15 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 @router.get("/learning", response_model=LearningStats)
 def get_stats(user: UserDep, session: SessionDep) -> LearningStats:
-    return service.learning_stats(session, user.id)
+    stats = service.learning_stats(session, user.id)
+    return stats.model_copy(update={"cards_due": cards.due_total(session, user.id)})
 
 
 @router.get("/learning/badges", response_model=LearningStats)
 def get_badges(user: UserDep, session: SessionDep) -> LearningStats:
     """Comme /learning, avec les badges mérités recalculés et les notions maîtrisées."""
-    return service.learning_stats(session, user.id, full=True)
+    stats = service.learning_stats(session, user.id, full=True)
+    return stats.model_copy(update={"cards_due": cards.due_total(session, user.id)})
 
 
 @router.get("/learning/settings", response_model=LearnerSettingsIO)
@@ -50,6 +54,12 @@ def put_learner_settings(
         raise HTTPException(status_code=422, detail="Fuseau horaire inconnu")
     service.save_settings(session, user.id, body.daily_goal, body.timezone)
     return body
+
+
+@router.get("/learning/timezones", response_model=list[TimezoneMatch])
+def search_timezones(user: UserDep, q: str = "") -> list[TimezoneMatch]:
+    """Fuseau par ville : « Chicoutimi » donne America/Toronto, même heure que Montréal."""
+    return [TimezoneMatch(**vars(m)) for m in timezones.search(q[:80])]
 
 
 @router.get("/mistakes", response_model=MistakeBook)

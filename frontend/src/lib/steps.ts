@@ -11,11 +11,10 @@ const STEP_ICONS: Record<LessonSummary["kind"], string> = {
 /** Icône et état d'une étape du parcours (leçon, test de module, résumé express, examen du niveau). */
 export function stepStatus(l: LessonSummary, role: Role = "owner"): { icon: string; note: string | null } {
   if (l.generating) return { icon: "⏳", note: "en cours d'écriture" };
-  if (l.kind === "exam" && l.locked)
-    return { icon: "🔒", note: "ouvert une fois les étapes du niveau terminées" };
+  if (l.locked) return { icon: "🔒", note: l.lock_reason ?? "pas encore ouverte" };
   if (l.completed && l.updated)
     return { icon: "🆕", note: "mise à jour depuis ton passage, à refaire si tu veux" };
-  if (l.kind !== "lesson" && l.completed) {
+  if ((l.kind === "test" || l.kind === "exam") && l.completed) {
     const score = `${l.score_correct}/${l.score_total}`;
     return l.passed
       ? { icon: "✅", note: `réussi (${score})` }
@@ -54,4 +53,39 @@ export function stepGlyph(l: LessonSummary, state: NodeState, number: number): s
   if (state === "now") return "▶";
   if (l.completed && l.passed === false) return "↻";
   return STEP_GLYPHS[l.kind] || String(number);
+}
+
+/** État d'une étape dans l'avancement du module affiché en haut d'une leçon (UI-19). */
+export type ModuleStepState = "done" | "current" | "todo";
+
+/**
+ * Avancement du module en haut d'une leçon : état de chaque étape (la leçon ouverte est
+ * « current », même déjà faite), sa place dans le module et le nombre d'étapes faites.
+ */
+export function moduleProgress(
+  steps: LessonSummary[],
+  currentId: number,
+): { states: ModuleStepState[]; position: number; done: number } {
+  const states = steps.map((s): ModuleStepState => {
+    if (s.id === currentId) return "current";
+    return stepNodeState(s, null) === "done" ? "done" : "todo";
+  });
+  const done = steps.filter((s) => stepNodeState(s, null) === "done").length;
+  return { states, position: steps.findIndex((s) => s.id === currentId) + 1, done };
+}
+
+/**
+ * Libellé du lien vers l'étape qui suit une leçon : dans le même module, au module suivant,
+ * ou au niveau suivant (après un résumé express ou l'examen du niveau). null s'il n'y a pas d'étape suivante.
+ */
+export function nextStepLabel(lesson: {
+  kind: LessonSummary["kind"];
+  next_lesson_id: number | null;
+  module_steps: LessonSummary[];
+}): string | null {
+  if (lesson.next_lesson_id === null) return null;
+  if (lesson.kind === "recap" || lesson.kind === "exam") return "Niveau suivant";
+  return lesson.module_steps.some((s) => s.id === lesson.next_lesson_id)
+    ? "Étape suivante"
+    : "Module suivant";
 }

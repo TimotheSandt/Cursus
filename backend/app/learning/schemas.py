@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.learning.rules import Mastery
+from app.learning.rules import Difficulty, Mastery
 
 
 class AnswerIn(BaseModel):
@@ -49,6 +49,35 @@ class NotionState(BaseModel):
     mastery: Mastery
 
 
+class XPFactor(BaseModel):
+    """Multiplicateur d'XP d'une étape : niveau du cours et difficulté du module."""
+
+    value: float
+    level: str
+    difficulty: Difficulty
+
+
+class PlayerOut(BaseModel):
+    """Niveau du compte, d'après ses XP en tout."""
+
+    level: int
+    title: str
+    into: int
+    needed: int
+
+
+class QuestOut(BaseModel):
+    """Quête du jour et son avancement."""
+
+    code: str
+    title: str
+    icon: str
+    target: int
+    progress: int
+    done: bool
+    xp: int
+
+
 class Reward(BaseModel):
     """Ce que rapporte une étape terminée ou une révision : affiché en fin de leçon (M12)."""
 
@@ -64,6 +93,16 @@ class Reward(BaseModel):
     notions: list[NotionState]
     new_mistakes: int
     mistakes_fixed: int
+    # Étape d'un cours seulement (pas pour une révision d'erreur ou de carte).
+    factor: XPFactor | None = None
+    # Niveau du compte après ce gain, et s'il vient de monter.
+    player: PlayerOut
+    level_up: bool
+    # Quêtes du jour après ce gain ; celles qui viennent d'être finies et leurs XP (en plus
+    # de `xp`, qui ne compte que l'étape).
+    quests: list[QuestOut]
+    quests_completed: list[str]
+    quest_xp: int
 
 
 class LearningStats(BaseModel):
@@ -75,12 +114,20 @@ class LearningStats(BaseModel):
     badges: list[BadgeOut]
     mistakes_due: int
     mistakes_open: int
+    # Cartes de mémorisation déjà vues, à revoir maintenant.
+    cards_due: int = 0
+    player: PlayerOut
+    quests: list[QuestOut]
     # Seulement avec /api/learning/badges (calcul sur tous les cours suivis).
     notions_mastered: int | None = None
 
 
+MAX_DAILY_GOAL = 100_000
+
+
 class LearnerSettingsIO(BaseModel):
-    daily_goal: int = Field(ge=10, le=500)
+    # Libre au-delà de 200 (Timothe, 2026-12-19) ; borne haute contre les fautes de frappe.
+    daily_goal: int = Field(ge=1, le=MAX_DAILY_GOAL)
     timezone: str = Field(min_length=1, max_length=64)
 
 
@@ -169,3 +216,12 @@ class ClassificationIn(BaseModel):
         "sciences", "ingenierie", "programmation", "arts", "langues", "sciences_humaines", "autre"
     ]
     discipline: str = Field(min_length=1, max_length=100)
+
+
+class TimezoneMatch(BaseModel):
+    """Ville trouvée pour le choix du fuseau, avec la grande ville qui a la même heure."""
+
+    city: str
+    country: str
+    timezone: str
+    reference: str | None

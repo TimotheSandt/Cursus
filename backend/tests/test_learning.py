@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.learning import rules
 from app.learning import service as learning
-from tests.conftest import LESSON, LEVEL_PLAN, PLAN, TEST, FakeProvider
+from tests.conftest import LESSON, LEVEL_PLAN, PLAN, TEST, FakeProvider, outline
 
 D = date(2026, 12, 1)
 
@@ -38,11 +38,34 @@ def test_replay_gives_only_improvement_and_one_small_bonus_a_day() -> None:
         "previously_passed": False,
     }
     assert dict(rules.lesson_xp(correct=4, replayed_today=False, **args)) == {
-        "improved": 10,
-        "replay": 5,
+        "improved": 2,  # 1 XP par exercice gagné (5 la première fois)
+        "replay": 1,
         "passed": 20,
     }
     assert rules.lesson_xp(correct=1, replayed_today=True, **{**args, "passed": False}) == []
+
+
+def test_xp_grows_with_the_level_and_the_module_difficulty() -> None:
+    # Niveau : ×0,25 (débutant), ×0,5, ×1, ×2 (expert).
+    assert rules.xp_factor("debutant", "moyen") == 0.25
+    assert rules.xp_factor("intermediaire", "moyen") == 0.5
+    assert rules.xp_factor("avance", "moyen") == 1.0
+    assert rules.xp_factor("expert", "difficile") == 2.5
+    assert rules.xp_factor("debutant", "facile") == 0.2
+    assert rules.xp_factor(None, None) == 1.0  # cours d'avant : barème de base
+    gains = [("lesson", 10), ("exercises", 5), ("mistake_review", 2), ("perfect", 0)]
+    assert rules.scale_gains(gains, 1.875) == [
+        ("lesson", 19),
+        ("exercises", 9),
+        ("mistake_review", 2),  # les révisions gardent leur barème
+        ("perfect", 0),
+    ]
+    assert rules.scale_gains([("replay", 1)], 0.8) == [("replay", 1)]  # jamais 0
+    assert rules.scale_gains([("lesson", 10), ("exercises", 5)], 0.2) == [
+        ("lesson", 2),
+        ("exercises", 1),
+    ]
+    assert rules.level_bonus("debutant") == 13 and rules.level_bonus("expert") == 100
 
 
 def test_streak_counts_consecutive_days_and_today_is_not_missed_yet() -> None:
@@ -161,16 +184,17 @@ def test_lesson_gives_xp_streak_badge_and_notes_mistakes(
         },
     ).json()
     reward = out["reward"]
-    assert reward["xp"] == 10 and reward["streak"]["current"] == 1
+    # Cours débutant : 10 XP de base × 0,25.
+    assert reward["xp"] == 3 and reward["streak"]["current"] == 1
     assert reward["streak_extended"] is True
     assert reward["new_mistakes"] == 1
     assert [b["code"] for b in reward["new_badges"]] == ["premiers-pas"]
     assert reward["notions"] == [{"notion": "courant", "mastery": "decouverte"}]
 
     stats = client.get("/api/learning").json()
-    assert stats["total_xp"] == 10 and stats["today"] == {
+    assert stats["total_xp"] == 3 and stats["today"] == {
         "day": "2026-12-01",
-        "xp": 10,
+        "xp": 3,
         "goal": 50,
         "reached": False,
     }
@@ -295,19 +319,21 @@ def test_daily_goal_and_timezone_settings(
     bad = client.put("/api/learning/settings", json={"daily_goal": 20, "timezone": "Mars/Base"})
     assert bad.status_code == 422
     ok = client.put(
-        "/api/learning/settings", json={"daily_goal": 10, "timezone": "Pacific/Auckland"}
+        "/api/learning/settings", json={"daily_goal": 20, "timezone": "Pacific/Auckland"}
     )
     assert ok.status_code == 200
     # 12 h UTC le 1er décembre = 1 h du matin le 2 décembre à Auckland.
     _at(monkeypatch, 1)
     course = _create(client, fake_provider)
-    first = course["levels"][0]["modules"][1]["lessons"][0]["id"]
-    _generate(client, fake_provider, first, LESSON)
-    reward = client.post(f"/api/lessons/{first}/progress", json={"correct": 1, "total": 1}).json()[
-        "reward"
-    ]
-    assert reward["today"]["day"] == "2026-12-02"
-    assert reward["goal_just_reached"] is True
+    lessons = course["levels"][0]["modules"][1]["lessons"]
+    rewards = []
+    for lesson in lessons[:2]:  # cours débutant : 7 XP par leçon sans faute
+        _generate(client, fake_provider, lesson["id"], LESSON)
+        right = {"correct": 1, "total": 1, "answers": [{"index": 2, "correct": True}]}
+        out = client.post(f"/api/lessons/{lesson['id']}/progress", json=right)
+        rewards.append(out.json()["reward"])
+    assert rewards[1]["today"]["day"] == "2026-12-02"
+    assert [r["goal_just_reached"] for r in rewards] == [False, True]
 
 
 def test_mistakes_are_private_to_each_account(
@@ -368,3 +394,70 @@ def test_score_without_answers_gives_no_exercise_xp(
         "reward"
     ]
     assert {g["reason"] for g in reward["gains"]} == {"lesson"}
+
+
+def test_hard_module_of_an_advanced_level_gives_more_xp(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    modules: list[Any] = LEVEL_PLAN["modules"]
+    plan = {"modules": [{**modules[0], "difficulty": "difficile"}, modules[1]]}
+    fake_provider.responses.extend([outline("avance"), plan])
+    created = client.post("/api/courses", json={"topic": "circuits", "level": "avance"}).json()
+    course = client.get(f"/api/courses/{created['id']}").json()
+    found = {m["title"]: m for m in course["levels"][0]["modules"]}
+    assert found["Les bases"]["difficulty"] == "difficile"
+    assert found["La loi d'Ohm"]["difficulty"] == "moyen"
+    exam = [m for m in course["levels"][0]["modules"] if m["kind"] == "exam"]
+    assert [m["difficulty"] for m in exam] == ["difficile"]
+
+    first = found["Les bases"]["lessons"][0]["id"]
+    _generate(client, fake_provider, first, LESSON)
+    reward = client.post(
+        f"/api/lessons/{first}/progress",
+        json={"correct": 1, "total": 1, "answers": [{"index": 2, "correct": True}]},
+    ).json()["reward"]
+    # Avancé ×1 et difficile ×1,25 : 10 + 5 + 10 devient 13 + 6 + 13.
+    assert reward["factor"] == {"value": 1.25, "level": "avance", "difficulty": "difficile"}
+    assert {g["reason"]: g["amount"] for g in reward["gains"]} == {
+        "lesson": 13,
+        "exercises": 6,
+        "perfect": 13,
+    }
+    assert reward["xp"] == 32
+
+
+def test_daily_goal_can_go_beyond_200(client: TestClient) -> None:
+    ok = client.put("/api/learning/settings", json={"daily_goal": 750, "timezone": "Europe/Paris"})
+    assert ok.status_code == 200
+    assert client.get("/api/learning/settings").json()["daily_goal"] == 750
+    for bad in (0, 100_001):
+        r = client.put("/api/learning/settings", json={"daily_goal": bad, "timezone": "UTC"})
+        assert r.status_code == 422
+
+
+def test_timezone_search_by_city(client: TestClient) -> None:
+    found = client.get("/api/learning/timezones", params={"q": "chicoutimi"}).json()
+    assert found[0] == {
+        "city": "Chicoutimi",
+        "country": "CA",
+        "timezone": "America/Toronto",
+        "reference": "Montréal",
+    }
+    # Sans accent ; la plus grande ville de sa région renvoie à la plus grande du fuseau.
+    montreal = client.get("/api/learning/timezones", params={"q": "Montreal"}).json()[0]
+    assert (montreal["city"], montreal["reference"]) == ("Montréal", "Toronto")
+    paris = client.get("/api/learning/timezones", params={"q": "par"}).json()[0]
+    assert (paris["city"], paris["timezone"], paris["reference"]) == (
+        "Paris",
+        "Europe/Paris",
+        None,
+    )
+    # Un autre nom (alternatif) marche aussi : « Londres ».
+    londres = client.get("/api/learning/timezones", params={"q": "Londres"}).json()
+    assert londres[0]["timezone"] == "Europe/London"
+    assert client.get("/api/learning/timezones", params={"q": "x"}).json() == []
+    assert len(client.get("/api/learning/timezones", params={"q": "san"}).json()) == 8
+
+
+def test_timezone_search_needs_an_account(anonymous_client: TestClient) -> None:
+    assert anonymous_client.get("/api/learning/timezones?q=paris").status_code == 401

@@ -13,12 +13,14 @@ from app.ai.base import AIError
 from app.ai.routes import get_provider
 from app.auth import security
 from app.auth.routes import login_attempts
+from app.cards.generate import jobs as card_jobs
 from app.config import Settings, get_settings
 from app.courses import ideas, sources
 from app.courses.jobs import jobs
 from app.db import Base, get_session, get_session_factory
 from app.main import app
 from app.profile.jobs import jobs as profile_jobs
+from app.workshop import service as workshops
 
 # Clé Fernet de test (32 octets en base64 url).
 TEST_SECRET_KEY = "Y2xlLWRlLXRlc3QtY2hpZmZyZW1lbnQtY3Vyc3VzLTE="
@@ -119,9 +121,11 @@ EXAM = {
     "blocks": [{"type": "text", "markdown": "Examen du niveau."}] + [_quiz(i) for i in range(10)]
 }
 # Résumé express : une fiche de rappel et 4 questions (le minimum).
+# Résumé express : une leçon condensée (ici 4 questions) qui finit par la fiche de rappel.
 RECAP = {
-    "blocks": [{"type": "text", "markdown": "- Courant : débit de charges."}]
+    "blocks": [{"type": "text", "markdown": "Tout le niveau en accéléré."}]
     + [_quiz(i) for i in range(4)]
+    + [{"type": "text", "markdown": "- Courant : débit de charges."}]
 }
 # Tout le contenu d'un niveau de LEVEL_PLAN, dans l'ordre de génération.
 LEVEL_CONTENT = [RECAP, LESSON, LESSON, TEST, LESSON, TEST, EXAM]
@@ -184,8 +188,10 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     ai_routes._last_test.clear()
     ai_routes._last_models.clear()
     jobs.clear()
+    card_jobs.clear()
     profile_jobs.clear()
     ideas.cache.clear()
+    workshops.running.clear()
     yield
     login_attempts._failures.clear()
     ai_routes._last_test.clear()

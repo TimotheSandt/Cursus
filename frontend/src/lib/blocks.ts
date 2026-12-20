@@ -43,6 +43,32 @@ export type FillBlankBlock = {
   answers: string[];
   explanation: string;
 };
+/** Vraie image libre (Wikimedia Commons), trouvée et décrite par le serveur. */
+export type ImageSpec = {
+  query: string;
+  alt: string;
+  url?: string | null;
+  page_url?: string | null;
+  author?: string | null;
+  license?: string | null;
+  license_url?: string | null;
+  width?: number | null;
+  height?: number | null;
+  seen?: string | null;
+};
+export type ImageBlock = { type: "image"; image: ImageSpec; caption: string };
+
+/** Question à réponse ouverte, corrigée par l'IA du compte (voir `api.gradeOpenAnswer`). */
+export type OpenAnswerBlock = {
+  type: "open_answer";
+  prompt: string;
+  expected: string[];
+  method: string;
+  model_answer: string;
+  image?: ImageSpec | null;
+  /** Pourquoi une préparation approfondie (atelier) aiderait ; null sinon. */
+  deep_work?: string | null;
+};
 export type DiagramBlock = { type: "diagram"; mermaid: string; caption?: string | null };
 
 export type SceneObject = {
@@ -91,12 +117,20 @@ export type Block =
   | OrderingBlock
   | NumericBlock
   | FillBlankBlock
+  | OpenAnswerBlock
+  | ImageBlock
   | DiagramBlock
   | Scene3DBlock
   | SimulationBlock
   | SandboxBlock;
 
-export const EXERCISE_TYPES = new Set<Block["type"]>(["quiz", "ordering", "numeric", "fill_blank"]);
+export const EXERCISE_TYPES = new Set<Block["type"]>([
+  "quiz",
+  "ordering",
+  "numeric",
+  "fill_blank",
+  "open_answer",
+]);
 
 export function isExercise(block: Block): boolean {
   return EXERCISE_TYPES.has(block.type) || (block.type === "sandbox" && block.is_exercise);
