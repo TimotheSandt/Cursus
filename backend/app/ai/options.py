@@ -3,7 +3,13 @@ d'un cours. Sans dépendance aux routes, pour être utilisés par les schémas d
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.ai.roles import LEVELS, MAX_REVIEW_ITERATIONS, LevelName
+from app.ai.roles import (
+    LEVELS,
+    MAX_REVIEW_ITERATIONS,
+    GenerationUnit,
+    LevelName,
+    ReviewScope,
+)
 
 
 class RoleIn(BaseModel):
@@ -31,6 +37,8 @@ class CourseAIOptions(BaseModel):
     light_auto: bool | None = None
     review_auto: bool | None = None
     review_iterations: int | None = Field(default=None, ge=0, le=MAX_REVIEW_ITERATIONS)
+    review_scope: ReviewScope | None = None
+    generation_unit: GenerationUnit | None = None
 
     @model_validator(mode="after")
     def _check_range(self) -> "CourseAIOptions":

@@ -10,7 +10,15 @@ import {
   type AppSettings,
   type Level,
 } from "@/lib/api";
-import { connectionName, LEVEL_ORDER, ROLE_NAMES, type CourseAIDraft, type RoleDraft } from "@/lib/aiRoles";
+import {
+  connectionName,
+  GENERATION_UNITS,
+  LEVEL_ORDER,
+  REVIEW_SCOPES,
+  ROLE_NAMES,
+  type CourseAIDraft,
+  type RoleDraft,
+} from "@/lib/aiRoles";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 import { ModelPicker } from "./ModelPicker";
@@ -173,7 +181,7 @@ function AdvancedFields({ draft, onChange, disabled }: Props) {
         <fieldset className="grid gap-2">
           <legend className="mb-1 text-zinc-600 dark:text-zinc-400">Relecture</legend>
           <label className="flex flex-wrap items-center gap-2" htmlFor="course-review-auto">
-            Relire chaque leçon dès qu&apos;elle est écrite
+            Relire le contenu dès qu&apos;il est écrit
             <select
               id="course-review-auto"
               value={draft.reviewAuto}
@@ -207,8 +215,50 @@ function AdvancedFields({ draft, onChange, disabled }: Props) {
               className={`${field} w-20`}
             />
           </label>
+          <label className="flex flex-wrap items-center gap-2" htmlFor="course-review-scope">
+            L&apos;IA de revue lit d&apos;un coup
+            <select
+              id="course-review-scope"
+              value={draft.reviewScope}
+              disabled={disabled}
+              onChange={(e) => set({ reviewScope: e.target.value as CourseAIDraft["reviewScope"] })}
+              className={field}
+            >
+              <option value="">
+                {fromSettings(REVIEW_SCOPES.find((s) => s.value === settings.review_scope)?.label ?? "")}
+              </option>
+              {REVIEW_SCOPES.map((scope) => (
+                <option key={scope.value} value={scope.value}>
+                  {scope.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </fieldset>
       )}
+
+      <fieldset className="grid gap-2">
+        <legend className="mb-1 text-zinc-600 dark:text-zinc-400">Génération</legend>
+        <label className="flex flex-wrap items-center gap-2" htmlFor="course-generation-unit">
+          Quand une leçon pas encore écrite est demandée, écrire
+          <select
+            id="course-generation-unit"
+            value={draft.generationUnit}
+            disabled={disabled}
+            onChange={(e) => set({ generationUnit: e.target.value as CourseAIDraft["generationUnit"] })}
+            className={field}
+          >
+            <option value="">
+              {fromSettings(GENERATION_UNITS.find((u) => u.value === settings.generation_unit)?.label ?? "")}
+            </option>
+            {GENERATION_UNITS.map((unit) => (
+              <option key={unit.value} value={unit.value}>
+                {unit.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </fieldset>
     </div>
   );
 }

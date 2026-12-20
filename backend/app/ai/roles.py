@@ -5,8 +5,8 @@ IA (ou des modèles) différentes.
   sert aussi au tuteur et à la vérification avant publication. Obligatoire.
 - « light » : IA économique, facultative. Écrit les leçons et tests des modules simples
   (niveau inférieur ou égal au seuil choisi par le compte).
-- « review » : IA de revue, facultative. Relit chaque leçon : problèmes, suggestions,
-  idées d'exercices.
+- « review » : IA de revue, facultative. Relit le contenu (par défaut un niveau entier, une
+  fois qu'il est tout écrit) : problèmes, suggestions, idées d'exercices.
 """
 
 from collections.abc import Coroutine, Sequence
@@ -59,6 +59,18 @@ def label_of(provider: Provider) -> str:
     return label if isinstance(label, str) and label else provider.name
 
 
+# Ce que l'IA de revue lit d'un coup : une leçon, une section (module), un niveau entier ou
+# le cours entier. Sauf « lecon », la relecture ne part que quand tout ce contenu est écrit.
+ReviewScope = Literal["lecon", "section", "niveau", "cours"]
+REVIEW_SCOPES: tuple[str, ...] = ("lecon", "section", "niveau", "cours")
+DEFAULT_REVIEW_SCOPE = "niveau"
+
+# Ce qu'une demande d'écriture génère par défaut : la leçon demandée seule, toute sa section
+# ou tout son niveau (la leçon demandée d'abord).
+GenerationUnit = Literal["lecon", "section", "niveau"]
+GENERATION_UNITS: tuple[str, ...] = ("lecon", "section", "niveau")
+DEFAULT_GENERATION_UNIT = "lecon"
+
 # Nombre maximal de tours « relecture → réécriture » par leçon.
 MAX_REVIEW_ITERATIONS = 5
 
@@ -81,10 +93,12 @@ class AISet:
     # L'IA principale peut aussi confier à l'IA économique les modules qu'elle juge simples,
     # hors de la plage, sauf au niveau expert.
     light_auto: bool = False
-    # Relire chaque leçon dès qu'elle est écrite.
+    # Relire le contenu dès qu'il est écrit (en entier, selon `review_scope`).
     review_auto: bool = False
     # Tours « relecture → réécriture par l'IA qui a écrit » (0 : relecture seule).
     review_iterations: int = 0
+    review_scope: str = DEFAULT_REVIEW_SCOPE
+    generation_unit: str = DEFAULT_GENERATION_UNIT
 
     def writer(self, kind: str, level: str, simple: bool = False) -> Provider:
         """IA qui écrit une leçon (« lesson », « test », « recap » ou « exam ») d'un module de
