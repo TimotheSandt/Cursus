@@ -150,9 +150,9 @@ Demande de Timothe (2026-12-17) : chaque cours va de débutant à expert par dé
 |---|---|---|---|
 | NIV-01 | Cours en parties séparées par niveau (débutant → expert par défaut), chacune complète : modules, tests, examen de niveau ; étapes intermédiaires si le sujet le demande | 11 | ✅ |
 | NIV-02 | Génération par niveau (« Générer tout ce niveau ») et bouton pour générer le cours entier | 11 | ✅ |
-| NIV-03 | Résumé express d'un niveau (fiche de rappel + petit test) ; réussi, il valide le niveau | 11 | ✅ |
+| NIV-03 | Résumé express d'un niveau : depuis le 2026-12-20, une leçon condensée de tout le niveau qui finit par la fiche de rappel en texte, puis l'examen directement (c'est l'examen qui valide ; un niveau validé avant par un résumé réussi le reste) | 11 | ✅ |
 | NIV-04 | On avance dans l'ordre : leçon après leçon, section après section, niveau (ou chapitre) après niveau validé ; une étape déjà faite reste ouverte ; la raison du verrou est affichée (demande de Timothe 2026-12-19) | 11 | ✅ |
-| NIV-05 | Le test d'une section, ouvert dès qu'on arrive à la section, la valide s'il est réussi (70 %) : la section suivante s'ouvre sans faire ses leçons | 11 | ✅ |
+| NIV-05 | Le test d'une section, ouvert dès qu'on arrive à la section, la valide s'il est réussi (70 %) : la section suivante s'ouvre sans faire ses leçons. Un test raté ne valide rien, même toutes les leçons faites : on le retente tout de suite ou on refait la section | 11 | ✅ |
 | NIV-06 | L'examen d'un niveau permet de le passer directement : il s'ouvre quand le tronc commun et une branche sont faits, ou dès que le résumé express a été vu (minimum pour sauter des parties) ; réussi, il valide le niveau | 11 | ✅ |
 
 ## Cadrage du cours (jalon 12)
@@ -221,7 +221,7 @@ Demandées par Timothe le 2026-12-17 (oui : retour vivant, série, XP, chemin vi
 
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
-| MEC-01 | XP : étape terminée (10), exercice juste (5), sans faute (10), test/résumé/examen réussi (20), niveau validé (50), erreur revue (2) ou corrigée (10) ; une étape refaite ne rapporte que le score gagné et 5 XP une fois par jour | mecaniques | ✅ |
+| MEC-01 | XP : étape terminée (10), exercice juste (5), sans faute (10), test/résumé/examen réussi (20), niveau validé (50), erreur revue (2) ou corrigée (10) ; une étape refaite rapporte bien moins : 1 XP par exercice gagné sur le meilleur score et 1 XP une fois par jour (2026-12-20) | mecaniques | ✅ |
 | MEC-10 | XP d'une étape multipliés par le niveau (débutant ×0,25, intermédiaire ×0,5, avancé ×1, expert ×2) et la difficulté du module donnée par l'IA (facile ×0,8, moyen ×1, difficile ×1,25 ; examen difficile) ; bonus de niveau validé ×niveau ; révisions d'erreurs et de cartes inchangées ; multiplicateur affiché en fin d'étape | mecaniques | ✅ |
 | MEC-02 | Série de jours (au moins un gain d'XP dans la journée locale) ; un gel gagné tous les 7 jours d'affilée (2 au plus) protège un jour manqué | mecaniques | ✅ |
 | MEC-03 | Objectif du jour en XP (50 par défaut, valeur libre de 1 à 100 000, raccourcis 20 à 1000) et fuseau horaire choisi en tapant une ville, même petite (Chicoutimi → America/Toronto, « même heure que Montréal ») dans Réglages | mecaniques | ✅ |
