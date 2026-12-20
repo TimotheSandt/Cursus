@@ -296,6 +296,18 @@ Demandée par Timothe le 2026-12-20 : réviser un cours pour un examen, pas deve
 | EXA-05 | Leçons de révision courtes et droites au but, un peu de pratique si le sujet s'y prête, fiche « à retenir » en fin de leçon ; tests courts (4 à 6 questions). Toutes les leçons (aussi hors révision) évitent les détails qui servent peu | révision | ✅ |
 | EXA-06 | Révision d'examen dans l'app mobile | plus tard | ⬜ |
 
+## Révision avec l'assistant
+
+Demandée par Timothe le 2026-12-20 : à côté du parcours normal, un assistant qui mène toute la révision (rappels, leçons, exercices), s'adapte à la vitesse (réviser vite une partie) et au niveau de l'élève.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| ASR-01 | Séance de révision menée par l'IA, pour tout cours : périmètre (tout le cours, ou un niveau / chapitre), rythme (rapide, normal, approfondi, changeable en route), objectif libre ; chaque tour : rappel de l'essentiel des leçons et 0 à 3 blocs (exercices notés, formule, graphique, schéma), réponses rapides proposées | révision | ✅ |
+| ASR-02 | Adaptation : l'IA reçoit le plan avec l'état de chaque leçon (faite, score), la maîtrise des notions, le profil, le contenu des leçons du moment, les extraits des documents et toute la séance (résultats des exercices) ; elle accélère sur ce qui est su, reprend autrement ce qui est raté ; ce qu'elle apprend de durable va dans le profil | révision | ✅ |
+| ASR-03 | Séances gardées et reprises (liste par cours), avancement (leçons revues / à revoir, score), bilan en fin de séance (« Terminer et faire le bilan ») ; 1 XP par exercice juste | révision | ✅ |
+| ASR-04 | Accès : bouton sur la page d'un cours (en tête pour une révision d'examen, carte « Réviser avec l'assistant » pour tous) et sur la page d'un niveau / chapitre (périmètre déjà choisi) | révision | ✅ |
+| ASR-05 | Révision avec l'assistant dans l'app mobile | plus tard | ⬜ |
+
 ## Plus tard
 
 | ID | Fonctionnalité | Jalon | État |

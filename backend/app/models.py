@@ -958,3 +958,58 @@ class SavedIdea(Base):
     # creation (idées de la page de création), culture (Culture G), manuel (sujet tapé)
     source: Mapped[str] = mapped_column(String(20), default="manuel", server_default="manuel")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class CoachSession(Base):
+    """Révision menée par l'assistant (ASR-*) : l'IA conduit toute la révision d'un cours,
+    ou d'un de ses niveaux / chapitres, au rythme choisi (rapide, normal, approfondi) et au
+    niveau de l'élève ; elle explique, rappelle les leçons et pose des exercices."""
+
+    __tablename__ = "coach_sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    # Niveau ou chapitre révisé ; None : tout le cours.
+    level_id: Mapped[int | None] = mapped_column(
+        ForeignKey("course_levels.id", ondelete="CASCADE"), nullable=True
+    )
+    # « rapide », « normal » ou « approfondi » ; modifiable pendant la séance.
+    pace: Mapped[str] = mapped_column(String(12), default="normal")
+    # Ce que l'élève veut travailler (facultatif), dit au départ.
+    goal: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # « active » ou « done » (bilan fait, ou séance close par l'élève).
+    status: Mapped[str] = mapped_column(String(10), default="active", server_default="active")
+    # Leçons déjà passées en revue pendant la séance (ids).
+    covered: Mapped[list[int]] = mapped_column(JSON, default=list)
+    correct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    answered: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    turns: Mapped[list["CoachTurn"]] = relationship(
+        order_by="CoachTurn.id", cascade="all, delete-orphan"
+    )
+
+
+class CoachTurn(Base):
+    """Un tour de la révision : message de l'assistant (avec ses blocs) ou de l'élève (avec
+    les résultats des exercices du tour précédent)."""
+
+    __tablename__ = "coach_turns"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("coach_sessions.id", ondelete="CASCADE"), index=True
+    )
+    # « assistant » ou « user ».
+    role: Mapped[str] = mapped_column(String(10))
+    content: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Assistant : blocs validés (voir courses/blocks.py), affichés sous le message.
+    blocks: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # Assistant : leçons du cours dont parle ce tour ; réponses rapides proposées.
+    lesson_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    suggestions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Élève : résultats des exercices du tour précédent [{index, correct, given}].
+    results: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

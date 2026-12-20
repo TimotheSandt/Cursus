@@ -126,6 +126,11 @@ export function LevelView() {
               {level.lessons_completed ? `Reprendre ${unit.this}` : `Commencer ${unit.this}`}
             </Link>
           )}
+          {course.role !== "visitor" && level.status === "ready" && (
+            <Link href={`/courses/${course.id}/reviser?niveau=${level.id}`} className="btn btn-ghost">
+              🎓 Réviser {unit.this} avec l&apos;assistant
+            </Link>
+          )}
           {owner && level.status === "ready" && missing > 0 && (
             <button
               type="button"
