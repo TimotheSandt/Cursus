@@ -383,6 +383,27 @@ export type Reward = {
   mistakes_fixed: number;
   /** Multiplicateur d'XP de l'étape (absent pour une révision). */
   factor?: XPFactor | null;
+  /** Niveau du compte après ce gain, et s'il vient de monter. */
+  player: Player;
+  level_up: boolean;
+  /** Quêtes du jour après ce gain, celles qui viennent d'être finies et leurs XP (en plus de `xp`). */
+  quests: Quest[];
+  quests_completed: string[];
+  quest_xp: number;
+};
+
+/** Niveau du compte (XP en tout) : XP faits dans le niveau et XP qu'il demande. */
+export type Player = { level: number; title: string; into: number; needed: number };
+
+/** Quête du jour. */
+export type Quest = {
+  code: string;
+  title: string;
+  icon: string;
+  target: number;
+  progress: number;
+  done: boolean;
+  xp: number;
 };
 
 /** Multiplicateur d'XP : niveau du cours (×0,25 à ×2) fois difficulté du module (×0,8 à ×1,25). */
@@ -390,6 +411,8 @@ export type XPFactor = { value: number; level: Level; difficulty: Difficulty };
 
 /** Barre du haut et accueil. */
 export type LearningStats = {
+  player: Player;
+  quests: Quest[];
   total_xp: number;
   today: DayGoal;
   streak: Streak;
