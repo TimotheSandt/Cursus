@@ -475,6 +475,22 @@ def test_explanation_starting_with_the_opposite_answer_is_a_contradiction() -> N
     assert not generate.contradicts(generate.ToCheck("Q ?", list("ABCD"), "Faux, c'est C.", 2))
 
 
+def test_culture_quiz_with_a_cue_is_dropped(client: TestClient, writer: CultureFake) -> None:
+    """La bonne réponse est la seule avec des parenthèses : la question est écartée."""
+    lot = batch("geographie")
+    i = next(n for n, q in enumerate(lot["questions"]) if q["kind"] == "qcm")
+    lot["questions"][i] = {
+        **lot["questions"][i],
+        "question": "Quelle est la capitale de l'Australie ?",
+        "choices": ["Sydney", "Melbourne", "Canberra (capitale fédérale)", "Perth"],
+    }
+    writer.responses = [lot]
+    client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "geographie"})
+    geo = next(t for t in client.get("/api/culture").json()["themes"] if t["code"] == "geographie")
+    assert geo["available"] == 11
+    assert "Australie" not in "".join(writer.check_prompts)
+
+
 def test_le_saviez_vous_is_not_repeated() -> None:
     q = generate.AIQuestion.model_validate(
         {**_question(1, "arts"), "explanation": "Le saviez-vous ? Il a aussi eu l'Ours d'or."}

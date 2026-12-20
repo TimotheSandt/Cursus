@@ -64,3 +64,24 @@ export function shuffleDeterministic<T>(items: T[], seed: string): T[] {
   }
   return out;
 }
+
+function leadingNumber(text: string): number | null {
+  const match = /^\s*(-?\d[\d\s\u202f]*(?:[.,]\d+)?)/.exec(text);
+  return match ? parseNumber(match[1]) : null;
+}
+
+/**
+ * Ordre d'affichage des choix d'un QCM écrit par une IA, qui place souvent la bonne réponse
+ * au même endroit : des nombres (ou des dates) vont du plus petit au plus grand, « Vrai /
+ * Faux » garde son ordre, le reste est mélangé (de façon déterministe, d'après `seed`).
+ * Renvoie les indices des choix, dans l'ordre où les montrer.
+ */
+export function choiceOrder(choices: string[], seed: string): number[] {
+  const indices = choices.map((_, i) => i);
+  if (choices.map(normalizeText).join(" ") === "vrai faux") return indices;
+  const numbers = choices.map(leadingNumber);
+  if (numbers.every((n) => n !== null)) {
+    return indices.sort((a, b) => (numbers[a] as number) - (numbers[b] as number) || a - b);
+  }
+  return shuffleDeterministic(indices, seed);
+}

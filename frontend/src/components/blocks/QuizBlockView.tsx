@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { choiceOrder } from "@/lib/answers";
 import type { QuizBlock } from "@/lib/blocks";
 import { buttonClass, Feedback, type ExerciseProps } from "./Feedback";
 import { Markdown } from "./Markdown";
@@ -9,12 +10,15 @@ export function QuizBlockView({ block, onAnswered }: ExerciseProps<QuizBlock>) {
   const [selected, setSelected] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
   const correct = selected === block.correct_index;
+  // L'IA place souvent la bonne réponse au même endroit : ordre mélangé à l'affichage.
+  const order = choiceOrder(block.choices, block.question);
 
   return (
     <div>
       <Markdown>{block.question}</Markdown>
       <div className="mt-3 grid gap-2">
-        {block.choices.map((choice, i) => {
+        {order.map((i) => {
+          const choice = block.choices[i];
           const state = !checked
             ? selected === i
               ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950"

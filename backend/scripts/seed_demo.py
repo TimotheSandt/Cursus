@@ -53,7 +53,12 @@ DEMO_BLOCKS = LessonContent.model_validate(
             {
                 "type": "quiz",
                 "question": "Si on double la résistance à tension constante, l'intensité…",
-                "choices": ["double", "est divisée par deux", "ne change pas"],
+                "choices": [
+                    "double aussi",
+                    "est divisée par deux",
+                    "est multipliée par quatre",
+                    "reste la même",
+                ],
                 "correct_index": 1,
                 "explanation": "$I = U / R$ : si $R$ double, $I$ est divisé par deux.",
             },

@@ -1,0 +1,66 @@
+"""Indices involontaires dans les QCM écrits par une IA."""
+
+import pytest
+
+from app.courses import prompts
+from app.courses.blocks import QuizBlock
+from app.culture import generate
+from app.mcq import RULES, cue_problems
+
+
+def test_longest_answer_is_a_cue() -> None:
+    choices = [
+        "Le Soleil",
+        "La Lune",
+        "La gravité de la Lune et, dans une moindre mesure, celle du Soleil",
+        "Le vent",
+    ]
+    assert cue_problems(choices, 2)
+    # La même longueur pour tous : rien à redire.
+    balanced = [
+        "L'attraction de la Lune",
+        "La rotation de la Terre",
+        "Les vents dominants en mer",
+        "La chaleur du Soleil",
+    ]
+    assert cue_problems(balanced, 0) == []
+    # Choix courts (nombres, noms) : la longueur ne trahit rien.
+    assert cue_problems(["7", "12", "1 024", "3"], 2) == []
+
+
+def test_parentheses_on_all_or_none() -> None:
+    only_right = ["Canberra (capitale fédérale)", "Sydney", "Melbourne", "Perth"]
+    assert any("parenthèses" in p for p in cue_problems(only_right, 0))
+    on_all = ["Canberra (ACT)", "Sydney (NSW)", "Melbourne (VIC)", "Perth (WA)"]
+    assert cue_problems(on_all, 0) == []
+
+
+def test_all_or_none_of_the_above_is_refused() -> None:
+    choices = ["Le fer", "Le cuivre", "L'or", "Toutes les réponses"]
+    assert cue_problems(choices, 3)
+    assert cue_problems(["Oui", "Non", "A et B", "Peut-être"], 0)
+
+
+def test_course_quiz_with_a_cue_is_sent_back_to_the_ai() -> None:
+    with pytest.raises(ValueError, match="trahit sa réponse"):
+        QuizBlock.model_validate(
+            {
+                "type": "quiz",
+                "question": "Pourquoi la mer monte-t-elle ?",
+                "choices": [
+                    "Le vent",
+                    "La gravité de la Lune (et, un peu, celle du Soleil)",
+                    "La pluie",
+                ],
+                "correct_index": 1,
+                "explanation": "Les marées viennent surtout de l'attraction de la Lune.",
+            }
+        )
+
+
+def test_rules_are_given_to_every_ai_that_writes_a_quiz() -> None:
+    for system in (prompts.LESSON_SYSTEM, prompts.TEST_SYSTEM, prompts.RECAP_SYSTEM):
+        assert RULES in system
+    assert RULES in generate.WRITE_SYSTEM
+    assert "se devine sans connaître le sujet" in prompts.REVIEW_SYSTEM
+    assert "se devine sans connaître le sujet" in generate.CHECK_SYSTEM

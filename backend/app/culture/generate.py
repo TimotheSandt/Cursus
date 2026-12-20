@@ -19,6 +19,8 @@ from pydantic import BaseModel, Field, model_validator
 from app.ai.base import Provider, generate
 from app.culture.rules import fingerprint
 from app.culture.themes import THEME_BY_CODE, THEME_CODES, THEMES
+from app.mcq import RULES as MCQ_RULES
+from app.mcq import cue_problems
 from app.usage import meter
 
 logger = logging.getLogger(__name__)
@@ -42,7 +44,8 @@ ThemeCode = Literal[
 ]
 assert set(ThemeCode.__args__) == set(THEME_CODES)  # type: ignore[attr-defined]
 
-WRITE_SYSTEM = """Tu écris des questions de culture générale en français, dans l'esprit de
+WRITE_SYSTEM = (
+    """Tu écris des questions de culture générale en français, dans l'esprit de
 QuipoQuiz : des faits surprenants mais solides, qu'on retient grâce à l'explication.
 Règles :
 - uniquement des faits établis et vérifiables, rien de contesté ni d'approximatif ; en cas de
@@ -60,7 +63,10 @@ Règles :
 - QCM : varie ce qui est demandé d'une question à l'autre (une date, un lieu, une personne,
   une œuvre, un nombre, une cause, une conséquence, une définition…), avec 4 choix de même
   nature et plausibles ;
-- jamais de question sur une personne privée ni d'information personnelle."""
+- jamais de question sur une personne privée ni d'information personnelle.
+"""
+    + MCQ_RULES
+)
 
 CHECK_SYSTEM = """Tu vérifies des questions de culture générale avant qu'elles soient montrées à
 des élèves. On ne te donne pas la bonne réponse : pour chaque question,
@@ -71,7 +77,9 @@ des élèves. On ne te donne pas la bonne réponse : pour chaque question,
   ou si l'explication contient une erreur, avec la raison ; false aussi pour un vrai ou faux
   trop facile à deviner : une affirmation vraie chargée de détails précis (date, lieu, nom,
   chiffre), comme « La bataille de Hastings, où Guillaume a vaincu Harold, a eu lieu en
-  1066 ».
+  1066 » ; false enfin pour un QCM dont la bonne réponse se devine sans connaître le sujet
+  (plus longue ou plus précise que les autres, seule avec des parenthèses ou une nuance,
+  seule à reprendre un mot de l'énoncé, distracteurs absurdes).
 Tu es exigeant sur l'exactitude."""
 
 
@@ -295,6 +303,11 @@ async def write_batch(
         if theme and not subject:
             for q in questions:
                 q.theme = theme  # type: ignore[assignment]
-        questions = [q for q in questions if not contradicts(to_check(q))]
+        # Contradiction évidente ou QCM qui trahit sa réponse : écartés sans appel.
+        questions = [
+            q
+            for q in questions
+            if not contradicts(to_check(q)) and not cue_problems(q.choices, q.correct_index)
+        ]
         confirmed = await check(reviewer or writer, [to_check(q) for q in questions])
         return [q for q, good in zip(questions, confirmed, strict=True) if good]

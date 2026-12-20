@@ -40,6 +40,7 @@ from app.culture.schemas import (
 from app.culture.themes import THEME_BY_CODE, THEMES
 from app.learning import rules as learning_rules
 from app.learning import service as learning
+from app.mcq import cue_problems
 from app.models import (
     TriviaAnswer,
     TriviaDaily,
@@ -322,7 +323,9 @@ async def confirm(
     if not pending:
         return False
     items = [ToCheck(q.question, list(q.choices), q.explanation, q.correct_index) for q in pending]
-    verdicts: list[bool | None] = [False if contradicts(i) else None for i in items]
+    verdicts: list[bool | None] = [
+        False if contradicts(i) or cue_problems(i.choices, i.correct_index) else None for i in items
+    ]
     if verifier is not None:
         try:
             confirmed = await check(verifier, items)
