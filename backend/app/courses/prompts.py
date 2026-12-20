@@ -513,6 +513,27 @@ def review_prompt(
     )
 
 
+SCOPE_REVIEW_SYSTEM = (
+    REVIEW_SYSTEM
+    + """
+
+Cette fois, tu lis tout un ensemble d'un coup (une section, un niveau ou le cours entier) :
+chaque leçon a un numéro (L1, L2…) et ses blocs sont numérotés à partir de 1. Profite d'avoir
+tout sous les yeux pour juger aussi l'ensemble : répétitions d'une leçon à l'autre, notion
+utilisée avant la leçon qui l'explique, trous dans la progression, test ou examen qui porte
+sur ce qui n'a pas été vu, ton ou notations incohérents. Range chaque problème dans la leçon
+où il faut le corriger.
+
+Ne rends un avis que pour les leçons marquées « À RELIRE » (une seule fois chacune, avec son
+numéro) ; les autres ne sont là que pour le contexte."""
+)
+
+
+def scope_review_prompt(course_title: str, scope: str, content: str) -> str:
+    """Consigne de relecture d'un ensemble (`scope` : « la section … », « le niveau … »…)."""
+    return f"Cours : {course_title}\n\nRelis {scope}.\n\n{content}"
+
+
 def with_review(prompt: str, review: str) -> str:
     """Ajoute à une consigne de génération les remarques de l'IA de revue à corriger."""
     return (
