@@ -27,8 +27,12 @@ export function LearningChips() {
       >
         🔥 {streak.current}
       </span>
-      <span className="chip text-amber-700" title="XP gagnés en tout">
+      <span
+        className="chip text-amber-700"
+        title={`XP gagnés en tout · niveau ${data.player.level} (${data.player.title}) : ${formatXp(data.player.into)} / ${formatXp(data.player.needed)} XP vers le suivant`}
+      >
         ⭐ {formatXp(data.total_xp)}
+        <span className="text-indigo-700 dark:text-indigo-300">· Niv. {data.player.level}</span>
       </span>
       <Link
         href="/erreurs"
