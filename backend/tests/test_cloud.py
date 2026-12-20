@@ -959,3 +959,31 @@ def test_a_stopped_gpu_provider_stays_usable_as_a_role(
     owner = User(id=1, email="x", password_hash="x", is_admin=True)
     built = ai_routes._build(choice, connections, {}, owner)
     assert isinstance(getattr(built, "inner", None), GpuOnDemandProvider)
+
+
+def test_gpu_request_checks_model_and_hours(
+    new_client: Callable[[str], TestClient],
+    cloud_settings: Settings,
+    fake_backend: service.Backend,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cloud_settings.cloud_monthly_cap_eur = 50.0
+    admin, _ = _admin_and_user(new_client)
+    conn_id = _gpu_connection(admin, hours=2)
+    too_long = admin.post("/api/cloud/gpu", json={"connection_id": conn_id, "hours": 9})
+    assert too_long.status_code == 409 and "Durée" in too_long.json()["detail"]
+    with session_factory() as s:
+        conn = s.get(AIConnection, conn_id)
+        owner = s.query(User).filter_by(email="admin@example.com").one()
+        assert conn is not None
+        other = service.gpu_plan("openai/gpt-oss-20b", 13.8, "auto", ["l4-90"])
+        with pytest.raises(CloudError, match="autre modèle"):
+            service.request_gpu(s, owner, cloud_settings, conn, other, hours=1)
+
+    async def deferred(*_: Any, **__: Any) -> None:
+        return None
+
+    monkeypatch.setattr(service, "run_gpu", deferred)
+    started = admin.post("/api/cloud/gpu", json={"connection_id": conn_id})
+    assert started.status_code == 202 and started.json()["minutes"] == 120  # durée enregistrée

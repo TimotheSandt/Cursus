@@ -576,6 +576,8 @@ def request_gpu(
         raise CloudError("Session GPU non configurée (OVH_GPU_IMAGE_ID).")
     if not settings.secret_key:
         raise CloudError("SECRET_KEY manquante : impossible de garder la clé de la session.")
+    if plan.model != conn.model:
+        raise CloudError("Estimation faite pour un autre modèle que celui de la connexion.")
     if plan.error or plan.flavor is None:
         raise CloudError(plan.error or "Aucun GPU retenu.")
     if not 1 <= hours <= settings.gpu_max_hours:

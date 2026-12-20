@@ -219,7 +219,8 @@ def get_job(job_id: int, user: AdminDep, session: SessionDep) -> JobOut:
 
 class GpuIn(BaseModel):
     connection_id: int
-    hours: int = Field(ge=1, le=24)
+    # Absent : la durée enregistrée dans la connexion.
+    hours: int | None = Field(default=None, ge=1, le=24)
 
 
 def _gpu_connection(session: Session, user: User, connection_id: int) -> AIConnection:
@@ -287,9 +288,14 @@ async def start_gpu(
     """Lance à la main la session de la connexion « ovh_gpu »."""
     conn = _gpu_connection(session, user, body.connection_id)
     options = dict(conn.options or {})
+    hours = body.hours or int(options.get("hours") or 1)
+    if hours > settings.gpu_max_hours:  # avant de lire la taille sur Hugging Face
+        raise HTTPException(
+            status_code=409, detail=f"Durée entre 1 et {settings.gpu_max_hours} heures."
+        )
     plan = await _plan(session, user, conn.model, str(options.get("flavor") or "auto"))
     try:
-        job = service.request_gpu(session, user, settings, conn, plan, hours=body.hours)
+        job = service.request_gpu(session, user, settings, conn, plan, hours=hours)
     except CloudError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except PermissionError as exc:

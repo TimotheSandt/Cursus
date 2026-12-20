@@ -106,7 +106,11 @@ class GpuOnDemandProvider:
                     }.get(job.status, job.error or "arrêtée")
                     raise AIError(f"Session GPU {why} : génération interrompue.")
                 if deadline is None:
-                    deadline = datetime.now(UTC) + timedelta(
+                    # Depuis la création de la demande (elle peut être plus ancienne que l'appel).
+                    created = job.created_at
+                    if created.tzinfo is None:
+                        created = created.replace(tzinfo=UTC)
+                    deadline = created + timedelta(
                         minutes=service.PROPOSAL_MINUTES + job.start_minutes
                     )
             if datetime.now(UTC) > deadline:
