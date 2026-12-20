@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   tasteLabel,
   courseLink,
+  courseTopics,
   firstUnanswered,
   levelChange,
   type Quiz,
@@ -117,5 +118,14 @@ describe("tasteLabel", () => {
     expect(tasteLabel(100)).toBe("Tu aimes");
     expect(tasteLabel(0)).toBeNull();
     expect(tasteLabel(-50)).toBe("Peu pour toi");
+  });
+});
+
+describe("courseTopics", () => {
+  it("prend les sujets proposés, sinon le sujet seul, sinon rien", () => {
+    expect(courseTopics({ topic: "A", topics: ["A", "B"] })).toEqual(["A", "B"]);
+    expect(courseTopics({ topic: "A", topics: [] })).toEqual(["A"]);
+    expect(courseTopics({ topic: "A" })).toEqual(["A"]);
+    expect(courseTopics({ topic: null })).toEqual([]);
   });
 });
