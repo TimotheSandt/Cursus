@@ -478,7 +478,7 @@ def _switch(session: Session, job: CloudJob, before: tuple[str, ...], after: str
     changed = getattr(result, "rowcount", 0)
     session.commit()
     session.refresh(job)
-    if not changed:
+    if changed != 1:
         raise CloudError("Cette demande n'attend plus de validation.")
 
 
@@ -734,11 +734,15 @@ async def run_gpu(
             return
         assert endpoint is not None
         with factory() as session:
-            job = session.get(CloudJob, job_id)
-            if job is None or job.status == "stopping":
-                return
-            job.endpoint, job.status = endpoint, "running"
+            # Conditionnel : un arrêt demandé à l'instant n'est pas écrasé par « running ».
+            result = session.execute(
+                update(CloudJob)
+                .where(CloudJob.id == job_id, CloudJob.status == "creating")
+                .values(status="running", endpoint=endpoint)
+            )
             session.commit()
+            if getattr(result, "rowcount", 0) != 1:
+                return
         end = (active_at or datetime.now(UTC)) + timedelta(hours=hours)
         while datetime.now(UTC) < end:
             if _stopping(factory, job_id):

@@ -103,6 +103,8 @@ def user_data(
         "> /work/stdout 2> /work/stderr; echo $? > /work/exit",
         # Aucun processus du script ne survit à la fin (il ne verra pas le résultat).
         "pkill -9 -u runner || true",
+        # Attendre que les processus aient disparu (10 s au plus) avant de lire /work/out.
+        "for _ in $(seq 1 50); do pgrep -u runner >/dev/null || break; sleep 0.2; done",
         "finish",
     ]
     return "\n".join(lines) + "\n"
