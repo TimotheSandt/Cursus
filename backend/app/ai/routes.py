@@ -178,7 +178,7 @@ def _build(
     usage = Meter(factory, user.id, conn.kind, name, conn.model) if factory else None
     inner: Provider
     if conn.kind == "ovh_gpu" and not conn.base_url and user.is_admin:
-        # Session arrêtée : l'IA la demande elle-même au premier appel (GPU-03, INS-06).
+        # Session pas prête : l'appel attend une session en démarrage, sinon échoue (GPU-03).
         from app.cloud.ondemand import GpuOnDemandProvider
         from app.config import get_settings
         from app.db import get_sessionmaker
