@@ -28,7 +28,7 @@ def _open(data: bytes) -> Image.Image:
     return image
 
 
-def _png(image: Image.Image) -> str:
+def _jpeg(image: Image.Image) -> str:
     image.thumbnail((OUT_SIZE, OUT_SIZE))
     buffer = io.BytesIO()
     image.convert("RGB").save(buffer, format="JPEG", quality=88)
@@ -88,7 +88,7 @@ def info(data: bytes) -> dict[str, Any]:
 def zoom(data: bytes, args: dict[str, Any]) -> dict[str, Any]:
     image = _open(data)
     part = _region(image, args)
-    return {"text": f"Zone agrandie ({part.width} × {part.height} px).", "image": _png(part)}
+    return {"text": f"Zone agrandie ({part.width} × {part.height} px).", "image": _jpeg(part)}
 
 
 def enhance(data: bytes, args: dict[str, Any]) -> dict[str, Any]:
@@ -109,7 +109,7 @@ def enhance(data: bytes, args: dict[str, Any]) -> dict[str, Any]:
         part = part.filter(ImageFilter.FIND_EDGES)
     else:
         raise ValueError(f"mode inconnu : {mode}")
-    return {"text": f"Zone traitée ({mode}).", "image": _png(part)}
+    return {"text": f"Zone traitée ({mode}).", "image": _jpeg(part)}
 
 
 def run(request: dict[str, Any]) -> dict[str, Any]:
