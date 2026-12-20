@@ -26,8 +26,10 @@ export type Visibility = "private" | "public";
 export type Reader = { id: number; email: string | null; via: "account" | "link" | "public" };
 export type Sharing = { link_token: string | null; visibility: Visibility; readers: Reader[] };
 
-/** parcours : de débutant à expert en niveaux ; cours : un seul niveau, en chapitres. */
-export type CourseFormat = "parcours" | "cours";
+/** parcours : de débutant à expert en niveaux ; cours : un seul niveau, en chapitres ;
+ * revision : révision d'examen, en chapitres au niveau du cours révisé (choisi par l'IA),
+ * chacun avec l'essentiel puis des détails facultatifs. */
+export type CourseFormat = "parcours" | "cours" | "revision";
 
 export type CourseSummary = {
   id: number;
@@ -61,6 +63,8 @@ export type CourseSummary = {
   levels_validated: number;
   /** Prochaine étape à faire, en sautant les niveaux validés et les résumés express. */
   next_lesson_id: number | null;
+  /** Révision d'examen : ordre imposé levé par ce compte (toutes les étapes ouvertes). */
+  unlocked?: boolean;
 };
 
 export type LessonSummary = {
@@ -110,6 +114,8 @@ export type CourseModule = {
   branch?: string | null;
   /** Examen : difficile ; cours d'avant : moyen. */
   difficulty?: Difficulty;
+  /** Révision d'examen : détails du chapitre (facultatifs, jamais bloquants). */
+  detail?: boolean;
   title: string;
   level: Level | null;
   objectives: string[];
@@ -136,7 +142,8 @@ export type CourseLevel = {
   lessons_generated: number;
   lessons_completed: number;
   validated: boolean;
-  validated_by: "exam" | "recap" | null;
+  /** essentiel : chapitre de révision dont l'essentiel est franchi. */
+  validated_by: "exam" | "recap" | "essentiel" | null;
   recap_lesson_id: number | null;
   exam_lesson_id: number | null;
   next_lesson_id: number | null;
@@ -948,6 +955,9 @@ export const api = {
   generateLevel: (courseId: number, levelId: number) =>
     request<Course>(`/api/courses/${courseId}/levels/${levelId}/generate`, { method: "POST" }),
   getCourse: (id: number) => request<Course>(`/api/courses/${id}`),
+  /** Révision d'examen : lève (ou remet) l'ordre imposé, pour ce compte. */
+  setUnlocked: (id: number, unlocked: boolean) =>
+    request<Course>(`/api/courses/${id}/unlock`, { method: "PUT", body: JSON.stringify({ unlocked }) }),
   /** Idées de sujets d'après les cours du compte ; `refresh` : en demander d'autres. */
   courseIdeas: (refresh = false) =>
     request<CourseIdeas>(`/api/courses/ideas${refresh ? "?refresh=true" : ""}`),

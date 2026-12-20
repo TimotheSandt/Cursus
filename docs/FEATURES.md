@@ -282,6 +282,19 @@ Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœu
 | MEM-07 | Page `/cartes` (tous les paquets, cours sans cartes) sous « Révisions » ; cartes à revoir sur l'accueil ; lien depuis la page du cours | cartes | ✅ |
 | MEM-08 | Autres modes de la maquette : Apprendre, Associer, Écrire, Test | plus tard | ⬜ |
 
+## Révision d'examen
+
+Demandée par Timothe le 2026-12-20 : réviser un cours pour un examen, pas devenir expert. L'essentiel d'abord sur tout le cours, puis les détails si on veut.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| EXA-01 | Forme « Révision d'examen » à la création : pas de niveau à choisir, l'IA prend celui du cours révisé (sujet et documents) et suit son découpage en chapitres (2 à 12), plus 0 à 3 sujets « pour aller plus loin » (connaissances pointues) | révision | ✅ |
+| EXA-02 | Chapitre en deux parties : l'essentiel (1 à 2 sections courtes avec un test, qui font avancer), l'examen du chapitre (facultatif), puis les détails (0 à 3 sections sans test, facultatives, jamais bloquantes) ; pas de résumé express | révision | ✅ |
+| EXA-03 | Tour de l'essentiel de tout le cours d'abord : l'essentiel franchi (tests réussis) valide le chapitre et ouvre le suivant ; « Reprendre » et « étape suivante » passent d'essentiel en essentiel, puis examens et détails | révision | ✅ |
+| EXA-04 | Lever l'ordre imposé (par compte, sur la page du cours) : tout s'ouvre, pour ce qu'on connaît déjà ; réversible | révision | ✅ |
+| EXA-05 | Leçons de révision courtes et droites au but, un peu de pratique si le sujet s'y prête, fiche « à retenir » en fin de leçon ; tests courts (4 à 6 questions). Toutes les leçons (aussi hors révision) évitent les détails qui servent peu | révision | ✅ |
+| EXA-06 | Révision d'examen dans l'app mobile | plus tard | ⬜ |
+
 ## Plus tard
 
 | ID | Fonctionnalité | Jalon | État |

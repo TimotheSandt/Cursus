@@ -1,4 +1,4 @@
-"""Révision d'examen (REV-*) : niveau du cours révisé choisi par l'IA, chapitres en deux
+"""Révision d'examen (EXA-*) : niveau du cours révisé choisi par l'IA, chapitres en deux
 parties (l'essentiel qui fait avancer, puis des détails jamais bloquants), tour de l'essentiel
 de tout le cours d'abord, et ordre imposé qu'on peut lever."""
 
@@ -138,6 +138,7 @@ def test_details_never_block_and_the_whole_course_is_toured_first(
     # Détails et chapitre suivant fermés tant que l'essentiel n'est pas franchi.
     assert "après l'essentiel" in _lesson(client, detail)["lock_reason"]
     assert "essentiel du chapitre d'avant" in _lesson(client, two["Essentiel"][0])["lock_reason"]
+    assert "essentiel du chapitre revu" in _lesson(client, exam)["lock_reason"]
     assert _course(client, course)["next_lesson_id"] == first["id"]
 
     _do(client, fake_provider, first, LESSON)

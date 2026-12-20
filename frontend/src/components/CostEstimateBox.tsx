@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback } from "react";
 import { api, type CostEstimatePart, type CourseFormat, type Level } from "@/lib/api";
-import { countUnits } from "@/lib/courseFormat";
+import { countUnits, isChapters } from "@/lib/courseFormat";
 import { basisLabel, formatCo2, formatTokens, formatUsd, ROLE_LABELS } from "@/lib/costs";
 import { useResource } from "@/lib/useResource";
 
@@ -46,7 +46,7 @@ export function CostEstimateBox({ format = "parcours", level, levelEnd, generate
       <div className="mt-2 grid gap-2 text-zinc-600 dark:text-zinc-400">
         <p>
           Estimation {basisLabel(data.basis)}, pour {countUnits(format, data.levels)}
-          {format === "cours" && " (nombre supposé : l'IA en choisit 3 à 8)"} d&apos;environ{" "}
+          {isChapters(format) && " (nombre supposé : l'IA en choisit 3 à 8)"} d&apos;environ{" "}
           {Math.round(data.steps_per_level.lesson ?? 0)} leçons, {Math.round(data.steps_per_level.test ?? 0)}{" "}
           tests, un résumé express et un examen chacun. Le vrai coût dépend de la longueur des réponses de
           l&apos;IA.

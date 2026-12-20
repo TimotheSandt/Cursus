@@ -12,7 +12,7 @@ import {
   LEVEL_LABELS,
   levelRange,
 } from "@/lib/api";
-import { FORMAT_LABELS } from "@/lib/courseFormat";
+import { FORMAT_LABELS, isChapters } from "@/lib/courseFormat";
 import { uploadAll } from "@/lib/fileDrop";
 import { courseAIOptions, EMPTY_COURSE_AI, type CourseAIDraft } from "@/lib/aiRoles";
 import { papersByDefault } from "@/lib/papers";
@@ -60,8 +60,8 @@ export function NewCourseView() {
   const [format, setFormat] = useState<CourseFormat>("parcours");
   const [level, setLevel] = useState<Level>("debutant");
   const [chosenEnd, setLevelEnd] = useState<Level>("expert");
-  // Un cours en chapitres a un seul niveau.
-  const levelEnd = format === "cours" ? level : chosenEnd;
+  // Un cours en chapitres a un seul niveau (révision : celui du cours révisé, choisi par l'IA).
+  const levelEnd = isChapters(format) ? level : chosenEnd;
   const [generateAll, setGenerateAll] = useState(false);
   const [aiDraft, setAIDraft] = useState<CourseAIDraft>(EMPTY_COURSE_AI);
   // null : choix par défaut selon le niveau d'arrivée, tant que l'élève n'a pas coché/décoché.
@@ -245,22 +245,24 @@ export function NewCourseView() {
               />
             </label>
           )}
-          {suggested && (suggested.level !== level || suggested.levelEnd !== levelEnd) && (
-            <p className="text-sm">
-              Niveaux conseillés : {levelRange(suggested.level, suggested.levelEnd)}.{" "}
-              <button
-                type="button"
-                disabled={creating}
-                className="text-indigo-600 hover:underline"
-                onClick={() => {
-                  setLevel(suggested.level);
-                  setLevelEnd(suggested.levelEnd);
-                }}
-              >
-                Appliquer
-              </button>
-            </p>
-          )}
+          {format !== "revision" &&
+            suggested &&
+            (suggested.level !== level || suggested.levelEnd !== levelEnd) && (
+              <p className="text-sm">
+                Niveaux conseillés : {levelRange(suggested.level, suggested.levelEnd)}.{" "}
+                <button
+                  type="button"
+                  disabled={creating}
+                  className="text-indigo-600 hover:underline"
+                  onClick={() => {
+                    setLevel(suggested.level);
+                    setLevelEnd(suggested.levelEnd);
+                  }}
+                >
+                  Appliquer
+                </button>
+              </p>
+            )}
           <fieldset className="grid gap-1 text-sm">
             <legend className="mb-1 font-bold text-zinc-600 dark:text-zinc-400">Forme</legend>
             <div className="flex flex-wrap gap-2">
@@ -285,53 +287,60 @@ export function NewCourseView() {
             </div>
             <p className="text-zinc-500">{FORMAT_LABELS[format].help}</p>
           </fieldset>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-sm font-bold text-zinc-600 dark:text-zinc-400">
-              {format === "cours" ? "Niveau" : "Niveaux"}
-            </span>
-            <label className="flex items-center gap-2 text-sm">
-              {format === "cours" ? "" : "De"}
-              <select
-                aria-label="Niveau de départ"
-                value={level}
-                onChange={(e) => {
-                  const start = e.target.value as Level;
-                  setLevel(start);
-                  if (levels.indexOf(chosenEnd) < levels.indexOf(start)) setLevelEnd(start);
-                }}
-                disabled={creating}
-                className="input"
-              >
-                {levels.map((value) => (
-                  <option key={value} value={value}>
-                    {LEVEL_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {format === "parcours" && (
+          {format === "revision" ? (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              <span className="font-bold">Niveau</span> : celui du cours que tu révises, déduit du sujet et de
+              tes documents. Ajoute ton cours dans les options pour que la révision le suive.
+            </p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-sm font-bold text-zinc-600 dark:text-zinc-400">
+                {format === "cours" ? "Niveau" : "Niveaux"}
+              </span>
               <label className="flex items-center gap-2 text-sm">
-                à
+                {format === "cours" ? "" : "De"}
                 <select
-                  aria-label="Niveau d'arrivée"
-                  value={levelEnd}
-                  onChange={(e) => setLevelEnd(e.target.value as Level)}
+                  aria-label="Niveau de départ"
+                  value={level}
+                  onChange={(e) => {
+                    const start = e.target.value as Level;
+                    setLevel(start);
+                    if (levels.indexOf(chosenEnd) < levels.indexOf(start)) setLevelEnd(start);
+                  }}
                   disabled={creating}
                   className="input"
                 >
                   {levels.map((value) => (
-                    <option
-                      key={value}
-                      value={value}
-                      disabled={levels.indexOf(value) < levels.indexOf(level)}
-                    >
+                    <option key={value} value={value}>
                       {LEVEL_LABELS[value]}
                     </option>
                   ))}
                 </select>
               </label>
-            )}
-          </div>
+              {format === "parcours" && (
+                <label className="flex items-center gap-2 text-sm">
+                  à
+                  <select
+                    aria-label="Niveau d'arrivée"
+                    value={levelEnd}
+                    onChange={(e) => setLevelEnd(e.target.value as Level)}
+                    disabled={creating}
+                    className="input"
+                  >
+                    {levels.map((value) => (
+                      <option
+                        key={value}
+                        value={value}
+                        disabled={levels.indexOf(value) < levels.indexOf(level)}
+                      >
+                        {LEVEL_LABELS[value]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
           <details
             open={optionsOpen}
             onToggle={(e) => setOptionsOpen(e.currentTarget.open)}
@@ -406,7 +415,7 @@ export function NewCourseView() {
                   <span>
                     Tout générer maintenant
                     <span className="block text-zinc-500">
-                      Tous les {format === "cours" ? "chapitres" : "niveaux"} (leçons, tests, résumés express,
+                      Tous les {isChapters(format) ? "chapitres" : "niveaux"} (leçons, tests, résumés express,
                       examens) sans attendre de les ouvrir.
                     </span>
                   </span>

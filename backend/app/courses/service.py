@@ -1067,6 +1067,8 @@ def lock_reason(lesson: Lesson, progress: Progress) -> str | None:
             not paths or any(all(module_cleared(m, progress) for m in p) for p in paths.values())
         ):
             return None
+        if is_revision(level.course):
+            return "L'examen s'ouvre une fois l'essentiel du chapitre revu (ou l'ordre levé)."
         return f"Pour passer l'examen sans tout faire, lis au moins le résumé express du {unit}."
     module = lesson.module
     if module.detail:
