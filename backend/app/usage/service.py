@@ -37,6 +37,7 @@ PURPOSES: dict[str, str] = {
     "cards": "Cartes de mémorisation",
     "grading": "Corrections de réponses ouvertes",
     "workshop": "Atelier (préparations approfondies)",
+    "coach": "Révisions avec l'assistant",
     "other": "Autre",
 }
 
