@@ -165,6 +165,10 @@ export type CourseInput = {
 
 /** Idée de sujet : liste de départ, ou tirée des cours du compte (proche, un peu / très à côté). */
 export type CourseIdea = { topic: string; kind: "depart" | "proche" | "a_cote" | "loin"; reason: string };
+/** Idée de cours gardée pour plus tard (rien n'est généré avant « Créer le cours »). */
+export type IdeaSource = "creation" | "culture" | "manuel";
+export type SavedIdea = { id: number; topic: string; reason: string; source: IdeaSource };
+export type SavedIdeaInput = { topic: string; reason?: string; source: IdeaSource };
 export type CourseIdeas = {
   ideas: CourseIdea[];
   personalized: boolean;
@@ -856,6 +860,12 @@ export const api = {
   /** Idées de sujets d'après les cours du compte ; `refresh` : en demander d'autres. */
   courseIdeas: (refresh = false) =>
     request<CourseIdeas>(`/api/courses/ideas${refresh ? "?refresh=true" : ""}`),
+  /** Idées gardées pour plus tard, les plus récentes d'abord. */
+  savedIdeas: () => request<SavedIdea[]>("/api/ideas"),
+  /** Garde une idée (déjà gardée : la renvoie, sans doublon). */
+  saveIdea: (idea: SavedIdeaInput) =>
+    request<SavedIdea>("/api/ideas", { method: "POST", body: JSON.stringify(idea) }),
+  deleteIdea: (id: number) => request<void>(`/api/ideas/${id}`, { method: "DELETE" }),
   /** Complète un cours en chapitres par un nouveau chapitre (en arrière-plan). */
   addChapter: (courseId: number, subject: string, further = false) =>
     request<Course>(`/api/courses/${courseId}/chapters`, {

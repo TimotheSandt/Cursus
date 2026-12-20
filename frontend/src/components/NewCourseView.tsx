@@ -19,6 +19,7 @@ import { useResetOnHide, useResource } from "@/lib/useResource";
 import { CostEstimateBox } from "./CostEstimateBox";
 import { CourseAIAdvanced } from "./CourseAIAdvanced";
 import { ErrorBox } from "./ErrorBox";
+import { IdeaStar, SavedIdeasList, useSavedIdeas } from "./SavedIdeas";
 import { FramingChat } from "./FramingChat";
 import { TopicIdeas } from "./TopicIdeas";
 import { UrlImport } from "./UrlImport";
@@ -66,6 +67,9 @@ export function NewCourseView() {
   const usePapers = papersChoice ?? papersByDefault(levelEnd);
   const levels = Object.keys(LEVEL_LABELS) as Level[];
   const similar = useSimilar(topic);
+  // Idées gardées pour plus tard (« Intéressant ») : rien n'est généré avant la création.
+  const saved = useSavedIdeas();
+  const typed = topic.trim();
   const [creating, setCreating] = useState(false);
   // Au retour sur la page (gardée par Next), le cours créé n'est plus « en création ».
   useResetOnHide(() => setCreating(false));
@@ -119,15 +123,26 @@ export function NewCourseView() {
           <h1 className="text-4xl font-bold">Qu&apos;as-tu envie d&apos;explorer ?</h1>
         </div>
         <form onSubmit={create} className="card grid gap-6 p-7">
-          <input
-            aria-label="Sujet"
-            placeholder="Ex. : la loi d'Ohm, l'histoire de l'art, les shaders…"
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            disabled={creating}
-            className="input text-lg"
-          />
-          <TopicIdeas disabled={creating} onPick={setTopic} />
+          <div className="flex items-center gap-2">
+            <input
+              aria-label="Sujet"
+              placeholder="Ex. : la loi d'Ohm, l'histoire de l'art, les shaders…"
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              disabled={creating}
+              className="input min-w-0 flex-1 text-lg"
+            />
+            {typed.length >= 2 && (
+              <IdeaStar
+                topic={typed}
+                saved={saved.isSaved(typed)}
+                disabled={creating}
+                onToggle={() => saved.toggle({ topic: typed, source: "manuel" })}
+              />
+            )}
+          </div>
+          <TopicIdeas disabled={creating} onPick={setTopic} saved={saved} />
+          <SavedIdeasList saved={saved} disabled={creating} onPick={setTopic} />
           {similar.length > 0 && (
             <div className="rounded-2xl border-[1.5px] border-teal-200 bg-teal-100 p-3 text-sm dark:border-teal-700 dark:bg-teal-700/20">
               <p className="font-bold text-teal-700">Un cours public existe déjà sur ce sujet :</p>
