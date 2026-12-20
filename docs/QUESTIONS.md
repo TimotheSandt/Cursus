@@ -12,6 +12,7 @@
 
 - **Q13. Questions ouvertes** (2026-12-20, EXO-01) : choix faits seul, à valider : correction par l'IA **principale** du compte qui répond (pas l'économique : juger demande de la finesse) ; réponse comptée juste à partir de **60/100** ; au plus une question ouverte par leçon ou test ; sans IA (ou si elle échoue), l'élève peut se corriger lui-même avec la réponse modèle.
 - **Q14. Vraies images** (2026-12-20, EXO-02) : choix faits seul, à valider : source = Wikimedia Commons seulement (libre, auteur et licence connus, pas de clé) ; jusqu'à 4 images candidates montrées à l'IA (≈ 1 000 jetons par image) ; image affichée depuis Commons, pas copiée sur le serveur.
+- **Q15. Atelier** (2026-12-20, EXO-03/04) : Timothe a choisi des outils fixes et limités dans un processus jetable. Choix faits seul, à valider : préparation proposée pour une question ouverte qui a une vraie image et que l'IA juge complexe (`deep_work`) ; menée par l'IA **principale** (elle doit voir les images) ; au plus 8 étapes ; estimation au pire cas ; visible et lançable par l'auteur du cours seulement ; réglage d'accord automatique désactivé par défaut.
 
 ## Réglées
 

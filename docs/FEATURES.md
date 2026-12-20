@@ -53,8 +53,8 @@
 |---|---|---|---|
 | EXO-01 | Question à réponse ouverte (`open_answer`) corrigée par l'IA du compte : éléments trouvés / en partie / manqués, trouvailles en plus, sur-analyse, erreurs, démarche, doutes de la correction, réponse modèle ; repli « me corriger moi-même » sans IA | — | ✅ |
 | EXO-02 | Vraies images libres (Wikimedia Commons) dans les leçons et les questions ouvertes : l'IA donne des mots-clés, le serveur cherche ; une IA qui voit choisit l'image, décrit ce qu'elle montre et réécrit les éléments attendus d'après l'image ; la correction regarde l'image ; crédit auteur et licence | — | 🟡 Partiel (recherche Commons réelle non vérifiée) |
-| EXO-03 | Préparation lourde d'un exercice dans un environnement isolé temporaire (outils lancés), avec avertissement de durée et de coût et accord de l'élève | — | ❌ |
-| EXO-04 | Réglage « autoriser automatiquement le travail lourd » (désactivé par défaut) | — | ❌ |
+| EXO-03 | Préparation lourde d'un exercice dans un environnement isolé temporaire (outils lancés), avec avertissement de durée et de coût et accord de l'élève | — | 🟡 Partiel (outils fixes en processus jetable ; vraie IA non vérifiée) |
+| EXO-04 | Réglage « autoriser automatiquement le travail lourd » (désactivé par défaut) | — | ✅ Fait |
 
 ## DOC : documents et chat
 | ID | Fonctionnalité | Jalon | État |
