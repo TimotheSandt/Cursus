@@ -33,7 +33,7 @@
 | CRS-10 | Cours en chapitres tiré de plusieurs documents : chaque document garde ses propres chapitres, dans l'ordre des documents | — | ✅ |
 | CRS-07 | Idées de sujets de la page de création tirées des cours faits / en cours : 2 proches, 1 un peu à côté, 1 très à côté (« D'autres idées ») ; liste de départ sans cours ni IA | — | ✅ |
 | CRS-11 | Les modules se connaissent : le plan d'un niveau voit les modules et leçons déjà prévus ailleurs, et chaque leçon reçoit la carte du cours (autres modules de son niveau et des autres, essentiel des leçons déjà écrites) pour ne pas réexpliquer ; un rappel bref reste permis quand il aide à apprendre, sans en abuser | — | ✅ |
-| CRS-12 | Garder une idée de cours pour plus tard (« Intéressant »), sans rien générer : étoile sur les idées de la page de création et sur le sujet tapé, bouton « Intéressant, pour plus tard » après une question de Culture G ; liste des idées gardées sur la page de création (clic = sujet choisi, ✕ = retirer), l'idée quitte la liste quand le cours est créé | — | ✅ |
+| CRS-12 | Garder une idée de cours pour plus tard (« Intéressant »), sans rien générer : étoile sur les idées de la page de création et sur le sujet tapé, bouton « ☆ Cours pour plus tard » (un par sujet proposé) après une question de Culture G ; liste des idées gardées sur la page de création (clic = sujet choisi, ✕ = retirer), l'idée quitte la liste quand le cours est créé | — | ✅ |
 
 ## BLK : blocs interactifs
 | ID | Bloc | Jalon | État |
@@ -54,9 +54,9 @@
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
 | EXO-01 | Question à réponse ouverte (`open_answer`) corrigée par l'IA du compte : éléments trouvés / en partie / manqués, trouvailles en plus, sur-analyse, erreurs, démarche, doutes de la correction, réponse modèle ; repli « me corriger moi-même » sans IA | — | ✅ |
-| EXO-02 | Vraies images (sources libres) trouvées pour une leçon, analysées par une IA qui voit les images | — | ❌ |
-| EXO-03 | Préparation lourde d'un exercice dans un environnement isolé temporaire (outils lancés), avec avertissement de durée et de coût et accord de l'élève | — | ❌ |
-| EXO-04 | Réglage « autoriser automatiquement le travail lourd » (désactivé par défaut) | — | ❌ |
+| EXO-02 | Vraies images libres (Wikimedia Commons) dans les leçons et les questions ouvertes : l'IA donne des mots-clés, le serveur cherche ; une IA qui voit choisit l'image, décrit ce qu'elle montre et réécrit les éléments attendus d'après l'image ; la correction regarde l'image ; crédit auteur et licence | — | 🟡 Partiel (recherche Commons réelle non vérifiée) |
+| EXO-03 | Préparation lourde d'un exercice dans un environnement isolé temporaire (outils lancés), avec avertissement de durée et de coût et accord de l'élève | — | 🟡 Partiel (outils fixes en processus jetable ; vraie IA non vérifiée) |
+| EXO-04 | Réglage « autoriser automatiquement le travail lourd » (désactivé par défaut) | — | ✅ Fait |
 
 ## DOC : documents et chat
 | ID | Fonctionnalité | Jalon | État |
@@ -226,7 +226,7 @@ Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validé
 | UI-17 | Création de cours allégée : sujet et niveaux visibles, sources et options repliées sous « Options » avec un résumé ; documents déjà utilisés par un autre cours cachés (réutilisables sur demande) | ux | ✅ |
 | UI-18 | Retour sur une page déjà ouverte (Next la garde cachée) : boutons « Préparation… » / grisés remis à zéro et données rechargées sans actualiser (Culture G, fin de partie, nouveau cours) | ux | ✅ |
 | UI-19 | Avancement flottant en haut de la leçon : segments de la leçon et pastilles des étapes du module (titre, place « 2/3 », chaque pastille mène à son étape), toujours visibles en défilant | ux | ✅ |
-| UI-20 | Plus de bouton « Suivant » en bas de la leçon (confondu avec « Continuer ») : l'étape suivante s'ouvre après validation (« Étape suivante → ») ou par les pastilles du module en haut | ux | ✅ |
+| UI-20 | Plus de bouton « Suivant » en bas de la leçon (confondu avec « Continuer ») : l'étape suivante s'ouvre après validation (« Étape suivante → ») ou par les pastilles du module en haut ; une étape déjà faite garde un lien « Étape suivante → » (ou « Module suivant → », « Niveau suivant → ») en bas, et la dernière étape d'un module un lien « Module suivant → » en haut | ux | ✅ |
 
 ## Mécaniques d'apprentissage
 

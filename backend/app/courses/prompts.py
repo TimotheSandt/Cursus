@@ -43,6 +43,17 @@ Règles :
   ou d'expliquer avec ses mots : consigne précise, 2 à 12 éléments attendus (un fait ou une
   idée chacun), démarche attendue et réponse modèle. Une IA corrige la réponse de l'élève :
   ne l'emploie pas pour ce qu'un QCM vérifie aussi bien.
+- `image` dès qu'une VRAIE image aide à comprendre ou à s'exercer (photo de terrain, carte,
+  œuvre, document d'archive, spécimen, appareil…) : `query` = mots-clés précis pour
+  Wikimedia Commons (en anglais de préférence), `alt` = ce qu'elle doit montrer, et une
+  légende qui dit quoi regarder. Ne remplis JAMAIS `url` ni les autres champs : le serveur
+  trouve l'image. Une `open_answer` peut porter sur une vraie image (champ `image`, même
+  forme) : l'élève l'analyse, puis une IA qui voit l'image corrige. Préfère une vraie image
+  à un dessin schématique quand le sujet est concret (enquête sur une photo, géographie,
+  histoire, art, biologie).
+  Si un bon corrigé de cette question demande d'examiner l'image de près (lire un texte
+  lointain, vérifier un détail, des métadonnées), remplis `deep_work` d'une phrase : l'auteur
+  pourra lancer une préparation approfondie (plus longue et plus chère). Sinon, null.
 - `diagram` (Mermaid) pour un processus, une structure ou une carte mentale.
 - `math` pour une formule importante ; dans le Markdown, les formules vont entre $...$.
 - `scene3d` dès que le sujet est spatial (géométrie, molécules, mécanique, modélisation 3D,
@@ -378,6 +389,8 @@ Règles :
   fréquentes), `numeric` (calcul, tolérance adaptée), `fill_blank` (un seul ___), `ordering`.
   Au plus une `open_answer` (analyse ou explication corrigée par une IA, avec éléments
   attendus, démarche et réponse modèle) quand le sujet demande de raisonner par écrit.
+  Elle peut porter sur une vraie image (champ `image` : `query` pour Wikimedia Commons et
+  `alt` ; ne remplis jamais `url`).
 - Varie les types et la difficulté, du plus simple au plus difficile ; au moins une question
   demande d'appliquer l'idée à une situation nouvelle.
 - Chaque question a une explication qui corrige l'erreur fréquente.

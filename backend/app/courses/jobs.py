@@ -22,6 +22,7 @@ from app.ai.roles import AISet
 from app.ai.routes import log_ai_failure
 from app.courses import review, service, sources
 from app.models import Course, CourseLevel, Lesson
+from app.workshop import service as workshops
 
 logger = logging.getLogger("cursus.ai")
 
@@ -138,12 +139,18 @@ def _writer(ai: AISet, lesson: Lesson) -> Provider:
 
 
 async def _write(
-    session: Session, provider: Provider, lesson: Lesson, user_id: int, feedback: str | None
+    session: Session,
+    ai: AISet,
+    provider: Provider,
+    lesson: Lesson,
+    user_id: int,
+    feedback: str | None,
 ) -> str | None:
-    """Écrit la leçon ; renvoie le message d'erreur éventuel (la leçon reste inchangée)."""
+    """Écrit la leçon ; renvoie le message d'erreur éventuel (la leçon reste inchangée).
+    L'atelier (préparation approfondie) est toujours mené par l'IA principale."""
     jobs.start_lesson(lesson.id)
     try:
-        await service.generate_lesson(session, provider, lesson, feedback)
+        await service.generate_lesson(session, provider, lesson, feedback, deep_ai=ai.main)
     except AIError as exc:
         log_ai_failure(exc, provider, user_id, f"génération de « {lesson.title} »")
         session.rollback()
@@ -155,6 +162,17 @@ async def _write(
     finally:
         jobs.end_lesson(lesson.id)
     return None
+
+
+async def _auto_workshops(session: Session, provider: Provider, lesson: Lesson) -> None:
+    """Préparations approfondies lancées d'office si l'auteur l'a permis (réglage, non par
+    défaut) ; sinon elles attendent son accord. Appelée une fois la version finale de la
+    leçon fixée (après la relecture et ses réécritures), hors du verrou de la leçon."""
+    if not workshops.settings_auto(session, lesson.module.course.user_id):
+        return
+    for workshop in workshops.of_lesson(session, lesson.id):
+        if workshop.status == "proposed":
+            await workshops.run(session, provider, workshop)
 
 
 async def _review_loop(session: Session, ai: AISet, lesson: Lesson, user_id: int) -> None:
@@ -173,7 +191,7 @@ async def _review_loop(session: Session, ai: AISet, lesson: Lesson, user_id: int
             return
         feedback = review.feedback_for(lesson)
         kept_review, kept_by = lesson.review, lesson.reviewed_by
-        error = await _write(session, provider, lesson, user_id, feedback)
+        error = await _write(session, ai, provider, lesson, user_id, feedback)
         if error:
             # La leçon relue reste en place, avec sa relecture.
             lesson.review, lesson.reviewed_by = kept_review, kept_by
@@ -194,7 +212,7 @@ async def _rewrite_after_review(session: Session, ai: AISet, lesson: Lesson, use
             return False  # réécrite entre-temps par une autre demande
         feedback = review.feedback_for(lesson)
         kept_review, kept_by = lesson.review, lesson.reviewed_by
-        error = await _write(session, _writer(ai, lesson), lesson, user_id, feedback)
+        error = await _write(session, ai, _writer(ai, lesson), lesson, user_id, feedback)
         if error:
             lesson.review, lesson.reviewed_by = kept_review, kept_by
             lesson.review_error = f"Réécriture après relecture impossible : {error}"
@@ -232,27 +250,29 @@ async def _review_batch(
 
 async def _review_scope_loop(
     session: Session, ai: AISet, scope: review.Scope, user_id: int
-) -> None:
+) -> bool:
     """Relecture d'un ensemble entièrement écrit : l'IA de revue lit tout l'ensemble et juge
     les leçons pas encore relues ; celles qui ne la satisfont pas vont à l'IA qui les a
     écrites, puis seules les leçons réécrites sont relues à nouveau (avec tout l'ensemble
-    sous les yeux), tant qu'il reste des tours."""
+    sous les yeux), tant qu'il reste des tours. Renvoie True si cet appel a mené la
+    relecture jusqu'au bout (False si une autre tâche la mène déjà)."""
     if ai.review is None:
-        return
+        return False
     if scope.key in jobs.scopes:
         # Relecture déjà en cours : elle refera un tour à la fin pour cette leçon.
         jobs.scopes_again.add(scope.key)
-        return
+        return False
     jobs.scopes.add(scope.key)
     try:
         targets = review.pending(scope)
         while targets:
             await _review_rounds(session, ai, scope, targets, user_id)
             if scope.key not in jobs.scopes_again:
-                return
+                return True
             jobs.scopes_again.discard(scope.key)
             session.expire_all()  # leçons écrites par d'autres tâches pendant la relecture
             targets = review.pending(scope)
+        return True
     finally:
         jobs.scopes.discard(scope.key)
         jobs.scopes_again.discard(scope.key)
@@ -292,7 +312,18 @@ async def _review_written(session: Session, ai: AISet, lesson: Lesson, user_id: 
     session.expire_all()
     scope = review.scope_of(ai.review_scope, lesson)
     if scope is not None:
-        await _review_scope_loop(session, ai, scope, user_id)
+        # Atelier automatique une fois l'ensemble relu (et ses leçons réécrites au besoin),
+        # par la tâche qui a mené la relecture : sinon elle tourne encore.
+        if not await _review_scope_loop(session, ai, scope, user_id):
+            return
+        for each in scope.lessons:
+            await _auto_workshops(session, ai.main, each)
+
+
+def _scope_reviewed(ai: AISet) -> bool:
+    """La leçon sera relue avec son ensemble (section, niveau, cours) : l'atelier automatique
+    attend cette relecture, qui peut la réécrire."""
+    return ai.review_auto and ai.review is not None and ai.review_scope != "lecon"
 
 
 async def _generate_one(
@@ -312,7 +343,7 @@ async def _generate_one(
         provider = _writer(ai, lesson)
         feedback = review.feedback_for(lesson) if apply_review else None
         rewrites = lesson.review_rewrites + 1 if feedback else 0
-        error = await _write(session, provider, lesson, user_id, feedback)
+        error = await _write(session, ai, provider, lesson, user_id, feedback)
         if error:
             lesson.generation_error = error
             session.commit()
@@ -322,6 +353,8 @@ async def _generate_one(
     # Hors du verrou : une relecture d'ensemble peut réécrire d'autres leçons (sous leurs
     # propres verrous).
     await _review_written(session, ai, lesson, user_id)
+    if not _scope_reviewed(ai):
+        await _auto_workshops(session, ai.main, lesson)
     return None
 
 
@@ -540,6 +573,7 @@ async def run_review(factory: SessionFactory, ai: AISet, lesson_id: int, user_id
                 async with jobs.locks.hold(lesson_id):  # pas pendant une réécriture
                     session.refresh(lesson)
                     await _review_loop(session, ai, lesson, user_id)
+                await _auto_workshops(session, ai.main, lesson)
     finally:
         jobs.end_review(lesson_id)  # marque posée par la route
 

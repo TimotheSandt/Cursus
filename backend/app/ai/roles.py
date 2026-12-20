@@ -9,10 +9,11 @@ IA (ou des modèles) différentes.
   fois qu'il est tout écrit) : problèmes, suggestions, idées d'exercices.
 """
 
+from collections.abc import Coroutine, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from app.ai.base import Provider
+from app.ai.base import Image, Provider, sees_images
 from app.usage import meter
 
 ROLES: tuple[str, ...] = ("main", "light", "review")
@@ -31,13 +32,23 @@ class LabeledProvider:
         self.name = inner.name
         self.label = label
         self.usage = usage
+        self.vision = sees_images(inner)
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        return await self._metered(self.inner.complete_json(system, prompt, schema))
+
+    async def complete_json_images(
+        self, system: str, prompt: str, schema: dict[str, Any], images: Sequence[Image]
+    ) -> Any:
+        inner = getattr(self.inner, "complete_json_images")  # noqa: B009
+        return await self._metered(inner(system, prompt, schema, images))
+
+    async def _metered(self, call: Coroutine[Any, Any, Any]) -> Any:
         if self.usage is None:
-            return await self.inner.complete_json(system, prompt, schema)
+            return await call
         with meter.collect() as reports:
             try:
-                return await self.inner.complete_json(system, prompt, schema)
+                return await call
             finally:
                 # Même en cas d'échec : les jetons d'une réponse invalide sont payés.
                 self.usage.save(reports)

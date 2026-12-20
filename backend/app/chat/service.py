@@ -67,6 +67,10 @@ def blocks_text(blocks: list[dict[str, Any]] | None) -> str:
             lines.append(f"Exercice : {block['prompt']}")
         elif kind in {"function_plot", "scene3d", "simulation", "sandbox"}:
             lines.append(f"Élément interactif : {block['title']}")
+        elif kind == "image":
+            image = block.get("image") or {}
+            seen = f" (on y voit : {image['seen']})" if image.get("seen") else ""
+            lines.append(f"Image : {image.get('alt', '')}{seen}")
     return "\n".join(lines)
 
 

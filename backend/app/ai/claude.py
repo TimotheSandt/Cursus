@@ -9,12 +9,13 @@ Deux authentifications :
 import json
 import logging
 import re
+from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
 import httpx2
 from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
 
-from app.ai.base import AIError
+from app.ai.base import AIError, Image
 from app.usage import meter
 
 logger = logging.getLogger("cursus.ai")
@@ -88,8 +89,31 @@ def _report(result: ResultMessage) -> None:
     )
 
 
+def _with_images(prompt: str, images: Sequence[Image]) -> AsyncIterator[dict[str, Any]]:
+    """Message de l'utilisateur avec ses images (mode « streaming » du SDK)."""
+
+    async def stream() -> AsyncIterator[dict[str, Any]]:
+        content: list[dict[str, Any]] = [
+            {
+                "type": "image",
+                "source": {"type": "base64", "media_type": i.media_type, "data": i.b64()},
+            }
+            for i in images
+        ]
+        content.append({"type": "text", "text": prompt})
+        yield {
+            "type": "user",
+            "message": {"role": "user", "content": content},
+            "parent_tool_use_id": None,
+            "session_id": "default",
+        }
+
+    return stream()
+
+
 class ClaudeProvider:
     name = "claude"
+    vision = True
 
     def __init__(
         self, model: str, *, oauth_token: str | None = None, api_key: str | None = None
@@ -134,7 +158,13 @@ class ClaudeProvider:
 
         return model_names(body.get("data") if isinstance(body, dict) else None, "id")
 
-    async def _run(self, system: str, prompt: str, schema: dict[str, Any] | None) -> ResultMessage:
+    async def _run(
+        self,
+        system: str,
+        prompt: str,
+        schema: dict[str, Any] | None,
+        images: Sequence[Image] = (),
+    ) -> ResultMessage:
         options = ClaudeAgentOptions(
             system_prompt=system,
             model=self._model,
@@ -145,7 +175,8 @@ class ClaudeProvider:
         )
         result: ResultMessage | None = None
         try:
-            async for message in query(prompt=prompt, options=options):
+            source = _with_images(prompt, images) if images else prompt
+            async for message in query(prompt=source, options=options):
                 if isinstance(message, ResultMessage):
                     result = message
         except Exception as exc:  # le SDK lève des erreurs variées (processus, réseau, auth)
@@ -156,8 +187,18 @@ class ClaudeProvider:
         return result
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        return await self._complete(system, prompt, schema, ())
+
+    async def complete_json_images(
+        self, system: str, prompt: str, schema: dict[str, Any], images: Sequence[Image]
+    ) -> Any:
+        return await self._complete(system, prompt, schema, images)
+
+    async def _complete(
+        self, system: str, prompt: str, schema: dict[str, Any], images: Sequence[Image]
+    ) -> Any:
         # 1) Sortie structurée native (outil StructuredOutput du Claude Code).
-        result = await self._run(system + _JSON_HINT, prompt, schema)
+        result = await self._run(system + _JSON_HINT, prompt, schema, images)
         data = result.structured_output
         if data is None:
             data = _from_text(result.result)
@@ -175,7 +216,7 @@ class ClaudeProvider:
             f"{system}{_JSON_HINT}\n\nSchéma JSON à respecter :\n"
             f"{json.dumps(schema, ensure_ascii=False)}"
         )
-        retry = await self._run(fallback_system, prompt, None)
+        retry = await self._run(fallback_system, prompt, None, images)
         data = _from_text(retry.result)
         if data is None:
             logger.warning("Claude, repli en texte sans JSON : %s", _describe(retry))

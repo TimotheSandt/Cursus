@@ -679,12 +679,20 @@ def delete_course(course_id: int, user: UserDep, session: SessionDep) -> Respons
 
 @router.get("/lessons/{lesson_id}", response_model=LessonOut)
 def get_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> LessonOut:
+    return _lesson_out(session, _get_lesson_or_404(session, user, lesson_id), user)
+
+
+@router.post("/lessons/{lesson_id}/seen", status_code=204)
+def mark_lesson_seen(lesson_id: int, user: UserDep, session: SessionDep) -> None:
+    """Le front l'appelle quand un résumé express s'affiche avec son contenu : l'examen du
+    niveau s'ouvre (on a vu l'essentiel). Pas dans le GET : un préchargement ne compte pas."""
     lesson = _get_lesson_or_404(session, user, lesson_id)
-    out = _lesson_out(session, lesson, user)
-    if lesson.kind == "recap" and out.blocks is not None:
-        # Résumé express affiché : l'examen du niveau s'ouvre (on a vu l'essentiel).
-        service.mark_seen(session, user.id, lesson)
-    return out
+    if lesson.kind != "recap":
+        raise HTTPException(status_code=422, detail="Seul un résumé express se marque comme vu")
+    progress = service.progress_of(session, user.id, lesson.module.course)
+    if lesson.blocks is None or service.is_locked(lesson, progress):
+        raise HTTPException(status_code=409, detail="Ce résumé express n'est pas encore lisible")
+    service.mark_seen(session, user.id, lesson)
 
 
 def _writable_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> Lesson:
@@ -834,7 +842,8 @@ async def grade_open_answer(
     if not any(grading.same_block(b, body.block) for b in _blocks_of(session, user, lesson)):
         raise HTTPException(status_code=404, detail="Question introuvable dans cette leçon")
     try:
-        return await grading.grade(provider, body.block, body.answer.strip())
+        with meter.context(purpose="grading", **meter.of(lesson.module.course)):
+            return await grading.grade(provider, body.block, body.answer.strip())
     except AIError as exc:
         raise ai_failure(exc, provider, user, "correction d'une réponse ouverte") from exc
 
