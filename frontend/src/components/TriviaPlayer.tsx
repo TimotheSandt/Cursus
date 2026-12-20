@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { choiceOrder } from "@/lib/answers";
 import {
   courseLink,
+  courseTopics,
   DIFFICULTY_LABELS,
   firstUnanswered,
   levelChange,
@@ -225,7 +226,7 @@ function QuestionCard({
                 {last ? "Voir le résultat" : "Suivante →"}
               </button>
             )}
-            {(q.topics?.length ? q.topics : q.topic ? [q.topic] : []).map((topic, i) => (
+            {courseTopics(q).map((topic, i) => (
               <Link key={topic} href={courseLink(topic)} className="btn btn-ghost btn-sm">
                 {i === 0 ? "📚 En faire un cours : " : "📚 Ou : "}
                 {topic}
@@ -234,7 +235,7 @@ function QuestionCard({
             <ReportButton question={q} onReported={onReported} />
             <KeepIdeaButtons
               key={q.id}
-              topics={q.topics?.length ? q.topics : q.topic ? [q.topic] : []}
+              topics={courseTopics(q)}
               reason={cultureReason(q.question)}
               source="culture"
             />

@@ -166,9 +166,7 @@ export function KeepIdeaButtons({
             disabled={busy !== null || (saved.ideas === null && !saved.error)}
             onClick={() => click(topic)}
             aria-pressed={isSaved}
-            aria-label={
-              isSaved ? `Retirer « ${topic} » des idées intéressantes` : `Garder « ${topic} » pour plus tard`
-            }
+            aria-label={several ? undefined : `${label} : ${topic}`}
             title={
               isSaved
                 ? "Clic : retirer des idées gardées"
