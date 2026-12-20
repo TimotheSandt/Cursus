@@ -9,6 +9,8 @@ from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.mcq import cue_problems
+
 IDENT = re.compile(r"^[a-zA-Z]\w*$")
 
 
@@ -84,6 +86,9 @@ class QuizBlock(BaseModel):
             raise ValueError("un QCM demande au moins 2 choix")
         if not 0 <= self.correct_index < len(self.choices):
             raise ValueError("correct_index hors des choix")
+        problems = cue_problems(self.choices, self.correct_index)
+        if problems:
+            raise ValueError("QCM qui trahit sa réponse : " + " ; ".join(problems))
         return self
 
 
@@ -338,13 +343,12 @@ class ExamContent(TestContent):
     MIN_EXERCISES: ClassVar[int] = 10
 
 
-class RecapContent(TestContent):
-    """Résumé express d'un niveau : une fiche de rappel, puis un petit test qui le valide."""
-
-    MIN_EXERCISES: ClassVar[int] = 4
+class RecapContent(LessonContent):
+    """Résumé express d'un niveau : une leçon condensée (tout le niveau, vite), qui finit par
+    une fiche de rappel en texte, juste avant l'examen du niveau (c'est lui qui valide)."""
 
     @model_validator(mode="after")
     def _check_sheet(self) -> "RecapContent":
-        if not any(b.type == "text" for b in self.blocks):
-            raise ValueError("le résumé doit commencer par une fiche de rappel (bloc text)")
+        if self.blocks[-1].type != "text":
+            raise ValueError("le résumé doit finir par une fiche de rappel (bloc text)")
         return self

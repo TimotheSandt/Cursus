@@ -215,8 +215,9 @@ export function LevelView() {
                 Résumé express
               </h2>
               <p className="text-sm">
-                Tu connais déjà {unit.this} ? Fais la fiche de rappel et le petit test : réussi (70 %), il
-                valide {`le ${unit.one}`}.
+                Tu connais déjà {unit.this} ? Le résumé express le reprend en accéléré, avec une fiche de
+                rappel à la fin, puis tu passes directement l&apos;examen : réussi (70 %), il valide{" "}
+                {`le ${unit.one}`}.
               </p>
               {recapLesson ? (
                 <>
