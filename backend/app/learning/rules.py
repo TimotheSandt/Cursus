@@ -66,6 +66,7 @@ REASON_LABELS = {
     "culture_perfect": "Bonus « sans faute »",
     "culture_daily": "Défi du jour",
     "card_review": "Carte revue",
+    "quests_all": "Toutes les quêtes du jour",
 }
 
 
@@ -101,6 +102,94 @@ def lesson_xp(
     if passed and not previously_passed:
         gains.append(("passed", XP_PASSED))
     return gains
+
+
+# --- Niveau du joueur -------------------------------------------------------------------
+
+# Passer du niveau n au niveau n + 1 demande 50 × n XP : 50, 100, 150… (de plus en plus long,
+# mais chaque niveau reste à portée de quelques leçons).
+PLAYER_STEP = 50
+PLAYER_TITLES: tuple[tuple[int, str], ...] = (
+    (1, "Curieux"),
+    (5, "Apprenti"),
+    (10, "Explorateur"),
+    (15, "Chercheur"),
+    (20, "Savant"),
+    (30, "Érudit"),
+    (40, "Sage"),
+)
+
+
+@dataclass(frozen=True)
+class PlayerLevel:
+    level: int
+    title: str
+    # XP déjà faits dans le niveau, et XP qu'il demande en tout.
+    into: int
+    needed: int
+
+
+def player_level_start(level: int) -> int:
+    """XP total qu'il faut pour atteindre un niveau (niveau 1 : 0)."""
+    return PLAYER_STEP * level * (level - 1) // 2
+
+
+def player_level(total_xp: int) -> PlayerLevel:
+    """Niveau du compte d'après ses XP en tout (jamais en baisse : une erreur ne coûte rien)."""
+    level = 1
+    while player_level_start(level + 1) <= total_xp:
+        level += 1
+    title = next(t for lv, t in reversed(PLAYER_TITLES) if level >= lv)
+    start = player_level_start(level)
+    return PlayerLevel(level, title, total_xp - start, player_level_start(level + 1) - start)
+
+
+# --- Quêtes du jour ----------------------------------------------------------------------
+
+QUEST_XP = 10  # chaque quête finie
+QUESTS_ALL_XP = 20  # les trois quêtes du jour finies (le « coffre »)
+
+
+@dataclass(frozen=True)
+class Quest:
+    code: str
+    title: str
+    icon: str
+    target: int
+
+
+QUESTS: tuple[Quest, ...] = (
+    Quest("etapes", "Terminer 2 étapes", "🧭", 2),
+    Quest("sans-faute", "Finir une leçon sans faute", "🎯", 1),
+    Quest("revisions", "Revoir 3 erreurs ou cartes", "🔁", 3),
+    Quest("culture", "Jouer une partie de culture G", "🧠", 1),
+)
+QUEST_BY_CODE = {q.code: q for q in QUESTS}
+
+
+def quest_reason(code: str) -> str:
+    return f"quest_{code}"
+
+
+def daily_quests(day: date) -> list[Quest]:
+    """Les trois quêtes d'un jour : toujours « terminer 2 étapes », puis deux autres qui
+    changent chaque jour (les mêmes toute la journée)."""
+    others = QUESTS[1:]
+    skipped = day.toordinal() % len(others)
+    return [QUESTS[0], *(q for i, q in enumerate(others) if i != skipped)]
+
+
+def quest_progress(quest: Quest, events: list[tuple[str, int | None]]) -> int:
+    """Avancement d'une quête d'après les gains d'XP du jour (raison, étape)."""
+    if quest.code == "etapes":
+        return len({lesson for reason, lesson in events if reason in ("lesson", "replay")})
+    if quest.code == "sans-faute":
+        return sum(1 for reason, _ in events if reason == "perfect")
+    if quest.code == "revisions":
+        return sum(1 for reason, _ in events if reason in ("mistake_review", "card_review"))
+    if quest.code == "culture":
+        return sum(1 for reason, _ in events if reason == "culture")
+    return 0
 
 
 # --- Série de jours ---------------------------------------------------------------------
@@ -293,6 +382,9 @@ BADGES: tuple[Badge, ...] = (
         200,
     ),
     Badge("xp-1000", "Mille points", "Gagner 1 000 XP.", "💎", "xp", 1000),
+    Badge("quetes", "Aventurier", "Finir les trois quêtes d'un jour.", "🗝️", "quest_days", 1),
+    Badge("quetes-7", "Chasseur de quêtes", "Finir les quêtes 7 jours.", "🏆", "quest_days", 7),
+    Badge("niveau-10", "Explorateur confirmé", "Atteindre le niveau 10.", "🎖️", "player_level", 10),
 )
 
 BADGE_BY_CODE = {b.code: b for b in BADGES}

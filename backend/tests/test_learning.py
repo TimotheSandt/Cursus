@@ -319,7 +319,7 @@ def test_daily_goal_and_timezone_settings(
     bad = client.put("/api/learning/settings", json={"daily_goal": 20, "timezone": "Mars/Base"})
     assert bad.status_code == 422
     ok = client.put(
-        "/api/learning/settings", json={"daily_goal": 10, "timezone": "Pacific/Auckland"}
+        "/api/learning/settings", json={"daily_goal": 20, "timezone": "Pacific/Auckland"}
     )
     assert ok.status_code == 200
     # 12 h UTC le 1er décembre = 1 h du matin le 2 décembre à Auckland.
