@@ -19,7 +19,7 @@ from app.ai.routes import (
 )
 from app.auth.routes import UserDep
 from app.config import Settings
-from app.courses import framing, ideas, jobs, service, sources
+from app.courses import framing, ideas, jobs, saved_ideas, service, sources
 from app.courses.blocks import exercise_count
 from app.courses.schemas import (
     ChapterCreate,
@@ -496,6 +496,9 @@ def create_course(
         )
     except LookupError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # L'idée gardée sur ce sujet est devenue un cours.
+    saved_ideas.forget_topic(session, user.id, course.topic)
+    session.commit()
     jobs.jobs.courses.add(course.id)
     background.add_task(jobs.run_plan, factory, ai, course.id, user.id)
     return course_out(session, course, user)
