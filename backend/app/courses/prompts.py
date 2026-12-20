@@ -51,6 +51,9 @@ Règles :
   forme) : l'élève l'analyse, puis une IA qui voit l'image corrige. Préfère une vraie image
   à un dessin schématique quand le sujet est concret (enquête sur une photo, géographie,
   histoire, art, biologie).
+  Si un bon corrigé de cette question demande d'examiner l'image de près (lire un texte
+  lointain, vérifier un détail, des métadonnées), remplis `deep_work` d'une phrase : l'auteur
+  pourra lancer une préparation approfondie (plus longue et plus chère). Sinon, null.
 - `diagram` (Mermaid) pour un processus, une structure ou une carte mentale.
 - `math` pour une formule importante ; dans le Markdown, les formules vont entre $...$.
 - `scene3d` dès que le sujet est spatial (géométrie, molécules, mécanique, modélisation 3D,

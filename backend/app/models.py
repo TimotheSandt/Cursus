@@ -76,6 +76,8 @@ class UserSettings(Base):
     review_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Tours « relecture → réécriture par l'IA qui a écrit la leçon » (0 : relecture seule).
     review_iterations: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # Préparations approfondies d'exercices (atelier) lancées sans demander : non par défaut.
+    workshop_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Ce que la revue lit d'un coup : lecon, section, niveau (défaut) ou cours ; elle part
     # quand tout ce contenu est écrit.
     review_scope: Mapped[str] = mapped_column(String(10), default="niveau", server_default="niveau")
@@ -871,6 +873,32 @@ class TriviaDaily(Base):
 
     day: Mapped[str] = mapped_column(String(10), primary_key=True)
     question_ids: Mapped[list[int]] = mapped_column(JSON)
+
+
+class Workshop(Base):
+    """Préparation approfondie d'un exercice (atelier) : l'IA analyse la vraie image avec des
+    outils (zoom, métadonnées, contraste…) lancés hors de l'API, puis réécrit le corrigé.
+    Plus longue et plus chère : proposée à l'auteur avec une estimation, lancée après son
+    accord (ou d'office si son réglage `workshop_auto` le permet)."""
+
+    __tablename__ = "workshops"
+    __table_args__ = (UniqueConstraint("lesson_id", "block_index"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lesson_id: Mapped[int] = mapped_column(ForeignKey("lessons.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    block_index: Mapped[int] = mapped_column(Integer)
+    # proposed, running, done, failed ou declined.
+    status: Mapped[str] = mapped_column(String(12), default="proposed")
+    # Pourquoi l'IA qui a écrit la leçon propose une préparation approfondie.
+    reason: Mapped[str] = mapped_column(Text)
+    # Estimation montrée avant l'accord : appels, jetons, coût, minutes.
+    estimate: Mapped[dict[str, Any]] = mapped_column(JSON)
+    # Journal des étapes (outil, ce que l'IA a trouvé), montré après coup.
+    steps: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class SavedIdea(Base):

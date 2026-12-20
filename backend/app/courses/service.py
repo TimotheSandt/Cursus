@@ -45,6 +45,7 @@ from app.papers import service as papers
 from app.papers.client import PaperSearchError
 from app.profile.memory import memory_prompt
 from app.usage import meter
+from app.workshop import service as workshops
 
 logger = logging.getLogger(__name__)
 
@@ -898,9 +899,14 @@ def course_next_lesson(course: Course, progress: Progress) -> Lesson | None:
 
 
 async def generate_lesson(
-    session: Session, provider: Provider, lesson: Lesson, feedback: str | None = None
+    session: Session,
+    provider: Provider,
+    lesson: Lesson,
+    feedback: str | None = None,
+    deep_ai: Provider | None = None,
 ) -> Lesson:
-    """Écrit la leçon. `feedback` : remarques d'une relecture à prendre en compte."""
+    """Écrit la leçon. `feedback` : remarques d'une relecture à prendre en compte.
+    `deep_ai` : IA qui mènera les préparations approfondies (l'IA principale du compte)."""
     # Décidé avant d'écrire : generate_lesson efface la relecture.
     major = lesson.blocks is not None and is_major_rewrite(lesson.review, feedback)
 
@@ -1027,6 +1033,8 @@ async def generate_lesson(
     # importante marque seulement la leçon « mise à jour » pour ceux qui l'avaient faite.
     # Les versions adaptées partaient de l'ancien contenu : elles ne valent plus non plus.
     session.execute(delete(LessonAdaptation).where(LessonAdaptation.lesson_id == lesson.id))
+    # Atelier : préparations approfondies proposées pour les questions sur une vraie image.
+    workshops.propose(session, deep_ai or provider, lesson)
     session.commit()
     return lesson
 

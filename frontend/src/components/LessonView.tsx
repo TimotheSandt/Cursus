@@ -14,6 +14,7 @@ import { AssistantDock } from "./AssistantDock";
 import { ErrorBox } from "./ErrorBox";
 import { LessonPlayer } from "./LessonPlayer";
 import { ReviewPanel } from "./ReviewPanel";
+import { WorkshopPanel } from "./WorkshopPanel";
 import { LessonReading } from "./LessonReading";
 import { SourcesList } from "./SourcesList";
 import { SuggestPanel } from "./SuggestPanel";
@@ -180,6 +181,10 @@ export function LessonView() {
       )}
 
       {error && <ErrorBox message={error} />}
+
+      {lesson.blocks && !lesson.generating && lesson.role === "owner" && (
+        <WorkshopPanel lessonId={lesson.id} onUpdated={reload} />
+      )}
 
       {lesson.blocks && !lesson.generating && (
         <>
