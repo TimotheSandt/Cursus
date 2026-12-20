@@ -5,6 +5,7 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from app.cards import rules as card_rules
 from app.learning import rules
 from tests.conftest import LESSON, FakeProvider
 from tests.test_learning import _at, _create, _generate
@@ -112,3 +113,59 @@ def test_level_up_is_reported_once(
     monkeypatch.setattr(rules, "PLAYER_STEP", 1000)
     again = client.post(f"/api/lessons/{lessons[0]['id']}/progress", json=right).json()["reward"]
     assert again["level_up"] is False
+
+
+def test_finishing_all_quests_opens_the_chest_once_and_earns_the_badge(
+    client: TestClient, fake_provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at(monkeypatch, 1)
+    # Deux quêtes ce jour-là : deux leçons sans faute suffisent à les finir toutes.
+    quests = [rules.QUEST_BY_CODE["etapes"], rules.QUEST_BY_CODE["sans-faute"]]
+    monkeypatch.setattr(rules, "daily_quests", lambda day: quests)
+    course = _create(client, fake_provider)
+    lessons = course["levels"][0]["modules"][1]["lessons"]
+    right = {"correct": 1, "total": 1, "answers": [{"index": 2, "correct": True}]}
+    rewards = []
+    for lesson in lessons[:2]:
+        _generate(client, fake_provider, lesson["id"], LESSON)
+        out = client.post(f"/api/lessons/{lesson['id']}/progress", json=right).json()
+        rewards.append(out["reward"])
+    first, second = rewards
+    assert first["quests_completed"] == ["sans-faute"] and first["quest_xp"] == rules.QUEST_XP
+    assert second["quests_completed"] == ["etapes"]
+    assert second["quest_xp"] == rules.QUEST_XP + rules.QUESTS_ALL_XP
+    assert "quetes" in [b["code"] for b in second["new_badges"]]
+    assert (
+        second["total_xp"] == first["xp"] + second["xp"] + 2 * rules.QUEST_XP + rules.QUESTS_ALL_XP
+    )
+
+    again = client.post(f"/api/lessons/{lessons[0]['id']}/progress", json=right).json()["reward"]
+    assert again["quest_xp"] == 0 and again["quests_completed"] == []
+    assert again["total_xp"] == second["total_xp"] + again["xp"]
+
+
+def test_card_reviews_finish_the_review_quest(
+    client: TestClient, fake_provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at(monkeypatch, 1)
+    monkeypatch.setattr(rules, "daily_quests", lambda day: [rules.QUEST_BY_CODE["revisions"]])
+    course_id = _create(client, fake_provider)["id"]
+    ids = [
+        client.post(f"/api/courses/{course_id}/cards", json={"front": f"Q{i}", "back": "R"}).json()[
+            "id"
+        ]
+        for i in range(3)
+    ]
+    before = client.get("/api/learning").json()
+    for card_id in ids:
+        assert (
+            client.post(f"/api/cards/{card_id}/review", json={"grade": "good"}).status_code == 200
+        )
+    after = client.get("/api/learning").json()
+    assert after["quests"][0]["progress"] == 3 and after["quests"][0]["done"] is True
+    # 3 cartes revues, la quête et le coffre (seule quête du jour).
+    gained = after["total_xp"] - before["total_xp"]
+    assert gained == 3 * card_rules.XP_CARD + rules.QUEST_XP + rules.QUESTS_ALL_XP
+    assert "quetes" in [
+        b["code"] for b in client.get("/api/learning/badges").json()["badges"] if b["earned_at"]
+    ]
