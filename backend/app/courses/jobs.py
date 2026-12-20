@@ -70,6 +70,9 @@ class Jobs:
         # Ensembles (section, niveau ou cours) en cours de relecture d'ensemble : une seule
         # relecture à la fois par ensemble.
         self.scopes: set[tuple[str, int]] = set()
+        # Ensembles dont une leçon a été écrite pendant leur relecture : un tour de plus à
+        # la fin, pour relire ce qui ne l'est pas encore.
+        self.scopes_again: set[tuple[str, int]] = set()
 
     def start_lesson(self, lesson_id: int) -> None:
         self._lessons[lesson_id] += 1
@@ -88,6 +91,7 @@ class Jobs:
         self._lessons.clear()
         self._reviews.clear()
         self.scopes.clear()
+        self.scopes_again.clear()
 
     def start_review(self, lesson_id: int) -> None:
         self._reviews[lesson_id] += 1
@@ -233,25 +237,44 @@ async def _review_scope_loop(
     les leçons pas encore relues ; celles qui ne la satisfont pas vont à l'IA qui les a
     écrites, puis seules les leçons réécrites sont relues à nouveau (avec tout l'ensemble
     sous les yeux), tant qu'il reste des tours."""
-    if ai.review is None or scope.key in jobs.scopes:
+    if ai.review is None:
+        return
+    if scope.key in jobs.scopes:
+        # Relecture déjà en cours : elle refera un tour à la fin pour cette leçon.
+        jobs.scopes_again.add(scope.key)
         return
     jobs.scopes.add(scope.key)
     try:
         targets = review.pending(scope)
-        rewrites = 0
         while targets:
-            reviewed: list[Lesson] = []
-            for batch in review.batches(scope, targets):
-                reviewed += await _review_batch(session, ai, scope, batch, user_id)
-            if rewrites >= ai.review_iterations or scope.course.visibility == "public":
-                return  # contenu public vérifié avant publication : relecture seule
-            to_fix = [
-                le for le in reviewed if le.review is not None and le.review.get("verdict") != "bon"
-            ]
-            targets = [le for le in to_fix if await _rewrite_after_review(session, ai, le, user_id)]
-            rewrites += 1
+            await _review_rounds(session, ai, scope, targets, user_id)
+            if scope.key not in jobs.scopes_again:
+                return
+            jobs.scopes_again.discard(scope.key)
+            session.expire_all()  # leçons écrites par d'autres tâches pendant la relecture
+            targets = review.pending(scope)
     finally:
         jobs.scopes.discard(scope.key)
+        jobs.scopes_again.discard(scope.key)
+
+
+async def _review_rounds(
+    session: Session, ai: AISet, scope: review.Scope, targets: list[Lesson], user_id: int
+) -> None:
+    """Relecture de ces leçons, puis réécriture de celles qui ne satisfont pas le relecteur et
+    nouvelle relecture des leçons réécrites, tant qu'il reste des tours."""
+    rewrites = 0
+    while targets:
+        reviewed: list[Lesson] = []
+        for batch in review.batches(scope, targets):
+            reviewed += await _review_batch(session, ai, scope, batch, user_id)
+        if rewrites >= ai.review_iterations or scope.course.visibility == "public":
+            return  # contenu public vérifié avant publication : relecture seule
+        to_fix = [
+            le for le in reviewed if le.review is not None and le.review.get("verdict") != "bon"
+        ]
+        targets = [le for le in to_fix if await _rewrite_after_review(session, ai, le, user_id)]
+        rewrites += 1
 
 
 async def _review_written(session: Session, ai: AISet, lesson: Lesson, user_id: int) -> None:

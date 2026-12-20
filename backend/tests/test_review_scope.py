@@ -165,6 +165,43 @@ def test_forgotten_lesson_is_flagged_and_reviewed_next_time(
     assert all_lessons(course["id"])[4]["review"]["verdict"] == "bon"
 
 
+def test_lesson_written_during_a_review_gets_an_extra_round(
+    client: TestClient,
+    use_ai: Callable[[AISet], None],
+    all_lessons: Callable[[int], list[dict[str, Any]]],
+    session_factory: sessionmaker[Session],
+) -> None:
+    from app.courses import jobs
+    from app.models import Lesson
+
+    main = Named("Principale · m", [*PLAN, *LEVEL_CONTENT])
+    ai_box: list[AISet] = []
+
+    class Reviewer(Named):
+        async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+            if not self.prompts:
+                # Pendant la 1re relecture, une autre tâche finit d'écrire une leçon du
+                # niveau : la relecture en cours ne doit pas l'oublier.
+                with session_factory() as other:
+                    lesson = other.get(Lesson, ids[2])
+                    assert lesson is not None
+                    await jobs._review_written(other, ai_box[0], lesson, 1)
+            return await super().complete_json(system, prompt, schema)
+
+    # 1re relecture : avis sur toutes les étapes sauf L3 (écrite pendant la relecture).
+    first = scope_review(*(verdict(n) for n in (1, 2, 4, 5, 6, 7)))
+    reviewer = Reviewer("Revue · r", [first, scope_review(verdict(3))])
+    ai_box.append(AISet(main=main, review=reviewer, review_auto=True))
+    use_ai(ai_box[0])
+    course = _course(client)
+    level = course["levels"][0]
+    ids = [le["id"] for le in _level_lessons(level)]
+    client.post(f"/api/courses/{course['id']}/levels/{level['id']}/generate")
+    assert len(reviewer.prompts) == 2 and reviewer.prompts[1].count("— À RELIRE") == 1
+    assert all(le["review"]["verdict"] == "bon" for le in all_lessons(course["id"]))
+    assert not jobs.jobs.scopes and not jobs.jobs.scopes_again
+
+
 def test_review_failure_is_noted_on_each_lesson(
     client: TestClient,
     use_ai: Callable[[AISet], None],
