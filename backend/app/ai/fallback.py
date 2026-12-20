@@ -10,6 +10,7 @@ Exemple : la revue est sur Argon et Argon ne répond pas → Gemini 3, puis GPT 
 """
 
 import logging
+import time
 from collections.abc import Callable, Hashable, Sequence
 from typing import Any
 
@@ -17,6 +18,10 @@ from app.ai.base import AIError
 from app.ai.roles import LabeledProvider
 
 logger = logging.getLogger("cursus.ai")
+
+# Après un échec, l'IA de secours qui a répondu passe en premier pendant ce délai (secondes) ;
+# ensuite on redonne sa chance à l'IA du rôle (une panne ou une limite de débit passe vite).
+RETRY_PRIMARY_AFTER = 180.0
 
 
 def fallback_order[K: Hashable](ranking: Sequence[K], current: K, allow_up: bool) -> list[K]:
@@ -39,8 +44,10 @@ class FallbackProvider(LabeledProvider):
     """IA d'un rôle avec ses IA de secours. Prend le nom, le libellé et le compteur de l'IA
     qui a répondu en dernier : une leçon écrite par une IA de secours porte son nom.
 
-    Une IA de secours qui a répondu reste la première essayée pour les appels suivants de
-    cette génération (inutile de redemander à chaque leçon une IA en panne)."""
+    Une IA de secours qui a répondu reste la première essayée pendant RETRY_PRIMARY_AFTER
+    secondes (inutile de redemander à chaque leçon une IA en panne), puis l'IA du rôle est
+    réessayée. Les appels d'un même fournisseur se font l'un après l'autre (pas d'appels en
+    parallèle dans les générations) : le libellé lu après un appel est celui de cet appel."""
 
     def __init__(
         self,
@@ -54,6 +61,7 @@ class FallbackProvider(LabeledProvider):
         ]
         self._built: dict[int, LabeledProvider] = {0: primary}
         self._start = 0
+        self._since = 0.0
 
     @property
     def backup_labels(self) -> list[str]:
@@ -72,14 +80,16 @@ class FallbackProvider(LabeledProvider):
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         count = len(self._makers)
+        if self._start and time.monotonic() - self._since >= RETRY_PRIMARY_AFTER:
+            self._start = 0
         tries = list(range(self._start, count)) + list(range(self._start))
-        failures: list[str] = []
+        failures: list[tuple[str, AIError]] = []
         for index in tries:
             try:
                 provider = self._get(index)
                 result = await provider.complete_json(system, prompt, schema)
             except AIError as exc:
-                failures.append(f"{self._labels[index]} : {exc}")
+                failures.append((self._labels[index], exc))
                 if index != tries[-1]:
                     logger.warning(
                         "IA « %s » en échec, essai d'une IA de secours : %s",
@@ -89,9 +99,9 @@ class FallbackProvider(LabeledProvider):
                 continue
             if index != self._start:
                 logger.info("IA de secours utilisée : %s", provider.label)
+                self._since = time.monotonic()
             self._start = index
             self._use(provider)
             return result
-        if len(failures) == 1:
-            raise AIError(failures[0].split(" : ", 1)[1])
-        raise AIError("Aucune IA n'a répondu (secours compris). " + " ; ".join(failures))
+        details = " ; ".join(f"{label} : {exc}" for label, exc in failures)
+        raise AIError(f"Aucune IA n'a répondu (secours compris). {details}")

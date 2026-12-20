@@ -84,6 +84,33 @@ def test_fallback_uses_next_ai_and_takes_its_name() -> None:
     assert built == ["Gemini · 3", "Groq · gpt-oss"]  # IA de secours construites au besoin
 
 
+def test_role_ai_is_tried_again_after_a_while(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Une panne passagère ne laisse pas toute une génération à l'IA de secours."""
+    from app.ai import fallback
+
+    now = [1000.0]
+    monkeypatch.setattr("app.ai.fallback.time.monotonic", lambda: now[0])
+    flaky = FakeProvider([{"retour": True}])
+    calls = {"n": 0}
+
+    class Flaky(FakeProvider):
+        async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise AIError("limite de débit")
+            return await flaky.complete_json(system, prompt, schema)
+
+    backup = FakeProvider([{"secours": 1}, {"secours": 2}])
+    ai = FallbackProvider(labeled(Flaky(), "A · a"), [("B · b", lambda: labeled(backup, "B · b"))])
+    assert asyncio.run(ai.complete_json("s", "p", {})) == {"secours": 1}
+    now[0] += 10
+    assert asyncio.run(ai.complete_json("s", "p", {})) == {"secours": 2}  # A pas redemandée
+    assert calls["n"] == 1
+    now[0] += fallback.RETRY_PRIMARY_AFTER
+    assert asyncio.run(ai.complete_json("s", "p", {})) == {"retour": True}
+    assert ai.label == "A · a"
+
+
 def test_fallback_reports_every_failure() -> None:
     ai = FallbackProvider(
         labeled(Down("quota"), "A · a"), [("B · b", lambda: labeled(Down("clé"), "B · b"))]
