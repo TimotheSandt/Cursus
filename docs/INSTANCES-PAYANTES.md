@@ -55,6 +55,15 @@ quota au support avant de servir.
   Une H100 à soi ne devient rentable qu'au-delà de ~7 millions de jetons écrits par heure en
   continu, ce qu'un élève n'atteint jamais.
 
+**Poids gardés en permanence chez OVH** (question de Timothe) : Object Storage « High
+Performance » à 0,027 $ CA/Go/mois HT, soit ~11 $ CA/mois pour ~400 Go (Qwen3.5-397B en FP8,
+estimation) et ~1,8 $ CA/mois pour gpt-oss-120b (~65 Go). Le Block Storage rapide coûte ~5 fois
+plus (0,128 $ CA/Go/mois) et lit moins vite en parallèle. Le démarrage tomberait à ~10-15 min
+(copie dans la région + chargement en mémoire GPU + préparation du serveur, estimation), soit
+~7 à 11 € par lancement sur 8 × H200 au lieu de 14 à 28 €. L'heure de GPU (42 €) reste le gros
+du coût : une session d'1 h vaut ~60 cours complets sur AI Endpoints. Rentable seulement si
+beaucoup d'élèves partagent la même session (créneaux communs).
+
 **Recommandation (Q13)** : la « grosse IA open source » passe par **AI Endpoints** (facturée
 au jeton, avec marge), pas par une instance GPU. L'instance GPU à la demande reste possible
 plus tard pour un modèle absent du catalogue, en mode « session réservée » (on loue 1 h, le
@@ -123,8 +132,10 @@ facturer la TVA de leur pays dès la première vente (guichet « non-Union OSS �
 Managed Payments si le Canada y est accepté (à vérifier à l'inscription, la page ne le dit
 pas). Il encaisse, applique et reverse les taxes de chaque pays, fait les factures, gère les
 contestations ; Timothe reçoit un virement et déclare un seul revenu. Pour une carte de l'UE
-(cas le plus courant), il coûte ~0,13 $ de plus qu'avec Stripe seul sur une recharge de 10 $
-(~0,40 $ pour une carte canadienne), et évite de s'inscrire à la TVA européenne.
+(cas le plus courant), Paddle coûte ~0,13 $ de plus que Stripe seul sur une recharge de 10 $
+(~0,40 $ pour une carte canadienne) ; Stripe Managed Payments ~0,35 $ de plus dans les deux
+cas, donc plus cher que Paddle pour une carte UE. Les deux évitent de s'inscrire à la TVA
+européenne.
 Lemon Squeezy est écarté : racheté par Stripe, il ferme aux nouveaux vendeurs (à confirmer).
 
 ### Toucher l'argent en prod
