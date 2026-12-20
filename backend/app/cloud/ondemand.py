@@ -63,7 +63,8 @@ class GpuOnDemandProvider:
             created = (
                 job.created_at if job.created_at.tzinfo else job.created_at.replace(tzinfo=UTC)
             )
-            deadline = created + timedelta(minutes=job.start_minutes)
+            # Marge en plus du délai de run_gpu (qui part du passage en « creating »).
+            deadline = created + timedelta(minutes=job.start_minutes + service.GPU_START_MARGIN)
         while True:
             with self._factory() as session:
                 current = session.get(CloudJob, job_id)

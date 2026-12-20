@@ -243,7 +243,7 @@ def build_provider(conn: Connection, is_admin: bool) -> Provider:
         # Adresse et clé de la session en cours (remplies par les routes) ; sinon arrêtée.
         if not conn.base_url or not conn.secret:
             raise AIError(
-                "Session GPU arrêtée : lance-la dans Réglages > IA (ou laisse une IA la demander)."
+                "Session GPU arrêtée : démarre-la dans Réglages > IA avant de l'utiliser."
             )
         return OpenAICompatibleProvider(
             kind.label, conn.base_url, conn.model, conn.secret, public_only=True
