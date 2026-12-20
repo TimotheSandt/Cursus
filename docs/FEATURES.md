@@ -279,7 +279,8 @@ Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœu
 | GPU-01 | IA open source via OVH AI Endpoints : connexion avec la clé du compte (✅) ; payée en crédits Cursus sans clé (après PAY-*) | instances-payantes | 🟡 |
 | GPU-02 | Session GPU réservée (admin) : instance GPU avec vLLM derrière HTTPS, arrêt à la fin de la durée ou sur demande | instances-payantes | 🟡 |
 | GPU-03 | Fournisseur d'IA « Grand modèle open source sur GPU OVH » : modèle avec sa taille, GPU parmi ceux autorisés par l'admin ou choix automatique selon la taille, prix à l'heure et temps de mise en marche affichés | instances-payantes | 🟡 |
-| INS-06 | Instances demandées par l'IA elle-même : validation de l'utilisateur, sauf validation automatique sous un montant ; demande expirée au bout d'une heure | instances-payantes | 🟡 |
+| INS-06 | Instances de script demandées par l'IA elle-même : validation de l'utilisateur, sauf validation automatique sous un montant ; demande expirée au bout d'une heure. Les sessions de modèles sur GPU (GPU-03) se lancent seulement par l'utilisateur | instances-payantes | 🟡 |
+| INS-07 | Script de l'IA sur instance GPU pour un calcul en parallèle (rare) : GPU autorisés seulement, paquets GPU (torch, cupy, numba), à valider comme INS-06 | instances-payantes | 🟡 |
 
 ## Plus tard
 

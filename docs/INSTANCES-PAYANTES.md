@@ -16,6 +16,10 @@ Prix vérifiés en ligne le 2026-12-20 (sources en bas de page).
   dans Réglages : le modèle avec sa taille, le GPU choisi dans une courte liste que
   l'administrateur autorise (ou choisi automatiquement selon la taille), le prix à l'heure et
   le temps de mise en marche (téléchargement) affichés (GPU-03).
+- Précision (2026-12-20, 11:47 à Toronto) : les demandes de l'IA concernent surtout les
+  **instances CPU** (scripts). La session GPU d'un modèle se lance **directement par
+  l'utilisateur**, jamais par une IA. Une IA peut quand même demander une instance GPU pour un
+  **calcul en parallèle** (plus rare), avec la même validation (INS-07).
 - **Paiement** : l'élève paie le prix coûtant plus une petite marge.
 - **Administrateur** : ne paie jamais dans l'app (c'est déjà lui qui paie OVH).
 - **Staging** : on teste sans vrai paiement.

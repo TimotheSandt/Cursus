@@ -832,6 +832,9 @@ export type CloudOverview = {
   monthly_cap_eur: number;
   max_minutes: number;
   packages: string[];
+  /** Paquets en plus sur une instance GPU (calcul en parallèle). */
+  gpu_packages: string[];
+  gpu_setup_minutes: number;
   gpu_ready: boolean;
   gpu_max_hours: number;
   gpu_flavors: GpuFlavor[];
@@ -1101,7 +1104,7 @@ export const api = {
   /** Mémoire commune à tous les comptes (administrateur seulement). */
   globalMemory: () => request<MemoryNote[]>("/api/memory/global"),
   cloud: () => request<CloudOverview>("/api/cloud"),
-  startCloudJob: (body: { script: string; minutes: number; packages: string[] }) =>
+  startCloudJob: (body: { script: string; minutes: number; packages: string[]; gpu_flavor?: string }) =>
     request<CloudJob>("/api/cloud/jobs", { method: "POST", body: JSON.stringify(body) }),
   startGpuSession: (body: { connection_id: number; hours: number }) =>
     request<CloudJob>("/api/cloud/gpu", { method: "POST", body: JSON.stringify(body) }),

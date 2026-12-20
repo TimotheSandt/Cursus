@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import crypto
 from app.cloud import catalog
-from app.cloud.bootstrap import PACKAGES, gpu_user_data, user_data
+from app.cloud.bootstrap import GPU_PACKAGES, GPU_SETUP_MINUTES, PACKAGES, gpu_user_data, user_data
 from app.cloud.fake import FakeCloud, result_key
 from app.cloud.ovh import Cloud, CloudError, OvhCloud
 from app.cloud.s3 import MemoryStore, ObjectStore, S3Store
@@ -111,8 +111,8 @@ def gpu_ready(settings: Settings) -> bool:
     return settings.cloud_provider == "fake" or bool(settings.ovh_gpu_image_id)
 
 
-def estimate(minutes: int, eur_per_hour: float) -> float:
-    return round((minutes + BOOT_MINUTES) / 60 * eur_per_hour, 4)
+def estimate(minutes: int, eur_per_hour: float, setup: int = BOOT_MINUTES) -> float:
+    return round((minutes + setup) / 60 * eur_per_hour, 4)
 
 
 def cost(active_at: datetime | None, ended_at: datetime, eur_per_hour: float) -> float:
@@ -167,18 +167,28 @@ def start_job(
     packages: list[str],
     origin: str = "admin",
     reason: str | None = None,
+    gpu_flavor: str | None = None,
 ) -> CloudJob:
-    """Vérifie les plafonds et enregistre la tâche. Lancée à la main par l'administrateur
-    (`origin="admin"`) ou validée d'office (réglage de validation automatique), elle est
-    « pending » et `run_job` la déroule ; demandée par une IA, elle attend sa validation
-    (« proposed »)."""
+    """Vérifie les plafonds et enregistre la tâche. `gpu_flavor` : instance GPU (nom OVH,
+    parmi ceux que l'administrateur autorise) pour un calcul en parallèle (INS-07). Lancée à la
+    main par l'administrateur (`origin="admin"`) ou validée d'office (réglage de validation
+    automatique), elle est « pending » et `run_job` la déroule ; demandée par une IA, elle
+    attend sa validation (« proposed »)."""
     if not user.is_admin:
         raise PermissionError("Réservé à l'administrateur.")
     if backend(settings) is None:
         raise CloudError("Instances OVH non configurées (CLOUD_PROVIDER et clés dans .env).")
     if not 1 <= minutes <= settings.cloud_max_minutes:
         raise CloudError(f"Durée entre 1 et {settings.cloud_max_minutes} minutes.")
-    unknown = [p for p in packages if p not in PACKAGES]
+    flavor = None
+    if gpu_flavor is not None:
+        flavor = catalog.flavor(gpu_flavor)
+        if flavor is None or gpu_flavor not in allowed_flavors(preferences(session, user)):
+            raise CloudError("Ce GPU n'est pas autorisé (Réglages > Instances OVH).")
+        if not gpu_ready(settings):
+            raise CloudError("Instances GPU non configurées (OVH_GPU_IMAGE_ID).")
+    allowed = PACKAGES.keys() | (GPU_PACKAGES.keys() if flavor else set())
+    unknown = [p for p in packages if p not in allowed]
     if unknown:
         raise CloudError(f"Paquets non autorisés : {', '.join(unknown)}.")
     running = session.scalar(
@@ -186,8 +196,9 @@ def start_job(
     )
     if (running or 0) >= settings.cloud_max_running:
         raise CloudError("Trop d'instances en cours : attends la fin d'une tâche.")
-    price = settings.ovh_flavor_eur_per_hour
-    planned = estimate(minutes, price)
+    price = flavor.eur_per_hour if flavor else settings.ovh_flavor_eur_per_hour
+    setup = GPU_SETUP_MINUTES if flavor else BOOT_MINUTES
+    planned = estimate(minutes, price, setup)
     if month_spent(session) + planned > settings.cloud_monthly_cap_eur:
         raise CloudError(
             f"Plafond du mois atteint ({settings.cloud_monthly_cap_eur:.2f} € HT) : tâche refusée."
@@ -201,6 +212,8 @@ def start_job(
         estimate_eur=planned,
         origin=origin,
         reason=reason,
+        flavor=flavor.name if flavor else None,
+        start_minutes=setup,
         status=_first_status(session, user, origin, planned),
     )
     session.add(job)
@@ -249,10 +262,11 @@ async def run_job(
         if job is None or job.status != "pending":
             return
         script, minutes, packages = job.script, job.minutes, list(job.packages)
+        flavor, setup = job.flavor, (job.start_minutes if job.flavor else 0)
         job.status = "creating"
         session.commit()
     script_key, inputs_key, out_key = _keys(job_id)
-    life = (minutes + GRACE_MINUTES) * 60
+    life = (minutes + GRACE_MINUTES + setup) * 60
     instance_id: str | None = None
     created_at: datetime | None = None
     active_at: datetime | None = None
@@ -272,8 +286,9 @@ async def run_job(
             result_url=be.store.link("PUT", out_key, life),
             minutes=minutes,
             packages=packages,
+            gpu=flavor is not None,
         )
-        instance_id = await be.cloud.create(f"{PREFIX}{job_id}", data)
+        instance_id = await be.cloud.create(f"{PREFIX}{job_id}", data, gpu_flavor=flavor)
         created_at = datetime.now(UTC)
         with factory() as session:
             job = session.get(CloudJob, job_id)
@@ -354,7 +369,7 @@ async def reap(factory: Callable[[], Session], be: Backend, now: datetime | None
             born = ghost.created_at
             if born.tzinfo is None:
                 born = born.replace(tzinfo=UTC)
-            boot = ghost.start_minutes if ghost.purpose == "gpu" else BOOT_MINUTES
+            boot = ghost.start_minutes if ghost.purpose == "gpu" or ghost.flavor else BOOT_MINUTES
             if now - born <= timedelta(minutes=ghost.minutes + GRACE_MINUTES + boot):
                 continue
             ghost.status = "failed"
@@ -387,6 +402,8 @@ async def reap(factory: Callable[[], Session], be: Backend, now: datetime | None
             start = BOOT_MINUTES
             if prefix == GPU_PREFIX:
                 start = job.start_minutes if job is not None else GPU_START_MINUTES
+            elif job is not None and job.flavor:  # script sur instance GPU
+                start = job.start_minutes
             limit = timedelta(minutes=(job.minutes if job else 0) + GRACE_MINUTES + start)
             too_old = created is None or now - created > limit
             finished = job is None or job.status not in ACTIVE
@@ -823,10 +840,12 @@ async def propose_script(
     packages: list[str],
     reason: str,
     files: dict[str, bytes] | None = None,
+    gpu_flavor: str | None = None,
 ) -> CloudJob:
-    """Instance demandée par une IA (INS-06) : à valider par l'administrateur, sauf validation
-    automatique. Les fichiers sont gardés dans le stockage jusqu'au lancement. Si la tâche
-    part tout de suite (« pending »), l'appelant la lance avec `spawn_job`."""
+    """Instance demandée par une IA (INS-06), sur GPU pour un calcul en parallèle (INS-07) :
+    à valider par l'administrateur, sauf validation automatique. Les fichiers sont gardés dans
+    le stockage jusqu'au lancement. Si la tâche part tout de suite (« pending »), l'appelant la
+    lance avec `spawn_job`."""
     if files:
         pack(files)  # noms vérifiés avant d'enregistrer quoi que ce soit
     job = start_job(
@@ -838,6 +857,7 @@ async def propose_script(
         packages=packages,
         origin="ia",
         reason=reason,
+        gpu_flavor=gpu_flavor,
     )
     be = backend(settings)
     if files and be is not None:

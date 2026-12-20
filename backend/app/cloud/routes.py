@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.routes import UserDep
 from app.cloud import catalog, service
-from app.cloud.bootstrap import PACKAGES
+from app.cloud.bootstrap import GPU_PACKAGES, GPU_SETUP_MINUTES, PACKAGES
 from app.cloud.ovh import CloudError
 from app.config import Settings, get_settings
 from app.db import get_session, get_session_factory
@@ -82,6 +82,9 @@ class CloudOut(BaseModel):
     monthly_cap_eur: float
     max_minutes: int
     packages: list[str]
+    # Paquets en plus sur une instance GPU (calcul en parallèle).
+    gpu_packages: list[str]
+    gpu_setup_minutes: int
     gpu_ready: bool
     gpu_max_hours: int
     gpu_flavors: list[FlavorOut]
@@ -102,6 +105,8 @@ class JobIn(BaseModel):
     minutes: int = Field(ge=1, le=120)
     packages: list[str] = Field(default_factory=list, max_length=10)
     files: list[FileIn] = Field(default_factory=list, max_length=20)
+    # Instance GPU (nom OVH autorisé) pour un calcul en parallèle ; absent : CPU.
+    gpu_flavor: str | None = Field(default=None, max_length=40)
 
 
 def _out(job: CloudJob) -> JobOut:
@@ -144,6 +149,8 @@ def overview(user: AdminDep, session: SessionDep, settings: SettingsDep) -> Clou
         monthly_cap_eur=settings.cloud_monthly_cap_eur,
         max_minutes=settings.cloud_max_minutes,
         packages=sorted(PACKAGES),
+        gpu_packages=sorted(GPU_PACKAGES),
+        gpu_setup_minutes=GPU_SETUP_MINUTES,
         gpu_ready=service.gpu_ready(settings),
         gpu_max_hours=settings.gpu_max_hours,
         gpu_flavors=[
@@ -198,6 +205,7 @@ def create_job(
             script=body.script,
             minutes=body.minutes,
             packages=body.packages,
+            gpu_flavor=body.gpu_flavor,
         )
     except (CloudError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

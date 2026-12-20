@@ -155,9 +155,9 @@ KINDS: tuple[Kind, ...] = (
         "openai/gpt-oss-120b",
         "https://huggingface.co/models?pipeline_tag=text-generation",
         admin_only=True,
-        hint="Le modèle tourne sur une instance GPU d'OVH louée à l'heure (GPU-03) : lancée "
-        "depuis ici, ou par une IA qui en a besoin (avec ta validation). Réservé à "
-        "l'administrateur tant que le paiement n'existe pas.",
+        hint="Le modèle tourne sur une instance GPU d'OVH louée à l'heure (GPU-03), que tu "
+        "lances d'ici quand tu veux l'utiliser (une IA ne la lance jamais elle-même). Réservé "
+        "à l'administrateur tant que le paiement n'existe pas.",
         # Dépôts Hugging Face du catalogue (app/cloud/catalog.py) ; un autre dépôt est accepté.
         models=GPU_MODELS,
     ),

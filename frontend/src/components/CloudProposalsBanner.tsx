@@ -40,7 +40,9 @@ function Proposal({ job, onDone }: { job: CloudJob; onDone: () => void }) {
   const what =
     job.purpose === "gpu"
       ? `une session GPU ${job.model ?? ""} de ${Math.round(job.minutes / 60)} h (démarrage ${formatMinutes(job.start_minutes)} au plus)`
-      : `une instance pour un script (${job.minutes} min au plus)`;
+      : job.flavor
+        ? `une instance GPU (${job.flavor}) pour un calcul en parallèle (${job.minutes} min au plus)`
+        : `une instance pour un script (${job.minutes} min au plus)`;
   return (
     <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950">
       <p>

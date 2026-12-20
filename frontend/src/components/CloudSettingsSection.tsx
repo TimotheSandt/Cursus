@@ -16,6 +16,7 @@ export function CloudSettingsSection() {
   const [script, setScript] = useState("print('Bonjour depuis une instance OVH')");
   const [minutes, setMinutes] = useState(2);
   const [packages, setPackages] = useState<string[]>([]);
+  const [gpu, setGpu] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -24,7 +25,7 @@ export function CloudSettingsSection() {
     setBusy(true);
     setMessage(null);
     try {
-      await api.startCloudJob({ script, minutes, packages });
+      await api.startCloudJob({ script, minutes, packages, ...(gpu ? { gpu_flavor: gpu } : {}) });
       reload();
     } catch (e) {
       setMessage(e instanceof Error ? e.message : String(e));
@@ -75,9 +76,31 @@ export function CloudSettingsSection() {
                   className={`${input} w-20`}
                 />
               </label>
+              <label className="flex items-center gap-2 text-sm" htmlFor="cloud-gpu">
+                Instance
+                <select
+                  id="cloud-gpu"
+                  value={gpu}
+                  onChange={(e) => {
+                    setGpu(e.target.value);
+                    setPackages((list) => list.filter((p) => data.packages.includes(p)));
+                  }}
+                  className={input}
+                >
+                  <option value="">Processeur (CPU) · {formatEur(data.eur_per_hour)}/h</option>
+                  {data.gpu_ready &&
+                    data.gpu_flavors
+                      .filter((f) => f.allowed)
+                      .map((f) => (
+                        <option key={f.name} value={f.name}>
+                          GPU, calcul en parallèle : {f.label} · {formatEur(f.eur_per_hour)}/h
+                        </option>
+                      ))}
+                </select>
+              </label>
               <fieldset className="flex flex-wrap gap-3 text-sm">
                 <legend className="mb-1">Bibliothèques</legend>
-                {data.packages.map((p) => (
+                {[...data.packages, ...(gpu ? data.gpu_packages : [])].map((p) => (
                   <label key={p} className="flex items-center gap-1">
                     <input
                       type="checkbox"
@@ -91,8 +114,8 @@ export function CloudSettingsSection() {
                 ))}
               </fieldset>
               <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                Coût estimé : {formatEur(((minutes + 3) / 60) * data.eur_per_hour)} au plus (démarrage
-                compris).
+                Coût estimé : {formatEur(jobEstimate(data, minutes, gpu))} au plus (démarrage
+                {gpu ? " et installation" : ""} compris).
               </p>
               <div>
                 <button type="submit" disabled={busy || !script.trim()} className="btn btn-sm">
@@ -167,6 +190,11 @@ function Preferences({ data, onSaved }: { data: CloudOverview; onSaved: (data: C
       </fieldset>
       <fieldset className="grid gap-1 text-sm">
         <legend className="mb-1 font-semibold">Instances demandées par une IA</legend>
+        <p className="text-zinc-600 dark:text-zinc-400">
+          Une IA peut demander une instance pour lancer un script : surtout sur processeur, plus rarement sur
+          un GPU autorisé pour un calcul en parallèle. Les sessions de modèles sur GPU, elles, se lancent
+          seulement par toi.
+        </p>
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
           Validation automatique
@@ -201,6 +229,13 @@ function Preferences({ data, onSaved }: { data: CloudOverview; onSaved: (data: C
   );
 }
 
+function jobEstimate(data: CloudOverview, minutes: number, gpu: string): number {
+  const flavor = data.gpu_flavors.find((f) => f.name === gpu);
+  return flavor
+    ? ((minutes + data.gpu_setup_minutes) / 60) * flavor.eur_per_hour
+    : ((minutes + 3) / 60) * data.eur_per_hour;
+}
+
 function JobItem({ job, onChange }: { job: CloudJob; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const live = job.status === "pending" || job.status === "creating" || job.status === "running";
@@ -213,8 +248,11 @@ function JobItem({ job, onChange }: { job: CloudJob; onChange: () => void }) {
   return (
     <li className="rounded-lg border border-zinc-200 p-2 text-sm dark:border-zinc-800">
       <p>
-        {job.purpose === "gpu" ? `Session GPU ${job.model}` : `Tâche ${job.id}`} · {CLOUD_STATUS[job.status]}{" "}
-        · {job.cost_eur === null ? `estimé ${formatEur(job.estimate_eur)}` : formatEur(job.cost_eur)}
+        {job.purpose === "gpu"
+          ? `Session GPU ${job.model}`
+          : `Tâche ${job.id}${job.flavor ? ` sur GPU ${job.flavor}` : ""}`}{" "}
+        · {CLOUD_STATUS[job.status]} ·{" "}
+        {job.cost_eur === null ? `estimé ${formatEur(job.estimate_eur)}` : formatEur(job.cost_eur)}
       </p>
       {job.reason && <p className="text-zinc-500">Demandée par une IA : {job.reason}</p>}
       {job.purpose === "gpu" && job.endpoint && job.status === "running" && (

@@ -249,10 +249,8 @@ function SessionStatus({ data, job }: { data: CloudOverview; job: ReturnType<typ
   if (!job) {
     return (
       <p className="text-zinc-500">
-        Session arrêtée. Une IA qui a besoin de ce modèle la demandera elle-même
-        {data.auto_approve
-          ? ` (lancée sans te demander jusqu'à ${formatEur(data.auto_max_eur)}).`
-          : " : tu devras la valider."}
+        Session arrêtée : démarre-la quand tu veux utiliser ce modèle (une IA ne la lance jamais elle-même).
+        Une génération lancée pendant le démarrage attend qu&apos;il réponde.
       </p>
     );
   }

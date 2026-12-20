@@ -22,6 +22,16 @@ PACKAGES = {
     "scikit-learn": "python3-sklearn",
 }
 
+# Calcul en parallèle sur instance GPU (INS-07) : paquets installés par pip, en root, avant
+# que le réseau ne soit coupé pour le script.
+GPU_PACKAGES = {
+    "torch": "torch",
+    "cupy": "cupy-cuda12x",
+    "numba": "numba",
+}
+# Installation des paquets GPU et démarrage d'une instance GPU (minutes, au plus).
+GPU_SETUP_MINUTES = 15
+
 _RESULT = r"""
 import base64, json, os
 def read(path, limit=100_000):
@@ -50,9 +60,19 @@ json.dump({"exit_code": code, "stdout": read("/work/stdout"), "stderr": read("/w
 
 
 def user_data(
-    *, script_url: str, inputs_url: str | None, result_url: str, minutes: int, packages: list[str]
+    *,
+    script_url: str,
+    inputs_url: str | None,
+    result_url: str,
+    minutes: int,
+    packages: list[str],
+    gpu: bool = False,
 ) -> str:
+    """Script de démarrage d'une instance de script ; `gpu` : instance GPU (pilotes NVIDIA
+    attendus dans l'image, paquets GPU par pip)."""
     apt = " ".join(PACKAGES[p] for p in packages if p in PACKAGES)
+    pip = " ".join(GPU_PACKAGES[p] for p in packages if gpu and p in GPU_PACKAGES)
+    margin = 600 + (GPU_SETUP_MINUTES * 60 if gpu else 0)
     q = shlex.quote
     lines = [
         "#!/bin/bash",
@@ -62,7 +82,7 @@ def user_data(
         "chmod 600 /var/log/cursus-job.log",
         "chmod -R go-rwx /var/lib/cloud /var/log/cloud-init*.log 2>/dev/null || true",
         # Arrêt forcé quoi qu'il arrive (le ramasse-miettes de Cursus supprime aussi l'instance).
-        f"( sleep {minutes * 60 + 600}; poweroff -f ) &",
+        f"( sleep {minutes * 60 + margin}; poweroff -f ) &",
         "mkdir -p /work/in /work/out",
         'fail() { echo "$1" > /work/error; echo -1 > /work/exit; }',
         "finish() {",
@@ -79,6 +99,16 @@ def user_data(
             "export DEBIAN_FRONTEND=noninteractive",
             f"apt-get update -q && apt-get install -y -q {apt} "
             "|| { fail 'paquets non installés'; finish; }",
+        ]
+    if gpu:
+        lines += ["nvidia-smi >/dev/null || { fail 'aucun GPU visible'; finish; }"]
+    if pip:
+        lines += [
+            "export DEBIAN_FRONTEND=noninteractive",
+            "command -v pip3 >/dev/null || apt-get install -y -q python3-pip "
+            "|| { fail 'pip non installé'; finish; }",
+            f"pip3 install -q --break-system-packages {pip} "
+            "|| { fail 'paquets GPU non installés'; finish; }",
         ]
     lines += [
         f"curl -fsS --retry 3 -o /work/script.py {q(script_url)} "

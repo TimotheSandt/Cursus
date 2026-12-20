@@ -313,8 +313,9 @@ Monte `CLOUD_MONTHLY_CAP_EUR` en conséquence. Le quota GPU d'un compte OVH réc
 sont dans `backend/app/cloud/catalog.py` ; l'identifiant OVH de chacun est lu par l'API dans
 la région. Dans Réglages > Instances OVH, coche les GPU autorisés ; dans Réglages > IA, ajoute
 le fournisseur « Grand modèle open source sur GPU OVH » (modèle, GPU ou choix automatique,
-durée). La session se lance depuis ce fournisseur, ou à la demande d'une IA qui en a besoin
-(validation demandée, sauf validation automatique sous un montant choisi).
+durée). La session se lance seulement depuis ce fournisseur, par toi. Une IA peut en revanche
+demander une instance pour un script (sur processeur, ou sur un GPU autorisé pour un calcul en
+parallèle) : validation demandée, sauf validation automatique sous un montant choisi.
 
 Sur le **staging**, mets `CLOUD_PROVIDER=fake` : tout se déroule (estimation, suivi, résultat)
 sans créer d'instance ni rien payer. Le serveur supprime chaque minute toute instance

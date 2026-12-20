@@ -800,12 +800,13 @@ def _admin_settings(session_factory: sessionmaker[Session], **prefs: Any) -> int
         return admin.id
 
 
-def test_ai_asks_for_a_gpu_session_and_waits_for_approval(
+def test_ai_never_starts_a_gpu_session_but_waits_for_one_being_started(
     cloud_settings: Settings,
     fake_backend: service.Backend,
     session_factory: sessionmaker[Session],
 ) -> None:
-    """INS-06 : l'IA demande la session ; elle part une fois validée, et l'appel continue."""
+    """La session GPU se lance seulement par l'utilisateur : arrêtée, l'appel échoue sans rien
+    demander ; lancée à l'instant, l'appel attend qu'elle réponde."""
     from app.ai.base import AIError
     from app.cloud.ondemand import GpuOnDemandProvider
 
@@ -822,44 +823,105 @@ def test_ai_asks_for_a_gpu_session_and_waits_for_approval(
         s.commit()
         conn_id = conn.id
     provider = GpuOnDemandProvider(session_factory, user_id, conn_id, cloud_settings, 0.01)
+    with pytest.raises(AIError, match="Session GPU arrêtée"):
+        asyncio.run(provider.ensure())
+    with session_factory() as s:
+        assert s.query(CloudJob).count() == 0  # rien n'a été demandé
 
-    async def refused() -> None:
-        waiting = asyncio.create_task(provider.ensure())
-        for _ in range(200):
-            await asyncio.sleep(0.01)
-            with session_factory() as s:
-                job = s.query(CloudJob).filter_by(status="proposed").one_or_none()
-                if job is not None:
-                    assert (
-                        job.origin == "ia"
-                        and job.flavor == "l4-90"
-                        and "gpt-oss-20b" in (job.reason or "")
-                    )
-                    service.reject(s, job)
-                    break
-        with pytest.raises(AIError, match="refusée"):
-            await asyncio.wait_for(waiting, 5)
-
-    asyncio.run(refused())
-
-    async def approved() -> tuple[str, str, str]:
-        waiting = asyncio.create_task(provider.ensure())
-        for _ in range(200):
-            await asyncio.sleep(0.01)
-            with session_factory() as s:
-                job = s.query(CloudJob).filter_by(status="proposed").one_or_none()
-                if job is not None:
-                    service.approve(s, cloud_settings, job)
-                    service.spawn_gpu(job.id, session_factory, cloud_settings)
-                    break
-        result = await asyncio.wait_for(waiting, 5)
+    async def started() -> tuple[str, str, str]:
+        with session_factory() as s:
+            user = s.get(User, user_id)
+            conn = s.get(AIConnection, conn_id)
+            assert user is not None and conn is not None
+            plan = service.gpu_plan(conn.model, 13.8, "auto", ["l4-90"])
+            job = service.request_gpu(s, user, cloud_settings, conn, plan, hours=1)
+            assert job.status == "pending"
+            service.spawn_gpu(job.id, session_factory, cloud_settings)
+        result = await asyncio.wait_for(provider.ensure(), 5)
         for task in list(service._tasks):
             task.cancel()
         await asyncio.sleep(0.05)
         return result
 
-    endpoint, key, model = asyncio.run(approved())
+    endpoint, key, model = asyncio.run(started())
     assert endpoint.endswith(".sslip.io/v1") and len(key) > 20 and model == "gpt-oss-20b"
+
+
+def test_ai_can_ask_for_a_gpu_instance_for_parallel_computing(
+    cloud_settings: Settings,
+    fake_backend: service.Backend,
+    session_factory: sessionmaker[Session],
+) -> None:
+    """INS-07 : script sur instance GPU (rare), parmi les GPU autorisés, toujours à valider."""
+    cloud_settings.cloud_monthly_cap_eur = 20.0
+    user_id = _admin_settings(session_factory, cloud_auto_approve=True, cloud_auto_max_eur=0.5)
+    with session_factory() as s:
+        user = s.get(User, user_id)
+        assert user is not None
+        with pytest.raises(CloudError, match="autorisé"):
+            asyncio.run(
+                service.propose_script(
+                    s,
+                    user,
+                    cloud_settings,
+                    script="x",
+                    minutes=5,
+                    packages=[],
+                    reason="r",
+                    gpu_flavor="h200-1920",
+                )  # fmt: skip
+            )
+        with pytest.raises(CloudError, match="torch"):  # paquet GPU sur instance CPU
+            asyncio.run(
+                service.propose_script(
+                    s, user, cloud_settings, script="x", minutes=5, packages=["torch"], reason="r"
+                )
+            )
+        job = asyncio.run(
+            service.propose_script(
+                s,
+                user,
+                cloud_settings,
+                script="import cupy",
+                minutes=10,
+                packages=["cupy", "numpy"],
+                reason="Simulation de 10⁶ particules",
+                gpu_flavor="h100-380",
+            )  # fmt: skip
+        )
+        assert job.flavor == "h100-380" and job.eur_per_hour == 2.80
+        assert job.estimate_eur == pytest.approx((10 + 15) / 60 * 2.80, abs=1e-3)
+        assert job.status == "proposed"  # au-dessus du montant validé d'office
+        service.approve(s, cloud_settings, job)
+        job_id = job.id
+    asyncio.run(service.run_job(job_id, session_factory, fake_backend, poll_seconds=0))
+    cloud = fake_backend.cloud
+    assert isinstance(cloud, FakeCloud) and cloud.flavors[-1] == "h100-380"
+    with session_factory() as s:
+        done = s.get(CloudJob, job_id)
+        assert done is not None and done.status == "done"
+
+
+def test_gpu_script_user_data_installs_gpu_packages_before_cutting_the_network() -> None:
+    data = user_data(
+        script_url="https://s3/s",
+        inputs_url=None,
+        result_url="https://s3/r",
+        minutes=5,
+        packages=["numpy", "cupy"],
+        gpu=True,
+    )
+    assert "nvidia-smi" in data and "cupy-cuda12x" in data and "python3-numpy" in data
+    assert data.index("pip3 install") < data.index("iptables -A OUTPUT -m owner --uid-owner")
+    assert "sleep 1800" in data  # 5 min + 10 min + 15 min d'installation
+    cpu = user_data(
+        script_url="https://s3/s",
+        inputs_url=None,
+        result_url="https://s3/r",
+        minutes=5,
+        packages=["cupy"],
+    )
+    assert "pip3" not in cpu and "nvidia-smi" not in cpu
 
 
 def test_auto_approval_launches_without_asking_under_the_limit(
