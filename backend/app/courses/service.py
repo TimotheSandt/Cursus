@@ -654,14 +654,15 @@ def outline_text(course: Course) -> str:
 
 def author_steps_left(course: Course, progress: "Progress") -> int:
     """Étapes que l'auteur doit encore faire avant de publier : toutes les leçons, tous les
-    tests et examens réussis, de chaque branche (pas les résumés express, qui ne font que reprendre
-    le niveau), sauf les chapitres facultatifs « pour aller plus loin ». Une étape mise à jour
-    depuis qu'il l'a faite est à refaire."""
+    tests et examens, réussis ou non, de chaque branche (pas les résumés express, qui ne
+    font que reprendre le niveau), sauf les chapitres facultatifs « pour aller plus loin ».
+    Une étape mise à jour depuis qu'il l'a faite est à refaire."""
     return sum(
         1
         for le in path_lessons(course)
         if not is_further(lesson_level(le))
-        and (not step_done(le, progress) or updated_since(le, progress[le.id]))
+        # Q9 : faite suffit, sans obligation de réussite (un test raté compte comme fait).
+        and (le.id not in progress or updated_since(le, progress[le.id]))
     )
 
 
