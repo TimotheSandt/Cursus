@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LessonSummary } from "./api";
-import { moduleProgress, stepGlyph, stepNodeState, stepStatus } from "./steps";
+import { moduleProgress, nextStepLabel, stepGlyph, stepNodeState, stepStatus } from "./steps";
 
 const base: LessonSummary = {
   id: 1,
@@ -117,5 +117,22 @@ describe("moduleProgress", () => {
 
   it("ne place rien si la leçon n'est pas dans la liste", () => {
     expect(moduleProgress([], 9)).toEqual({ states: [], position: 0, done: 0 });
+  });
+});
+
+describe("nextStepLabel", () => {
+  const steps: LessonSummary[] = [
+    { ...base, id: 1 },
+    { ...base, id: 2 },
+  ];
+
+  it("nomme l'étape suivante du module, puis le module suivant après sa dernière étape", () => {
+    expect(nextStepLabel({ kind: "lesson", next_lesson_id: 2, module_steps: steps })).toBe("Étape suivante");
+    expect(nextStepLabel({ kind: "test", next_lesson_id: 7, module_steps: steps })).toBe("Module suivant");
+  });
+
+  it("mène au niveau suivant après un résumé express, à rien en fin de cours", () => {
+    expect(nextStepLabel({ kind: "recap", next_lesson_id: 7, module_steps: [] })).toBe("Niveau suivant");
+    expect(nextStepLabel({ kind: "lesson", next_lesson_id: null, module_steps: steps })).toBeNull();
   });
 });

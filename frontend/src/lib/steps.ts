@@ -73,3 +73,19 @@ export function moduleProgress(
   const done = steps.filter((s) => stepNodeState(s, null) === "done").length;
   return { states, position: steps.findIndex((s) => s.id === currentId) + 1, done };
 }
+
+/**
+ * Libellé du lien vers l'étape qui suit une leçon : dans le même module, au module suivant,
+ * ou au niveau suivant (après un résumé express). null s'il n'y a pas d'étape suivante.
+ */
+export function nextStepLabel(lesson: {
+  kind: LessonSummary["kind"];
+  next_lesson_id: number | null;
+  module_steps: LessonSummary[];
+}): string | null {
+  if (lesson.next_lesson_id === null) return null;
+  if (lesson.kind === "recap") return "Niveau suivant";
+  return lesson.module_steps.some((s) => s.id === lesson.next_lesson_id)
+    ? "Étape suivante"
+    : "Module suivant";
+}
