@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { api, type CourseIdea } from "@/lib/api";
 import { IDEA_LABELS } from "@/lib/courseFormat";
 import { useResource } from "@/lib/useResource";
+import { IdeaStar, type SavedIdeas } from "./SavedIdeas";
 
 // Montrée pendant le chargement et si l'appel échoue (même liste que le serveur).
 const STARTING: CourseIdea[] = [
@@ -13,10 +14,11 @@ const STARTING: CourseIdea[] = [
   "La mécanique newtonienne",
 ].map((topic) => ({ topic, kind: "depart", reason: "" }));
 
-type Props = { disabled: boolean; onPick: (topic: string) => void };
+type Props = { disabled: boolean; onPick: (topic: string) => void; saved: SavedIdeas };
 
-/** Idées de sujets : tirées des cours faits et en cours (proches, un peu à côté, très à côté). */
-export function TopicIdeas({ disabled, onPick }: Props) {
+/** Idées de sujets : tirées des cours faits et en cours (proches, un peu à côté, très à côté).
+ * L'étoile garde une idée pour plus tard, sans générer le cours. */
+export function TopicIdeas({ disabled, onPick, saved }: Props) {
   const { data, setData } = useResource(useCallback(() => api.courseIdeas(), []));
   const [refreshing, setRefreshing] = useState(false);
   const ideas = data?.ideas ?? STARTING;
@@ -36,17 +38,24 @@ export function TopicIdeas({ disabled, onPick }: Props) {
         {ideas.map((idea) => {
           const label = IDEA_LABELS[idea.kind];
           return (
-            <button
-              key={idea.topic}
-              type="button"
-              disabled={disabled}
-              title={idea.reason || undefined}
-              onClick={() => onPick(idea.topic)}
-              className="chip hover:border-indigo-400"
-            >
-              {idea.topic}
-              {label && <span className="ml-1 text-xs text-zinc-500">· {label}</span>}
-            </button>
+            <span key={idea.topic} className="inline-flex items-center">
+              <button
+                type="button"
+                disabled={disabled}
+                title={idea.reason || undefined}
+                onClick={() => onPick(idea.topic)}
+                className="chip hover:border-indigo-400"
+              >
+                {idea.topic}
+                {label && <span className="ml-1 text-xs text-zinc-500">· {label}</span>}
+              </button>
+              <IdeaStar
+                topic={idea.topic}
+                saved={saved.isSaved(idea.topic)}
+                disabled={disabled}
+                onToggle={() => saved.toggle({ topic: idea.topic, reason: idea.reason, source: "creation" })}
+              />
+            </span>
           );
         })}
         {data?.personalized && (

@@ -36,7 +36,11 @@ erreurs, et « en faire un cours » quand un sujet donne envie d'aller plus loin
   « Le saviez-vous ? » n'est jamais répété dans l'explication (CUL-11).
 - Après chaque réponse : juste ou faux, la bonne réponse, l'explication, « X % des joueurs ont
   trouvé (N réponses) » (première réponse de chaque compte), et deux liens : **Signaler une
-  erreur** et **En faire un cours** (ouvre la création de cours sur le sujet de la question).
+  erreur** et **En faire un cours** (ouvre la création de cours sur un sujet plus large que
+  la question mais spécialisé : capitale du Canada → « Les capitales du monde et leur
+  histoire » ; bosse du chameau → « Les stratégies de survie des animaux en milieu extrême ») ;
+  gardé précis quand la question fait déjà un bon cours (Miles Davis → « Miles Davis et le jazz
+  modal »), avec jusqu'à 2 autres cours à une autre échelle (« Ou : L'histoire du jazz »).
 - La réponse est corrigée par le serveur : la bonne réponse n'est envoyée qu'après coup.
 - Fin de partie : score, XP gagnés (avec la série et l'objectif du jour), changement de niveau
   du thème, et pour le défi la comparaison avec les autres joueurs.
@@ -101,3 +105,10 @@ compte qui a déjà vu une question du défi peut la retrouver : c'est accepté.
 - Images dans les questions (drapeaux, tableaux) : les questions restent en texte.
 - Page d'administration des questions signalées : l'administrateur retire une question en la
   signalant.
+
+## Notes d'intérêt (CUL-13)
+Après chaque réponse : « 🤩 Intéressant », « 😐 Moyen », « 🥱 Pas intéressant » (re-cliquer retire la note).
+- **À revoir** : une question « pas intéressante » n'y revient plus (elle y retourne si la note change) ; les « intéressantes » passent d'abord.
+- **Prochaines parties** : parmi les questions jamais vues, celles des thèmes et sujets de cours qui plaisent d'abord, celles qui ne plaisent pas en dernier (le défi du jour, commun à tous, n'en tient pas compte).
+- **Écriture** : l'IA reçoit les sujets aimés et pas aimés du compte (comme des données) pour écrire plutôt dans ce qui plaît.
+- **Page Culture G** : « Tu aimes » ou « Peu pour toi » sur un thème d'après ses notes.

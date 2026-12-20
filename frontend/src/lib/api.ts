@@ -1,5 +1,5 @@
 import type { Block } from "./blocks";
-import type { AnswerOut, CultureOverview, Quiz, QuizRequest } from "./culture";
+import type { AnswerOut, CultureOverview, Quiz, QuizRequest, Rating } from "./culture";
 
 export type Health = { status: string; database: boolean };
 export type Level = "debutant" | "intermediaire" | "avance" | "expert";
@@ -165,6 +165,10 @@ export type CourseInput = {
 
 /** Idée de sujet : liste de départ, ou tirée des cours du compte (proche, un peu / très à côté). */
 export type CourseIdea = { topic: string; kind: "depart" | "proche" | "a_cote" | "loin"; reason: string };
+/** Idée de cours gardée pour plus tard (rien n'est généré avant « Créer le cours »). */
+export type IdeaSource = "creation" | "culture" | "manuel";
+export type SavedIdea = { id: number; topic: string; reason: string; source: IdeaSource };
+export type SavedIdeaInput = { topic: string; reason?: string; source: IdeaSource };
 export type CourseIdeas = {
   ideas: CourseIdea[];
   personalized: boolean;
@@ -285,6 +289,8 @@ export type Lesson = {
   generation_error: string | null;
   locked: boolean;
   lock_reason: string | null;
+  /** Test de section : sa première leçon, pour refaire la section après un échec. */
+  section_first_lesson_id?: number | null;
   sources: Source[];
   /** IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »). */
   generated_by: string | null;
@@ -381,6 +387,27 @@ export type Reward = {
   mistakes_fixed: number;
   /** Multiplicateur d'XP de l'étape (absent pour une révision). */
   factor?: XPFactor | null;
+  /** Niveau du compte après ce gain, et s'il vient de monter. */
+  player: Player;
+  level_up: boolean;
+  /** Quêtes du jour après ce gain, celles qui viennent d'être finies et leurs XP (en plus de `xp`). */
+  quests: Quest[];
+  quests_completed: string[];
+  quest_xp: number;
+};
+
+/** Niveau du compte (XP en tout) : XP faits dans le niveau et XP qu'il demande. */
+export type Player = { level: number; title: string; into: number; needed: number };
+
+/** Quête du jour. */
+export type Quest = {
+  code: string;
+  title: string;
+  icon: string;
+  target: number;
+  progress: number;
+  done: boolean;
+  xp: number;
 };
 
 /** Multiplicateur d'XP : niveau du cours (×0,25 à ×2) fois difficulté du module (×0,8 à ×1,25). */
@@ -388,6 +415,8 @@ export type XPFactor = { value: number; level: Level; difficulty: Difficulty };
 
 /** Barre du haut et accueil. */
 export type LearningStats = {
+  player: Player;
+  quests: Quest[];
   total_xp: number;
   today: DayGoal;
   streak: Streak;
@@ -871,6 +900,12 @@ export const api = {
   /** Idées de sujets d'après les cours du compte ; `refresh` : en demander d'autres. */
   courseIdeas: (refresh = false) =>
     request<CourseIdeas>(`/api/courses/ideas${refresh ? "?refresh=true" : ""}`),
+  /** Idées gardées pour plus tard, les plus récentes d'abord. */
+  savedIdeas: () => request<SavedIdea[]>("/api/ideas"),
+  /** Garde une idée (déjà gardée : la renvoie, sans doublon). */
+  saveIdea: (idea: SavedIdeaInput) =>
+    request<SavedIdea>("/api/ideas", { method: "POST", body: JSON.stringify(idea) }),
+  deleteIdea: (id: number) => request<void>(`/api/ideas/${id}`, { method: "DELETE" }),
   /** Complète un cours en chapitres par un nouveau chapitre (en arrière-plan). */
   addChapter: (courseId: number, subject: string, further = false) =>
     request<Course>(`/api/courses/${courseId}/chapters`, {
@@ -935,6 +970,11 @@ export const api = {
     request<AnswerOut>(`/api/culture/quizzes/${id}/answers`, {
       method: "POST",
       body: JSON.stringify({ question_id: questionId, choice }),
+    }),
+  rateQuestion: (id: number, rating: Rating | null) =>
+    request<{ rating: Rating | null }>(`/api/culture/questions/${id}/rating`, {
+      method: "PUT",
+      body: JSON.stringify({ rating }),
     }),
   reportQuestion: (id: number, reason: string) =>
     request<{ hidden: boolean }>(`/api/culture/questions/${id}/report`, {

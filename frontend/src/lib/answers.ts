@@ -64,3 +64,35 @@ export function shuffleDeterministic<T>(items: T[], seed: string): T[] {
   }
   return out;
 }
+
+/** Nombre suivi d'une unité éventuelle (« 42,195 km » → 42.195 et « km »). */
+function numberWithUnit(text: string): { value: number; unit: string } | null {
+  const match = /^\s*(-?\d[\d\s\u202f]*(?:[.,]\d+)?)\s*([^\d]{0,20})$/.exec(text);
+  const value = match ? parseNumber(match[1]) : null;
+  return match && value !== null ? { value, unit: normalizeText(match[2]) } : null;
+}
+
+/**
+ * Ordre d'affichage des choix d'un QCM écrit par une IA, qui place souvent la bonne réponse
+ * au même endroit : des nombres de même unité (ou des années) vont du plus petit au plus
+ * grand, « Vrai » passe avant « Faux », le reste est mélangé (de façon déterministe,
+ * d'après `seed`).
+ * Renvoie les indices des choix, dans l'ordre où les montrer.
+ */
+export function choiceOrder(choices: string[], seed: string): number[] {
+  const indices = choices.map((_, i) => i);
+  const plain = choices.map(normalizeText);
+  if (plain.length === 2 && plain.includes("vrai") && plain.includes("faux")) {
+    return plain[0] === "vrai" ? [0, 1] : [1, 0];
+  }
+  // Seulement des nombres distincts de même unité : « 3 étapes » / « 3D » se mélangent.
+  const numbers = choices.map(numberWithUnit);
+  const values = numbers.map((n) => n?.value);
+  if (
+    numbers.every((n) => n !== null && n.unit === numbers[0]?.unit) &&
+    new Set(values).size === values.length
+  ) {
+    return indices.sort((a, b) => (values[a] as number) - (values[b] as number));
+  }
+  return shuffleDeterministic(indices, seed);
+}

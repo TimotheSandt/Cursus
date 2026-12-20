@@ -14,7 +14,7 @@ export function stepStatus(l: LessonSummary, role: Role = "owner"): { icon: stri
   if (l.locked) return { icon: "🔒", note: l.lock_reason ?? "pas encore ouverte" };
   if (l.completed && l.updated)
     return { icon: "🆕", note: "mise à jour depuis ton passage, à refaire si tu veux" };
-  if (l.kind !== "lesson" && l.completed) {
+  if ((l.kind === "test" || l.kind === "exam") && l.completed) {
     const score = `${l.score_correct}/${l.score_total}`;
     return l.passed
       ? { icon: "✅", note: `réussi (${score})` }

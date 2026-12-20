@@ -19,7 +19,7 @@ from app.ai.routes import (
 )
 from app.auth.routes import UserDep
 from app.config import Settings
-from app.courses import framing, ideas, jobs, service, sources
+from app.courses import framing, ideas, jobs, saved_ideas, service, sources
 from app.courses.blocks import exercise_count
 from app.courses.schemas import (
     ChapterCreate,
@@ -223,12 +223,9 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
     step = service.lesson_level(lesson)
     lessons = service.path_lessons(course)
     if lesson.kind == "recap":
-        # Résumé express : à part du parcours ; ensuite, on passe au niveau suivant.
-        later = course.levels[course.levels.index(step) + 1 :]
-        following = next(
-            (le for lv in later for le in service.level_lessons(lv) if le.kind != "recap"), None
-        )
-        previous_id, next_id = None, following.id if following else None
+        # Résumé express : à part du parcours ; ensuite, l'examen du niveau, directement.
+        exam = next((le for le in service.level_lessons(step) if le.kind == "exam"), None)
+        previous_id, next_id = None, exam.id if exam else None
     else:
         index = [le.id for le in lessons].index(lesson.id)
         previous_id = lessons[index - 1].id if index > 0 else None
@@ -273,6 +270,12 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         passed=service.passed(lesson, progress),
         previous_lesson_id=previous_id,
         next_lesson_id=next_id,
+        # Test raté : on peut refaire la section depuis sa première leçon, ou retenter.
+        section_first_lesson_id=next(
+            (le.id for le in lesson.module.lessons if le.kind == "lesson"), None
+        )
+        if lesson.kind == "test"
+        else None,
         adaptation=None
         if locked
         else adaptation_out(user.id, profile.adaptation_of(session, user.id, lesson.id)),
@@ -493,6 +496,9 @@ def create_course(
         )
     except LookupError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # L'idée gardée sur ce sujet est devenue un cours.
+    saved_ideas.forget_topic(session, user.id, course.topic)
+    session.commit()
     jobs.jobs.courses.add(course.id)
     background.add_task(jobs.run_plan, factory, ai, course.id, user.id)
     return course_out(session, course, user)
