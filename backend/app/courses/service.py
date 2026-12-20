@@ -1081,13 +1081,23 @@ def record_progress(
         add_reader(session, course, user_id, "public")
     for attempt in range(2):
         done = session.get(LessonProgress, (user_id, lesson.id))
+        # On garde le meilleur score : refaire une section ou retenter un test réussi, puis
+        # le rater, ne dévalide ni la section ni le niveau. Une étape bien modifiée depuis
+        # repart du nouveau score.
+        better = (
+            done is None
+            or updated_since(lesson, done)
+            or not done.score_total
+            or correct * done.score_total >= done.score_correct * total
+        )
         if done is None:
             done = LessonProgress(user_id=user_id, lesson_id=lesson.id)
             session.add(done)
         done.completed_at = datetime.now(UTC)
-        done.score_correct = correct
-        done.score_total = total
-        done.validates_level = False  # seul un résumé express d'avant validait un niveau
+        if better:
+            done.score_correct = correct
+            done.score_total = total
+            done.validates_level = False  # seul un résumé express d'avant validait un niveau
         try:
             session.commit()
             return

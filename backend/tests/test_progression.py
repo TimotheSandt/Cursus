@@ -87,6 +87,10 @@ def test_lessons_open_one_after_the_other(client: TestClient, fake_provider: Fak
     assert _level(client, course)["next_lesson_id"] == test["id"]  # à retenter
     assert _answer(client, test, 4, 5).json()["passed"] is True
     assert not _locked(client, ohm_lesson)
+    # Rejouer un test réussi puis le rater ne dévalide rien : le meilleur score est gardé.
+    again = _answer(client, test, 1, 5).json()
+    assert again["passed"] is True and again["score_correct"] == 4
+    assert not _locked(client, ohm_lesson)
 
 
 def test_passing_a_section_test_validates_the_section(

@@ -124,7 +124,7 @@ export function LessonView() {
         )}
         {(lesson.kind === "test" || lesson.kind === "exam") && lesson.completed && (
           <p className="text-sm">
-            Dernier score : {lesson.score_correct}/{lesson.score_total} ·{" "}
+            Meilleur score : {lesson.score_correct}/{lesson.score_total} ·{" "}
             {lesson.passed
               ? lesson.kind === "exam"
                 ? "réussi ✅ · niveau validé"
