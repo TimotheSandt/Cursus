@@ -33,6 +33,19 @@ def test_parentheses_on_all_or_none() -> None:
     assert any("parenthèses" in p for p in cue_problems(only_right, 0))
     on_all = ["Canberra (ACT)", "Sydney (NSW)", "Melbourne (VIC)", "Perth (WA)"]
     assert cue_problems(on_all, 0) == []
+    only_right_lacks = ["Canberra", "Sydney (ville)", "Melbourne (ville)", "Perth (ville)"]
+    assert cue_problems(only_right_lacks, 0)
+    # Un distracteur seul avec une précision ne trahit rien.
+    assert cue_problems(["Canberra", "Sydney (ville)", "Melbourne", "Perth"], 0) == []
+
+
+def test_notations_are_not_asides() -> None:
+    """Maths et code : f(x), cos(x), print("a") ne sont pas des précisions."""
+    assert cue_problems(["cos(x)", "-sin(x)", "tan x", "1/x"], 1) == []
+    assert cue_problems(["(a+b)²", "a² + b²", "a² - b²", "2ab"], 0) == []
+    assert (
+        cue_problems(['print("bonjour")', "echo bonjour", "puts bonjour", "say bonjour"], 0) == []
+    )
 
 
 def test_all_or_none_of_the_above_is_refused() -> None:

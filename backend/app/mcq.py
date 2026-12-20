@@ -16,7 +16,8 @@ connaître le sujet.
 - Tous les choix ont à peu près la même longueur et la même forme (même nature, même
   construction grammaticale, accordés avec l'énoncé) ; la bonne réponse n'est pas la plus
   longue ni la plus précise.
-- Parenthèses : sur tous les choix ou sur aucun.
+- Précisions entre parenthèses : sur tous les choix ou sur aucun (les notations comme
+  f(x) ou cos(x) ne comptent pas).
 - Pas de « toutes les réponses », « aucune de ces réponses », « A et B ».
 - Les nuances (« souvent », « en général ») et les mots absolus (« toujours », « jamais »)
   sont répartis entre bonne réponse et distracteurs, pas réservés à l'une ou aux autres.
@@ -28,6 +29,10 @@ connaître le sujet.
 SHORT = 15
 # La bonne réponse est trop longue si elle dépasse la moyenne des autres de 50 %.
 LONGER = 1.5
+
+# Précision entre parenthèses, « Paris (capitale depuis 508) » : précédée d'un espace et
+# contenant un mot. Les notations (f(x), cos(x), print("a")) ne comptent pas.
+_ASIDE = re.compile(r"(?:^|\s)\([^()]*[^\W\d_]{3}[^()]*\)")
 
 _ALL_OR_NONE = re.compile(
     r"\b(toutes? (les|ces) (réponses|propositions)|aucune (des|de ces) (réponses|propositions)"
@@ -51,9 +56,14 @@ def cue_problems(choices: list[str], correct_index: int) -> list[str]:
             "la bonne réponse est nettement plus longue que les autres choix : donne-leur "
             "à peu près la même longueur"
         )
-    with_paren = ["(" in c for c in choices]
-    if any(with_paren) and not all(with_paren):
-        problems.append("parenthèses sur certains choix seulement : mets-en sur tous ou aucun")
+    # Seule la bonne réponse avec une précision (ou seule sans) : c'est un indice. Un
+    # distracteur isolé avec parenthèses ne trahit rien.
+    aside = [bool(_ASIDE.search(c)) for c in choices]
+    if sum(aside) in (1, len(choices) - 1) and aside.count(aside[correct_index]) == 1:
+        problems.append(
+            "seule la bonne réponse a (ou n'a pas) de précision entre parenthèses : "
+            "mets-en sur tous les choix ou sur aucun"
+        )
     if any(_ALL_OR_NONE.search(c) for c in choices):
         problems.append("pas de choix « toutes les réponses », « aucune » ou « A et B »")
     return problems
