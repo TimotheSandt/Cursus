@@ -123,35 +123,49 @@ def shown_status(workshop: Workshop) -> tuple[str, str | None]:
 
 async def run(session: Session, provider: Provider, workshop: Workshop) -> None:
     """Prépare l'exercice ; met la leçon à jour si la question n'a pas changé entre-temps."""
-    running.ids.add(workshop.id)
+    workshop_id, lesson_id, index = workshop.id, workshop.lesson_id, workshop.block_index
+    running.ids.add(workshop_id)
     workshop.status, workshop.error, workshop.steps = "running", None, []
     session.commit()
-    lesson = session.get(Lesson, workshop.lesson_id)
+    status, error, steps = "failed", None, []
     try:
+        lesson = session.get(Lesson, lesson_id)
         if lesson is None or lesson.blocks is None:
             raise WorkshopError("La leçon n'existe plus.")
-        block = OpenAnswerBlock.model_validate(lesson.blocks[workshop.block_index])
+        if not sees_images(provider):
+            raise WorkshopError("Ton IA principale ne lit pas les images.")
+        stored = lesson.blocks[index]
+        block = OpenAnswerBlock.model_validate(stored)
         if block.image is None or not block.image.url:
             raise WorkshopError("La question n'a plus d'image.")
         original = await Commons.download(block.image.url)
         course = lesson.module.course
         with meter.context(purpose="workshop", course_id=course.id):
             outcome = await prepare(provider, block, original)
-        current = lesson.blocks[workshop.block_index]
-        if current.get("prompt") != block.prompt:
+        # La préparation a duré : relire la leçon en base (une autre tâche a pu la réécrire).
+        session.expire_all()
+        lesson = session.get(Lesson, lesson_id)
+        current = (lesson.blocks or [])[index:][:1] if lesson else []
+        if lesson is None or current != [stored]:
             raise WorkshopError("La leçon a été réécrite pendant la préparation.")
-        blocks = list(lesson.blocks)
-        blocks[workshop.block_index] = outcome.block.model_dump(mode="json")
+        blocks = list(lesson.blocks or [])
+        blocks[index] = outcome.block.model_dump(mode="json")
         lesson.blocks = blocks
-        workshop.steps = [*outcome.steps, {"action": "finish", "doubts": outcome.doubts}]
-        workshop.status = "done"
+        status, steps = "done", [*outcome.steps, {"action": "finish", "doubts": outcome.doubts}]
     except (AIError, CommonsError, SandboxError, WorkshopError, ValueError, IndexError) as exc:
-        logger.warning("Atelier %s : %s", workshop.id, exc)
-        workshop.status, workshop.error = "failed", str(exc)
+        logger.warning("Atelier %s : %s", workshop_id, exc)
+        error = str(exc)
     except Exception:
-        logger.exception("Atelier %s", workshop.id)
-        workshop.status, workshop.error = "failed", "Erreur interne (voir les journaux)."
+        logger.exception("Atelier %s", workshop_id)
+        error = "Erreur interne (voir les journaux)."
     finally:
-        workshop.finished_at = datetime.now(UTC)
-        running.ids.discard(workshop.id)
-        session.commit()
+        running.ids.discard(workshop_id)
+    # Une réécriture de la leçon supprime ses anciennes propositions : rien à noter alors.
+    if session.scalar(select(Workshop.id).where(Workshop.id == workshop_id)) is None:
+        session.rollback()
+        return
+    workshop.status, workshop.error = status, error
+    if status == "done":
+        workshop.steps = steps
+    workshop.finished_at = datetime.now(UTC)
+    session.commit()

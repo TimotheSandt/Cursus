@@ -131,12 +131,18 @@ def _writer(ai: AISet, lesson: Lesson) -> Provider:
 
 
 async def _write(
-    session: Session, provider: Provider, lesson: Lesson, user_id: int, feedback: str | None
+    session: Session,
+    ai: AISet,
+    provider: Provider,
+    lesson: Lesson,
+    user_id: int,
+    feedback: str | None,
 ) -> str | None:
-    """Écrit la leçon ; renvoie le message d'erreur éventuel (la leçon reste inchangée)."""
+    """Écrit la leçon ; renvoie le message d'erreur éventuel (la leçon reste inchangée).
+    L'atelier (préparation approfondie) est toujours mené par l'IA principale."""
     jobs.start_lesson(lesson.id)
     try:
-        await service.generate_lesson(session, provider, lesson, feedback)
+        await service.generate_lesson(session, provider, lesson, feedback, deep_ai=ai.main)
     except AIError as exc:
         log_ai_failure(exc, provider, user_id, f"génération de « {lesson.title} »")
         session.rollback()
@@ -147,7 +153,7 @@ async def _write(
         return INTERNAL_ERROR
     finally:
         jobs.end_lesson(lesson.id)
-    await _auto_workshops(session, provider, lesson)
+    await _auto_workshops(session, ai.main, lesson)
     return None
 
 
@@ -177,7 +183,7 @@ async def _review_loop(session: Session, ai: AISet, lesson: Lesson, user_id: int
             return
         feedback = review.feedback_for(lesson)
         kept_review, kept_by = lesson.review, lesson.reviewed_by
-        error = await _write(session, provider, lesson, user_id, feedback)
+        error = await _write(session, ai, provider, lesson, user_id, feedback)
         if error:
             # La leçon relue reste en place, avec sa relecture.
             lesson.review, lesson.reviewed_by = kept_review, kept_by
@@ -206,7 +212,7 @@ async def _generate_one(
         provider = _writer(ai, lesson)
         feedback = review.feedback_for(lesson) if apply_review else None
         rewrites = lesson.review_rewrites + 1 if feedback else 0
-        error = await _write(session, provider, lesson, user_id, feedback)
+        error = await _write(session, ai, provider, lesson, user_id, feedback)
         if error:
             lesson.generation_error = error
             session.commit()

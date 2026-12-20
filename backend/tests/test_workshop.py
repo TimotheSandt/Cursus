@@ -2,21 +2,27 @@
 
 import asyncio
 import io
-from collections.abc import Callable, Iterator
+import sys
+import time
+from collections.abc import Callable, Iterator, Sequence
+from pathlib import Path
 from typing import Any
 
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image as PILImage
+from sqlalchemy import delete
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.ai.base import Image
-from app.ai.routes import get_provider
+from app.ai.roles import LEVELS, AISet
+from app.ai.routes import get_ai, get_provider
 from app.images.commons import Commons
 from app.main import app
 from app.models import Lesson, Workshop
 from app.workshop import sandbox
+from app.workshop import service as workshops
 from app.workshop.agent import Step, prepare
 from tests.conftest import PLAN, FakeProvider
 from tests.test_images import QUESTION, SeeingProvider
@@ -108,6 +114,30 @@ def test_a_tool_that_takes_too_long_is_stopped(monkeypatch: pytest.MonkeyPatch) 
         asyncio.run(sandbox.run_tool("info", {}, Image(JPEG, "image/jpeg")))
 
 
+def test_nothing_started_by_a_tool_survives_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pid_file = tmp_path / "pid"
+    script = (
+        "import subprocess, sys, time\n"
+        "p = subprocess.Popen(['sleep', '30'])\n"
+        "open(sys.argv[1], 'w').write(str(p.pid))\n"
+        "time.sleep(30)\n"
+    )
+    monkeypatch.setattr(sandbox, "command", lambda: [sys.executable, "-c", script, str(pid_file)])
+    monkeypatch.setattr(sandbox, "TIMEOUT", 1.0)
+    started = time.monotonic()
+    with pytest.raises(sandbox.SandboxError, match="trop long"):
+        asyncio.run(sandbox.run_tool("info", {}, Image(JPEG, "image/jpeg")))
+    # Le petit-enfant tenait la sortie ouverte : sans le tuer, l'appel attendait 30 s.
+    assert time.monotonic() - started < 10
+    stat = Path(f"/proc/{pid_file.read_text()}/stat")
+    deadline = time.monotonic() + 5
+    while stat.exists() and stat.read_text().split()[2] != "Z" and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not stat.exists() or stat.read_text().split()[2] == "Z"
+
+
 def test_steps_need_a_valid_zone_and_a_full_answer() -> None:
     with pytest.raises(ValueError, match="entre 0 et 1"):
         Step.model_validate(_step("zoom", x=0.2, y=1.5, w=0.1, h=0.1))
@@ -196,6 +226,80 @@ def test_auto_setting_runs_deep_work_without_asking(
     seeing.responses.extend([{"blocks": [text, text, DEEP_QUESTION]}, PICK, FINISH])
     assert client.post(f"/api/lessons/{lesson_id}/generate").status_code in (200, 202)
     assert client.get(f"/api/lessons/{lesson_id}/workshops").json()[0]["status"] == "done"
+
+
+def test_deep_work_is_led_by_the_main_ai_even_when_the_light_ai_wrote_the_lesson(
+    client: TestClient, commons: None
+) -> None:
+    main, light = SeeingProvider(PLAN), FakeProvider()  # l'IA économique ne voit pas
+    app.dependency_overrides[get_ai] = lambda: AISet(
+        main=main, light=light, light_levels=frozenset(LEVELS)
+    )
+    try:
+        client.put("/api/settings/workshop", json={"auto": True})
+        course_id = client.post("/api/courses", json={"topic": "OSINT"}).json()["id"]
+        course = client.get(f"/api/courses/{course_id}").json()
+        lesson_id = course["levels"][0]["modules"][1]["lessons"][0]["id"]
+        text = {"type": "text", "markdown": "Une photo."}
+        light.responses.append({"blocks": [text, text, DEEP_QUESTION]})
+        main.responses.extend([_step("info"), FINISH])
+        client.post(f"/api/lessons/{lesson_id}/generate")
+        found = client.get(f"/api/lessons/{lesson_id}/workshops").json()
+        assert [w["status"] for w in found] == ["done"]
+        assert not light.responses and not main.responses
+        assert len(main.images) == 2  # la préparation a bien vu la photo
+    finally:
+        app.dependency_overrides.pop(get_ai, None)
+
+
+def test_a_lesson_rewritten_during_the_work_is_kept(
+    client: TestClient,
+    seeing: SeeingProvider,
+    commons: None,
+    session_factory: sessionmaker[Session],
+) -> None:
+    lesson_id = _lesson(client, seeing)
+    workshop_id = client.get(f"/api/lessons/{lesson_id}/workshops").json()[0]["id"]
+
+    class Rewritten(SeeingProvider):
+        """Une autre tâche réécrit la question pendant que l'IA examine l'image."""
+
+        drop_workshop = False
+
+        async def complete_json_images(
+            self, system: str, prompt: str, schema: dict[str, Any], images: Sequence[Image]
+        ) -> Any:
+            with session_factory() as other:
+                lesson = other.get(Lesson, lesson_id)
+                assert lesson is not None and lesson.blocks is not None
+                blocks = list(lesson.blocks)
+                blocks[2] = {**blocks[2], "prompt": "Nouvelle question ?"}
+                lesson.blocks = blocks
+                if self.drop_workshop:
+                    other.execute(delete(Workshop).where(Workshop.lesson_id == lesson_id))
+                other.commit()
+            return await super().complete_json_images(system, prompt, schema, images)
+
+    provider = Rewritten([FINISH])
+    with session_factory() as s:
+        workshop = s.get(Workshop, workshop_id)
+        assert workshop is not None
+        asyncio.run(workshops.run(s, provider, workshop))
+    shown = client.get(f"/api/lessons/{lesson_id}/workshops").json()[0]
+    assert shown["status"] == "failed" and "réécrite" in shown["error"]
+    block = client.get(f"/api/lessons/{lesson_id}").json()["blocks"][2]
+    assert block["prompt"] == "Nouvelle question ?" and block["expected"] == PICK["expected"]
+
+    # Réécriture qui a remplacé les propositions : rien à noter, aucune erreur.
+    client.post(f"/api/workshops/{workshop_id}/decline")
+    provider = Rewritten([FINISH])
+    provider.drop_workshop = True
+    with session_factory() as s:
+        workshop = s.get(Workshop, workshop_id)
+        assert workshop is not None
+        asyncio.run(workshops.run(s, provider, workshop))
+    assert client.get(f"/api/lessons/{lesson_id}/workshops").json() == []
+    assert workshop_id not in workshops.running.ids
 
 
 def test_declining_and_failures(
