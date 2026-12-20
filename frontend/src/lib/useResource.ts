@@ -30,7 +30,16 @@ export function useResource<T>(fetcher: () => Promise<T>) {
     setState((s) => ({ ...s, error: null, loading: true }));
     setVersion((v) => v + 1);
   }, []);
-  const setData = useCallback((data: T) => setState({ data, error: null, loading: false }), []);
+  // Accepte aussi une mise à jour à partir de la dernière valeur (deux réponses coup sur coup).
+  const setData = useCallback(
+    (data: T | ((previous: T | null) => T)) =>
+      setState((s) => ({
+        data: typeof data === "function" ? (data as (previous: T | null) => T)(s.data) : data,
+        error: null,
+        loading: false,
+      })),
+    [],
+  );
 
   return { ...state, reload, setData };
 }

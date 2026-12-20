@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
+import { uploadAll } from "@/lib/fileDrop";
 import { useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
+import { FileDropZone } from "./FileDropZone";
 import { UrlImport } from "./UrlImport";
 
 function size(bytes: number): string {
@@ -22,21 +24,12 @@ export function DocumentsView() {
   } = useResource(useCallback(() => api.listDocuments(), []));
   const [uploading, setUploading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null);
 
-  const upload = async (files: FileList | null) => {
-    if (!files?.length) return;
+  const upload = async (files: File[]) => {
     setError(null);
-    for (const file of Array.from(files)) {
-      setUploading(file.name);
-      try {
-        await api.uploadDocument(file);
-      } catch (e) {
-        setError(`${file.name} : ${e instanceof Error ? e.message : String(e)}`);
-      }
-    }
+    const { errors } = await uploadAll(files, api.uploadDocument, setUploading);
     setUploading(null);
-    if (input.current) input.current.value = "";
+    if (errors.length) setError(errors.join("\n"));
     reload();
   };
 
@@ -60,30 +53,7 @@ export function DocumentsView() {
         </p>
       </header>
 
-      <label
-        className="grid cursor-pointer place-items-center gap-2 rounded-xl border-2 border-dashed border-zinc-300 p-8 text-center hover:border-indigo-400 dark:border-zinc-700"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          upload(e.dataTransfer.files);
-        }}
-      >
-        <span className="text-3xl">📄</span>
-        <span className="font-medium">
-          {uploading ? `Import de ${uploading}…` : "Glisse tes fichiers ici ou clique pour choisir"}
-        </span>
-        <span className="text-sm text-zinc-500">PDF, DOCX, TXT, MD · 20 Mo max par fichier</span>
-        <input
-          ref={input}
-          type="file"
-          multiple
-          accept=".pdf,.docx,.txt,.md"
-          className="sr-only"
-          aria-label="Importer des documents"
-          disabled={uploading !== null}
-          onChange={(e) => upload(e.target.files)}
-        />
-      </label>
+      <FileDropZone onFiles={upload} busy={uploading} />
       <section className="grid gap-2">
         <h2 className="font-medium">🌐 Ou une page web</h2>
         <p className="text-sm text-zinc-500">

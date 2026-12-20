@@ -1,4 +1,4 @@
-import type { Block } from "./blocks";
+import type { Block, OpenAnswerBlock } from "./blocks";
 import type { AnswerOut, CultureOverview, Quiz, QuizRequest, Rating } from "./culture";
 
 export type Health = { status: string; database: boolean };
@@ -165,6 +165,10 @@ export type CourseInput = {
 
 /** Idée de sujet : liste de départ, ou tirée des cours du compte (proche, un peu / très à côté). */
 export type CourseIdea = { topic: string; kind: "depart" | "proche" | "a_cote" | "loin"; reason: string };
+/** Idée de cours gardée pour plus tard (rien n'est généré avant « Créer le cours »). */
+export type IdeaSource = "creation" | "culture" | "manuel";
+export type SavedIdea = { id: number; topic: string; reason: string; source: IdeaSource };
+export type SavedIdeaInput = { topic: string; reason?: string; source: IdeaSource };
 export type CourseIdeas = {
   ideas: CourseIdea[];
   personalized: boolean;
@@ -599,6 +603,9 @@ export type LessonReview = {
   issues: ReviewIssue[];
   suggestions: string[];
   exercise_ideas: { title: string; description: string; block_type: string }[];
+  /** Relecture d'ensemble : avis sur tout ce qui a été lu d'un coup, et ce que c'était. */
+  overview?: string;
+  scope?: "section" | "niveau" | "cours";
 };
 
 /** Type de fournisseur d'IA qu'un compte peut configurer. */
@@ -656,14 +663,24 @@ export type AppSettings = {
   review_auto: boolean;
   /** Tours « relecture → corrections par l'IA qui a écrit » (0 : relecture seule). */
   review_iterations: number;
+  /** Ce que la revue lit d'un coup (et attend d'avoir en entier). */
+  review_scope: ReviewScope;
+  /** Ce qu'une demande d'écriture génère. */
+  generation_unit: GenerationUnit;
   can_store_keys: boolean;
 };
+/** Ce que l'IA de revue lit d'un coup ; sauf « lecon », elle attend que tout soit écrit. */
+export type ReviewScope = "lecon" | "section" | "niveau" | "cours";
+/** Ce qu'une demande d'écriture génère : la leçon, sa section ou son niveau. */
+export type GenerationUnit = "lecon" | "section" | "niveau";
 export type RolesInput = Partial<Record<AIRoleName, AIRoleChoice | null>> & {
   light_min_level: Level;
   light_max_level: Level;
   light_auto: boolean;
   review_auto: boolean;
   review_iterations: number;
+  review_scope: ReviewScope;
+  generation_unit: GenerationUnit;
 };
 /** Nombre maximal de tours de relecture (comme le serveur). */
 export const MAX_REVIEW_ITERATIONS = 5;
@@ -676,6 +693,8 @@ export type CourseAIOptions = Partial<Record<AIRoleName, AIRoleChoice>> & {
   light_auto?: boolean;
   review_auto?: boolean;
   review_iterations?: number;
+  review_scope?: ReviewScope;
+  generation_unit?: GenerationUnit;
 };
 export type ConnectionTest = { ok: boolean; message: string };
 /** Modèles donnés par le fournisseur ; `error` : pourquoi la liste manque. */
@@ -782,6 +801,25 @@ export const UNAUTHORIZED_EVENT = "cursus:unauthorized";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+/** Correction d'une réponse ouverte par l'IA (backend `courses.grading.GradeOut`). */
+export type OpenAnswerGrade = {
+  points: { index: number; status: "trouve" | "partiel" | "manque"; comment: string }[];
+  extra: string[];
+  overanalysis: string[];
+  errors: string[];
+  method: "bonne" | "a_ameliorer" | "absente";
+  method_comment: string;
+  score: number;
+  confidence: "haute" | "moyenne" | "basse";
+  doubts: string[];
+  summary: string;
+  found: number;
+  partial: number;
+  missed: number;
+  total: number;
+  correct: boolean;
+};
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -881,6 +919,12 @@ export const api = {
   /** Idées de sujets d'après les cours du compte ; `refresh` : en demander d'autres. */
   courseIdeas: (refresh = false) =>
     request<CourseIdeas>(`/api/courses/ideas${refresh ? "?refresh=true" : ""}`),
+  /** Idées gardées pour plus tard, les plus récentes d'abord. */
+  savedIdeas: () => request<SavedIdea[]>("/api/ideas"),
+  /** Garde une idée (déjà gardée : la renvoie, sans doublon). */
+  saveIdea: (idea: SavedIdeaInput) =>
+    request<SavedIdea>("/api/ideas", { method: "POST", body: JSON.stringify(idea) }),
+  deleteIdea: (id: number) => request<void>(`/api/ideas/${id}`, { method: "DELETE" }),
   /** Complète un cours en chapitres par un nouveau chapitre (en arrière-plan). */
   addChapter: (courseId: number, subject: string, further = false) =>
     request<Course>(`/api/courses/${courseId}/chapters`, {
@@ -931,6 +975,12 @@ export const api = {
     request<TimezoneMatch[]>(`/api/learning/timezones?q=${encodeURIComponent(q)}`),
   getMistakes: (courseId?: number) =>
     request<MistakeBook>(`/api/mistakes${courseId ? `?course_id=${courseId}` : ""}`),
+  /** Correction par l'IA du compte d'une question ouverte de cette leçon (ou du carnet). */
+  gradeOpenAnswer: (lessonId: number, block: OpenAnswerBlock, answer: string) =>
+    request<OpenAnswerGrade>(`/api/lessons/${lessonId}/open-answer`, {
+      method: "POST",
+      body: JSON.stringify({ block, answer }),
+    }),
   reviewMistake: (id: number, correct: boolean, given = "") =>
     request<MistakeReview>(`/api/mistakes/${id}/review`, {
       method: "POST",

@@ -43,6 +43,14 @@ export type FillBlankBlock = {
   answers: string[];
   explanation: string;
 };
+/** Question à réponse ouverte, corrigée par l'IA du compte (voir `api.gradeOpenAnswer`). */
+export type OpenAnswerBlock = {
+  type: "open_answer";
+  prompt: string;
+  expected: string[];
+  method: string;
+  model_answer: string;
+};
 export type DiagramBlock = { type: "diagram"; mermaid: string; caption?: string | null };
 
 export type SceneObject = {
@@ -91,12 +99,19 @@ export type Block =
   | OrderingBlock
   | NumericBlock
   | FillBlankBlock
+  | OpenAnswerBlock
   | DiagramBlock
   | Scene3DBlock
   | SimulationBlock
   | SandboxBlock;
 
-export const EXERCISE_TYPES = new Set<Block["type"]>(["quiz", "ordering", "numeric", "fill_blank"]);
+export const EXERCISE_TYPES = new Set<Block["type"]>([
+  "quiz",
+  "ordering",
+  "numeric",
+  "fill_blank",
+  "open_answer",
+]);
 
 export function isExercise(block: Block): boolean {
   return EXERCISE_TYPES.has(block.type) || (block.type === "sandbox" && block.is_exercise);

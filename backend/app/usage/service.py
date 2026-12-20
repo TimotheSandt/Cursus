@@ -20,6 +20,9 @@ PURPOSES: dict[str, str] = {
     "exam": "Examens",
     "recap": "Résumés express",
     "review": "Relectures",
+    # Relecture d'une section, d'un niveau ou du cours entier, à part : un appel lit plusieurs
+    # leçons, il fausserait la moyenne par leçon de l'estimation.
+    "review_scope": "Relectures d'ensemble",
     "framing": "Cadrage",
     "tutor": "Tuteur",
     "assistant": "Assistant",

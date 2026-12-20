@@ -39,6 +39,10 @@ Règles :
 - Exercices : `quiz` (QCM avec distracteurs plausibles), `ordering` (étapes, chronologie),
   `numeric` (calcul), `fill_blank` (vocabulaire, un seul ___). Chaque exercice a une
   explication qui dit pourquoi la réponse est juste et corrige l'erreur fréquente.
+- `open_answer` (au plus un par leçon) quand comprendre demande d'analyser, d'argumenter
+  ou d'expliquer avec ses mots : consigne précise, 2 à 12 éléments attendus (un fait ou une
+  idée chacun), démarche attendue et réponse modèle. Une IA corrige la réponse de l'élève :
+  ne l'emploie pas pour ce qu'un QCM vérifie aussi bien.
 - `diagram` (Mermaid) pour un processus, une structure ou une carte mentale.
 - `math` pour une formule importante ; dans le Markdown, les formules vont entre $...$.
 - `scene3d` dès que le sujet est spatial (géométrie, molécules, mécanique, modélisation 3D,
@@ -372,6 +376,8 @@ Règles :
 - Commence par un bloc `text` court qui dit ce qui est évalué.
 - Ensuite, uniquement des questions notées : `quiz` (distracteurs plausibles, issus des erreurs
   fréquentes), `numeric` (calcul, tolérance adaptée), `fill_blank` (un seul ___), `ordering`.
+  Au plus une `open_answer` (analyse ou explication corrigée par une IA, avec éléments
+  attendus, démarche et réponse modèle) quand le sujet demande de raisonner par écrit.
 - Varie les types et la difficulté, du plus simple au plus difficile ; au moins une question
   demande d'appliquer l'idée à une situation nouvelle.
 - Chaque question a une explication qui corrige l'erreur fréquente.
@@ -511,6 +517,27 @@ def review_prompt(
         f"Cours : {course_title}\nNiveau visé : {LEVELS[level]}\nModule : {module_title}\n\n"
         f"Relis {what.get(kind, 'la leçon')} « {title} ». Blocs :\n{numbered}"
     )
+
+
+SCOPE_REVIEW_SYSTEM = (
+    REVIEW_SYSTEM
+    + """
+
+Cette fois, tu lis tout un ensemble d'un coup (une section, un niveau ou le cours entier) :
+chaque leçon a un numéro (L1, L2…) et ses blocs sont numérotés à partir de 1. Profite d'avoir
+tout sous les yeux pour juger aussi l'ensemble : répétitions d'une leçon à l'autre, notion
+utilisée avant la leçon qui l'explique, trous dans la progression, test ou examen qui porte
+sur ce qui n'a pas été vu, ton ou notations incohérents. Range chaque problème dans la leçon
+où il faut le corriger.
+
+Ne rends un avis que pour les leçons marquées « À RELIRE » (une seule fois chacune, avec son
+numéro) ; les autres ne sont là que pour le contexte."""
+)
+
+
+def scope_review_prompt(course_title: str, scope: str, content: str) -> str:
+    """Consigne de relecture d'un ensemble (`scope` : « la section … », « le niveau … »…)."""
+    return f"Cours : {course_title}\n\nRelis {scope}.\n\n{content}"
 
 
 def with_review(prompt: str, review: str) -> str:
