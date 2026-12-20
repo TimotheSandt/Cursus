@@ -1,0 +1,178 @@
+# Instances à la demande payantes : conception (à valider)
+
+État : **conception seulement**, rien n'est codé. Aucun code qui facture ou crée une ressource
+réelle avant la validation de Timothe (questions Q13 à Q18 dans `QUESTIONS.md`).
+Prix vérifiés en ligne le 2026-12-20 (sources en bas de page).
+
+## 1. Ce que demande Timothe (2026-12-20)
+
+- **Scripts libres de l'IA** (suite de l'atelier, EXO-*) : quand les outils fixes ne suffisent
+  pas, l'IA écrit et lance son propre script **sur une instance OVH créée pour l'occasion puis
+  détruite**, jamais sur le VPS.
+- **Grosse IA open source performante** sur une instance GPU OVH.
+- **Paiement** : l'élève paie le prix coûtant plus une petite marge.
+- **Administrateur** : ne paie jamais dans l'app (c'est déjà lui qui paie OVH).
+- **Staging** : on teste sans vrai paiement.
+- Savoir comment **toucher l'argent en prod** et **ce qu'il faut faire légalement**.
+
+## 2. Ce que coûte OVH (Public Cloud, prix hors taxes)
+
+Facturation à la seconde, une minute minimum, comptée à partir de l'état ACTIVE (le démarrage
+BUILD n'est pas facturé). Une instance arrêtée reste facturée : il faut la **supprimer**.
+La consommation du mois est prélevée le 1er du mois suivant (Timothe avance l'argent ; d'où le
+prépaiement côté élève, section 4).
+
+| Instance | Matériel | €/h HT | CA$/h HT |
+|---|---|---|---|
+| d2-4 | 2 vCPU, 4 Go | 0,021 | 0,033 |
+| b3-8 | 2 vCPU, 8 Go | 0,051 | 0,082 |
+| l4-90 | 1 × L4 24 Go | 0,75 | 1,20 |
+| l40s-90 | 1 × L40S 48 Go | 1,40 | 2,20 |
+| h100-380 | 1 × H100 80 Go | 2,80 | 4,05 |
+| h100-1520 | 4 × H100 (320 Go) | 11,20 | 16,19 |
+| h200-1920 | 8 × H200 (1128 Go) | 42,00 | 67,20 |
+
+(€ HT = prix TTC allemand ÷ 1,19.) Les nouveaux comptes ont des **quotas** par région qui
+dépendent de l'ancienneté et des factures passées : les GPU peuvent demander une hausse de
+quota au support avant de servir.
+
+### Ordres de grandeur
+
+- **Script libre** (b3-8, ~2 min de démarrage + 10 min de travail) : environ **0,01 € HT**.
+  Les frais de paiement (au moins 0,30 $ par paiement) coûtent bien plus que le calcul : on ne
+  peut pas faire payer chaque script séparément, il faut un **solde prépayé**.
+- **Grosse IA sur GPU à soi** :
+  - `gpt-oss-120b` tient sur 1 × H100 : 2,80 €/h, plus ~10 min de démarrage facturées
+    (télécharger ~65 Go de poids, les charger).
+  - Un très gros modèle (Qwen3.5-397B, DeepSeek-V4.1 748B) demande 4 à 8 GPU : 11 à 42 €/h, et
+    20 à 40 min de démarrage pour charger des centaines de Go (estimation) : **15 à 30 € avant
+    la première réponse**.
+- **La même IA via OVH AI Endpoints** (OVH fait tourner le modèle, on paie au jeton, API
+  compatible OpenAI) : `gpt-oss-120b` 0,09 $ / 0,47 $ par million de jetons (entrée / sortie),
+  Qwen3.5-397B 0,71 $ / 4,25 $, DeepSeek-V4.1-Flash 0,31 $ / 1,25 $.
+  Un cours complet (~300 k jetons lus, ~150 k écrits) coûte **~0,10 $ avec gpt-oss-120b et
+  ~0,85 $ avec Qwen3.5-397B**, sans attente de démarrage.
+  Une H100 à soi ne devient rentable qu'au-delà de ~7 millions de jetons écrits par heure en
+  continu, ce qu'un élève n'atteint jamais.
+
+**Recommandation (Q13)** : la « grosse IA open source » passe par **AI Endpoints** (facturée
+au jeton, avec marge), pas par une instance GPU. L'instance GPU à la demande reste possible
+plus tard pour un modèle absent du catalogue, en mode « session réservée » (on loue 1 h, le
+prix du démarrage est annoncé).
+Remarque : un élève peut déjà utiliser AI Endpoints avec sa propre clé (« Autre service
+compatible OpenAI »). Le service payant ajoute : pas de clé à créer, paiement en crédits Cursus.
+
+## 3. Scripts libres sur instance jetable : déroulé et sécurité
+
+1. L'IA propose un script ; l'app affiche **durée et coût estimés** (comme l'atelier) ; l'élève
+   accepte. Le montant maximal est **réservé** sur son solde.
+2. Cursus crée l'instance par l'API OVH dans un **projet Public Cloud séparé** (pas celui du
+   VPS), à partir d'une image préparée (Python + bibliothèques courantes : démarrage rapide, pas
+   de `pip install` sur Internet).
+3. Le script et les fichiers d'entrée arrivent par des **liens temporaires** de l'Object Storage
+   OVH (S3) ; le résultat repart par un lien d'envoi temporaire. **L'instance ne contacte jamais
+   le VPS** et ne porte aucun secret de Cursus.
+4. Pare-feu (groupe de sécurité) : **rien en entrée**, en sortie seulement l'Object Storage.
+5. Limite de temps dure dans l'instance (`timeout`) + suppression par Cursus à la fin.
+6. **Ramasse-miettes** côté serveur, chaque minute : supprime toute instance Cursus plus vieille
+   que sa limite, même si la tâche a planté. Plafonds : instances simultanées (par compte et au
+   total), dépense mensuelle totale ; au-delà, le service se met en pause et l'admin est prévenu.
+7. Le coût réel (secondes × prix × marge) est débité ; le reste de la réserve est rendu.
+8. Le résultat est une **donnée** (fichiers, texte) relue avant d'entrer dans un exercice, jamais
+   du code exécuté sur le VPS (règle du projet).
+
+Clé API OVH dédiée, limitée à `/cloud/project/<projet>/*`, dans `.env` (secret serveur, comme
+`SECRET_KEY`), jamais visible des comptes.
+
+## 4. Paiement
+
+### Modèle : un solde prépayé
+
+- L'élève **recharge** son solde (10, 20 ou 50 $ par exemple) ; chaque usage est débité au réel.
+- Prix affiché = coût OVH × (1 + marge). Marge proposée : **30 %** (Q15), qui couvre aussi les
+  frais de paiement.
+- Journal des mouvements (recharge, réserve, débit, remboursement) en base ; le solde est la
+  somme du journal, jamais un nombre modifié à la main.
+- Remboursement du solde non utilisé : à décider (Q15), selon le prestataire.
+- Aucune donnée de carte ne passe par Cursus : page de paiement hébergée par le prestataire,
+  qui prévient Cursus par un webhook signé (traitement idempotent).
+
+### Prestataire (Q14)
+
+Timothe vit à Toronto : le vendeur est donc au Canada, et les élèves sont surtout en France
+et dans l'UE. Un vendeur hors UE qui vend un service numérique à des particuliers de l'UE doit
+facturer la TVA de leur pays dès la première vente (guichet « non-Union OSS »).
+
+| Prestataire | Frais | Taxes (TPS/TVH, TVA UE…) | Sur une recharge de 10 $ |
+|---|---|---|---|
+| Stripe seul | 2,9 % + 0,30 $ CA (+0,8 % carte étrangère, +2 % si conversion) | **À ta charge**, chaque pays | ~0,59 à 0,87 $ |
+| Stripe Managed Payments | +3,5 % en plus de Stripe | Stripe est le vendeur et s'en charge | ~0,94 $ |
+| Paddle | 5 % + 0,50 $ | Paddle est le vendeur et s'en charge | ~1,00 $ |
+
+**Recommandation** : un **vendeur officiel** (« merchant of record ») : Paddle, ou Stripe
+Managed Payments si le Canada y est accepté (à vérifier à l'inscription, la page ne le dit
+pas). Il encaisse, applique et reverse les taxes de chaque pays, fait les factures, gère les
+contestations ; Timothe reçoit un virement et déclare un seul revenu. Il coûte ~0,40 $ de plus
+par recharge de 10 $, mais évite de s'inscrire à la TVA européenne.
+Lemon Squeezy est écarté : racheté par Stripe, il ferme aux nouveaux vendeurs (à confirmer).
+
+### Toucher l'argent en prod
+
+Le prestataire verse le solde de ventes (moins frais et taxes) sur un **compte bancaire
+canadien** à intervalles réguliers. Il faut à l'inscription : identité, numéro d'assurance
+sociale ou d'entreprise selon le prestataire, compte bancaire, site en ligne avec conditions de
+vente, politique de remboursement et contact.
+
+### Ce qu'il faut faire légalement (Canada, Ontario ; à faire confirmer par un comptable)
+
+- **Statut** : entreprise individuelle (« sole proprietorship »). Rien à créer sous son propre
+  nom ; enregistrer le nom en Ontario si on vend sous le nom « Cursus ».
+- **Impôt sur le revenu** : bénéfice déclaré dans sa déclaration (T1, formulaire T2125).
+- **TPS/TVH** : obligatoire au-delà de 30 000 $ de ventes sur quatre trimestres ; avant,
+  inscription facultative. Avec un vendeur officiel, c'est lui qui vend à l'élève.
+- **Taxes étrangères** (TVA UE…) : gérées par le vendeur officiel ; sinon inscription non-Union
+  OSS dès la première vente à un particulier de l'UE.
+- **Documents** : conditions d'utilisation et de vente, politique de remboursement, politique
+  de confidentialité (LPRPDE au Canada, RGPD pour les élèves de l'UE).
+- **Titre de séjour** (Q16) : si Timothe est au Canada avec un permis d'études ou de travail,
+  vérifier qu'il permet une activité à son compte.
+- Garder les factures OVH : ce sont des dépenses déductibles.
+
+## 5. Administrateur et staging
+
+- `PAYMENTS_MODE` dans `.env` : `off` (rien de payant visible), `sandbox` (bac à sable du
+  prestataire, cartes de test, aucun vrai argent) ou `live`.
+- **Administrateur** : jamais de paiement ; ses usages sont créés directement et notés
+  « pris en charge par l'admin » dans le journal (pour voir les coûts), sans solde.
+- **Staging** : `PAYMENTS_MODE=sandbox`, plus un bouton admin « Ajouter du crédit de test ». Le
+  fournisseur de cloud est un **faux fournisseur** par défaut (aucune instance réelle) ; le vrai
+  OVH s'active avec un plafond mensuel bas (5 € par exemple).
+- Tests automatiques : faux fournisseur OVH et faux prestataire de paiement, webhooks signés
+  rejoués.
+
+## 6. Découpage proposé (après validation)
+
+Jalon `milestone/instances-payantes`, dans cet ordre :
+
+1. **PAY-02 à 05** : solde, journal, réserve/débit, admin exempté, mode sandbox, prestataire.
+2. **INS-01 à 05** : fournisseur OVH (et faux), image préparée, ramasse-miettes, plafonds,
+   branchement à l'atelier (exécuteur « instance OVH » à côté des outils fixes).
+3. **GPU-01** : IA « Cursus (AI Endpoints) » payée en crédits, ajoutée à `registry.KINDS`.
+4. **GPU-02** (plus tard, si besoin) : session GPU réservée pour un modèle hors catalogue.
+
+Prérequis côté Timothe : projet Public Cloud OVH séparé, clé API limitée, compte chez le
+prestataire choisi (sandbox d'abord), et les points légaux ci-dessus avant `live`.
+
+## Sources
+
+- Prix OVH : https://www.ovhcloud.com/fr-ca/public-cloud/prices/ (CA$ HT) et
+  https://www.ovhcloud.com/de/public-cloud/prices/ (€ TTC)
+- Facturation OVH : https://docs.ovhcloud.com/fr/guides/public-cloud/cross-functional/analyze-billing
+  et https://docs.ovhcloud.com/en/guides/public-cloud/cross-functional/compute-essential-information
+- AI Endpoints : https://www.ovhcloud.com/en/public-cloud/ai-endpoints/catalog/
+- Stripe Canada : https://stripe.com/en-ca/payments/pricing ; Managed Payments :
+  https://stripe.com/en-ca/managed-payments/pricing
+- Paddle / Lemon Squeezy : https://dodopayments.com/blogs/paddle-vs-lemon-squeezy/ (site d'un
+  concurrent, à recouper sur https://www.paddle.com)
+- TPS/TVH : https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/gst-hst-businesses/when-register-charge
+- TVA UE pour vendeurs hors UE : https://vatit.com/blog/oss-for-digital-services-10-things-eu-and-non-eu-suppliers-need-to-check/

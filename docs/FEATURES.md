@@ -263,6 +263,22 @@ Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœu
 | MEM-07 | Page `/cartes` (tous les paquets, cours sans cartes) sous « Révisions » ; cartes à revoir sur l'accueil ; lien depuis la page du cours | cartes | ✅ |
 | MEM-08 | Autres modes de la maquette : Apprendre, Associer, Écrire, Test | plus tard | ⬜ |
 
+## Instances à la demande payantes (conception, voir `docs/INSTANCES-PAYANTES.md`)
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| PAY-02 | Solde prépayé et journal des mouvements (recharge, réserve, débit, remboursement) | instances-payantes | ⬜ |
+| PAY-03 | Recharge par un prestataire de paiement (page hébergée, webhook signé) | instances-payantes | ⬜ |
+| PAY-04 | Administrateur jamais facturé, usages notés « pris en charge par l'admin » | instances-payantes | ⬜ |
+| PAY-05 | Modes `off` / `sandbox` / `live`, crédit de test en staging | instances-payantes | ⬜ |
+| INS-01 | Fournisseur OVH Public Cloud (et faux fournisseur pour les tests) | instances-payantes | ⬜ |
+| INS-02 | Instance jetable pour les scripts libres de l'IA : image préparée, pas d'accès au VPS, entrée/sortie par Object Storage | instances-payantes | ⬜ |
+| INS-03 | Estimation, accord, réserve puis débit au coût réel + marge | instances-payantes | ⬜ |
+| INS-04 | Ramasse-miettes des instances et plafonds (par compte, global, mensuel) | instances-payantes | ⬜ |
+| INS-05 | Atelier : exécuteur « instance OVH » à côté des outils fixes | instances-payantes | ⬜ |
+| GPU-01 | IA open source « Cursus » via OVH AI Endpoints, payée en crédits | instances-payantes | ⬜ |
+| GPU-02 | Session GPU réservée pour un modèle hors catalogue | plus tard | ⬜ |
+
 ## Plus tard
 
 | ID | Fonctionnalité | Jalon | État |
