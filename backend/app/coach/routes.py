@@ -180,6 +180,9 @@ async def play(
         _, remembered = await service.step(
             session, provider, coach, message, results, finish=body.finish
         )
+    except CoachError as exc:
+        session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except AIError as exc:
         session.rollback()
         raise ai_failure(exc, provider, user, "révision avec l'assistant") from exc

@@ -187,3 +187,31 @@ def test_sessions_are_private_to_their_account(
 
     assert client.delete(f"/api/coach/{coach['id']}").status_code == 204
     assert client.get(f"/api/coach/{coach['id']}").status_code == 404
+
+
+def test_a_turn_played_twice_counts_once(client: TestClient, fake_provider: FakeProvider) -> None:
+    """Deux envois du même tour : le second, arrivé pendant que l'IA répondait au premier,
+    est refusé sans rien compter (ici simulé en jouant le tour pendant l'appel à l'IA)."""
+    course = _course(client, fake_provider)
+    fake_provider.responses.append(_step(blocks=[QUIZ]))
+    coach = client.post(f"/api/courses/{course['id']}/coach", json={}).json()["session"]
+    url = f"/api/coach/{coach['id']}/turns"
+    answer = {"results": [{"index": 0, "correct": True}]}
+
+    original = fake_provider.complete_json
+    calls = 0
+
+    async def twice(system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:  # pendant ce premier appel, l'autre envoi est joué jusqu'au bout
+            fake_provider.responses.insert(1, _step("Second."))
+            assert client.post(url, json=answer).status_code == 200
+        return await original(system, prompt, schema)
+
+    fake_provider.complete_json = twice  # type: ignore[method-assign]
+    fake_provider.responses.append(_step("Premier."))
+    late = client.post(url, json=answer)
+    assert late.status_code == 409, late.text
+    body = client.get(f"/api/coach/{coach['id']}").json()
+    assert (body["correct"], body["answered"], len(body["turns"])) == (1, 1, 3)

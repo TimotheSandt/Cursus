@@ -342,9 +342,17 @@ async def step(
     assert course is not None
     level = session.get(CourseLevel, coach.level_id) if coach.level_id else None
     results = results or []
+    last_id = coach.turns[-1].id if coach.turns else None
     prompt, lessons = _prompt(session, coach, course, level, message, results, finish)
     with meter.context(purpose="coach", **meter.of(course, level)):
         result = await generate(provider, SYSTEM, prompt, CoachStep)
+
+    # Deux envois du même tour (double clic, deux onglets) : seul le premier compte. La séance
+    # est verrouillée jusqu'à l'enregistrement, puis on vérifie que rien n'a été joué entre-temps.
+    session.execute(select(CoachSession.id).where(CoachSession.id == coach.id).with_for_update())
+    session.expire(coach, ["turns"])
+    if (coach.turns[-1].id if coach.turns else None) != last_id:
+        raise CoachError("Ce tour a déjà été joué : recharge la séance")
 
     if coach.turns or message or results:
         session.add(
