@@ -51,6 +51,7 @@ class JobOut(BaseModel):
     result: dict[str, Any] | None
     flavor: str | None
     start_minutes: int
+    connection_id: int | None
     origin: str
     reason: str | None
 
@@ -121,6 +122,7 @@ def _out(job: CloudJob) -> JobOut:
         result=job.result,
         flavor=job.flavor,
         start_minutes=job.start_minutes,
+        connection_id=job.connection_id,
         origin=job.origin,
         reason=job.reason,
     )

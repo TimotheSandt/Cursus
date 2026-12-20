@@ -381,7 +381,7 @@ def _kind_out(kind: Kind) -> KindOut:
 def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
     connections = _connections(session, settings, user)
     labels = _labels(session, user)
-    options = {row.id: row.options for row in _rows(session, user)}
+    rows = {row.id: row for row in _rows(session, user)}
     roles = _roles(session, user)
     stored = _user_settings(session, user)
     chosen = _resolve(roles, connections, user.is_admin)
@@ -394,11 +394,12 @@ def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
                 id=conn_id,
                 kind=c.kind,
                 label=labels.get(conn_id, ""),
-                model=c.model,
+                # Session GPU : le dépôt choisi (pas le nom servi par la session en cours).
+                model=rows[conn_id].model if c.kind == "ovh_gpu" else c.model,
                 base_url=c.base_url,
                 secret_hint=c.secret[-4:] if c.secret and c.kind != "ovh_gpu" else None,
                 complete=c.is_complete(user.is_admin),
-                options=options.get(conn_id),
+                options=rows[conn_id].options,
             )
             for conn_id, c in connections.items()
         ],

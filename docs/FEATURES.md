@@ -277,7 +277,9 @@ Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœu
 | INS-04 | Ramasse-miettes des instances et plafonds (durée, instances simultanées, dépense du mois) | instances-payantes | ✅ |
 | INS-05 | Atelier : exécuteur « instance OVH » à côté des outils fixes | instances-payantes | ⬜ |
 | GPU-01 | IA open source via OVH AI Endpoints : connexion avec la clé du compte (✅) ; payée en crédits Cursus sans clé (après PAY-*) | instances-payantes | 🟡 |
-| GPU-02 | Session GPU réservée (admin) : instance GPU avec vLLM derrière HTTPS, connexion d'IA « Session GPU OVH » ajoutée puis retirée, arrêt à la fin de la durée ou sur demande | instances-payantes | 🟡 |
+| GPU-02 | Session GPU réservée (admin) : instance GPU avec vLLM derrière HTTPS, arrêt à la fin de la durée ou sur demande | instances-payantes | 🟡 |
+| GPU-03 | Fournisseur d'IA « Grand modèle open source sur GPU OVH » : modèle avec sa taille, GPU parmi ceux autorisés par l'admin ou choix automatique selon la taille, prix à l'heure et temps de mise en marche affichés | instances-payantes | 🟡 |
+| INS-06 | Instances demandées par l'IA elle-même : validation de l'utilisateur, sauf validation automatique sous un montant ; demande expirée au bout d'une heure | instances-payantes | 🟡 |
 
 ## Plus tard
 

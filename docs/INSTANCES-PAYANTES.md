@@ -1,6 +1,6 @@
 # Instances à la demande payantes : conception (à valider)
 
-État : sans paiement ni entreprise pour l'instant (Timothe, 2026-12-20), les options sont **réservées à l'administrateur** et codées : connexion OVH AI Endpoints (GPU-01), instances jetables pour les scripts (INS-01 à 04), session GPU (GPU-02). Paiement (PAY-*), solde et branchement à l'atelier (INS-05) restent à faire. Aucun code qui facture ou crée une ressource
+État : sans paiement ni entreprise pour l'instant (Timothe, 2026-12-20), les options sont **réservées à l'administrateur** et codées : connexion OVH AI Endpoints (GPU-01), instances jetables pour les scripts (INS-01 à 04), session GPU (GPU-02) devenue un fournisseur d'IA (GPU-03), instances demandées par l'IA avec validation (INS-06). Tout est sur la branche `milestone/ovh`, hors de `dev`, jusqu'à la validation de Timothe (après la v0.4.0). Paiement (PAY-*), solde et branchement à l'atelier (INS-05) restent à faire. Aucun code qui facture ou crée une ressource
 réelle avant la validation de Timothe (questions Q15 à Q18 dans `QUESTIONS.md` ; Q13 et Q14 réglées).
 Prix vérifiés en ligne le 2026-12-20 (sources en bas de page).
 
@@ -10,6 +10,12 @@ Prix vérifiés en ligne le 2026-12-20 (sources en bas de page).
   pas, l'IA écrit et lance son propre script **sur une instance OVH créée pour l'occasion puis
   détruite**, jamais sur le VPS.
 - **Grosse IA open source performante** sur une instance GPU OVH.
+- Précisions (2026-12-20, 01:03 à Toronto) : **les IA créent elles-mêmes ces instances** et
+  demandent la validation de l'utilisateur, sauf s'il a choisi la validation automatique
+  (INS-06, avec un montant maximal par instance) ; la session GPU est **un fournisseur d'IA**
+  dans Réglages : le modèle avec sa taille, le GPU choisi dans une courte liste que
+  l'administrateur autorise (ou choisi automatiquement selon la taille), le prix à l'heure et
+  le temps de mise en marche (téléchargement) affichés (GPU-03).
 - **Paiement** : l'élève paie le prix coûtant plus une petite marge.
 - **Administrateur** : ne paie jamais dans l'app (c'est déjà lui qui paie OVH).
 - **Staging** : on teste sans vrai paiement.

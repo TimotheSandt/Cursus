@@ -773,7 +773,8 @@ def test_gpu_session_from_the_provider_serves_the_connection(
         listed = admin.get("/api/settings").json()
         conn = next(c for c in listed["connections"] if c["id"] == conn_id)
         assert conn["base_url"] == "https://203-0-113-1.sslip.io/v1"
-        assert conn["model"] == "gpt-oss-120b" and conn["secret_hint"] is None
+        assert conn["model"] == "openai/gpt-oss-120b" and conn["secret_hint"] is None
+        assert listed["active"]["main"].endswith("gpt-oss-120b")
         assert admin.post(f"/api/cloud/jobs/{job['id']}/stop").status_code == 200
         await asyncio.wait_for(task, 5)
 

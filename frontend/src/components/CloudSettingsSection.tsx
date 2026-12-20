@@ -2,8 +2,8 @@
 
 import { type FormEvent, useState } from "react";
 
-import { api, type CloudJob } from "@/lib/api";
-import { CLOUD_STATUS, cloudBusy, formatEur, gpuEstimate } from "@/lib/cloud";
+import { api, type CloudJob, type CloudOverview } from "@/lib/api";
+import { CLOUD_STATUS, cloudBusy, formatEur } from "@/lib/cloud";
 import { usePolling, useResource } from "@/lib/useResource";
 
 const input =
@@ -11,7 +11,7 @@ const input =
 
 /** Instances OVH jetables pour les scripts de l'IA (INS-*), réservées à l'administrateur. */
 export function CloudSettingsSection() {
-  const { data, error, reload } = useResource(api.cloud);
+  const { data, error, reload, setData } = useResource(api.cloud);
   usePolling(Boolean(data && cloudBusy(data.jobs)), reload, 4000);
   const [script, setScript] = useState("print('Bonjour depuis une instance OVH')");
   const [minutes, setMinutes] = useState(2);
@@ -102,12 +102,12 @@ export function CloudSettingsSection() {
               {message && <p className="text-sm text-red-600">{message}</p>}
             </form>
           )}
-          <GpuForm
-            ready={data.gpu_ready}
-            eurPerHour={data.gpu_eur_per_hour}
-            maxHours={data.gpu_max_hours}
-            onStarted={reload}
-          />
+          <Preferences key={String(data.auto_approve) + data.auto_max_eur} data={data} onSaved={setData} />
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            Session GPU (grand modèle open source) : ajoute le fournisseur « Grand modèle open source sur GPU
+            OVH » dans tes IA ci-dessus.
+            {!data.gpu_ready && " Non configurée sur le serveur (OVH_GPU_IMAGE_ID dans backend/.env)."}
+          </p>
           {data.jobs.length > 0 && (
             <ul className="grid gap-2">
               {data.jobs.map((job) => (
@@ -121,79 +121,82 @@ export function CloudSettingsSection() {
   );
 }
 
-function GpuForm({
-  ready,
-  eurPerHour,
-  maxHours,
-  onStarted,
-}: {
-  ready: boolean;
-  eurPerHour: number;
-  maxHours: number;
-  onStarted: () => void;
-}) {
-  const [model, setModel] = useState("openai/gpt-oss-120b");
-  const [hours, setHours] = useState(1);
+/** GPU que les sessions peuvent louer, et validation automatique des demandes des IA. */
+function Preferences({ data, onSaved }: { data: CloudOverview; onSaved: (data: CloudOverview) => void }) {
+  const [flavors, setFlavors] = useState(() => data.gpu_flavors.filter((f) => f.allowed).map((f) => f.name));
+  const [auto, setAuto] = useState(data.auto_approve);
+  const [max, setMax] = useState(data.auto_max_eur);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  if (!ready) {
-    return (
-      <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        Session GPU : non configurée (OVH_GPU_FLAVOR_ID et OVH_GPU_IMAGE_ID dans backend/.env).
-      </p>
-    );
-  }
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setMessage(null);
     try {
-      await api.startGpuSession({ model: model.trim(), hours });
-      onStarted();
+      onSaved(
+        await api.saveCloudPreferences({ gpu_flavors: flavors, auto_approve: auto, auto_max_eur: max }),
+      );
+      setMessage("Enregistré.");
     } catch (e) {
       setMessage(e instanceof Error ? e.message : String(e));
     }
     setBusy(false);
   };
+
   return (
     <form onSubmit={submit} className="grid gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
-      <h3 className="font-semibold">Session GPU (grosse IA open source)</h3>
-      <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        Loue une instance GPU, y lance le modèle, puis ajoute la connexion « Session GPU OVH » à tes IA le
-        temps de la session. Démarrage : 10 à 40 minutes selon la taille du modèle, payées aussi.
-      </p>
-      <label className="grid gap-1 text-sm" htmlFor="gpu-model">
-        Modèle (Hugging Face)
-        <input
-          id="gpu-model"
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
-          className={`${input} font-mono`}
-        />
-      </label>
-      <label className="flex items-center gap-2 text-sm" htmlFor="gpu-hours">
-        Durée (heures)
-        <input
-          id="gpu-hours"
-          type="number"
-          min={1}
-          max={maxHours}
-          value={hours}
-          onChange={(e) => setHours(Number(e.target.value))}
-          className={`${input} w-20`}
-        />
-      </label>
-      <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        Coût estimé : {formatEur(gpuEstimate(hours, eurPerHour))} au plus ({formatEur(eurPerHour)} de
-        l&apos;heure).
-      </p>
-      <div>
-        <button type="submit" disabled={busy || !model.trim()} className="btn btn-sm">
-          Démarrer la session GPU
+      <fieldset className="grid gap-1 text-sm">
+        <legend className="mb-1 font-semibold">GPU autorisés pour les sessions</legend>
+        <p className="text-zinc-600 dark:text-zinc-400">
+          Seuls ces GPU sont proposés dans le fournisseur « Grand modèle open source sur GPU OVH », et le
+          choix automatique prend le moins cher d&apos;entre eux qui peut porter le modèle.
+        </p>
+        {data.gpu_flavors.map((f) => (
+          <label key={f.name} className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={flavors.includes(f.name)}
+              onChange={(e) =>
+                setFlavors(e.target.checked ? [...flavors, f.name] : flavors.filter((x) => x !== f.name))
+              }
+            />
+            {f.label} · {formatEur(f.eur_per_hour)} de l&apos;heure
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="grid gap-1 text-sm">
+        <legend className="mb-1 font-semibold">Instances demandées par une IA</legend>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
+          Validation automatique
+        </label>
+        {auto && (
+          <label className="flex items-center gap-2" htmlFor="cloud-auto-max">
+            jusqu&apos;à
+            <input
+              id="cloud-auto-max"
+              type="number"
+              min={0}
+              step={0.5}
+              value={max}
+              onChange={(e) => setMax(Number(e.target.value))}
+              className={`${input} w-24`}
+            />
+            € HT par instance (au-delà, l&apos;IA te demande)
+          </label>
+        )}
+        <p className="text-zinc-600 dark:text-zinc-400">
+          Sans validation automatique, chaque demande s&apos;affiche en haut de l&apos;écran avec sa raison et
+          son coût estimé ; l&apos;IA attend ta réponse (une heure au plus).
+        </p>
+      </fieldset>
+      <div className="flex items-center gap-2">
+        <button type="submit" disabled={busy} className="btn btn-sm">
+          Enregistrer
         </button>
+        {message && <span className="text-sm">{message}</span>}
       </div>
-      {message && <p className="text-sm text-red-600">{message}</p>}
     </form>
   );
 }
@@ -201,25 +204,47 @@ function GpuForm({
 function JobItem({ job, onChange }: { job: CloudJob; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const live = job.status === "pending" || job.status === "creating" || job.status === "running";
+  const act = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    await action().catch(() => undefined);
+    setBusy(false);
+    onChange();
+  };
   return (
     <li className="rounded-lg border border-zinc-200 p-2 text-sm dark:border-zinc-800">
       <p>
         {job.purpose === "gpu" ? `Session GPU ${job.model}` : `Tâche ${job.id}`} · {CLOUD_STATUS[job.status]}{" "}
         · {job.cost_eur === null ? `estimé ${formatEur(job.estimate_eur)}` : formatEur(job.cost_eur)}
       </p>
+      {job.reason && <p className="text-zinc-500">Demandée par une IA : {job.reason}</p>}
       {job.purpose === "gpu" && job.endpoint && job.status === "running" && (
-        <p>Prête : connexion « Session GPU OVH » ajoutée à tes IA ({job.endpoint}).</p>
+        <p>Prête : le fournisseur GPU de tes IA passe par {job.endpoint}.</p>
+      )}
+      {job.status === "proposed" && (
+        <span className="mt-1 flex gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => act(() => api.approveCloudJob(job.id))}
+            className="btn btn-sm"
+          >
+            Valider
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => act(() => api.rejectCloudJob(job.id))}
+            className="btn btn-sm"
+          >
+            Refuser
+          </button>
+        </span>
       )}
       {job.purpose === "gpu" && live && (
         <button
           type="button"
           disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            await api.stopCloudJob(job.id).catch(() => undefined);
-            setBusy(false);
-            onChange();
-          }}
+          onClick={() => act(() => api.stopCloudJob(job.id))}
           className="btn btn-sm mt-1"
         >
           Arrêter la session
