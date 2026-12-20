@@ -36,11 +36,11 @@ describe("stepStatus", () => {
     expect(stepStatus({ ...base, kind: "exam", locked: true }).icon).toBe("🔒");
   });
 
-  it("donne une icône propre au résumé express, et son score une fois fait", () => {
+  it("donne une icône propre au résumé express, fait comme une leçon (sans réussite)", () => {
     expect(stepStatus({ ...base, kind: "recap" })).toEqual({ icon: "⚡", note: null });
     expect(
-      stepStatus({ ...base, kind: "recap", completed: true, passed: true, score_correct: 4, score_total: 5 }),
-    ).toEqual({ icon: "✅", note: "réussi (4/5)" });
+      stepStatus({ ...base, kind: "recap", completed: true, passed: null, score_correct: 2, score_total: 4 }),
+    ).toEqual({ icon: "✅", note: null });
   });
 
   it("donne le score d'un test, réussi ou à retenter", () => {

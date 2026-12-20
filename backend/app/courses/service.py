@@ -25,6 +25,7 @@ from app.courses.plan import (
 )
 from app.courses.schemas import LEVEL_ORDER
 from app.documents import service as documents
+from app.images.resolve import resolve_images
 from app.learning.rules import match_notions
 from app.models import (
     Course,
@@ -44,6 +45,7 @@ from app.papers import service as papers
 from app.papers.client import PaperSearchError
 from app.profile.memory import memory_prompt
 from app.usage import meter
+from app.workshop import service as workshops
 
 logger = logging.getLogger(__name__)
 
@@ -493,7 +495,7 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
             position=0,
             kind="recap",
             title=f"{RECAP_TITLE} : {level.title}",
-            summary=f"Fiche de rappel et petit test : réussi, il valide le {unit}.",
+            summary=f"Tout le {unit} en accéléré, une fiche de rappel à la fin, puis l'examen.",
         )
     ]
     modules = [recap]
@@ -652,14 +654,14 @@ def outline_text(course: Course) -> str:
 
 def author_steps_left(course: Course, progress: "Progress") -> int:
     """Étapes que l'auteur doit encore faire avant de publier : toutes les leçons, tous les
-    tests et examens, de chaque branche (pas les résumés express, qui ne font que reprendre
+    tests et examens réussis, de chaque branche (pas les résumés express, qui ne font que reprendre
     le niveau), sauf les chapitres facultatifs « pour aller plus loin ». Une étape mise à jour
     depuis qu'il l'a faite est à refaire."""
     return sum(
         1
         for le in path_lessons(course)
         if not is_further(lesson_level(le))
-        and (le.id not in progress or updated_since(le, progress[le.id]))
+        and (not step_done(le, progress) or updated_since(le, progress[le.id]))
     )
 
 
@@ -737,10 +739,20 @@ def chosen_branch(level: CourseLevel, progress: Progress) -> str | None:
 
 
 def module_cleared(module: Module, progress: Progress) -> bool:
-    """Section franchie : son test réussi la valide d'un coup, sinon toutes ses étapes faites."""
-    return any(le.kind == "test" and passed(le, progress) for le in module.lessons) or all(
-        le.id in progress for le in module.lessons
-    )
+    """Section franchie : son test réussi (70 %), avec ou sans ses leçons. Un test raté ne
+    valide rien, même si toutes les leçons sont faites. Section sans test (cas d'avant) :
+    toutes ses étapes faites."""
+    tests = [le for le in module.lessons if le.kind == "test"]
+    if tests:
+        return any(passed(le, progress) for le in tests)
+    return all(le.id in progress for le in module.lessons)
+
+
+def step_done(lesson: Lesson, progress: Mapping[int, LessonProgress]) -> bool:
+    """Étape faite : une leçon (ou un résumé express) terminée ; un test ou un examen réussi."""
+    if lesson.id not in progress:
+        return False
+    return lesson.kind in ("lesson", "recap") or bool(passed(lesson, progress))
 
 
 def _level_lock(level: CourseLevel, progress: Progress) -> str | None:
@@ -812,7 +824,7 @@ def lock_reason(lesson: Lesson, progress: Progress) -> str | None:
         return f"Pour passer l'examen sans tout faire, lis au moins le résumé express du {unit}."
     module = lesson.module
     if not _module_open(module, progress):
-        return "Termine d'abord la section d'avant, ou réussis son test pour la valider."
+        return "Réussis d'abord le test de la section d'avant (70 % de bonnes réponses)."
     if lesson.kind == "test" or module_cleared(module, progress):
         return None
     for le in module.lessons:
@@ -828,18 +840,25 @@ def is_locked(lesson: Lesson, progress: Progress) -> bool:
 
 
 def passed(lesson: Lesson, progress: Mapping[int, LessonProgress]) -> bool | None:
+    """Test ou examen réussi (70 % au moins) ; None pour une leçon ou un résumé express (qui
+    ne se réussit pas : c'est l'examen qui suit qui valide le niveau)."""
     done = progress.get(lesson.id)
-    if lesson.kind == "lesson" or done is None or not done.score_total:
+    if lesson.kind in ("lesson", "recap") or done is None or not done.score_total:
         return None
     return done.score_correct >= PASS_RATIO * done.score_total
 
 
 def validated_by(level: CourseLevel, progress: Mapping[int, LessonProgress]) -> str | None:
-    """Niveau validé par son examen réussi, sinon par son résumé express réussi."""
+    """Niveau validé par son examen réussi. « recap » : validé par un résumé express réussi
+    avant qu'il ne devienne une leçon condensée (progression d'avant, gardée)."""
     lessons = level_lessons(level)
-    for kind in ("exam", "recap"):
-        if any(le.kind == kind and passed(le, progress) for le in lessons):
-            return kind
+    if any(le.kind == "exam" and passed(le, progress) for le in lessons):
+        return "exam"
+    if any(
+        le.kind == "recap" and (done := progress.get(le.id)) is not None and done.validates_level
+        for le in lessons
+    ):
+        return "recap"
     return None
 
 
@@ -857,7 +876,8 @@ def next_lesson(lessons: list[Lesson], progress: Progress) -> Lesson | None:
             le
             for le in lessons
             if le.kind != "recap"
-            and le.id not in progress
+            # Un test ou un examen raté reste à retenter.
+            and not step_done(le, progress)
             # Section validée par son test : ses leçons restent à relire, pas à faire.
             and not (le.module.kind == "module" and module_cleared(le.module, progress))
             and not is_locked(le, progress)
@@ -879,9 +899,14 @@ def course_next_lesson(course: Course, progress: Progress) -> Lesson | None:
 
 
 async def generate_lesson(
-    session: Session, provider: Provider, lesson: Lesson, feedback: str | None = None
+    session: Session,
+    provider: Provider,
+    lesson: Lesson,
+    feedback: str | None = None,
+    deep_ai: Provider | None = None,
 ) -> Lesson:
-    """Écrit la leçon. `feedback` : remarques d'une relecture à prendre en compte."""
+    """Écrit la leçon. `feedback` : remarques d'une relecture à prendre en compte.
+    `deep_ai` : IA qui mènera les préparations approfondies (l'IA principale du compte)."""
     # Décidé avant d'écrire : generate_lesson efface la relecture.
     major = lesson.blocks is not None and is_major_rewrite(lesson.review, feedback)
 
@@ -988,7 +1013,12 @@ async def generate_lesson(
             ),
             LessonContent,
         )
-    lesson.blocks = [b.model_dump(mode="json") for b in content.blocks]
+    blocks = [b.model_dump(mode="json") for b in content.blocks]
+    if any(b.get("type") == "image" or b.get("image") for b in blocks):
+        # Vraies images : cherchées sur Commons, choisies et décrites par l'IA si elle voit.
+        with meter.context(purpose=lesson.kind, **meter.of(course, step)):
+            blocks = await resolve_images(provider, blocks)
+    lesson.blocks = blocks
     lesson.sources = [p.source() for p in passages] or None
     lesson.generated_at = datetime.now(UTC)
     if major:
@@ -1003,6 +1033,8 @@ async def generate_lesson(
     # importante marque seulement la leçon « mise à jour » pour ceux qui l'avaient faite.
     # Les versions adaptées partaient de l'ancien contenu : elles ne valent plus non plus.
     session.execute(delete(LessonAdaptation).where(LessonAdaptation.lesson_id == lesson.id))
+    # Atelier : préparations approfondies proposées pour les questions sur une vraie image.
+    workshops.propose(session, deep_ai or provider, lesson)
     session.commit()
     return lesson
 
@@ -1063,12 +1095,25 @@ def record_progress(
         add_reader(session, course, user_id, "public")
     for attempt in range(2):
         done = session.get(LessonProgress, (user_id, lesson.id))
+        # On garde le meilleur score : refaire une section ou retenter un test réussi, puis
+        # le rater, ne dévalide ni la section ni le niveau. Une étape bien modifiée depuis
+        # repart du nouveau score.
+        better = (
+            done is None
+            or updated_since(lesson, done)
+            or not done.score_total
+            or correct * done.score_total >= done.score_correct * total
+        )
         if done is None:
             done = LessonProgress(user_id=user_id, lesson_id=lesson.id)
             session.add(done)
         done.completed_at = datetime.now(UTC)
-        done.score_correct = correct
-        done.score_total = total
+        # Seul un résumé express d'avant validait un niveau : le refaire, quel que soit le
+        # score, retire cet acquis (c'est l'examen qui valide désormais).
+        done.validates_level = False
+        if better:
+            done.score_correct = correct
+            done.score_total = total
         try:
             session.commit()
             return

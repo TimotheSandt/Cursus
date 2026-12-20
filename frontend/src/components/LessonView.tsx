@@ -14,6 +14,7 @@ import { AssistantDock } from "./AssistantDock";
 import { ErrorBox } from "./ErrorBox";
 import { LessonPlayer } from "./LessonPlayer";
 import { ReviewPanel } from "./ReviewPanel";
+import { WorkshopPanel } from "./WorkshopPanel";
 import { LessonReading } from "./LessonReading";
 import { SourcesList } from "./SourcesList";
 import { SuggestPanel } from "./SuggestPanel";
@@ -123,11 +124,11 @@ export function LessonView() {
             la nouvelle version.
           </p>
         )}
-        {lesson.kind !== "lesson" && lesson.completed && (
+        {(lesson.kind === "test" || lesson.kind === "exam") && lesson.completed && (
           <p className="text-sm">
-            Dernier score : {lesson.score_correct}/{lesson.score_total} ·{" "}
+            Meilleur score : {lesson.score_correct}/{lesson.score_total} ·{" "}
             {lesson.passed
-              ? lesson.kind === "recap" || lesson.kind === "exam"
+              ? lesson.kind === "exam"
                 ? "réussi ✅ · niveau validé"
                 : "réussi ✅"
               : "à retenter (70 % requis)"}
@@ -140,8 +141,8 @@ export function LessonView() {
           <p className="text-lg">🔒 {lesson.lock_reason ?? "Cette étape n'est pas encore ouverte."}</p>
           <p className="mt-1 text-sm text-zinc-500">
             {lesson.kind === "exam"
-              ? "Le résumé express, une fois lu, ouvre l'examen ; réussi, il valide aussi le niveau."
-              : "On avance dans l'ordre. Le test d'une section, réussi, la valide sans faire ses leçons."}
+              ? "Le résumé express reprend tout le niveau en accéléré ; une fois lu, il ouvre l'examen."
+              : "On avance dans l'ordre. Le test d'une section, réussi (70 %), la valide sans faire ses leçons."}
           </p>
           <Link href={levelHref} className={`${buttonClass} mt-3 inline-block`}>
             Voir ce qu&apos;il reste
@@ -181,6 +182,10 @@ export function LessonView() {
       )}
 
       {error && <ErrorBox message={error} />}
+
+      {lesson.blocks && !lesson.generating && lesson.role === "owner" && (
+        <WorkshopPanel lessonId={lesson.id} onUpdated={reload} />
+      )}
 
       {lesson.blocks && !lesson.generating && (
         <>

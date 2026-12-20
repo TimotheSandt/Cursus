@@ -6,7 +6,8 @@ import { api, type CourseSummary, levelRange } from "@/lib/api";
 import { homeStats, resumeCourse } from "@/lib/home";
 import { usePolling, useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
-import { LastBadge, TodayCard } from "./LearningCards";
+import { LastBadge, PlayerCard, TodayCard } from "./LearningCards";
+import { QuestList } from "./RewardPanel";
 
 /** Accueil (maquette M02) : reprendre où on en était, sa progression et ses cours. */
 export function HomeView() {
@@ -80,6 +81,12 @@ export function HomeView() {
             )}
           </section>
           <aside className="grid content-start gap-6" aria-label="Explorer">
+            {learning && courses.length > 0 && (
+              <div className="card grid gap-5">
+                <PlayerCard data={learning} />
+                <QuestList quests={learning.quests} />
+              </div>
+            )}
             {learning && courses.length > 0 && (
               <div className="card">
                 <LastBadge data={learning} />

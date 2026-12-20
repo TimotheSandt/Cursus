@@ -1,6 +1,7 @@
 """Consignes données à l'IA pour générer plans et leçons."""
 
 from app.courses.plan import document_label
+from app.mcq import RULES as MCQ_RULES
 
 LEVELS = {
     "debutant": "débutant complet, aucun prérequis",
@@ -38,6 +39,21 @@ Règles :
 - Exercices : `quiz` (QCM avec distracteurs plausibles), `ordering` (étapes, chronologie),
   `numeric` (calcul), `fill_blank` (vocabulaire, un seul ___). Chaque exercice a une
   explication qui dit pourquoi la réponse est juste et corrige l'erreur fréquente.
+- `open_answer` (au plus un par leçon) quand comprendre demande d'analyser, d'argumenter
+  ou d'expliquer avec ses mots : consigne précise, 2 à 12 éléments attendus (un fait ou une
+  idée chacun), démarche attendue et réponse modèle. Une IA corrige la réponse de l'élève :
+  ne l'emploie pas pour ce qu'un QCM vérifie aussi bien.
+- `image` dès qu'une VRAIE image aide à comprendre ou à s'exercer (photo de terrain, carte,
+  œuvre, document d'archive, spécimen, appareil…) : `query` = mots-clés précis pour
+  Wikimedia Commons (en anglais de préférence), `alt` = ce qu'elle doit montrer, et une
+  légende qui dit quoi regarder. Ne remplis JAMAIS `url` ni les autres champs : le serveur
+  trouve l'image. Une `open_answer` peut porter sur une vraie image (champ `image`, même
+  forme) : l'élève l'analyse, puis une IA qui voit l'image corrige. Préfère une vraie image
+  à un dessin schématique quand le sujet est concret (enquête sur une photo, géographie,
+  histoire, art, biologie).
+  Si un bon corrigé de cette question demande d'examiner l'image de près (lire un texte
+  lointain, vérifier un détail, des métadonnées), remplis `deep_work` d'une phrase : l'auteur
+  pourra lancer une préparation approfondie (plus longue et plus chère). Sinon, null.
 - `diagram` (Mermaid) pour un processus, une structure ou une carte mentale.
 - `math` pour une formule importante ; dans le Markdown, les formules vont entre $...$.
 - `scene3d` dès que le sujet est spatial (géométrie, molécules, mécanique, modélisation 3D,
@@ -56,6 +72,7 @@ Règles :
   leçon, en choisissant celui qui sert le mieux l'idée à comprendre.
 - Termine par un petit défi qui mobilise l'idée de la leçon.
 - Sois exact. Si un fait est incertain, ne l'invente pas."""
+LESSON_SYSTEM += "\n\n" + MCQ_RULES
 
 
 DOCUMENTS_RULES = (
@@ -370,11 +387,16 @@ Règles :
 - Commence par un bloc `text` court qui dit ce qui est évalué.
 - Ensuite, uniquement des questions notées : `quiz` (distracteurs plausibles, issus des erreurs
   fréquentes), `numeric` (calcul, tolérance adaptée), `fill_blank` (un seul ___), `ordering`.
+  Au plus une `open_answer` (analyse ou explication corrigée par une IA, avec éléments
+  attendus, démarche et réponse modèle) quand le sujet demande de raisonner par écrit.
+  Elle peut porter sur une vraie image (champ `image` : `query` pour Wikimedia Commons et
+  `alt` ; ne remplis jamais `url`).
 - Varie les types et la difficulté, du plus simple au plus difficile ; au moins une question
   demande d'appliquer l'idée à une situation nouvelle.
 - Chaque question a une explication qui corrige l'erreur fréquente.
 - Pas de graphique, de 3D, de simulation ni de mini-jeu : c'est un test.
 - Sois exact. Si un fait est incertain, ne pose pas la question."""
+TEST_SYSTEM += "\n\n" + MCQ_RULES
 
 
 def test_prompt(
@@ -415,19 +437,23 @@ def exam_prompt(
     )
 
 
-RECAP_SYSTEM = """Tu écris le « résumé express » d'un niveau de cours, en français : il sert à
-l'élève qui connaît déjà ce niveau à se rafraîchir la mémoire en quelques minutes, puis à
-prouver qu'il le maîtrise pour passer au suivant.
+RECAP_SYSTEM = """Tu écris le « résumé express » d'un niveau de cours, en français : une leçon
+interactive condensée qui reprend TOUT le niveau en quelques minutes, pour l'élève qui le
+connaît déjà ou veut aller vite. Juste après, il passe l'examen du niveau (c'est l'examen qui
+valide le niveau, pas ce résumé).
 
 Règles :
-- D'abord la fiche de rappel : 1 à 3 blocs `text` (Markdown) denses et clairs, avec les
-  définitions, règles, formules (entre $...$) et pièges à retenir, sous forme de listes.
-  Un bloc `math` ou `diagram` est permis s'il résume mieux qu'un texte.
-- Ensuite le petit test : 5 à 8 questions notées (`quiz`, `numeric`, `fill_blank`,
-  `ordering`), qui couvrent toutes les notions du niveau, dont au moins deux d'application.
-- Chaque question a une explication qui corrige l'erreur fréquente.
-- Pas de graphique interactif, de 3D, de simulation ni de mini-jeu.
+- Même esprit qu'une leçon (dans l'esprit de Brilliant.org) mais en accéléré : pour chaque
+  notion du niveau, un bloc de texte TRÈS court (1 à 3 phrases) puis, si utile, un bloc
+  interactif rapide (`quiz`, `numeric`, `fill_blank`, `ordering`, ou un graphique
+  `function_plot` à curseurs) ; vise 8 à 14 blocs au total.
+- Chaque exercice a une explication qui corrige l'erreur fréquente.
+- Pas de 3D, de simulation ni de mini-jeu : ça doit aller vite.
+- Le DERNIER bloc est la fiche de rappel : un bloc `text` (Markdown) dense et clair, en
+  listes, avec les définitions, règles, formules (entre $...$) et pièges à retenir avant
+  l'examen.
 - Sois exact. Si un fait est incertain, ne l'écris pas."""
+RECAP_SYSTEM += "\n\n" + MCQ_RULES
 
 
 def recap_prompt(
@@ -445,7 +471,7 @@ def recap_prompt(
         f"{documents}Cours : {course_title}\nÉtape : « {level_title} », niveau : "
         f"{LEVELS[level]}\nNotions :\n{own}\n\nModules et objectifs :\n"
         f"{parts or '(plan pas encore détaillé : appuie-toi sur les notions)'}\n\n"
-        "Écris le résumé express de ce niveau : fiche de rappel puis petit test."
+        "Écris le résumé express de ce niveau : leçon condensée, puis la fiche de rappel à la fin."
     )
 
 
@@ -479,7 +505,9 @@ Tu cherches :
 - les erreurs : fait faux, calcul faux, bonne réponse mal indiquée, explication qui contredit
   la réponse, formule ou expression de graphique incorrecte, curseurs mal bornés ;
 - ce qui gêne l'apprentissage : notion utilisée avant d'être expliquée, saut de difficulté,
-  texte trop long, niveau inadapté, exercice ambigu ou trop facile, distracteurs absurdes ;
+  texte trop long, niveau inadapté, exercice ambigu ou trop facile, distracteurs absurdes,
+  QCM dont la bonne réponse se devine sans connaître le sujet (plus longue ou plus précise,
+  seule avec des parenthèses ou une nuance, seule à reprendre un mot de l'énoncé) ;
 - ce qui rendrait la leçon plus vivante et plus agréable : situation concrète, défi, jeu,
   manipulation, surprise, lien avec la vie réelle.
 
@@ -502,6 +530,27 @@ def review_prompt(
         f"Cours : {course_title}\nNiveau visé : {LEVELS[level]}\nModule : {module_title}\n\n"
         f"Relis {what.get(kind, 'la leçon')} « {title} ». Blocs :\n{numbered}"
     )
+
+
+SCOPE_REVIEW_SYSTEM = (
+    REVIEW_SYSTEM
+    + """
+
+Cette fois, tu lis tout un ensemble d'un coup (une section, un niveau ou le cours entier) :
+chaque leçon a un numéro (L1, L2…) et ses blocs sont numérotés à partir de 1. Profite d'avoir
+tout sous les yeux pour juger aussi l'ensemble : répétitions d'une leçon à l'autre, notion
+utilisée avant la leçon qui l'explique, trous dans la progression, test ou examen qui porte
+sur ce qui n'a pas été vu, ton ou notations incohérents. Range chaque problème dans la leçon
+où il faut le corriger.
+
+Ne rends un avis que pour les leçons marquées « À RELIRE » (une seule fois chacune, avec son
+numéro) ; les autres ne sont là que pour le contexte."""
+)
+
+
+def scope_review_prompt(course_title: str, scope: str, content: str) -> str:
+    """Consigne de relecture d'un ensemble (`scope` : « la section … », « le niveau … »…)."""
+    return f"Cours : {course_title}\n\nRelis {scope}.\n\n{content}"
 
 
 def with_review(prompt: str, review: str) -> str:

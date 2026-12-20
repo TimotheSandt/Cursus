@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
-import { type CultureTheme, type QuizRequest, successRate } from "@/lib/culture";
+import { type CultureTheme, type QuizRequest, successRate, tasteLabel } from "@/lib/culture";
 import { useResetOnHide, useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 
@@ -265,6 +265,7 @@ function ThemeCard({
   onPlay: () => void;
 }) {
   const rate = successRate(t.correct, t.answered);
+  const taste = tasteLabel(t.interest);
   return (
     <li className="card grid content-start gap-2">
       <div className="flex items-center justify-between gap-2">
@@ -274,8 +275,15 @@ function ThemeCard({
           </span>
           {t.label}
         </p>
-        <span className={`tag ${LEVEL_TAG[t.level] ?? ""}`} title="Niveau de ce thème">
-          {t.level_label}
+        <span className="flex flex-wrap gap-1">
+          {taste && (
+            <span className="tag" title="D'après tes notes « intéressant / pas intéressant »">
+              {taste}
+            </span>
+          )}
+          <span className={`tag ${LEVEL_TAG[t.level] ?? ""}`} title="Niveau de ce thème">
+            {t.level_label}
+          </span>
         </span>
       </div>
       <p className="text-sm text-zinc-500">

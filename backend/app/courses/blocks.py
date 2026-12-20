@@ -9,6 +9,8 @@ from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.mcq import cue_problems
+
 IDENT = re.compile(r"^[a-zA-Z]\w*$")
 
 
@@ -84,6 +86,9 @@ class QuizBlock(BaseModel):
             raise ValueError("un QCM demande au moins 2 choix")
         if not 0 <= self.correct_index < len(self.choices):
             raise ValueError("correct_index hors des choix")
+        problems = cue_problems(self.choices, self.correct_index)
+        if problems:
+            raise ValueError("QCM qui trahit sa réponse : " + " ; ".join(problems))
         return self
 
 
@@ -129,6 +134,78 @@ class FillBlankBlock(BaseModel):
             raise ValueError("le texte à trous doit contenir exactement un ___")
         if not self.answers:
             raise ValueError("au moins une réponse acceptée")
+        return self
+
+
+COMMONS_UPLOAD = "https://upload.wikimedia.org/"
+COMMONS_PAGE = "https://commons.wikimedia.org/"
+
+
+class ImageSpec(BaseModel):
+    """Vraie image libre (Wikimedia Commons). L'IA donne les mots-clés ; le serveur cherche
+    l'image, la fait choisir et décrire par une IA qui voit (si le compte en a une) et remplit
+    le reste. Une adresse hors de Commons est refusée."""
+
+    query: str = Field(description="Mots-clés pour chercher l'image sur Wikimedia Commons.")
+    alt: str = Field(description="Ce que l'image doit montrer, pour l'élève qui ne la voit pas.")
+    url: str | None = Field(default=None, description="Laisser vide : rempli par le serveur.")
+    page_url: str | None = Field(default=None, description="Laisser vide.")
+    author: str | None = Field(default=None, description="Laisser vide.")
+    license: str | None = Field(default=None, description="Laisser vide.")
+    license_url: str | None = Field(default=None, description="Laisser vide.")
+    width: int | None = Field(default=None, description="Laisser vide.")
+    height: int | None = Field(default=None, description="Laisser vide.")
+    seen: str | None = Field(default=None, description="Laisser vide.")
+
+    @model_validator(mode="after")
+    def _check(self) -> "ImageSpec":
+        if not self.query.strip():
+            raise ValueError("image : mots-clés vides")
+        if self.url is not None and not self.url.startswith(COMMONS_UPLOAD):
+            raise ValueError("image : seules les images de Wikimedia Commons sont acceptées")
+        for link in (self.page_url, self.license_url):
+            if link is not None and not link.startswith("https://"):
+                raise ValueError("image : lien invalide")
+        return self
+
+
+class ImageBlock(BaseModel):
+    type: Literal["image"]
+    image: ImageSpec
+    caption: str = Field(description="Ce qu'il faut regarder sur l'image.")
+
+
+class OpenAnswerBlock(BaseModel):
+    """Question à réponse ouverte : l'élève écrit, l'IA corrige d'après les éléments attendus.
+
+    Les éléments attendus ne sont pas une liste fermée : la correction juge aussi ce que
+    l'élève trouve en plus, et dit où elle doute (voir `courses.grading`).
+    """
+
+    type: Literal["open_answer"]
+    prompt: str = Field(description="Consigne en Markdown : quoi analyser ou expliquer.")
+    expected: list[str] = Field(
+        description="Éléments qu'une bonne réponse contient (2 à 12), un fait ou une idée chacun."
+    )
+    method: str = Field(description="Démarche attendue, en une ou deux phrases.")
+    model_answer: str = Field(description="Réponse modèle en Markdown, montrée après correction.")
+    image: ImageSpec | None = Field(
+        default=None, description="Vraie image à analyser (photo, carte, document…), ou null."
+    )
+    deep_work: str | None = Field(
+        default=None,
+        description="Avec une image : si un bon corrigé demande d'examiner l'image avec des "
+        "outils (zoom, métadonnées, contraste), dis pourquoi en une phrase ; sinon null.",
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> "OpenAnswerBlock":
+        if not 2 <= len(self.expected) <= 12:
+            raise ValueError("une question ouverte attend 2 à 12 éléments")
+        if any(not e.strip() for e in self.expected):
+            raise ValueError("élément attendu vide")
+        if not self.prompt.strip() or not self.model_answer.strip():
+            raise ValueError("consigne et réponse modèle obligatoires")
         return self
 
 
@@ -272,6 +349,8 @@ Block = Annotated[
     | OrderingBlock
     | NumericBlock
     | FillBlankBlock
+    | OpenAnswerBlock
+    | ImageBlock
     | DiagramBlock
     | Scene3DBlock
     | SimulationBlock
@@ -285,11 +364,12 @@ INTERACTIVE_TYPES = {
     "ordering",
     "numeric",
     "fill_blank",
+    "open_answer",
     "scene3d",
     "simulation",
     "sandbox",
 }
-EXERCISE_TYPES = {"quiz", "ordering", "numeric", "fill_blank"}
+EXERCISE_TYPES = {"quiz", "ordering", "numeric", "fill_blank", "open_answer"}
 
 
 def exercise_count(blocks: list[dict[str, Any]]) -> int:
@@ -338,13 +418,12 @@ class ExamContent(TestContent):
     MIN_EXERCISES: ClassVar[int] = 10
 
 
-class RecapContent(TestContent):
-    """Résumé express d'un niveau : une fiche de rappel, puis un petit test qui le valide."""
-
-    MIN_EXERCISES: ClassVar[int] = 4
+class RecapContent(LessonContent):
+    """Résumé express d'un niveau : une leçon condensée (tout le niveau, vite), qui finit par
+    une fiche de rappel en texte, juste avant l'examen du niveau (c'est lui qui valide)."""
 
     @model_validator(mode="after")
     def _check_sheet(self) -> "RecapContent":
-        if not any(b.type == "text" for b in self.blocks):
-            raise ValueError("le résumé doit commencer par une fiche de rappel (bloc text)")
+        if self.blocks[-1].type != "text":
+            raise ValueError("le résumé doit finir par une fiche de rappel (bloc text)")
         return self
