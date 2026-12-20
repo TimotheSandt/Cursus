@@ -105,6 +105,8 @@
 | AIP-11 | Boucle de revue : le rapport va à l'IA qui a écrit la leçon, qui applique les remarques qu'elle juge justes, puis nouvelle relecture ; nombre d'allers-retours réglable (0 à 5) | 13 | ✅ |
 | AIP-12 | Paramètres avancés à la création d'un cours : IA et modèles par rôle, IA économique ou revue coupées, plage, délégation, relecture automatique, allers-retours | 13 | ✅ |
 | AIP-13 | Réécriture d'une leçon : scores des lecteurs gardés ; leçon marquée « mise à jour » (à refaire) si le changement est important (réécrite de zéro, verdict « à réécrire » ou problème grave) | 13 | ✅ |
+| AIP-15 | Relecture d'ensemble : l'IA de revue lit par défaut un niveau entier, et ne part qu'une fois tout le niveau écrit (fin de « Générer ce niveau », de « Tout générer » ou dernière leçon écrite) ; au choix dans Réglages ou les paramètres avancés du cours : le cours entier, une section entière ou chaque leçon ; avis rangé leçon par leçon avec un avis sur l'ensemble ; seules les leçons réécrites sont relues au tour suivant | 13 | ✅ |
+| AIP-16 | Génération par défaut réglable : la leçon demandée seule (défaut), toute sa section ou tout son niveau (la leçon demandée d'abord) ; Réglages ou paramètres avancés du cours | 13 | ✅ |
 | AIP-14 | Modèles proposés à la saisie : modèles connus de chaque fournisseur, et liste réelle demandée au fournisseur avec la clé de la connexion (bouton « Modèles du fournisseur ») | 13 | ✅ |
 
 ## Niveaux, tests et génération complète (jalon 7)
