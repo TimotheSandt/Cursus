@@ -134,32 +134,52 @@ export function SavedIdeasList({
   );
 }
 
-/** Bouton « Intéressant » seul (Culture G…) : garde le sujet pour un futur cours. */
-export function KeepIdeaButton({ idea }: { idea: SavedIdeaInput }) {
+/** Boutons « Intéressant » (Culture G…) : gardent un ou plusieurs sujets pour un futur cours. */
+export function KeepIdeaButtons({
+  topics,
+  reason,
+  source,
+}: {
+  topics: string[];
+  reason: string;
+  source: SavedIdeaInput["source"];
+}) {
   const saved = useSavedIdeas();
-  const [busy, setBusy] = useState(false);
-  const isSaved = saved.isSaved(idea.topic);
-  const click = () => {
-    setBusy(true);
-    saved.toggle(idea).finally(() => setBusy(false));
+  const [busy, setBusy] = useState<string | null>(null);
+  if (topics.length === 0) return null;
+  const click = (topic: string) => {
+    setBusy(topic);
+    saved.toggle({ topic, reason, source }).finally(() => setBusy(null));
   };
+  const several = topics.length > 1;
   return (
-    <>
-      <button
-        type="button"
-        className="btn btn-ghost btn-sm"
-        disabled={busy || (saved.ideas === null && !saved.error)}
-        onClick={click}
-        aria-pressed={isSaved}
-        title={
-          isSaved
-            ? "Clic : retirer des idées gardées"
-            : "Garder ce sujet pour un cours plus tard, sans le générer"
-        }
-      >
-        {isSaved ? "★ Gardé pour plus tard" : "☆ Intéressant, pour plus tard"}
-      </button>
+    <div className="flex flex-wrap items-center gap-2">
+      {several && <span className="text-sm text-zinc-500">Pour plus tard :</span>}
+      {topics.map((topic) => {
+        const isSaved = saved.isSaved(topic);
+        const label = several ? topic : isSaved ? "Cours gardé pour plus tard" : "Cours pour plus tard";
+        return (
+          <button
+            key={topic}
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={busy !== null || (saved.ideas === null && !saved.error)}
+            onClick={() => click(topic)}
+            aria-pressed={isSaved}
+            aria-label={
+              isSaved ? `Retirer « ${topic} » des idées intéressantes` : `Garder « ${topic} » pour plus tard`
+            }
+            title={
+              isSaved
+                ? "Clic : retirer des idées gardées"
+                : "Garder ce sujet pour un cours plus tard, sans le générer"
+            }
+          >
+            {isSaved ? "★" : "☆"} {label}
+          </button>
+        );
+      })}
       {saved.error && <span className="text-sm text-red-600">{saved.error}</span>}
-    </>
+    </div>
   );
 }

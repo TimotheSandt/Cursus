@@ -1,7 +1,7 @@
 """idées de cours gardées pour plus tard (CRS-12)
 
 Revision ID: b9d4e2f7a1c3
-Revises: c5e2a8f4d1b7
+Revises: d7b3f1a9e2c4
 Create Date: 2026-12-20 05:10:00.000000
 
 """
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "b9d4e2f7a1c3"
-down_revision: Union[str, Sequence[str], None] = "c5e2a8f4d1b7"
+down_revision: Union[str, Sequence[str], None] = "d7b3f1a9e2c4"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

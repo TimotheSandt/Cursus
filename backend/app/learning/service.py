@@ -26,6 +26,8 @@ from app.learning.schemas import (
     MistakeOut,
     NotionCount,
     NotionState,
+    PlayerOut,
+    QuestOut,
     Reward,
     StreakOut,
     XPFactor,
@@ -111,6 +113,57 @@ def add_xp(
                     lesson_id=lesson_id,
                 )
             )
+
+
+def _events_of_day(session: Session, user_id: int, day: date) -> list[tuple[str, int | None]]:
+    stmt = select(XPEvent.reason, XPEvent.lesson_id).where(
+        XPEvent.user_id == user_id, XPEvent.day == day.isoformat()
+    )
+    return [(reason, lesson) for reason, lesson in session.execute(stmt)]
+
+
+def quests_of_day(session: Session, user_id: int, day: date) -> list[QuestOut]:
+    """Quêtes du jour du compte, avec leur avancement."""
+    events = _events_of_day(session, user_id, day)
+    reasons = {reason for reason, _ in events}
+    out: list[QuestOut] = []
+    for q in rules.daily_quests(day):
+        progress = rules.quest_progress(q, events)
+        out.append(
+            QuestOut(
+                code=q.code,
+                title=q.title,
+                icon=q.icon,
+                target=q.target,
+                progress=min(progress, q.target),
+                done=rules.quest_reason(q.code) in reasons or progress >= q.target,
+                xp=rules.QUEST_XP,
+            )
+        )
+    return out
+
+
+def award_quests(session: Session, user_id: int, day: date) -> list[tuple[str, int]]:
+    """Ajoute les XP des quêtes du jour qui viennent d'être finies (sans valider)."""
+    session.flush()
+    events = _events_of_day(session, user_id, day)
+    reasons = {reason for reason, _ in events}
+    gains: list[tuple[str, int]] = []
+    quests = rules.daily_quests(day)
+    for q in quests:
+        reason = rules.quest_reason(q.code)
+        if reason not in reasons and rules.quest_progress(q, events) >= q.target:
+            gains.append((reason, rules.QUEST_XP))
+            reasons.add(reason)
+    if "quests_all" not in reasons and all(rules.quest_reason(q.code) in reasons for q in quests):
+        gains.append(("quests_all", rules.QUESTS_ALL_XP))
+    add_xp(session, user_id, day, gains, None)
+    return gains
+
+
+def _player_out(total_xp: int) -> PlayerOut:
+    p = rules.player_level(total_xp)
+    return PlayerOut(level=p.level, title=p.title, into=p.into, needed=p.needed)
 
 
 def _xp_by_day(session: Session, user_id: int) -> dict[str, int]:
@@ -288,7 +341,14 @@ def _stats(session: Session, user_id: int, by_day: dict[str, int], today: date) 
             TriviaAnswer.user_id == user_id, TriviaAnswer.correct.is_(True)
         )
     )
+    quest_days = session.scalar(
+        select(func.count())
+        .select_from(XPEvent)
+        .where(XPEvent.user_id == user_id, XPEvent.reason == "quests_all")
+    )
     return {
+        "quest_days": int(quest_days or 0),
+        "player_level": rules.player_level(sum(by_day.values())).level,
         "lessons": len(done),
         "perfect": sum(1 for c, t in done if t and c == t),
         "best_streak": _streak(by_day, today).best,
@@ -507,6 +567,7 @@ def review(
     before = _snapshot(session, user_id, today)
     gains = _apply_review(mistake, correct, given, today)
     add_xp(session, user_id, today, gains, mistake.lesson_id)
+    quest_gains = award_quests(session, user_id, today)
     session.commit()
     level = courses.lesson_level(mistake.lesson)
     progress = courses.progress_of(session, user_id, mistake.lesson.module.course)
@@ -526,6 +587,7 @@ def review(
         notions,
         new_mistakes=0,
         fixed=int(mistake.status == "fixed"),
+        quest_gains=quest_gains,
     )
 
 
@@ -625,11 +687,22 @@ def after_step(
     )
     gains += review_gains
     add_xp(session, user_id, today, gains, lesson.id)
+    quest_gains = award_quests(session, user_id, today)
     session.commit()
     own = lesson_notions(lesson, level) if lesson.kind != "recap" else []
     mistakes = _open_mistakes(session, user_id, [le.id for le in courses.level_lessons(level)])
     notions = [s for s in level_mastery(level, progress, mistakes) if s.notion in own]
-    reward = _reward(session, user_id, today, snap, gains, notions, new_mistakes=new, fixed=fixed)
+    reward = _reward(
+        session,
+        user_id,
+        today,
+        snap,
+        gains,
+        notions,
+        new_mistakes=new,
+        fixed=fixed,
+        quest_gains=quest_gains,
+    )
     reward.factor = XPFactor(value=round(factor, 2), level=level.level, difficulty=difficulty)
     return reward
 
@@ -650,8 +723,11 @@ def grant(session: Session, user_id: int, gains: list[tuple[str, int]]) -> Rewar
     today = today_of(session, user_id)
     snap = _snapshot(session, user_id, today)
     add_xp(session, user_id, today, gains, None)
+    quest_gains = award_quests(session, user_id, today)
     session.commit()
-    return _reward(session, user_id, today, snap, gains, [], new_mistakes=0, fixed=0)
+    return _reward(
+        session, user_id, today, snap, gains, [], new_mistakes=0, fixed=0, quest_gains=quest_gains
+    )
 
 
 def _reward(
@@ -664,18 +740,20 @@ def _reward(
     *,
     new_mistakes: int,
     fixed: int,
+    quest_gains: list[tuple[str, int]],
 ) -> Reward:
     by_day = _xp_by_day(session, user_id)
     goal = settings_of(session, user_id).daily_goal
     day = _day_goal(by_day, today, goal)
     new_badges = _award_badges(session, user_id, _stats(session, user_id, by_day, today))
     xp = sum(a for _, a in gains)
+    total = sum(by_day.values())
     return Reward(
         xp=xp,
         gains=[
             XPGain(reason=r, label=rules.REASON_LABELS.get(r, r), amount=a) for r, a in gains if a
         ],
-        total_xp=sum(by_day.values()),
+        total_xp=total,
         today=day,
         goal_just_reached=day.reached and before.today_xp < goal,
         streak=_streak_out(_streak(by_day, today)),
@@ -684,6 +762,11 @@ def _reward(
         notions=notions,
         new_mistakes=new_mistakes,
         mistakes_fixed=fixed,
+        player=_player_out(total),
+        level_up=rules.player_level(total).level > rules.player_level(before.total).level,
+        quests=quests_of_day(session, user_id, today),
+        quests_completed=[r.removeprefix("quest_") for r, _ in quest_gains if r != "quests_all"],
+        quest_xp=sum(a for _, a in quest_gains),
     )
 
 
@@ -711,6 +794,8 @@ def learning_stats(session: Session, user_id: int, *, full: bool = False) -> Lea
     }
     mistakes = [m for m in _readable_mistakes(session, user_id) if m.status == "open"]
     return LearningStats(
+        player=_player_out(sum(by_day.values())),
+        quests=quests_of_day(session, user_id, today),
         total_xp=sum(by_day.values()),
         today=_day_goal(by_day, today, goal),
         streak=_streak_out(_streak(by_day, today)),
