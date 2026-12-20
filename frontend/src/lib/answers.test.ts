@@ -84,6 +84,7 @@ describe("choiceOrder", () => {
     expect(choiceOrder(["88", "76", "92", "85"], "x")).toEqual([1, 3, 0, 2]);
     expect(choiceOrder(["42,195 km", "40 km", "45 km", "41,5 km"], "x")).toEqual([1, 3, 0, 2]);
     expect(choiceOrder(["1 200", "950", "1 050"], "x")).toEqual([1, 2, 0]);
+    expect(choiceOrder(["12 kilomètres", "3 kilomètres", "7 kilomètres"], "x")).toEqual([1, 2, 0]);
   });
 
   it("mélange quand ce ne sont pas des nombres comparables", () => {
@@ -95,5 +96,6 @@ describe("choiceOrder", () => {
 
   it("garde Vrai puis Faux", () => {
     expect(choiceOrder(["Vrai", "Faux"], "x")).toEqual([0, 1]);
+    expect(choiceOrder(["Faux", "Vrai"], "x")).toEqual([1, 0]);
   });
 });
