@@ -6,6 +6,7 @@ import { DiagramView } from "./DiagramView";
 import { FillBlankBlockView } from "./FillBlankBlockView";
 import { FunctionPlotView } from "./FunctionPlotView";
 import { MathBlockView } from "./MathBlockView";
+import { RealImage } from "./RealImage";
 import { NumericBlockView } from "./NumericBlockView";
 import { OpenAnswerBlockView } from "./OpenAnswerBlockView";
 import { OrderingBlockView } from "./OrderingBlockView";
@@ -33,6 +34,8 @@ export function BlockView({ block, onAnswered }: { block: Block; onAnswered: OnA
       return <NumericBlockView block={block} onAnswered={onAnswered} />;
     case "fill_blank":
       return <FillBlankBlockView block={block} onAnswered={onAnswered} />;
+    case "image":
+      return <RealImage image={block.image} caption={block.caption} />;
     case "open_answer":
       return <OpenAnswerBlockView block={block} onAnswered={onAnswered} />;
     case "scene3d":

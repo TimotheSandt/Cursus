@@ -3,9 +3,9 @@
 import pytest
 
 from app.courses import prompts
-from app.courses.blocks import QuizBlock
+from app.courses.blocks import LessonContent, QuizBlock
 from app.culture import generate
-from app.mcq import RULES, cue_problems
+from app.mcq import RULES, aside_problems, cue_problems, lone_aside
 
 
 def test_longest_answer_is_a_cue() -> None:
@@ -28,11 +28,63 @@ def test_longest_answer_is_a_cue() -> None:
     assert cue_problems(["7", "12", "1 024", "3"], 2) == []
 
 
-def test_parentheses_on_all_or_none() -> None:
-    only_right = ["Canberra (capitale fédérale)", "Sydney", "Melbourne", "Perth"]
-    assert any("parenthèses" in p for p in cue_problems(only_right, 0))
-    on_all = ["Canberra (ACT)", "Sydney (NSW)", "Melbourne (VIC)", "Perth (WA)"]
-    assert cue_problems(on_all, 0) == []
+def test_lone_aside() -> None:
+    assert lone_aside(["Canberra (capitale fédérale)", "Sydney", "Melbourne", "Perth"]) == 0
+    assert lone_aside(["Canberra", "Sydney (ville)", "Melbourne (ville)", "Perth (ville)"]) == 0
+    assert lone_aside(["Canberra (ACT)", "Sydney (NSW)", "Melbourne (VIC)", "Perth (WAA)"]) is None
+    assert (
+        lone_aside(["Canberra (depuis 1913)", "Sydney (la plus peuplée)", "Melbourne", "Perth"])
+        is None
+    )
+    assert lone_aside(["Vrai (oui)", "Faux"]) is None
+    # Abréviations courtes : précisions comme les autres.
+    assert lone_aside(["Canberra (AC)", "Sydney (NS)", "Melbourne (VI)", "Perth (WA)"]) is None
+
+
+def test_parentheses_may_mark_the_answer_only_as_often_as_chance() -> None:
+    """Parenthèses permises ; le choix seul avec (ou sans) peut être la bonne réponse de temps
+    en temps, mais pas plus souvent que le hasard sur l'ensemble des QCM."""
+    right = (["Canberra (ACT)", "Sydney", "Melbourne", "Perth"], 0)
+    wrong = (["Canberra", "Sydney (NSW)", "Melbourne", "Perth"], 0)
+    plain = (["Canberra", "Sydney", "Melbourne", "Perth"], 0)
+    # Une fois, cela peut arriver ; un distracteur seul commenté ne trahit rien.
+    assert cue_problems(*right) == []
+    assert aside_problems([right]) == []
+    assert aside_problems([right, wrong, wrong, wrong, plain]) == []
+    # Deux fois sur deux, ou deux fois sur quatre : c'est une habitude qui trahit.
+    assert aside_problems([right, right])
+    assert aside_problems([right, right, wrong, wrong])
+    assert aside_problems([right, right, wrong, wrong, wrong, wrong, wrong, wrong]) == []
+
+
+def test_lesson_with_parentheses_always_on_the_answer_is_refused() -> None:
+    def quiz(i: int, right: bool) -> dict[str, object]:
+        choices = ["Paris", f"Lyon {i}", f"Nice {i}", f"Lille {i}"]
+        choices[0 if right else 1] += " (sud)"
+        return {
+            "type": "quiz",
+            "question": f"Question {i} ?",
+            "choices": choices,
+            "correct_index": 0,
+            "explanation": "…",
+        }
+
+    intro = {"type": "text", "markdown": "Intro"}
+    with pytest.raises(ValueError, match="parenthèses"):
+        LessonContent.model_validate({"blocks": [intro, quiz(1, True), quiz(2, True)]})
+    LessonContent.model_validate({"blocks": [intro, quiz(1, True), quiz(2, False)]})
+
+
+def test_notations_are_not_asides() -> None:
+    """Maths et code : f(x), cos(x), print("a") ne sont pas des précisions."""
+    assert cue_problems(["cos(x)", "-sin(x)", "tan x", "1/x"], 1) == []
+    assert cue_problems(["O(n log n)", "n²", "2^n", "log n"], 0) == []
+    assert cue_problems(["(a+b)²", "a² + b²", "a² - b²", "2ab"], 0) == []
+    # Groupes mathématiques : pas des précisions, même avec un mot dedans.
+    assert lone_aside(["(sin x)²", "sin x cos x", "cos 2x", "2 sin x"]) is None
+    assert (
+        cue_problems(['print("bonjour")', "echo bonjour", "puts bonjour", "say bonjour"], 0) == []
+    )
 
 
 def test_all_or_none_of_the_above_is_refused() -> None:
@@ -68,3 +120,16 @@ def test_rules_are_given_to_every_ai_that_writes_a_quiz() -> None:
     assert RULES in generate.WRITE_SYSTEM
     assert "se devine sans connaître le sujet" in prompts.REVIEW_SYSTEM
     assert "se devine sans connaître le sujet" in generate.CHECK_SYSTEM
+
+
+def test_math_quiz_block_is_accepted() -> None:
+    """Les leçons de maths passent la validation des blocs (QuizBlock appelle cue_problems)."""
+    from app.courses.blocks import QuizBlock
+
+    QuizBlock(
+        type="quiz",
+        question="Dérivée de cos(x) ?",
+        choices=["cos(x)", "-sin(x)", "tan x", "sin(x)"],
+        correct_index=1,
+        explanation="(cos x)' = -sin x",
+    )

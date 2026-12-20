@@ -26,8 +26,10 @@ export type Visibility = "private" | "public";
 export type Reader = { id: number; email: string | null; via: "account" | "link" | "public" };
 export type Sharing = { link_token: string | null; visibility: Visibility; readers: Reader[] };
 
-/** parcours : de débutant à expert en niveaux ; cours : un seul niveau, en chapitres. */
-export type CourseFormat = "parcours" | "cours";
+/** parcours : de débutant à expert en niveaux ; cours : un seul niveau, en chapitres ;
+ * revision : révision d'examen, en chapitres au niveau du cours révisé (choisi par l'IA),
+ * chacun avec l'essentiel puis des détails facultatifs. */
+export type CourseFormat = "parcours" | "cours" | "revision";
 
 export type CourseSummary = {
   id: number;
@@ -61,6 +63,8 @@ export type CourseSummary = {
   levels_validated: number;
   /** Prochaine étape à faire, en sautant les niveaux validés et les résumés express. */
   next_lesson_id: number | null;
+  /** Révision d'examen : ordre imposé levé par ce compte (toutes les étapes ouvertes). */
+  unlocked?: boolean;
 };
 
 export type LessonSummary = {
@@ -110,6 +114,8 @@ export type CourseModule = {
   branch?: string | null;
   /** Examen : difficile ; cours d'avant : moyen. */
   difficulty?: Difficulty;
+  /** Révision d'examen : détails du chapitre (facultatifs, jamais bloquants). */
+  detail?: boolean;
   title: string;
   level: Level | null;
   objectives: string[];
@@ -136,7 +142,8 @@ export type CourseLevel = {
   lessons_generated: number;
   lessons_completed: number;
   validated: boolean;
-  validated_by: "exam" | "recap" | null;
+  /** essentiel : chapitre de révision dont l'essentiel est franchi. */
+  validated_by: "exam" | "recap" | "essentiel" | null;
   recap_lesson_id: number | null;
   exam_lesson_id: number | null;
   next_lesson_id: number | null;
@@ -667,7 +674,23 @@ export type AppSettings = {
   review_scope: ReviewScope;
   /** Ce qu'une demande d'écriture génère. */
   generation_unit: GenerationUnit;
+  /**
+   * IA de secours classées, de la plus forte à la plus faible : quand l'IA d'un rôle échoue,
+   * on essaie celles placées plus bas, puis plus haut si `fallback_up`.
+   */
+  fallbacks: AIFallback[];
+  /** false : liste par défaut (modèle de base de chaque connexion), pas encore classée. */
+  fallback_custom: boolean;
+  fallback_enabled: boolean;
+  fallback_up: boolean;
   can_store_keys: boolean;
+};
+/** Une IA de la liste de secours ; `label` : « Connexion · modèle ». */
+export type AIFallback = { connection_id: number; model: string; label: string };
+export type FallbacksInput = {
+  entries: { connection_id: number; model: string }[];
+  enabled: boolean;
+  allow_up: boolean;
 };
 /** Ce que l'IA de revue lit d'un coup ; sauf « lecon », elle attend que tout soit écrit. */
 export type ReviewScope = "lecon" | "section" | "niveau" | "cours";
@@ -820,6 +843,38 @@ export type OpenAnswerGrade = {
   correct: boolean;
 };
 
+/** Estimation d'une préparation approfondie (pire cas : toutes les étapes). */
+export type WorkshopEstimate = {
+  ai: string;
+  steps: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number | null;
+  included: boolean;
+  minutes_min: number;
+  minutes_max: number;
+};
+export type WorkshopStep = {
+  action: "info" | "zoom" | "enhance" | "finish";
+  args?: Record<string, number | string> | null;
+  thought?: string;
+  result?: string;
+  finding?: string;
+  doubts?: string[];
+};
+/** Préparation approfondie d'un exercice (atelier), visible de l'auteur seulement. */
+export type Workshop = {
+  id: number;
+  lesson_id: number;
+  block_index: number;
+  status: "proposed" | "running" | "done" | "failed" | "declined";
+  reason: string;
+  estimate: WorkshopEstimate;
+  steps: WorkshopStep[];
+  error: string | null;
+  finished_at: string | null;
+};
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -916,6 +971,9 @@ export const api = {
   generateLevel: (courseId: number, levelId: number) =>
     request<Course>(`/api/courses/${courseId}/levels/${levelId}/generate`, { method: "POST" }),
   getCourse: (id: number) => request<Course>(`/api/courses/${id}`),
+  /** Révision d'examen : lève (ou remet) l'ordre imposé, pour ce compte. */
+  setUnlocked: (id: number, unlocked: boolean) =>
+    request<Course>(`/api/courses/${id}/unlock`, { method: "PUT", body: JSON.stringify({ unlocked }) }),
   /** Idées de sujets d'après les cours du compte ; `refresh` : en demander d'autres. */
   courseIdeas: (refresh = false) =>
     request<CourseIdeas>(`/api/courses/ideas${refresh ? "?refresh=true" : ""}`),
@@ -936,6 +994,8 @@ export const api = {
     request<CourseSources>(`/api/courses/${id}/sources/rank`, { method: "POST" }),
   deleteCourse: (id: number) => request<void>(`/api/courses/${id}`, { method: "DELETE" }),
   getLesson: (id: number) => request<Lesson>(`/api/lessons/${id}`),
+  /** Note qu'un résumé express a été affiché : il ouvre l'examen du niveau (NIV-06). */
+  markSeen: (id: number) => request<void>(`/api/lessons/${id}/seen`, { method: "POST" }),
   /** Lance la génération en arrière-plan ; renvoie la leçon (generating: true) ou son contenu. */
   generateLesson: (id: number, force = false) =>
     request<Lesson>(`/api/lessons/${id}/generate${force ? "?force=true" : ""}`, { method: "POST" }),
@@ -981,6 +1041,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ block, answer }),
     }),
+  listWorkshops: (lessonId: number) => request<Workshop[]>(`/api/lessons/${lessonId}/workshops`),
+  startWorkshop: (id: number) => request<Workshop>(`/api/workshops/${id}/start`, { method: "POST" }),
+  declineWorkshop: (id: number) => request<Workshop>(`/api/workshops/${id}/decline`, { method: "POST" }),
+  getWorkshopSettings: () => request<{ auto: boolean }>("/api/settings/workshop"),
+  saveWorkshopSettings: (auto: boolean) =>
+    request<{ auto: boolean }>("/api/settings/workshop", { method: "PUT", body: JSON.stringify({ auto }) }),
   reviewMistake: (id: number, correct: boolean, given = "") =>
     request<MistakeReview>(`/api/mistakes/${id}/review`, {
       method: "POST",
@@ -1039,6 +1105,8 @@ export const api = {
   getSettings: () => request<AppSettings>("/api/settings"),
   updateRoles: (roles: RolesInput) =>
     request<AppSettings>("/api/settings/roles", { method: "PUT", body: JSON.stringify(roles) }),
+  updateFallbacks: (input: FallbacksInput) =>
+    request<AppSettings>("/api/settings/fallbacks", { method: "PUT", body: JSON.stringify(input) }),
   createConnection: (kind: string, input: ConnectionInput) =>
     request<AppSettings>("/api/settings/connections", {
       method: "POST",

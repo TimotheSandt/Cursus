@@ -149,6 +149,12 @@ export function rankingText(ranking: Ranking): string {
   return `Mieux que ${ranking.beaten} % des ${ranking.players - 1} autre${ranking.players > 2 ? "s" : ""} joueur${ranking.players > 2 ? "s" : ""} · moyenne du jour ${ranking.average.toLocaleString("fr-FR")}/10`;
 }
 
+/** Sujets de cours proposés par une question (le premier d'abord ; ancien format : `topic` seul). */
+export function courseTopics(q: Pick<TriviaQuestion, "topic" | "topics">): string[] {
+  if (q.topics?.length) return q.topics;
+  return q.topic ? [q.topic] : [];
+}
+
 /** Lien « En faire un cours » : la création de cours, sujet déjà rempli. */
 export function courseLink(topic: string): string {
   return `/nouveau?sujet=${encodeURIComponent(topic)}`;

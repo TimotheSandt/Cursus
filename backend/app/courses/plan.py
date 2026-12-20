@@ -209,6 +209,47 @@ def _check_parts(chapters: list[CoreChapter]) -> None:
         raise ValueError("les chapitres vont des bases à l'approfondissement (champ `part`)")
 
 
+# Chapitres d'une révision : un cours entier, découpé comme lui.
+MAX_REVISION_CHAPTERS = 12
+# Révision : modules de l'essentiel et des détails d'un chapitre.
+MAX_ESSENTIALS = 2
+MAX_DETAILS = 3
+
+
+class RevisionOutline(BaseModel):
+    """Révision d'examen : niveau du cours révisé (choisi par l'IA), chapitres dans l'ordre du
+    cours, et quelques sujets « pour aller plus loin » (connaissances plus pointues)."""
+
+    title: str
+    description: str
+    level: Level = Field(
+        description="Niveau du cours révisé, d'après le sujet et les documents : "
+        "« debutant », « intermediaire », « avance » ou « expert »."
+    )
+    domain: Domain = Field(default="autre", description="Grand domaine du sujet (liste fixe).")
+    discipline: str = Field(
+        default="",
+        description="Discipline du sujet dans ce domaine, en un ou deux mots.",
+    )
+    chapters: list[ChapterOutline]
+    further: list[ChapterOutline] = Field(
+        default_factory=list,
+        description="0 à 3 sujets pour aller plus loin : connaissances plus pointues, hors de "
+        "l'essentiel à réviser.",
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> "RevisionOutline":
+        if not MIN_CHAPTERS <= len(self.chapters) <= MAX_REVISION_CHAPTERS:
+            raise ValueError(
+                f"la révision contient de {MIN_CHAPTERS} à {MAX_REVISION_CHAPTERS} chapitres "
+                f"({len(self.chapters)} trouvés)"
+            )
+        if len(self.further) > MAX_FURTHER:
+            raise ValueError(f"au plus {MAX_FURTHER} sujets pour aller plus loin")
+        return self
+
+
 class KeepChoice(BaseModel):
     """Réorientation : parties de l'ancien cours que l'IA garde telles quelles."""
 
@@ -301,4 +342,31 @@ class LevelPlan(BaseModel):
                 if b in seen:
                     raise ValueError(f"les modules de la branche « {b} » doivent se suivre")
                 seen.append(b)
+        return self
+
+
+class RevisionPlan(BaseModel):
+    """Plan d'un chapitre de révision : l'essentiel (rapide), puis les détails (facultatifs).
+    Ni branche ni résumé express ; tests et examen ajoutés à part."""
+
+    essentials: list[ModulePlan] = Field(
+        description="1 à 2 modules courts : tout ce qu'il faut savoir du chapitre pour l'examen."
+    )
+    details: list[ModulePlan] = Field(
+        default_factory=list,
+        description="0 à 3 modules facultatifs : précisions utiles, cas particuliers, "
+        "approfondissements ; jamais l'essentiel.",
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> "RevisionPlan":
+        if not 1 <= len(self.essentials) <= MAX_ESSENTIALS:
+            raise ValueError(f"l'essentiel tient en 1 à {MAX_ESSENTIALS} modules")
+        if len(self.details) > MAX_DETAILS:
+            raise ValueError(f"au plus {MAX_DETAILS} modules de détails")
+        if any(not m.lessons for m in self.essentials + self.details):
+            raise ValueError("chaque module doit contenir au moins une leçon")
+        # Pas de branche dans une révision : tout le monde révise la même chose.
+        for m in self.essentials + self.details:
+            m.branch = None
         return self

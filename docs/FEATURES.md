@@ -33,7 +33,7 @@
 | CRS-10 | Cours en chapitres tiré de plusieurs documents : chaque document garde ses propres chapitres, dans l'ordre des documents | — | ✅ |
 | CRS-07 | Idées de sujets de la page de création tirées des cours faits / en cours : 2 proches, 1 un peu à côté, 1 très à côté (« D'autres idées ») ; liste de départ sans cours ni IA | — | ✅ |
 | CRS-11 | Les modules se connaissent : le plan d'un niveau voit les modules et leçons déjà prévus ailleurs, et chaque leçon reçoit la carte du cours (autres modules de son niveau et des autres, essentiel des leçons déjà écrites) pour ne pas réexpliquer ; un rappel bref reste permis quand il aide à apprendre, sans en abuser | — | ✅ |
-| CRS-12 | Garder une idée de cours pour plus tard (« Intéressant »), sans rien générer : étoile sur les idées de la page de création et sur le sujet tapé, bouton « Intéressant, pour plus tard » après une question de Culture G ; liste des idées gardées sur la page de création (clic = sujet choisi, ✕ = retirer), l'idée quitte la liste quand le cours est créé | — | ✅ |
+| CRS-12 | Garder une idée de cours pour plus tard (« Intéressant »), sans rien générer : étoile sur les idées de la page de création et sur le sujet tapé, bouton « ☆ Cours pour plus tard » (un par sujet proposé) après une question de Culture G ; liste des idées gardées sur la page de création (clic = sujet choisi, ✕ = retirer), l'idée quitte la liste quand le cours est créé | — | ✅ |
 
 ## BLK : blocs interactifs
 | ID | Bloc | Jalon | État |
@@ -54,9 +54,9 @@
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
 | EXO-01 | Question à réponse ouverte (`open_answer`) corrigée par l'IA du compte : éléments trouvés / en partie / manqués, trouvailles en plus, sur-analyse, erreurs, démarche, doutes de la correction, réponse modèle ; repli « me corriger moi-même » sans IA | — | ✅ |
-| EXO-02 | Vraies images (sources libres) trouvées pour une leçon, analysées par une IA qui voit les images | — | ❌ |
-| EXO-03 | Préparation lourde d'un exercice dans un environnement isolé temporaire (outils lancés), avec avertissement de durée et de coût et accord de l'élève | — | ❌ |
-| EXO-04 | Réglage « autoriser automatiquement le travail lourd » (désactivé par défaut) | — | ❌ |
+| EXO-02 | Vraies images libres (Wikimedia Commons) dans les leçons et les questions ouvertes : l'IA donne des mots-clés, le serveur cherche ; une IA qui voit choisit l'image, décrit ce qu'elle montre et réécrit les éléments attendus d'après l'image ; la correction regarde l'image ; crédit auteur et licence | — | 🟡 Partiel (recherche Commons réelle non vérifiée) |
+| EXO-03 | Préparation lourde d'un exercice dans un environnement isolé temporaire (outils lancés), avec avertissement de durée et de coût et accord de l'élève | — | 🟡 Partiel (outils fixes en processus jetable ; vraie IA non vérifiée) |
+| EXO-04 | Réglage « autoriser automatiquement le travail lourd » (désactivé par défaut) | — | ✅ Fait |
 
 ## DOC : documents et chat
 | ID | Fonctionnalité | Jalon | État |
@@ -119,6 +119,7 @@
 | AIP-15 | Relecture d'ensemble : l'IA de revue lit par défaut un niveau entier, et ne part qu'une fois tout le niveau écrit (fin de « Générer ce niveau », de « Tout générer » ou dernière leçon écrite) ; au choix dans Réglages ou les paramètres avancés du cours : le cours entier, une section entière ou chaque leçon ; avis rangé leçon par leçon avec un avis sur l'ensemble ; seules les leçons réécrites sont relues au tour suivant | 13 | ✅ |
 | AIP-16 | Génération par défaut réglable : la leçon demandée seule (défaut), toute sa section ou tout son niveau (la leçon demandée d'abord) ; Réglages ou paramètres avancés du cours | 13 | ✅ |
 | AIP-14 | Modèles proposés à la saisie : modèles connus de chaque fournisseur, et liste réelle demandée au fournisseur avec la clé de la connexion (bouton « Modèles du fournisseur ») | 13 | ✅ |
+| AIP-17 | IA de secours classées : liste « connexion + modèle » rangée de la plus forte à la plus faible (par défaut le modèle de base de chaque connexion ; plusieurs modèles d'une même connexion possibles) ; quand l'IA d'un rôle échoue, essai des IA plus bas dans la liste, puis plus haut seulement si le compte l'autorise ; désactivable ; vaut aussi pour les IA choisies dans les paramètres avancés d'un cours | 13 | ✅ |
 
 ## Niveaux, tests et génération complète (jalon 7)
 
@@ -226,7 +227,7 @@ Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validé
 | UI-17 | Création de cours allégée : sujet et niveaux visibles, sources et options repliées sous « Options » avec un résumé ; documents déjà utilisés par un autre cours cachés (réutilisables sur demande) | ux | ✅ |
 | UI-18 | Retour sur une page déjà ouverte (Next la garde cachée) : boutons « Préparation… » / grisés remis à zéro et données rechargées sans actualiser (Culture G, fin de partie, nouveau cours) | ux | ✅ |
 | UI-19 | Avancement flottant en haut de la leçon : segments de la leçon et pastilles des étapes du module (titre, place « 2/3 », chaque pastille mène à son étape), toujours visibles en défilant | ux | ✅ |
-| UI-20 | Plus de bouton « Suivant » en bas de la leçon (confondu avec « Continuer ») : l'étape suivante s'ouvre après validation (« Étape suivante → ») ou par les pastilles du module en haut | ux | ✅ |
+| UI-20 | Plus de bouton « Suivant » en bas de la leçon (confondu avec « Continuer ») : l'étape suivante s'ouvre après validation (« Étape suivante → ») ou par les pastilles du module en haut ; une étape déjà faite garde un lien « Étape suivante → » (ou « Module suivant → », « Niveau suivant → ») en bas, et la dernière étape d'un module un lien « Module suivant → » en haut | ux | ✅ |
 
 ## Mécaniques d'apprentissage
 
@@ -299,6 +300,19 @@ Demandée par Timothe le 2026-12-19. Choix de techno et périmètre : `QUESTIONS
 | MOB-09 | Rappel du jour (notification) pour la série et les cartes | mobile | ⬜ |
 | MOB-10 | Création de cours depuis l'app | mobile | ⬜ |
 | MOB-11 | Build installable (APK / TestFlight) par EAS, publié par la CI | mobile | ⬜ |
+
+## Révision d'examen
+
+Demandée par Timothe le 2026-12-20 : réviser un cours pour un examen, pas devenir expert. L'essentiel d'abord sur tout le cours, puis les détails si on veut.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| EXA-01 | Forme « Révision d'examen » à la création : pas de niveau à choisir, l'IA prend celui du cours révisé (sujet et documents) et suit son découpage en chapitres (2 à 12), plus 0 à 3 sujets « pour aller plus loin » (connaissances pointues) | révision | ✅ |
+| EXA-02 | Chapitre en deux parties : l'essentiel (1 à 2 sections courtes avec un test, qui font avancer), l'examen du chapitre (facultatif), puis les détails (0 à 3 sections sans test, facultatives, jamais bloquantes) ; pas de résumé express | révision | ✅ |
+| EXA-03 | Tour de l'essentiel de tout le cours d'abord : l'essentiel franchi (tests réussis) valide le chapitre et ouvre le suivant ; « Reprendre » et « étape suivante » passent d'essentiel en essentiel, puis examens et détails | révision | ✅ |
+| EXA-04 | Lever l'ordre imposé (par compte, sur la page du cours) : tout s'ouvre, pour ce qu'on connaît déjà ; réversible | révision | ✅ |
+| EXA-05 | Leçons de révision courtes et droites au but, un peu de pratique si le sujet s'y prête, fiche « à retenir » en fin de leçon ; tests courts (4 à 6 questions). Toutes les leçons (aussi hors révision) évitent les détails qui servent peu | révision | ✅ |
+| EXA-06 | Révision d'examen dans l'app mobile | plus tard | ⬜ |
 
 ## Plus tard
 

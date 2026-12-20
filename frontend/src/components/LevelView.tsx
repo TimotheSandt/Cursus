@@ -23,7 +23,7 @@ import {
 import { stepGlyph, stepNodeState, stepStatus } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
-import { PART_LABELS, unitWords } from "@/lib/courseFormat";
+import { PART_LABELS, REVISION_SECTIONS, unitWords } from "@/lib/courseFormat";
 import { ErrorBox } from "./ErrorBox";
 import { type PathNode, PathView } from "./PathView";
 import { NotionsMastery } from "./NotionsMastery";
@@ -45,6 +45,8 @@ export function LevelView() {
     return error ? <ErrorBox message={error} onRetry={load} /> : <p className="text-zinc-500">Chargement…</p>;
 
   const unit = unitWords(course.format);
+  // Révision d'examen : l'essentiel fait avancer, les détails sont facultatifs.
+  const revision = course.format === "revision";
   const back = (
     <Link href={`/courses/${course.id}`} className="text-sm text-indigo-600 hover:underline">
       ← {course.title || course.topic}
@@ -206,38 +208,63 @@ export function LevelView() {
             <h2 id="etapes" className="sr-only">
               Les étapes du {unit.one}
             </h2>
-            <LevelPath level={level} role={course.role} />
+            {revision ? (
+              <RevisionPath level={level} role={course.role} />
+            ) : (
+              <LevelPath level={level} role={course.role} />
+            )}
           </section>
           <aside className="grid content-start gap-4" aria-label={`Valider ${unit.this}`}>
-            <section aria-labelledby="resume-express" className="card grid gap-2">
-              <p className="eyebrow">⚡ Raccourci</p>
-              <h2 id="resume-express" className="text-xl font-bold">
-                Résumé express
-              </h2>
-              <p className="text-sm">
-                Tu connais déjà {unit.this} ? Le résumé express le reprend en accéléré, avec une fiche de
-                rappel à la fin, puis tu passes directement l&apos;examen : réussi (70 %), il valide{" "}
-                {`le ${unit.one}`}.
-              </p>
-              {recapLesson ? (
-                <>
-                  <Link href={`/lessons/${recapLesson.id}`} className="btn btn-ghost btn-sm w-fit">
-                    {recapLesson.completed ? "Revoir le résumé express" : "Faire le résumé express"}
-                  </Link>
-                  {recapNote && <span className="text-sm text-zinc-500 italic">{recapNote}</span>}
-                </>
-              ) : (
-                <p className="text-sm text-zinc-500">Pas encore de résumé express pour {unit.this}.</p>
-              )}
-            </section>
+            {revision ? (
+              <section aria-labelledby="revision-chapitre" className="card grid gap-2">
+                <p className="eyebrow">🎯 Révision</p>
+                <h2 id="revision-chapitre" className="text-xl font-bold">
+                  L&apos;essentiel d&apos;abord
+                </h2>
+                <p className="text-sm">
+                  Réussis les tests de l&apos;essentiel (70 %) : le chapitre est revu et le suivant
+                  s&apos;ouvre. L&apos;examen et les détails sont facultatifs et ne bloquent rien. Tu connais
+                  déjà une partie ? Lève l&apos;ordre imposé sur la page du cours.
+                </p>
+              </section>
+            ) : (
+              <section aria-labelledby="resume-express" className="card grid gap-2">
+                <p className="eyebrow">⚡ Raccourci</p>
+                <h2 id="resume-express" className="text-xl font-bold">
+                  Résumé express
+                </h2>
+                <p className="text-sm">
+                  Tu connais déjà {unit.this} ? Le résumé express le reprend en accéléré, avec une fiche de
+                  rappel à la fin, puis tu passes directement l&apos;examen : réussi (70 %), il valide{" "}
+                  {`le ${unit.one}`}.
+                </p>
+                {recapLesson ? (
+                  <>
+                    <Link href={`/lessons/${recapLesson.id}`} className="btn btn-ghost btn-sm w-fit">
+                      {recapLesson.completed ? "Revoir le résumé express" : "Faire le résumé express"}
+                    </Link>
+                    {recapNote && <span className="text-sm text-zinc-500 italic">{recapNote}</span>}
+                  </>
+                ) : (
+                  <p className="text-sm text-zinc-500">Pas encore de résumé express pour {unit.this}.</p>
+                )}
+              </section>
+            )}
             {exam && (
               <section aria-labelledby="examen-niveau" className="card grid gap-1">
                 <h2 id="examen-niveau" className="font-sans text-base font-bold">
                   🎓 Examen du {unit.one}
                 </h2>
                 <p className="text-sm text-zinc-500">
-                  Réussi, il valide {`le ${unit.one}`}. Il s&apos;ouvre quand le tronc commun et une branche
-                  (s&apos;il y en a) sont faits ; pour sauter des parties, lis au moins le résumé express.
+                  {revision ? (
+                    "Facultatif : pour vérifier l'essentiel d'un coup. Il s'ouvre une fois l'essentiel revu."
+                  ) : (
+                    <>
+                      Réussi, il valide {`le ${unit.one}`}. Il s&apos;ouvre quand le tronc commun et une
+                      branche (s&apos;il y en a) sont faits ; pour sauter des parties, lis au moins le résumé
+                      express.
+                    </>
+                  )}
                 </p>
                 {examLesson && !examLesson.locked && !examLesson.completed && (
                   <Link href={`/lessons/${examLesson.id}`} className="btn btn-ghost btn-sm mt-1 w-fit">
@@ -382,6 +409,43 @@ function LevelPath({ level, role }: { level: CourseLevel; role: Role }) {
         </div>
       </div>
       {tail.length > 0 && <PathView nodes={pathNodes(tail, level, role)} label={tail[0].heading} />}
+    </div>
+  );
+}
+
+/**
+ * Chemin d'un chapitre de révision : l'essentiel (qui fait avancer), l'examen facultatif,
+ * puis les détails, facultatifs et jamais bloquants.
+ */
+function RevisionPath({ level, role }: { level: CourseLevel; role: Role }) {
+  const { modules, exam } = splitModules(level);
+  const essentials = modules.filter((m) => !m.detail);
+  const details = modules.filter((m) => m.detail);
+  const head: Group[] = [
+    ...essentials.map((m) => ({ heading: m.title, lessons: m.lessons })),
+    ...(exam ? [{ heading: `${exam.title || STEP_HEADINGS.exam} (facultatif)`, lessons: exam.lessons }] : []),
+  ];
+  return (
+    <div className="grid gap-6">
+      <section aria-label={REVISION_SECTIONS.essentiel} className="grid gap-2">
+        <p className="eyebrow">{REVISION_SECTIONS.essentiel}</p>
+        <PathView nodes={pathNodes(head, level, role)} label={REVISION_SECTIONS.essentiel} />
+      </section>
+      {details.length > 0 && (
+        <section aria-label={REVISION_SECTIONS.details} className="grid gap-2">
+          <p className="eyebrow">{REVISION_SECTIONS.details}</p>
+          <p className="note-hand">Pour aller plus loin, à ton rythme : rien ici ne bloque la suite.</p>
+          <PathView
+            nodes={pathNodes(
+              details.map((m) => ({ heading: m.title, lessons: m.lessons })),
+              level,
+              role,
+              lessonCount(essentials),
+            )}
+            label={REVISION_SECTIONS.details}
+          />
+        </section>
+      )}
     </div>
   );
 }

@@ -2,18 +2,19 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { api, type Lesson } from "@/lib/api";
 
 import { KIND_LABELS } from "@/lib/levels";
 import { displayedLesson } from "@/lib/profile";
-import { moduleProgress } from "@/lib/steps";
+import { moduleProgress, nextStepLabel } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { AssistantDock } from "./AssistantDock";
 import { ErrorBox } from "./ErrorBox";
 import { LessonPlayer } from "./LessonPlayer";
 import { ReviewPanel } from "./ReviewPanel";
+import { WorkshopPanel } from "./WorkshopPanel";
 import { LessonReading } from "./LessonReading";
 import { SourcesList } from "./SourcesList";
 import { SuggestPanel } from "./SuggestPanel";
@@ -44,6 +45,16 @@ export function LessonView() {
     Boolean(lesson?.generating || lesson?.reviewing || lesson?.adaptation?.status === "running"),
     reload,
   );
+  // Un résumé express affiché avec son contenu compte comme vu : il ouvre l'examen du niveau.
+  // Appel explicite (le GET ne marque rien : un préchargement n'ouvre pas l'examen).
+  const recapShown = lesson?.kind === "recap" && lesson.blocks !== null && !lesson.locked;
+  const recapId = recapShown ? lesson.id : null;
+  useEffect(() => {
+    if (recapId === null) return;
+    api.markSeen(recapId).catch(() => {
+      // Sans gravité : le résumé sera marqué à la prochaine ouverture.
+    });
+  }, [recapId]);
   // Version affichée quand une adaptation est prête : la sienne (par défaut) ou l'originale.
   const [showAdapted, setShowAdapted] = useState(true);
   // Emplacement, dans la barre flottante du haut, de l'avancement dans la leçon (UI-19).
@@ -78,6 +89,7 @@ export function LessonView() {
   const kindLabel = KIND_LABELS[lesson.kind];
   const noun = NOUNS[lesson.kind];
   const levelHref = `/courses/${lesson.course_id}/niveaux/${lesson.level_id}`;
+  const next = nextStepLabel(lesson);
 
   return (
     <LessonFrame
@@ -181,6 +193,10 @@ export function LessonView() {
 
       {error && <ErrorBox message={error} />}
 
+      {lesson.blocks && !lesson.generating && lesson.role === "owner" && (
+        <WorkshopPanel lessonId={lesson.id} onUpdated={reload} />
+      )}
+
       {lesson.blocks && !lesson.generating && (
         <>
           {lesson.kind === "lesson" && (
@@ -229,8 +245,13 @@ export function LessonView() {
             ) : (
               <span className="ml-auto" />
             )}
-            {/* Pas de « Suivant » ici : on le confondait avec « Continuer » de la leçon (UI-20).
-                L'étape suivante s'ouvre après validation, ou par les pastilles du haut. */}
+            {/* Lien vers la suite seulement pour une étape déjà faite : avant, on le confondait avec
+                « Continuer » de la leçon (UI-20) ; l'étape suivante s'ouvre alors après validation. */}
+            {lesson.completed && next && (
+              <Link href={`/lessons/${lesson.next_lesson_id}`} className="btn btn-ghost">
+                {next} →
+              </Link>
+            )}
           </footer>
           <section
             aria-label="Autour de cette leçon"
@@ -331,6 +352,15 @@ function ModuleSteps({ lesson }: { lesson: Lesson }) {
       <span className="text-sm font-bold whitespace-nowrap text-zinc-500 tabular-nums">
         {position}/{steps.length}
       </span>
+      {position === steps.length && nextStepLabel(lesson) === "Module suivant" && (
+        <Link
+          href={`/lessons/${lesson.next_lesson_id}`}
+          title="Module suivant"
+          className="text-sm font-bold whitespace-nowrap text-indigo-600 hover:underline dark:text-indigo-300"
+        >
+          <span className="hidden md:inline">Module suivant </span>→
+        </Link>
+      )}
     </nav>
   );
 }

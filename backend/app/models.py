@@ -76,6 +76,8 @@ class UserSettings(Base):
     review_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Tours « relecture → réécriture par l'IA qui a écrit la leçon » (0 : relecture seule).
     review_iterations: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # Préparations approfondies d'exercices (atelier) lancées sans demander : non par défaut.
+    workshop_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Ce que la revue lit d'un coup : lecon, section, niveau (défaut) ou cours ; elle part
     # quand tout ce contenu est écrit.
     review_scope: Mapped[str] = mapped_column(String(10), default="niveau", server_default="niveau")
@@ -83,6 +85,10 @@ class UserSettings(Base):
     generation_unit: Mapped[str] = mapped_column(
         String(10), default="lecon", server_default="lecon"
     )
+    # IA de secours (ai_fallbacks) : essayées quand l'IA d'un rôle échoue.
+    fallback_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Si aucune IA plus bas dans la liste ne répond, essayer aussi celles placées plus haut.
+    fallback_up: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class AIConnection(Base):
@@ -119,6 +125,22 @@ class AIRole(Base):
     )
     # Modèle à utiliser avec cette connexion ; None : le modèle par défaut de la connexion.
     model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class AIFallback(Base):
+    """Liste classée des IA de secours d'un compte (connexion + modèle), de la plus forte
+    (position 0) à la plus faible. Sans ligne : le modèle par défaut de chaque connexion,
+    dans l'ordre des connexions (voir app/ai/fallback.py)."""
+
+    __tablename__ = "ai_fallbacks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    connection_id: Mapped[int] = mapped_column(
+        ForeignKey("ai_connections.id", ondelete="CASCADE"), index=True
+    )
+    model: Mapped[str] = mapped_column(String(200))
 
 
 course_documents = Table(
@@ -178,6 +200,9 @@ class Course(Base):
     # « parcours » : de débutant à expert, découpé en niveaux ; « cours » : un seul niveau,
     # découpé en chapitres comme un cours classique, et complétable par de nouveaux chapitres.
     # Les chapitres sont des CourseLevel (même modèle : résumé express, modules, examen).
+    # « revision » : révision d'examen, en chapitres au niveau du cours révisé (choisi par
+    # l'IA) ; chaque chapitre a l'essentiel (rapide, qui fait avancer) puis les détails
+    # (facultatifs, jamais bloquants). Pas de résumé express : l'essentiel en tient lieu.
     format: Mapped[str] = mapped_column(String(10), default="parcours", server_default="parcours")
 
     documents: Mapped[list["Document"]] = relationship(secondary=course_documents)
@@ -251,6 +276,9 @@ class Module(Base):
     difficulty: Mapped[str | None] = mapped_column(String(10), nullable=True)
     # Branche du chemin : None pour le tronc commun, sinon le nom de la spécialisation.
     branch: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Révision d'examen : module « détails » d'un chapitre (facultatif, après l'essentiel ;
+    # il ne bloque jamais la suite). False : l'essentiel, ou un module d'un autre format.
+    detail: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     course: Mapped[Course] = relationship(back_populates="modules")
     course_level: Mapped[CourseLevel | None] = relationship(back_populates="modules")
@@ -337,6 +365,21 @@ class LessonProgress(Base):
     # Résumé express réussi avant qu'il ne devienne une leçon condensée (sans test) : il
     # validait le niveau, ce qui reste acquis. Toujours faux pour une nouvelle progression.
     validates_level: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
+class CourseUnlock(Base):
+    """Révision d'examen : le compte a levé l'ordre imposé de ce cours (il connaît déjà
+    certaines parties) ; toutes les étapes lui sont ouvertes."""
+
+    __tablename__ = "course_unlocks"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class LessonView(Base):
@@ -871,6 +914,32 @@ class TriviaDaily(Base):
 
     day: Mapped[str] = mapped_column(String(10), primary_key=True)
     question_ids: Mapped[list[int]] = mapped_column(JSON)
+
+
+class Workshop(Base):
+    """Préparation approfondie d'un exercice (atelier) : l'IA analyse la vraie image avec des
+    outils (zoom, métadonnées, contraste…) lancés hors de l'API, puis réécrit le corrigé.
+    Plus longue et plus chère : proposée à l'auteur avec une estimation, lancée après son
+    accord (ou d'office si son réglage `workshop_auto` le permet)."""
+
+    __tablename__ = "workshops"
+    __table_args__ = (UniqueConstraint("lesson_id", "block_index"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lesson_id: Mapped[int] = mapped_column(ForeignKey("lessons.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    block_index: Mapped[int] = mapped_column(Integer)
+    # proposed, running, done, failed ou declined.
+    status: Mapped[str] = mapped_column(String(12), default="proposed")
+    # Pourquoi l'IA qui a écrit la leçon propose une préparation approfondie.
+    reason: Mapped[str] = mapped_column(Text)
+    # Estimation montrée avant l'accord : appels, jetons, coût, minutes.
+    estimate: Mapped[dict[str, Any]] = mapped_column(JSON)
+    # Journal des étapes (outil, ce que l'IA a trouvé), montré après coup.
+    steps: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class SavedIdea(Base):

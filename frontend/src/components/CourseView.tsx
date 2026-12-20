@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api, LEVEL_LABELS, levelRange } from "@/lib/api";
 import { canReorient } from "@/lib/publish";
-import { countUnits, partHeading, unitWords } from "@/lib/courseFormat";
+import { countUnits, isChapters, partHeading, unitWords } from "@/lib/courseFormat";
 import {
   courseBusy,
   currentLevel,
@@ -78,11 +78,22 @@ export function CourseView() {
 
   const owner = course.role === "owner";
   const unit = unitWords(course.format);
-  const chapters = course.format === "cours";
+  const chapters = isChapters(course.format);
+  const revision = course.format === "revision";
   // Un cours en chapitres : un seul niveau ; un parcours : la plage de niveaux.
-  const levelsText = chapters
-    ? `Cours · ${LEVEL_LABELS[course.level]}`
-    : levelRange(course.level, course.level_end);
+  const levelsText = revision
+    ? `Révision d'examen · ${LEVEL_LABELS[course.level]}`
+    : chapters
+      ? `Cours · ${LEVEL_LABELS[course.level]}`
+      : levelRange(course.level, course.level_end);
+  // Révision : l'élève peut lever l'ordre imposé (il connaît déjà certaines parties).
+  const toggleUnlock = async (unlocked: boolean) => {
+    try {
+      setData(await api.setUnlocked(course.id, unlocked));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
   const leave = async () => {
     if (!window.confirm(`Retirer « ${course.title} » de tes cours ? Ta progression sera gardée.`)) return;
     try {
@@ -205,6 +216,17 @@ export function CourseView() {
               </button>
             )}
           </div>
+          {revision && course.role !== "visitor" && (
+            <label className="flex w-fit items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={course.unlocked ?? false}
+                onChange={(e) => void toggleUnlock(e.target.checked)}
+                className="accent-indigo-600"
+              />
+              Lever l&apos;ordre imposé : je connais déjà certaines parties, tout est ouvert
+            </label>
+          )}
           {course.generating && (
             <div className="grid gap-1 text-sm" role="status">
               <p>
@@ -232,9 +254,11 @@ export function CourseView() {
             <div className="relative xl:min-h-56">
               <PathView nodes={nodes} label={chapters ? "Chapitres du cours" : "Niveaux du parcours"} />
               <p className="note-hand absolute top-24 right-0 hidden w-56 rotate-[-3deg] xl:block">
-                {chapters
-                  ? "Chaque chapitre se valide par son résumé express ou son examen. Ajoute-en quand tu veux."
-                  : "Chaque niveau est un cours complet : son résumé express ou son examen le valide."}
+                {revision
+                  ? "L'essentiel de chaque chapitre d'abord, pour faire vite le tour du cours ; les détails ensuite, si tu veux."
+                  : chapters
+                    ? "Chaque chapitre se valide par son résumé express ou son examen. Ajoute-en quand tu veux."
+                    : "Chaque niveau est un cours complet : son résumé express ou son examen le valide."}
               </p>
             </div>
           )}

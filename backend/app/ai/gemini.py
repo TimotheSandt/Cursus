@@ -1,17 +1,19 @@
 """Gemini via le SDK google-genai (clé API, offre gratuite possible)."""
 
 import json
+from collections.abc import Sequence
 from typing import Any
 
 from google import genai
 from google.genai import types
 
-from app.ai.base import AIError
+from app.ai.base import AIError, Image
 from app.usage import meter
 
 
 class GeminiProvider:
     name = "gemini"
+    vision = True
 
     def __init__(self, api_key: str, model: str) -> None:
         self._client = genai.Client(api_key=api_key)
@@ -33,6 +35,17 @@ class GeminiProvider:
         return model_names(found, "name")
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        return await self._complete(system, prompt, schema)
+
+    async def complete_json_images(
+        self, system: str, prompt: str, schema: dict[str, Any], images: Sequence[Image]
+    ) -> Any:
+        parts: list[Any] = [
+            types.Part.from_bytes(data=i.data, mime_type=i.media_type) for i in images
+        ]
+        return await self._complete(system, [*parts, prompt], schema)
+
+    async def _complete(self, system: str, contents: Any, schema: dict[str, Any]) -> Any:
         config = types.GenerateContentConfig(
             system_instruction=system,
             response_mime_type="application/json",
@@ -40,7 +53,7 @@ class GeminiProvider:
         )
         try:
             response = await self._client.aio.models.generate_content(
-                model=self._model, contents=prompt, config=config
+                model=self._model, contents=contents, config=config
             )
         except Exception as exc:  # erreurs réseau, quota (429), clé invalide…
             raise AIError(f"Gemini : échec de l'appel ({exc})") from exc

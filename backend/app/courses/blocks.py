@@ -9,7 +9,7 @@ from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.mcq import cue_problems
+from app.mcq import aside_problems, cue_problems
 
 IDENT = re.compile(r"^[a-zA-Z]\w*$")
 
@@ -137,6 +137,44 @@ class FillBlankBlock(BaseModel):
         return self
 
 
+COMMONS_UPLOAD = "https://upload.wikimedia.org/"
+COMMONS_PAGE = "https://commons.wikimedia.org/"
+
+
+class ImageSpec(BaseModel):
+    """Vraie image libre (Wikimedia Commons). L'IA donne les mots-clés ; le serveur cherche
+    l'image, la fait choisir et décrire par une IA qui voit (si le compte en a une) et remplit
+    le reste. Une adresse hors de Commons est refusée."""
+
+    query: str = Field(description="Mots-clés pour chercher l'image sur Wikimedia Commons.")
+    alt: str = Field(description="Ce que l'image doit montrer, pour l'élève qui ne la voit pas.")
+    url: str | None = Field(default=None, description="Laisser vide : rempli par le serveur.")
+    page_url: str | None = Field(default=None, description="Laisser vide.")
+    author: str | None = Field(default=None, description="Laisser vide.")
+    license: str | None = Field(default=None, description="Laisser vide.")
+    license_url: str | None = Field(default=None, description="Laisser vide.")
+    width: int | None = Field(default=None, description="Laisser vide.")
+    height: int | None = Field(default=None, description="Laisser vide.")
+    seen: str | None = Field(default=None, description="Laisser vide.")
+
+    @model_validator(mode="after")
+    def _check(self) -> "ImageSpec":
+        if not self.query.strip():
+            raise ValueError("image : mots-clés vides")
+        if self.url is not None and not self.url.startswith(COMMONS_UPLOAD):
+            raise ValueError("image : seules les images de Wikimedia Commons sont acceptées")
+        for link in (self.page_url, self.license_url):
+            if link is not None and not link.startswith("https://"):
+                raise ValueError("image : lien invalide")
+        return self
+
+
+class ImageBlock(BaseModel):
+    type: Literal["image"]
+    image: ImageSpec
+    caption: str = Field(description="Ce qu'il faut regarder sur l'image.")
+
+
 class OpenAnswerBlock(BaseModel):
     """Question à réponse ouverte : l'élève écrit, l'IA corrige d'après les éléments attendus.
 
@@ -151,6 +189,14 @@ class OpenAnswerBlock(BaseModel):
     )
     method: str = Field(description="Démarche attendue, en une ou deux phrases.")
     model_answer: str = Field(description="Réponse modèle en Markdown, montrée après correction.")
+    image: ImageSpec | None = Field(
+        default=None, description="Vraie image à analyser (photo, carte, document…), ou null."
+    )
+    deep_work: str | None = Field(
+        default=None,
+        description="Avec une image : si un bon corrigé demande d'examiner l'image avec des "
+        "outils (zoom, métadonnées, contraste), dis pourquoi en une phrase ; sinon null.",
+    )
 
     @model_validator(mode="after")
     def _check(self) -> "OpenAnswerBlock":
@@ -304,6 +350,7 @@ Block = Annotated[
     | NumericBlock
     | FillBlankBlock
     | OpenAnswerBlock
+    | ImageBlock
     | DiagramBlock
     | Scene3DBlock
     | SimulationBlock
@@ -334,6 +381,15 @@ def exercise_count(blocks: list[dict[str, Any]]) -> int:
     )
 
 
+def _check_asides(blocks: list[Any]) -> None:
+    """Parenthèses des QCM : vérifiées sur l'ensemble de la leçon ou du test (BLK-11)."""
+    problems = aside_problems(
+        [(b.choices, b.correct_index) for b in blocks if isinstance(b, QuizBlock)]
+    )
+    if problems:
+        raise ValueError("QCM qui trahissent leur réponse : " + " ; ".join(problems))
+
+
 class LessonContent(BaseModel):
     """Contenu complet d'une leçon, tel que l'IA doit le produire."""
 
@@ -345,6 +401,7 @@ class LessonContent(BaseModel):
             raise ValueError("une leçon doit contenir au moins 3 blocs")
         if not any(b.type in INTERACTIVE_TYPES for b in self.blocks):
             raise ValueError("une leçon doit contenir au moins un bloc interactif")
+        _check_asides(self.blocks)
         return self
 
 
@@ -362,6 +419,7 @@ class TestContent(BaseModel):
             raise ValueError(
                 f"il faut au moins {self.MIN_EXERCISES} questions notées ({found} trouvées)"
             )
+        _check_asides(self.blocks)
         return self
 
 
