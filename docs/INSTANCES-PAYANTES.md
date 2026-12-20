@@ -191,6 +191,38 @@ Jalon `milestone/instances-payantes`, dans cet ordre :
 Prérequis côté Timothe : projet Public Cloud OVH séparé, clé API limitée, compte chez le
 prestataire choisi (sandbox d'abord), et les points légaux ci-dessus avant `live`.
 
+## 7. Idée pour plus tard : abonnement aux cours publiés (Timothe, 2026-12-20)
+
+Petit abonnement, vraiment pas cher, qui ouvre tous les cours publiés ; une partie revient aux
+auteurs qui ont payé l'IA pour les écrire. **Gardé pour plus tard, rien de codé.** À creuser :
+
+- **Prix et partage** : montant mensuel, part reversée (fixe ou selon l'usage : leçons faites,
+  temps passé, élèves distincts), seuil minimal avant versement.
+- **Paddle encaisse l'abonnement**, mais ne verse pas d'argent à des tiers : reverser aux
+  auteurs demande un autre outil (Stripe Connect…) ou un paiement **en crédits Cursus**
+  (bien plus simple : ni versement, ni déclaration pour l'auteur).
+- **Légal** : une plateforme qui verse de l'argent à des vendeurs doit les déclarer chaque
+  année au fisc (DAC7) ; les auteurs touchent un revenu à déclarer ; conditions d'auteur
+  (droits sur le contenu, retrait d'un cours).
+- **Qualité** : quels cours entrent dans l'abonnement (relus, complets), signalements, cours
+  gratuits qui restent gratuits (partage par lien).
+- **Micro-entreprise** : nouvelle activité à ajouter, dans les mêmes plafonds.
+
+## 8. Idée pour plus tard : publicités (Timothe, 2026-12-20)
+
+**Gardé pour plus tard, rien de codé.** Pistes d'intégration :
+
+- **Jamais pendant une leçon, un test ou un examen** : seulement entre deux (fin de leçon,
+  retour à l'accueil), pour ne pas casser la concentration.
+- **Pubs récompensées sur mobile** (l'élève choisit de regarder : bonus d'XP, gel de série,
+  crédit d'IA).
+- **Un emplacement discret** sur l'accueil ou le catalogue des cours publiés.
+- **Aucune pub pour les abonnés** (section 7) ni pour l'administrateur.
+- À creuser : **consentement RGPD** (bannière avec outil de consentement certifié pour l'UE,
+  pubs non personnalisées sans accord), **élèves mineurs** (pas de pub ciblée), régies
+  (AdSense sur le web, AdMob sur mobile), catégories de pubs filtrées, revenu faible tant que
+  l'audience est petite, nouvelle activité de la micro-entreprise.
+
 ## Sources
 
 - Prix OVH : https://www.ovhcloud.com/fr-ca/public-cloud/prices/ (CA$ HT) et

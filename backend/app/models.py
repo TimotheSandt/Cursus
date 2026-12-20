@@ -841,3 +841,29 @@ class TriviaDaily(Base):
 
     day: Mapped[str] = mapped_column(String(10), primary_key=True)
     question_ids: Mapped[list[int]] = mapped_column(JSON)
+
+
+class CloudJob(Base):
+    """Script de l'IA lancé sur une instance OVH jetable (INS-*), réservé à l'administrateur.
+
+    États : pending (en attente), creating, running, done, failed. Le coût est le temps
+    d'instance active observé × le prix horaire (une minute au moins)."""
+
+    __tablename__ = "cloud_jobs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    purpose: Mapped[str] = mapped_column(String(40), default="script")
+    script: Mapped[str] = mapped_column(Text)
+    minutes: Mapped[int] = mapped_column(Integer)
+    packages: Mapped[list[str]] = mapped_column(JSON, default=list)
+    instance_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    eur_per_hour: Mapped[float] = mapped_column(Float)
+    estimate_eur: Mapped[float] = mapped_column(Float)
+    cost_eur: Mapped[float | None] = mapped_column(Float, nullable=True)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

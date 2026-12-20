@@ -1,0 +1,339 @@
+"""Instances OVH jetables pour les scripts de l'IA (INS-01 à 04), réservées à l'administrateur."""
+
+import asyncio
+import hashlib
+import json
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.cloud import service
+from app.cloud.bootstrap import user_data
+from app.cloud.fake import SIMULATED, FakeCloud
+from app.cloud.ovh import CloudError, OvhCloud, signature
+from app.cloud.s3 import MemoryStore, presign
+from app.config import Settings, get_settings
+from app.main import app
+from app.models import CloudJob, User
+
+
+def test_presign_matches_the_aws_reference_example() -> None:
+    """Exemple de la documentation AWS (« Authenticating Requests: Using Query Parameters »)."""
+    url = presign(
+        "GET",
+        "https://examplebucket.s3.amazonaws.com/test.txt",
+        access_key="AKIAIOSFODNN7EXAMPLE",
+        secret_key="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        region="us-east-1",
+        expires=86400,
+        now=datetime(2013, 5, 24, tzinfo=UTC),
+    )
+    assert url.endswith(
+        "X-Amz-Signature=aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404"
+    )
+    assert "X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20130524%2Fus-east-1%2Fs3%2Faws4_request" in url
+
+
+def test_ovh_signature_follows_the_official_client() -> None:
+    raw = "secret+consumer+GET+https://api/1.0/x++1700000000"
+    assert signature("secret", "consumer", "get", "https://api/1.0/x", "", "1700000000") == (
+        "$1$" + hashlib.sha1(raw.encode()).hexdigest()
+    )
+
+
+def test_ovh_create_follows_the_operation_then_reads_and_deletes() -> None:
+    calls: list[tuple[str, str, dict[str, Any] | None, httpx2.Headers]] = []
+    op_reads = iter([{"status": "running"}, {"status": "completed", "resourceId": "inst-1"}])
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path
+        body = json.loads(request.content) if request.content else None
+        calls.append((request.method, path, body, request.headers))
+        if path.endswith("/auth/time"):
+            return httpx2.Response(200, json=1700000000)
+        if request.method == "POST":
+            return httpx2.Response(200, json={"id": "op-1"})
+        if "/operation/" in path:
+            return httpx2.Response(200, json=next(op_reads))
+        if request.method == "DELETE":
+            return httpx2.Response(200, json=None)
+        if path.endswith("/instance/inst-1"):
+            return httpx2.Response(
+                200,
+                json={
+                    "id": "inst-1",
+                    "name": "cursus-job-1",
+                    "status": "ACTIVE",
+                    "created": "2026-12-20T05:00:00Z",
+                },
+            )
+        return httpx2.Response(404, json={"message": "?"})
+
+    cloud = OvhCloud(
+        "https://api.test/1.0",
+        "ak",
+        "as",
+        "ck",
+        "proj",
+        "GRA11",
+        "flavor",
+        "image",
+        transport=httpx2.MockTransport(handler),
+        poll_seconds=0,
+    )
+
+    async def go() -> None:
+        assert await cloud.create("cursus-job-1", "#!/bin/bash") == "inst-1"
+        inst = await cloud.get("inst-1")
+        assert inst is not None and inst.status == "ACTIVE"
+        await cloud.delete("inst-1")
+
+    asyncio.run(go())
+    post = next(c for c in calls if c[0] == "POST")
+    assert post[1] == "/1.0/cloud/project/proj/region/GRA11/instance"
+    assert post[2] == {
+        "name": "cursus-job-1",
+        "billingPeriod": "hourly",
+        "bulk": 1,
+        "flavor": {"id": "flavor"},
+        "bootFrom": {"imageId": "image"},
+        "network": {"public": True},
+        "userData": "#!/bin/bash",
+    }
+    assert post[3]["X-Ovh-Signature"].startswith("$1$")
+    assert post[3]["X-Ovh-Application"] == "ak"
+    assert ("DELETE", "/1.0/cloud/project/proj/instance/inst-1") in [(c[0], c[1]) for c in calls]
+
+
+def test_ovh_refusal_is_a_readable_error() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/auth/time"):
+            return httpx2.Response(200, json=1700000000)
+        return httpx2.Response(403, json={"message": "Quota dépassé"})
+
+    cloud = OvhCloud(
+        "https://api.test/1.0",
+        "a",
+        "b",
+        "c",
+        "p",
+        "r",
+        "f",
+        "i",
+        transport=httpx2.MockTransport(handler),
+    )
+    with pytest.raises(CloudError, match="Quota dépassé"):
+        asyncio.run(cloud.create("x", ""))
+
+
+def test_user_data_cuts_the_network_of_the_script_and_refuses_without_firewall() -> None:
+    data = user_data(
+        script_url="https://s3/get?sig='x'",
+        inputs_url=None,
+        result_url="https://s3/put",
+        minutes=5,
+        packages=["numpy", "inconnu"],
+    )
+    assert data.startswith("#!/bin/bash")
+    assert "iptables -A OUTPUT -m owner --uid-owner runner -j REJECT" in data
+    assert "pare-feu absent : script non lancé" in data
+    assert "timeout 5m runuser -u runner -- python3 /work/script.py" in data
+    assert "apt-get install -y -q python3-numpy" in data and "inconnu" not in data
+    assert "'https://s3/get?sig='\"'\"'x'\"'\"''" in data  # lien entre guillemets sûrs
+    # Le réseau est coupé avant de lancer le script, et l'arrêt forcé est programmé d'abord.
+    assert data.index("iptables -A") < data.index("timeout 5m")
+    assert data.index("poweroff -f") < data.index("curl")
+
+
+def test_pack_flattens_names_and_refuses_odd_ones() -> None:
+    import io
+    import tarfile
+
+    raw = service.pack({"dossier/photo.jpg": b"img", "notes.txt": b"x"})
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tar:
+        assert sorted(tar.getnames()) == ["notes.txt", "photo.jpg"]
+    with pytest.raises(ValueError):
+        service.pack({"..": b"x"})
+
+
+@pytest.fixture
+def fake_backend(monkeypatch: pytest.MonkeyPatch) -> Iterator[service.Backend]:
+    store = MemoryStore({})
+    be = service.Backend(FakeCloud(store), store)
+    monkeypatch.setattr(service, "_fake", be)
+    yield be
+
+
+@pytest.fixture
+def cloud_settings(anonymous_client: TestClient) -> Iterator[Settings]:
+    from tests.conftest import TEST_SECRET_KEY
+
+    settings = Settings(
+        secret_key=TEST_SECRET_KEY,
+        admin_email=None,
+        cloud_provider="fake",
+        cloud_monthly_cap_eur=1.0,
+        cloud_max_minutes=15,
+        cloud_max_running=2,
+    )
+    app.dependency_overrides[get_settings] = lambda: settings
+    yield settings
+
+
+def _admin_and_user(new_client: Callable[[str], TestClient]) -> tuple[TestClient, TestClient]:
+    return new_client("admin@example.com"), new_client("eleve2@example.com")
+
+
+def test_cloud_is_admin_only_and_runs_a_job_with_the_fake_provider(
+    new_client: Callable[[str], TestClient],
+    cloud_settings: Settings,
+    fake_backend: service.Backend,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admin, user = _admin_and_user(new_client)
+    assert user.get("/api/cloud").status_code == 403
+    assert (
+        user.post("/api/cloud/jobs", json={"script": "print(1)", "minutes": 1}).status_code == 403
+    )
+
+    real_run = service.run_job
+
+    async def quick(job_id: int, factory: Any, be: Any, files: Any = None) -> None:
+        await real_run(job_id, factory, be, files, poll_seconds=0)
+
+    monkeypatch.setattr(service, "run_job", quick)
+    created = admin.post(
+        "/api/cloud/jobs",
+        json={
+            "script": "print('bonjour')",
+            "minutes": 2,
+            "packages": ["numpy"],
+            "files": [{"name": "a.txt", "content_base64": "Ymo="}],
+        },
+    )
+    assert created.status_code == 202, created.text
+    job = admin.get(f"/api/cloud/jobs/{created.json()['id']}").json()
+    assert job["status"] == "done", job
+    assert job["result"]["stdout"] == SIMULATED
+    assert job["cost_eur"] is not None and job["cost_eur"] > 0
+    cloud = fake_backend.cloud
+    assert isinstance(cloud, FakeCloud)
+    assert cloud.instances == {} and cloud.deleted == ["fake-1"]  # instance supprimée
+    assert fake_backend.store.objects == {}  # type: ignore[attr-defined]  # objets nettoyés
+    overview = admin.get("/api/cloud").json()
+    assert overview["ready"] and overview["provider"] == "fake"
+    assert [j["id"] for j in overview["jobs"]] == [job["id"]]
+    # Un autre compte ne voit pas la tâche, même s'il devenait administrateur.
+    with session_factory() as s:
+        other = s.query(User).filter_by(email="eleve2@example.com").one()
+        other.is_admin = True
+        s.commit()
+    assert user.get(f"/api/cloud/jobs/{job['id']}").status_code == 404
+    assert user.get("/api/cloud").json()["jobs"] == []
+
+
+def test_limits_refuse_a_job(
+    new_client: Callable[[str], TestClient],
+    cloud_settings: Settings,
+    fake_backend: service.Backend,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admin, _ = _admin_and_user(new_client)
+
+    async def never(*_: Any, **__: Any) -> None:
+        return None
+
+    monkeypatch.setattr(service, "run_job", never)
+    too_long = admin.post("/api/cloud/jobs", json={"script": "x", "minutes": 16})
+    assert too_long.status_code == 409 and "Durée" in too_long.json()["detail"]
+    bad = admin.post("/api/cloud/jobs", json={"script": "x", "minutes": 1, "packages": ["torch"]})
+    assert bad.status_code == 409 and "torch" in bad.json()["detail"]
+    # Deux tâches en cours au plus.
+    for _ in range(2):
+        assert admin.post("/api/cloud/jobs", json={"script": "x", "minutes": 1}).status_code == 202
+    busy = admin.post("/api/cloud/jobs", json={"script": "x", "minutes": 1})
+    assert busy.status_code == 409 and "Trop d'instances" in busy.json()["detail"]
+    # Plafond du mois : les dépenses déjà faites comptent.
+    with session_factory() as s:
+        for job in s.query(CloudJob).all():
+            job.status, job.cost_eur = "done", 0.999
+        s.commit()
+    capped = admin.post("/api/cloud/jobs", json={"script": "x", "minutes": 1})
+    assert capped.status_code == 409 and "Plafond" in capped.json()["detail"]
+
+
+def test_disabled_cloud_refuses_jobs(new_client: Callable[[str], TestClient]) -> None:
+    admin = new_client("admin@example.com")
+    assert admin.get("/api/cloud").json()["ready"] is False
+    refused = admin.post("/api/cloud/jobs", json={"script": "x", "minutes": 1})
+    assert refused.status_code == 409 and "non configurées" in refused.json()["detail"]
+
+
+def test_reaper_deletes_stuck_and_orphan_instances(
+    session_factory: sessionmaker[Session],
+) -> None:
+    store = MemoryStore({})
+    cloud = FakeCloud(store, hang=True)
+    be = service.Backend(cloud, store)
+    now = datetime.now(UTC)
+    with session_factory() as s:
+        user = User(email="a@b.c", password_hash="x", is_admin=True)
+        s.add(user)
+        s.commit()
+        old = CloudJob(
+            user_id=user.id,
+            script="x",
+            minutes=5,
+            packages=[],
+            eur_per_hour=0.06,
+            estimate_eur=0.01,
+            status="running",
+            created_at=now - timedelta(hours=1),
+            active_at=now - timedelta(minutes=59),
+        )
+        fresh = CloudJob(
+            user_id=user.id,
+            script="x",
+            minutes=5,
+            packages=[],
+            eur_per_hour=0.06,
+            estimate_eur=0.01,
+            status="running",
+            created_at=now,
+        )
+        s.add_all([old, fresh])
+        s.commit()
+        ids = (old.id, fresh.id)
+
+    async def setup() -> None:
+        for job_id in ids:
+            await cloud.create(f"{service.PREFIX}{job_id}", "")
+        await cloud.create(f"{service.PREFIX}999", "")  # tâche inconnue : orpheline
+        await cloud.create("autre-machine", "")  # pas à Cursus : jamais touchée
+
+    asyncio.run(setup())
+    assert asyncio.run(service.reap(session_factory, be, now)) == 2
+    assert sorted(i.name for i in cloud.instances.values()) == [
+        "autre-machine",
+        f"{service.PREFIX}{ids[1]}",
+    ]
+    with session_factory() as s:
+        stuck = s.get(CloudJob, ids[0])
+        assert stuck is not None and stuck.status == "failed"
+        assert stuck.error and "ramasse-miettes" in stuck.error
+        assert stuck.cost_eur == pytest.approx(59 / 60 * 0.06, rel=0.01)
+
+
+def test_cost_and_estimate() -> None:
+    t = datetime(2026, 12, 20, tzinfo=UTC)
+    assert service.cost(None, t, 1.0) == 0.0
+    assert service.cost(t, t + timedelta(seconds=10), 3.6) == 0.06  # une minute au moins
+    assert service.cost(t, t + timedelta(minutes=30), 2.0) == 1.0
+    assert service.estimate(12, 0.06) == pytest.approx(0.015)

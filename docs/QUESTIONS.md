@@ -15,6 +15,7 @@
   - **Q16. Légal** : micro-entreprise française (Timothe revient vivre en France), activité BIC « prestations de services commerciales » à confirmer ; avis d'un comptable avant `live`.
   - **Q17. Scripts libres** : projet Public Cloud OVH séparé, instance sans accès au VPS, entrée et sortie par Object Storage, ramasse-miettes et plafond mensuel global.
   - **Q18. Admin et staging** : admin jamais facturé (usage noté « pris en charge par l'admin ») ; staging en `sandbox` avec crédit de test et faux fournisseur OVH par défaut.
+  - **Plus tard (Timothe, 2026-12-20)** : entreprise et paiement mis de côté ; options payantes réservées à l'administrateur en attendant ; marge retenue pour plus tard : 85 % en micro-entreprise ; idée d'abonnement aux cours publiés avec part reversée aux auteurs (section 7 de la conception).
 
 ## Réglées
 

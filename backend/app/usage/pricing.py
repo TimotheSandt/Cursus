@@ -1,7 +1,7 @@
 """Tarifs intégrés des modèles, en dollars par million de jetons (entrée, sortie).
 
-Relevés du 2026-12-17 au 2026-12-20 sur les pages de prix publiques des fournisseurs (tarif standard,
-requêtes courtes). Ils changent : un compte peut saisir son propre tarif pour un modèle
+Relevés du 2026-12-17 au 2026-12-20 sur les pages de prix publiques des fournisseurs (tarif
+standard, requêtes courtes). Ils changent : un compte peut saisir son propre tarif pour un modèle
 (table ai_prices), qui passe avant. Un modèle absent d'ici et sans tarif saisi a un coût
 inconnu : ses jetons sont comptés, pas son prix.
 """
