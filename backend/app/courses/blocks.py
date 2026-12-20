@@ -187,6 +187,11 @@ class OpenAnswerBlock(BaseModel):
     image: ImageSpec | None = Field(
         default=None, description="Vraie image à analyser (photo, carte, document…), ou null."
     )
+    deep_work: str | None = Field(
+        default=None,
+        description="Avec une image : si un bon corrigé demande d'examiner l'image avec des "
+        "outils (zoom, métadonnées, contraste), dis pourquoi en une phrase ; sinon null.",
+    )
 
     @model_validator(mode="after")
     def _check(self) -> "OpenAnswerBlock":

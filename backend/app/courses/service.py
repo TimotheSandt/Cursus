@@ -45,6 +45,7 @@ from app.papers import service as papers
 from app.papers.client import PaperSearchError
 from app.profile.memory import memory_prompt
 from app.usage import meter
+from app.workshop import service as workshops
 
 logger = logging.getLogger(__name__)
 
@@ -1009,6 +1010,8 @@ async def generate_lesson(
     # importante marque seulement la leçon « mise à jour » pour ceux qui l'avaient faite.
     # Les versions adaptées partaient de l'ancien contenu : elles ne valent plus non plus.
     session.execute(delete(LessonAdaptation).where(LessonAdaptation.lesson_id == lesson.id))
+    # Atelier : préparations approfondies proposées pour les questions sur une vraie image.
+    workshops.propose(session, provider, lesson)
     session.commit()
     return lesson
 

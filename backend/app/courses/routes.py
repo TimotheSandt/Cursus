@@ -825,7 +825,8 @@ async def grade_open_answer(
     if not any(grading.same_block(b, body.block) for b in _blocks_of(session, user, lesson)):
         raise HTTPException(status_code=404, detail="Question introuvable dans cette leçon")
     try:
-        return await grading.grade(provider, body.block, body.answer.strip())
+        with meter.context(purpose="grading", **meter.of(lesson.module.course)):
+            return await grading.grade(provider, body.block, body.answer.strip())
     except AIError as exc:
         raise ai_failure(exc, provider, user, "correction d'une réponse ouverte") from exc
 

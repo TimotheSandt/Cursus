@@ -22,6 +22,7 @@ from app.ai.roles import AISet
 from app.ai.routes import log_ai_failure
 from app.courses import review, service, sources
 from app.models import Course, CourseLevel, Lesson
+from app.workshop import service as workshops
 
 logger = logging.getLogger("cursus.ai")
 
@@ -146,7 +147,18 @@ async def _write(
         return INTERNAL_ERROR
     finally:
         jobs.end_lesson(lesson.id)
+    await _auto_workshops(session, provider, lesson)
     return None
+
+
+async def _auto_workshops(session: Session, provider: Provider, lesson: Lesson) -> None:
+    """Préparations approfondies lancées d'office si l'auteur l'a permis (réglage, non par
+    défaut) ; sinon elles attendent son accord."""
+    if not workshops.settings_auto(session, lesson.module.course.user_id):
+        return
+    for workshop in workshops.of_lesson(session, lesson.id):
+        if workshop.status == "proposed":
+            await workshops.run(session, provider, workshop)
 
 
 async def _review_loop(session: Session, ai: AISet, lesson: Lesson, user_id: int) -> None:
