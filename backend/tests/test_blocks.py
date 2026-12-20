@@ -63,7 +63,7 @@ def test_json_schema_has_no_refs_and_closed_objects() -> None:
     dumped = json.dumps(schema)
     assert "$ref" not in dumped and "oneOf" not in dumped and "discriminator" not in dumped
     variants = schema["properties"]["blocks"]["items"]["anyOf"]
-    assert len(variants) == 12
+    assert len(variants) == 13
     assert all(v["additionalProperties"] is False for v in variants)
 
 
