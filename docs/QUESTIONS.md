@@ -11,6 +11,7 @@
 - **Q12. Avancer dans l'ordre, sauter par les tests** (2026-12-19, NIV-04 à 06) : choix faits seul, à valider : « voir le résumé » = ouvrir le résumé express (sa fiche s'affiche), sans devoir réussir son petit test ; une section dont toutes les étapes sont faites est franchie même si son test est raté (comme avant) ; les niveaux s'ouvrent l'un après l'autre (examen ou résumé express réussi), les chapitres « pour aller plus loin » restent libres ; le résumé express réussi valide toujours le niveau (NIV-03 gardé) ; l'auteur peut faire écrire ses leçons à l'avance (seul l'examen attend d'être ouvert).
 
 - **Q13. Questions ouvertes** (2026-12-20, EXO-01) : choix faits seul, à valider : correction par l'IA **principale** du compte qui répond (pas l'économique : juger demande de la finesse) ; réponse comptée juste à partir de **60/100** ; au plus une question ouverte par leçon ou test ; sans IA (ou si elle échoue), l'élève peut se corriger lui-même avec la réponse modèle.
+- **Q14. Vraies images** (2026-12-20, EXO-02) : choix faits seul, à valider : source = Wikimedia Commons seulement (libre, auteur et licence connus, pas de clé) ; jusqu'à 4 images candidates montrées à l'IA (≈ 1 000 jetons par image) ; image affichée depuis Commons, pas copiée sur le serveur.
 
 ## Réglées
 
