@@ -121,9 +121,11 @@ EXAM = {
     "blocks": [{"type": "text", "markdown": "Examen du niveau."}] + [_quiz(i) for i in range(10)]
 }
 # Résumé express : une fiche de rappel et 4 questions (le minimum).
+# Résumé express : une leçon condensée (ici 4 questions) qui finit par la fiche de rappel.
 RECAP = {
-    "blocks": [{"type": "text", "markdown": "- Courant : débit de charges."}]
+    "blocks": [{"type": "text", "markdown": "Tout le niveau en accéléré."}]
     + [_quiz(i) for i in range(4)]
+    + [{"type": "text", "markdown": "- Courant : débit de charges."}]
 }
 # Tout le contenu d'un niveau de LEVEL_PLAN, dans l'ordre de génération.
 LEVEL_CONTENT = [RECAP, LESSON, LESSON, TEST, LESSON, TEST, EXAM]

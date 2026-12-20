@@ -15,8 +15,9 @@ from typing import Literal
 XP_BASE = 10  # étape terminée pour la première fois
 XP_PER_CORRECT = 5  # exercice juste du premier coup
 XP_PERFECT = 10  # leçon sans faute (au moins un exercice)
-XP_PASSED = 20  # test, résumé express ou examen réussi pour la première fois
-XP_REPLAY = 5  # étape refaite (une fois par jour et par étape)
+XP_PASSED = 20  # test ou examen réussi pour la première fois
+XP_REPLAY = 1  # étape refaite (une fois par jour et par étape) : bien moins que la 1re fois
+XP_PER_IMPROVED = 1  # exercice de plus juste en refaisant une étape (au lieu de 5)
 XP_LEVEL = 50  # niveau validé pour la première fois
 XP_MISTAKE_REVIEW = 2  # erreur revue juste
 XP_MISTAKE_FIXED = 10  # erreur corrigée (juste deux fois de suite)
@@ -81,9 +82,10 @@ def lesson_xp(
 ) -> list[tuple[str, int]]:
     """Gains d'une étape (leçon, test, résumé, examen), par raison.
 
-    Première fois : base + exercices justes (+ sans faute, + réussite). Ensuite : seulement
-    les exercices gagnés par rapport au meilleur score précédent, la première réussite, et
-    un petit bonus de révision une fois par jour.
+    Première fois : base + exercices justes (+ sans faute, + réussite). Ensuite (refaire une
+    section déjà faite, retenter un test) : bien moins, 1 XP par exercice gagné par rapport
+    au meilleur score précédent et 1 XP de révision une fois par jour ; la première réussite
+    d'un test rapporte toujours son bonus.
     """
     gains: list[tuple[str, int]] = []
     if first_time:
@@ -95,7 +97,7 @@ def lesson_xp(
     else:
         better = correct - (previous_correct or 0)
         if better > 0:
-            gains.append(("improved", XP_PER_CORRECT * better))
+            gains.append(("improved", XP_PER_IMPROVED * better))
         if not replayed_today:
             gains.append(("replay", XP_REPLAY))
     if passed and not previously_passed:

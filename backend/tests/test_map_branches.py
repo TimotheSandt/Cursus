@@ -248,24 +248,25 @@ def test_same_notion_in_two_levels_shows_the_best_state(
     ).json()
     course = client.get(f"/api/courses/{created['id']}").json()
     first, second = course["levels"]
-    from tests.conftest import RECAP
+    from tests.conftest import EXAM, RECAP
 
-    # Le 1er niveau, validé juste (3/4) par son résumé express, ouvre le 2e.
-    fake_provider.responses.append(RECAP)
-    recap = first["recap_lesson_id"]
-    client.post(f"/api/lessons/{recap}/generate")
-    answers = [{"index": i, "correct": i != 1} for i in range(1, 5)]
-    client.post(
-        f"/api/lessons/{recap}/progress", json={"correct": 3, "total": 4, "answers": answers}
-    )
-    # Le résumé express du 2e niveau, réussi, le valide : ses notions sont maîtrisées.
-    fake_provider.responses.append(RECAP)
-    recap = second["recap_lesson_id"]
-    client.post(f"/api/lessons/{recap}/generate")
-    answers = [{"index": i, "correct": True} for i in range(1, 5)]
-    client.post(
-        f"/api/lessons/{recap}/progress", json={"correct": 4, "total": 4, "answers": answers}
-    )
+    def pass_exam(level: dict[str, Any], correct: int) -> None:
+        """Résumé express lu, puis examen du niveau réussi : le niveau est validé."""
+        fake_provider.responses.extend([RECAP, EXAM])
+        client.post(f"/api/lessons/{level['recap_lesson_id']}/generate")
+        client.get(f"/api/lessons/{level['recap_lesson_id']}")
+        exam = level["exam_lesson_id"]
+        client.post(f"/api/lessons/{exam}/generate")
+        answers = [{"index": i, "correct": i <= correct} for i in range(1, 11)]
+        done = client.post(
+            f"/api/lessons/{exam}/progress",
+            json={"correct": correct, "total": 10, "answers": answers},
+        )
+        assert done.json()["passed"] is True
+
+    # Le 1er niveau, validé juste (7/10), ouvre le 2e ; le 2e est validé sans faute.
+    pass_exam(first, 7)
+    pass_exam(second, 10)
     mapped = client.get("/api/map").json()["domains"][-1]["disciplines"][0]["courses"][0]
     assert {n["notion"]: n["mastery"] for n in mapped["notions"]} == {
         "a": "maitrise",

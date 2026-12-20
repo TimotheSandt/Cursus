@@ -285,6 +285,8 @@ export type Lesson = {
   generation_error: string | null;
   locked: boolean;
   lock_reason: string | null;
+  /** Test de section : sa première leçon, pour refaire la section après un échec. */
+  section_first_lesson_id?: number | null;
   sources: Source[];
   /** IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »). */
   generated_by: string | null;
