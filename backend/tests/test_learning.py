@@ -38,8 +38,8 @@ def test_replay_gives_only_improvement_and_one_small_bonus_a_day() -> None:
         "previously_passed": False,
     }
     assert dict(rules.lesson_xp(correct=4, replayed_today=False, **args)) == {
-        "improved": 10,
-        "replay": 5,
+        "improved": 2,  # 1 XP par exercice gagné (5 la première fois)
+        "replay": 1,
         "passed": 20,
     }
     assert rules.lesson_xp(correct=1, replayed_today=True, **{**args, "passed": False}) == []

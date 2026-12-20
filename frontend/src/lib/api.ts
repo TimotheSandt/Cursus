@@ -1,5 +1,5 @@
 import type { Block } from "./blocks";
-import type { AnswerOut, CultureOverview, Quiz, QuizRequest } from "./culture";
+import type { AnswerOut, CultureOverview, Quiz, QuizRequest, Rating } from "./culture";
 
 export type Health = { status: string; database: boolean };
 export type Level = "debutant" | "intermediaire" | "avance" | "expert";
@@ -285,6 +285,8 @@ export type Lesson = {
   generation_error: string | null;
   locked: boolean;
   lock_reason: string | null;
+  /** Test de section : sa première leçon, pour refaire la section après un échec. */
+  section_first_lesson_id?: number | null;
   sources: Source[];
   /** IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »). */
   generated_by: string | null;
@@ -943,6 +945,11 @@ export const api = {
     request<AnswerOut>(`/api/culture/quizzes/${id}/answers`, {
       method: "POST",
       body: JSON.stringify({ question_id: questionId, choice }),
+    }),
+  rateQuestion: (id: number, rating: Rating | null) =>
+    request<{ rating: Rating | null }>(`/api/culture/questions/${id}/rating`, {
+      method: "PUT",
+      body: JSON.stringify({ rating }),
     }),
   reportQuestion: (id: number, reason: string) =>
     request<{ hidden: boolean }>(`/api/culture/questions/${id}/report`, {

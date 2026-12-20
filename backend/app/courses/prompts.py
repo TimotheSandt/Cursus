@@ -1,6 +1,7 @@
 """Consignes données à l'IA pour générer plans et leçons."""
 
 from app.courses.plan import document_label
+from app.mcq import RULES as MCQ_RULES
 
 LEVELS = {
     "debutant": "débutant complet, aucun prérequis",
@@ -56,6 +57,7 @@ Règles :
   leçon, en choisissant celui qui sert le mieux l'idée à comprendre.
 - Termine par un petit défi qui mobilise l'idée de la leçon.
 - Sois exact. Si un fait est incertain, ne l'invente pas."""
+LESSON_SYSTEM += "\n\n" + MCQ_RULES
 
 
 DOCUMENTS_RULES = (
@@ -375,6 +377,7 @@ Règles :
 - Chaque question a une explication qui corrige l'erreur fréquente.
 - Pas de graphique, de 3D, de simulation ni de mini-jeu : c'est un test.
 - Sois exact. Si un fait est incertain, ne pose pas la question."""
+TEST_SYSTEM += "\n\n" + MCQ_RULES
 
 
 def test_prompt(
@@ -415,19 +418,23 @@ def exam_prompt(
     )
 
 
-RECAP_SYSTEM = """Tu écris le « résumé express » d'un niveau de cours, en français : il sert à
-l'élève qui connaît déjà ce niveau à se rafraîchir la mémoire en quelques minutes, puis à
-prouver qu'il le maîtrise pour passer au suivant.
+RECAP_SYSTEM = """Tu écris le « résumé express » d'un niveau de cours, en français : une leçon
+interactive condensée qui reprend TOUT le niveau en quelques minutes, pour l'élève qui le
+connaît déjà ou veut aller vite. Juste après, il passe l'examen du niveau (c'est l'examen qui
+valide le niveau, pas ce résumé).
 
 Règles :
-- D'abord la fiche de rappel : 1 à 3 blocs `text` (Markdown) denses et clairs, avec les
-  définitions, règles, formules (entre $...$) et pièges à retenir, sous forme de listes.
-  Un bloc `math` ou `diagram` est permis s'il résume mieux qu'un texte.
-- Ensuite le petit test : 5 à 8 questions notées (`quiz`, `numeric`, `fill_blank`,
-  `ordering`), qui couvrent toutes les notions du niveau, dont au moins deux d'application.
-- Chaque question a une explication qui corrige l'erreur fréquente.
-- Pas de graphique interactif, de 3D, de simulation ni de mini-jeu.
+- Même esprit qu'une leçon (dans l'esprit de Brilliant.org) mais en accéléré : pour chaque
+  notion du niveau, un bloc de texte TRÈS court (1 à 3 phrases) puis, si utile, un bloc
+  interactif rapide (`quiz`, `numeric`, `fill_blank`, `ordering`, ou un graphique
+  `function_plot` à curseurs) ; vise 8 à 14 blocs au total.
+- Chaque exercice a une explication qui corrige l'erreur fréquente.
+- Pas de 3D, de simulation ni de mini-jeu : ça doit aller vite.
+- Le DERNIER bloc est la fiche de rappel : un bloc `text` (Markdown) dense et clair, en
+  listes, avec les définitions, règles, formules (entre $...$) et pièges à retenir avant
+  l'examen.
 - Sois exact. Si un fait est incertain, ne l'écris pas."""
+RECAP_SYSTEM += "\n\n" + MCQ_RULES
 
 
 def recap_prompt(
@@ -445,7 +452,7 @@ def recap_prompt(
         f"{documents}Cours : {course_title}\nÉtape : « {level_title} », niveau : "
         f"{LEVELS[level]}\nNotions :\n{own}\n\nModules et objectifs :\n"
         f"{parts or '(plan pas encore détaillé : appuie-toi sur les notions)'}\n\n"
-        "Écris le résumé express de ce niveau : fiche de rappel puis petit test."
+        "Écris le résumé express de ce niveau : leçon condensée, puis la fiche de rappel à la fin."
     )
 
 
@@ -479,7 +486,9 @@ Tu cherches :
 - les erreurs : fait faux, calcul faux, bonne réponse mal indiquée, explication qui contredit
   la réponse, formule ou expression de graphique incorrecte, curseurs mal bornés ;
 - ce qui gêne l'apprentissage : notion utilisée avant d'être expliquée, saut de difficulté,
-  texte trop long, niveau inadapté, exercice ambigu ou trop facile, distracteurs absurdes ;
+  texte trop long, niveau inadapté, exercice ambigu ou trop facile, distracteurs absurdes,
+  QCM dont la bonne réponse se devine sans connaître le sujet (plus longue ou plus précise,
+  seule avec des parenthèses ou une nuance, seule à reprendre un mot de l'énoncé) ;
 - ce qui rendrait la leçon plus vivante et plus agréable : situation concrète, défi, jeu,
   manipulation, surprise, lien avec la vie réelle.
 
