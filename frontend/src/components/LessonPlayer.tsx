@@ -206,7 +206,7 @@ export function LessonPlayer({
             )}
             {saved.passed === false ? null : saved.next_lesson_id ? (
               <Link href={`/lessons/${saved.next_lesson_id}`} className={buttonClass}>
-                {saved.kind === "recap" ? "Passer l'examen →" : "Suivant →"}
+                {saved.kind === "recap" ? "Passer l'examen →" : "Étape suivante →"}
               </Link>
             ) : (
               <p className="font-semibold">Tu as fini le cours ! 🏆</p>

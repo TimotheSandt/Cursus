@@ -229,12 +229,8 @@ export function LessonView() {
             ) : (
               <span className="ml-auto" />
             )}
-            {/* Test raté : la suite reste fermée tant qu'il n'est pas réussi. */}
-            {lesson.next_lesson_id && lesson.passed !== false && (
-              <Link href={`/lessons/${lesson.next_lesson_id}`} className={buttonClass}>
-                Suivant →
-              </Link>
-            )}
+            {/* Pas de « Suivant » ici : on le confondait avec « Continuer » de la leçon (UI-20).
+                L'étape suivante s'ouvre après validation, ou par les pastilles du haut. */}
           </footer>
           <section
             aria-label="Autour de cette leçon"
