@@ -132,6 +132,32 @@ class FillBlankBlock(BaseModel):
         return self
 
 
+class OpenAnswerBlock(BaseModel):
+    """Question à réponse ouverte : l'élève écrit, l'IA corrige d'après les éléments attendus.
+
+    Les éléments attendus ne sont pas une liste fermée : la correction juge aussi ce que
+    l'élève trouve en plus, et dit où elle doute (voir `courses.grading`).
+    """
+
+    type: Literal["open_answer"]
+    prompt: str = Field(description="Consigne en Markdown : quoi analyser ou expliquer.")
+    expected: list[str] = Field(
+        description="Éléments qu'une bonne réponse contient (2 à 12), un fait ou une idée chacun."
+    )
+    method: str = Field(description="Démarche attendue, en une ou deux phrases.")
+    model_answer: str = Field(description="Réponse modèle en Markdown, montrée après correction.")
+
+    @model_validator(mode="after")
+    def _check(self) -> "OpenAnswerBlock":
+        if not 2 <= len(self.expected) <= 12:
+            raise ValueError("une question ouverte attend 2 à 12 éléments")
+        if any(not e.strip() for e in self.expected):
+            raise ValueError("élément attendu vide")
+        if not self.prompt.strip() or not self.model_answer.strip():
+            raise ValueError("consigne et réponse modèle obligatoires")
+        return self
+
+
 class DiagramBlock(BaseModel):
     type: Literal["diagram"]
     mermaid: str = Field(description="Code Mermaid (flowchart, sequenceDiagram, mindmap...).")
@@ -272,6 +298,7 @@ Block = Annotated[
     | OrderingBlock
     | NumericBlock
     | FillBlankBlock
+    | OpenAnswerBlock
     | DiagramBlock
     | Scene3DBlock
     | SimulationBlock
@@ -285,11 +312,12 @@ INTERACTIVE_TYPES = {
     "ordering",
     "numeric",
     "fill_blank",
+    "open_answer",
     "scene3d",
     "simulation",
     "sandbox",
 }
-EXERCISE_TYPES = {"quiz", "ordering", "numeric", "fill_blank"}
+EXERCISE_TYPES = {"quiz", "ordering", "numeric", "fill_blank", "open_answer"}
 
 
 def exercise_count(blocks: list[dict[str, Any]]) -> int:

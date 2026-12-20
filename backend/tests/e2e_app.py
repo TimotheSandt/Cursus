@@ -56,6 +56,40 @@ BRANCHED_PLAN = {
 }
 
 
+OPEN_ANSWER = {
+    "type": "open_answer",
+    "prompt": "Une photo montre une rue avec un tramway rouge, un « Café Lumière » et des "
+    "ombres longues. **Que peux-tu en déduire, et comment ?**",
+    "expected": [
+        "Le nom du café, à chercher sur une carte",
+        "Le tramway : la ville a un réseau de tram",
+        "Les ombres longues : début ou fin de journée",
+        "Recouper avant de conclure",
+    ],
+    "method": "Lister les indices, les vérifier un par un, recouper, conclure avec prudence.",
+    "model_answer": "Le café se cherche sur une carte ; le tram réduit la liste des villes ; "
+    "l'ombre donne le moment de la journée. On recoupe avant de conclure.",
+}
+
+OPEN_GRADE = {
+    "points": [
+        {"index": 0, "status": "trouve", "comment": "Tu cherches « Café Lumière » sur une carte."},
+        {"index": 1, "status": "partiel", "comment": "Tram vu, sans en tirer de liste de villes."},
+        {"index": 2, "status": "manque", "comment": "Les ombres ne sont pas exploitées."},
+        {"index": 3, "status": "trouve", "comment": "Tu dis vouloir vérifier avant de conclure."},
+    ],
+    "extra": ["La langue de l'enseigne situe le pays."],
+    "overanalysis": ["« C'est à Lyon » : plusieurs villes ont un tram rouge."],
+    "errors": [],
+    "method": "a_ameliorer",
+    "method_comment": "Bon réflexe de vérification, mais les indices ne sont pas recoupés.",
+    "score": 65,
+    "confidence": "moyenne",
+    "doubts": ["Je ne vois pas la photo : je me fie à la description de la consigne."],
+    "summary": "Bonne observation des enseignes ; exploite aussi les ombres et recoupe.",
+}
+
+
 class ScriptedProvider:
     name = "e2e"
 
@@ -247,6 +281,8 @@ class ScriptedProvider:
                 "note": "" if wrong else "Préciser le symbole Ω de l'ohm.",
                 "general": True,
             }
+        if "overanalysis" in properties:  # correction d'une réponse ouverte (EXO-01)
+            return OPEN_GRADE
         if "remember" in properties:  # assistant global
             return {
                 "answer": "**Bilan** : tu as commencé les circuits électriques. Continue !",
@@ -270,6 +306,8 @@ class ScriptedProvider:
                         {"type": "text", "markdown": "D'après [P1], le courant…"},
                     ]
                 }
+            if "« La tension »" in prompt:  # leçon avec une question ouverte (EXO-01)
+                return {"blocks": [*LESSON["blocks"], OPEN_ANSWER]}
             return LESSON
         cited = [1] if "[S1]" in prompt else []
         wants_papers = "papier" in prompt.lower().rsplit("question :", 1)[-1]
