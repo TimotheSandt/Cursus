@@ -129,6 +129,7 @@ KINDS: tuple[Kind, ...] = (
             "Qwen3.5-397B-A17B",
             "DeepSeek-V4.1-Flash-1017",
             "qwen3.6-35b-a3b",
+            "gpt-oss-20b",
             "Mistral-Small-3.2-24B-Instruct-2506",
         ),
     ),

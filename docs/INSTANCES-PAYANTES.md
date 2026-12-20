@@ -1,7 +1,7 @@
 # Instances à la demande payantes : conception (à valider)
 
 État : conception ; seul GPU-01 (connexion OVH AI Endpoints avec la clé du compte) est codé. Aucun code qui facture ou crée une ressource
-réelle avant la validation de Timothe (questions Q13 à Q18 dans `QUESTIONS.md`).
+réelle avant la validation de Timothe (questions Q15 à Q18 dans `QUESTIONS.md` ; Q13 et Q14 réglées).
 Prix vérifiés en ligne le 2026-12-20 (sources en bas de page).
 
 ## 1. Ce que demande Timothe (2026-12-20)
@@ -185,7 +185,7 @@ Jalon `milestone/instances-payantes`, dans cet ordre :
 1. **PAY-02 à 05** (détaillent PAY-01 « Options de paiement ») : solde, journal, réserve/débit, admin exempté, mode sandbox, prestataire.
 2. **INS-01 à 05** : fournisseur OVH (et faux), image préparée, ramasse-miettes, plafonds,
    branchement à l'atelier (exécuteur « instance OVH » à côté des outils fixes).
-3. **GPU-01** : IA « Cursus (AI Endpoints) » payée en crédits, ajoutée à `registry.KINDS`.
+3. **GPU-01** : connexion `ovh_ai_endpoints` avec la clé du compte faite ; reste la version payée en crédits Cursus, sans clé.
 4. **GPU-02** (plus tard, si besoin) : session GPU réservée pour un modèle hors catalogue.
 
 Prérequis côté Timothe : projet Public Cloud OVH séparé, clé API limitée, compte chez le
