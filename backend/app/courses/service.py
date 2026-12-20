@@ -1094,10 +1094,12 @@ def record_progress(
             done = LessonProgress(user_id=user_id, lesson_id=lesson.id)
             session.add(done)
         done.completed_at = datetime.now(UTC)
+        # Seul un résumé express d'avant validait un niveau : le refaire, quel que soit le
+        # score, retire cet acquis (c'est l'examen qui valide désormais).
+        done.validates_level = False
         if better:
             done.score_correct = correct
             done.score_total = total
-            done.validates_level = False  # seul un résumé express d'avant validait un niveau
         try:
             session.commit()
             return

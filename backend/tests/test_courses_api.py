@@ -407,7 +407,8 @@ def test_level_validated_by_an_old_recap_stays_validated(
 
     fake_provider.responses.append(RECAP)
     client.post(f"/api/lessons/{recap_id}/generate", params={"force": True})
-    client.post(f"/api/lessons/{recap_id}/progress", json={"correct": 4, "total": 4})
+    # Refait, même moins bien (2/4 au lieu de 3/4) : l'acquis de l'ancien résumé tombe.
+    client.post(f"/api/lessons/{recap_id}/progress", json={"correct": 2, "total": 4})
     level = client.get(f"/api/courses/{course['id']}").json()["levels"][0]
     assert level["validated"] is False
 
