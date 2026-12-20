@@ -35,7 +35,7 @@ class Instance:
 
 
 class Cloud(Protocol):
-    async def create(self, name: str, user_data: str, *, gpu: bool = False) -> str: ...
+    async def create(self, name: str, user_data: str, *, gpu_flavor: str | None = None) -> str: ...
     async def get(self, instance_id: str) -> Instance | None: ...
     async def list(self) -> list[Instance]: ...
     async def delete(self, instance_id: str) -> None: ...
@@ -114,13 +114,23 @@ class OvhCloud:
             raise CloudError(f"OVH a refusé ({response.status_code}) : {detail[:300]}")
         return response.json() if response.content else None
 
-    gpu_flavor_id: str = ""
     gpu_image_id: str = ""
 
-    async def create(self, name: str, user_data: str, *, gpu: bool = False) -> str:
+    async def flavor_by_name(self, name: str) -> str:
+        """Identifiant OVH d'un modèle d'instance (« h100-380 ») dans la région."""
+        items = await self._request(
+            "GET", f"/cloud/project/{self.project_id}/flavor?region={self.region}"
+        )
+        for item in items or []:
+            if isinstance(item, dict) and item.get("name") == name and item.get("id"):
+                return str(item["id"])
+        raise CloudError(f"Modèle d'instance « {name} » indisponible dans {self.region}.")
+
+    async def create(self, name: str, user_data: str, *, gpu_flavor: str | None = None) -> str:
+        """Crée l'instance ; avec `gpu_flavor` (nom OVH), une instance GPU sur l'image GPU."""
         p, r = self.project_id, self.region
-        flavor = self.gpu_flavor_id if gpu else self.flavor_id
-        image = self.gpu_image_id if gpu else self.image_id
+        flavor = await self.flavor_by_name(gpu_flavor) if gpu_flavor else self.flavor_id
+        image = self.gpu_image_id if gpu_flavor else self.image_id
         op = await self._request(
             "POST",
             f"/cloud/project/{p}/region/{r}/instance",

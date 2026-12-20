@@ -26,7 +26,10 @@ class FakeCloud:
     hang: bool = False
     _count: int = 0
 
-    async def create(self, name: str, user_data: str, *, gpu: bool = False) -> str:
+    flavors: list[str | None] = field(default_factory=list)
+
+    async def create(self, name: str, user_data: str, *, gpu_flavor: str | None = None) -> str:
+        self.flavors.append(gpu_flavor)
         self._count += 1
         instance_id = f"fake-{self._count}"
         self.instances[instance_id] = Instance(

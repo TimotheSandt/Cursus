@@ -49,9 +49,7 @@ class Settings(BaseSettings):
     s3_secret_key: str | None = None
     # Session GPU réservée (GPU-02) : gamme et image (pilotes NVIDIA présents), prix HT
     # (h100-380 : 2,80 € le 2026-12-20), durée maximale, jeton Hugging Face facultatif.
-    ovh_gpu_flavor_id: str | None = None
     ovh_gpu_image_id: str | None = None
-    ovh_gpu_eur_per_hour: float = 2.80
     gpu_max_hours: int = 3
     hf_token: str | None = None
     # Plafonds : dépense du mois (€ HT), durée d'un script, instances en même temps.

@@ -343,74 +343,6 @@ def test_cost_and_estimate() -> None:
     assert service.estimate(12, 0.06) == pytest.approx(0.015)
 
 
-def test_gpu_session_adds_then_removes_an_ai_connection(
-    new_client: Callable[[str], TestClient],
-    cloud_settings: Settings,
-    fake_backend: service.Backend,
-    session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """GPU-02 : session réservée, la connexion « Session GPU OVH » n'existe que pendant."""
-    cloud_settings.cloud_monthly_cap_eur = 20.0
-    admin, user = _admin_and_user(new_client)
-    assert (
-        user.post("/api/cloud/gpu", json={"model": "openai/gpt-oss-120b", "hours": 1}).status_code
-        == 403
-    )
-    seen: list[str] = []
-    started: dict[str, int] = {}
-
-    async def probe(endpoint: str, key: str) -> bool:
-        seen.append(endpoint)
-        assert len(key) > 20
-        with session_factory() as s:
-            conns = s.query(AIConnection).filter_by(label=service.GPU_LABEL).all()
-            assert conns == []  # pas de connexion tant que le modèle ne répond pas
-        return len(seen) >= 2
-
-    async def deferred(*_: Any, **__: Any) -> None:
-        return None
-
-    monkeypatch.setattr(service, "run_gpu", deferred)
-    bad = admin.post("/api/cloud/gpu", json={"model": "pas un modèle", "hours": 1})
-    assert bad.status_code == 409 and "organisation/nom" in bad.json()["detail"]
-    long = admin.post("/api/cloud/gpu", json={"model": "openai/gpt-oss-120b", "hours": 9})
-    assert long.status_code == 409 and "Durée" in long.json()["detail"]
-    created = admin.post("/api/cloud/gpu", json={"model": "openai/gpt-oss-120b", "hours": 1})
-    assert created.status_code == 202, created.text
-    started["id"] = created.json()["id"]
-    again = admin.post("/api/cloud/gpu", json={"model": "openai/gpt-oss-120b", "hours": 1})
-    assert again.status_code == 409 and "déjà" in again.json()["detail"]
-
-    async def go() -> None:
-        task = asyncio.create_task(
-            _REAL_RUN_GPU(started["id"], session_factory, fake_backend, cloud_settings, probe, 0.01)
-        )
-        for _ in range(500):
-            await asyncio.sleep(0.01)
-            with session_factory() as s:
-                job = s.get(CloudJob, started["id"])
-                assert job is not None
-                if job.status == "running":
-                    break
-        with session_factory() as s:
-            conn = s.query(AIConnection).filter_by(label=service.GPU_LABEL).one()
-            assert conn.base_url == "https://203-0-113-1.sslip.io/v1"
-            assert conn.model == "gpt-oss-120b" and conn.kind == "openai_compatible"
-        stopped = admin.post(f"/api/cloud/jobs/{started['id']}/stop")
-        assert stopped.status_code == 200, stopped.text
-        await asyncio.wait_for(task, 5)
-
-    asyncio.run(go())
-    with session_factory() as s:
-        job = s.get(CloudJob, started["id"])
-        assert job is not None and job.status == "done" and job.cost_eur is not None
-        assert s.query(AIConnection).filter_by(label=service.GPU_LABEL).count() == 0
-    cloud = fake_backend.cloud
-    assert isinstance(cloud, FakeCloud) and cloud.instances == {}
-    assert admin.post(f"/api/cloud/jobs/{started['id']}/stop").status_code == 409
-
-
 def test_gpu_user_data_serves_the_model_behind_https_with_a_key() -> None:
     from app.cloud.bootstrap import gpu_user_data
 
@@ -638,7 +570,7 @@ def test_gpu_startup_tolerates_a_few_api_failures(
         assert job is not None and job.status == "done" and job.error is None
 
 
-def test_reaper_removes_leftover_gpu_connections_and_shutoff_gpu_instances(
+def test_reaper_deletes_shutoff_gpu_instances_and_expires_old_proposals(
     cloud_settings: Settings, session_factory: sessionmaker[Session]
 ) -> None:
     from app.cloud.ovh import Instance
@@ -648,20 +580,381 @@ def test_reaper_removes_leftover_gpu_connections_and_shutoff_gpu_instances(
     be = service.Backend(cloud, store)
     now = datetime.now(UTC)
     with session_factory() as s:
-        done = _gpu_job(s, cloud_settings, status="done")
-        conn = AIConnection(user_id=done.user_id, kind="openai_compatible", label="x", model="m")
-        s.add(conn)
-        s.commit()
-        done.connection_id = conn.id
         live = _gpu_job(s, cloud_settings, status="running", created_at=now)
-        s.commit()
-        done_id, live_id = done.id, live.id
+        old = _gpu_job(s, cloud_settings, status="proposed", created_at=now - timedelta(hours=2))
+        fresh = _gpu_job(s, cloud_settings, status="proposed", created_at=now)
+        live_id, old_id, fresh_id = live.id, old.id, fresh.id
     cloud.instances["i-off"] = Instance("i-off", f"cursus-gpu-{live_id}", "SHUTOFF", now, None)
     removed = asyncio.run(service.reap(session_factory, be, now))
     assert removed == 1 and cloud.instances == {}
     with session_factory() as s:
-        done_job = s.get(CloudJob, done_id)
-        assert done_job is not None and done_job.connection_id is None
-        assert s.query(AIConnection).count() == 0
         live_job = s.get(CloudJob, live_id)
         assert live_job is not None and live_job.status == "failed"
+        assert "éteinte" in (live_job.error or "")
+        expired = s.get(CloudJob, old_id)
+        assert expired is not None and expired.status == "expired" and expired.cost_eur == 0.0
+        waiting = s.get(CloudJob, fresh_id)
+        assert waiting is not None and waiting.status == "proposed"
+
+
+# --- GPU-03 / INS-06 : fournisseur « ovh_gpu », GPU autorisés, demandes de l'IA ------------
+
+
+def test_catalog_picks_the_cheapest_allowed_gpu_that_fits() -> None:
+    from app.ai.registry import GPU_MODELS
+    from app.cloud import catalog
+
+    assert GPU_MODELS == tuple(m.repo for m in catalog.MODELS)
+    small = catalog.known_model("openai/gpt-oss-20b")
+    big = catalog.known_model("openai/gpt-oss-120b")
+    assert small is not None and big is not None
+    allowed = list(catalog.DEFAULT_ALLOWED)
+    assert service.gpu_plan(small.repo, small.weights_gb, "auto", allowed).flavor == (
+        catalog.flavor("l4-90")
+    )
+    plan = service.gpu_plan(big.repo, big.weights_gb, "auto", allowed)
+    assert plan.flavor is not None and plan.flavor.name == "h100-380" and plan.error is None
+    assert plan.start_minutes == catalog.startup_minutes(big.weights_gb)
+    assert plan.start_eur == round(plan.start_minutes / 60 * 2.80, 2)
+    # Trop petit, non autorisé, taille inconnue, aucun GPU assez grand.
+    assert "trop peu" in (service.gpu_plan(big.repo, big.weights_gb, "l4-90", allowed).error or "")
+    assert "autorisé" in (
+        service.gpu_plan(big.repo, big.weights_gb, "h200-1920", allowed).error or ""
+    )
+    assert "inconnue" in (service.gpu_plan("a/b", None, "auto", allowed).error or "")
+    deepseek = catalog.known_model("deepseek-ai/DeepSeek-V3.1")
+    assert deepseek is not None
+    assert "Aucun GPU" in (
+        service.gpu_plan(deepseek.repo, deepseek.weights_gb, "auto", allowed).error or ""
+    )
+    assert service.gpu_plan(
+        deepseek.repo, deepseek.weights_gb, "auto", [*allowed, "h200-1920"]
+    ).flavor == catalog.flavor("h200-1920")
+
+
+def test_hugging_face_size_counts_only_safetensors() -> None:
+    from app.cloud import catalog
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/api/models/org/modele"
+        siblings = [
+            {"rfilename": "model-1.safetensors", "size": 4_000_000_000},
+            {"rfilename": "model-2.safetensors", "size": 3_500_000_000},
+            {"rfilename": "pytorch_model.bin", "size": 9_000_000_000},
+        ]
+        return httpx2.Response(200, json={"siblings": siblings})
+
+    transport = httpx2.MockTransport(handler)
+    assert asyncio.run(catalog.hf_weights_gb("org/modele", transport)) == 7.5
+    assert asyncio.run(catalog.hf_weights_gb("pas un dépôt", transport)) is None
+
+
+def test_ovh_resolves_the_gpu_flavor_by_name() -> None:
+    seen: list[dict[str, Any]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path
+        if path.endswith("/auth/time"):
+            return httpx2.Response(200, json=1700000000)
+        if path.endswith("/flavor"):
+            assert request.url.params["region"] == "GRA11"
+            return httpx2.Response(
+                200, json=[{"id": "f-l4", "name": "l4-90"}, {"id": "f-h100", "name": "h100-380"}]
+            )
+        if request.method == "POST":
+            seen.append(json.loads(request.content))
+            return httpx2.Response(200, json={"id": "op"})
+        return httpx2.Response(200, json={"status": "completed", "resourceId": "i-1"})
+
+    cloud = OvhCloud(
+        "https://api.test/1.0", "ak", "as", "ck", "p", "GRA11", "f-b3", "img",
+        transport=httpx2.MockTransport(handler), poll_seconds=0, gpu_image_id="img-gpu",
+    )  # fmt: skip
+    assert asyncio.run(cloud.create("cursus-gpu-1", "#!", gpu_flavor="h100-380")) == "i-1"
+    assert seen[0]["flavor"] == {"id": "f-h100"} and seen[0]["bootFrom"] == {"imageId": "img-gpu"}
+    with pytest.raises(CloudError, match="indisponible"):
+        asyncio.run(cloud.create("cursus-gpu-2", "#!", gpu_flavor="h200-1920"))
+
+
+def _gpu_connection(admin: TestClient, **options: Any) -> int:
+    out = admin.post(
+        "/api/settings/connections",
+        json={
+            "kind": "ovh_gpu",
+            "model": "openai/gpt-oss-120b",
+            "options": {"flavor": "auto", "hours": 1, **options},
+        },
+    )
+    assert out.status_code == 201, out.text
+    conn = next(c for c in out.json()["connections"] if c["kind"] == "ovh_gpu")
+    assert conn["complete"] and conn["options"] == {"flavor": "auto", "hours": 1, **options}
+    return int(conn["id"])
+
+
+def test_gpu_provider_is_admin_only_and_shows_plan_and_preferences(
+    new_client: Callable[[str], TestClient], cloud_settings: Settings
+) -> None:
+    admin, user = _admin_and_user(new_client)
+    refused = user.post(
+        "/api/settings/connections", json={"kind": "ovh_gpu", "model": "openai/gpt-oss-120b"}
+    )
+    assert refused.status_code == 404
+    bad = admin.post(
+        "/api/settings/connections",
+        json={"kind": "ovh_gpu", "model": "openai/gpt-oss-120b", "options": {"flavor": "x"}},
+    )
+    assert bad.status_code == 422
+    _gpu_connection(admin)
+    overview = admin.get("/api/cloud").json()
+    allowed = {f["name"] for f in overview["gpu_flavors"] if f["allowed"]}
+    assert allowed == {"l4-90", "l40s-90", "h100-380"} and overview["auto_approve"] is False
+    plan = admin.get("/api/cloud/gpu/plan", params={"model": "openai/gpt-oss-120b"}).json()
+    assert plan["flavor"] == "h100-380" and plan["eur_per_hour"] == 2.80
+    assert plan["start_minutes"] > 12 and plan["error"] is None
+    assert user.get("/api/cloud/gpu/plan", params={"model": "a/b"}).status_code == 403
+    saved = admin.put(
+        "/api/cloud/preferences",
+        json={"gpu_flavors": ["h100-1520", "l4-90"], "auto_approve": True, "auto_max_eur": 2.5},
+    )
+    assert saved.status_code == 200, saved.text
+    data = saved.json()
+    assert {f["name"] for f in data["gpu_flavors"] if f["allowed"]} == {"l4-90", "h100-1520"}
+    assert data["auto_approve"] is True and data["auto_max_eur"] == 2.5
+    plan = admin.get("/api/cloud/gpu/plan", params={"model": "openai/gpt-oss-120b"}).json()
+    assert plan["flavor"] == "h100-1520"
+    assert (
+        admin.put(
+            "/api/cloud/preferences",
+            json={"gpu_flavors": ["x"], "auto_approve": False, "auto_max_eur": 1},
+        ).status_code
+        == 422
+    )
+
+
+def test_gpu_session_from_the_provider_serves_the_connection(
+    new_client: Callable[[str], TestClient],
+    cloud_settings: Settings,
+    fake_backend: service.Backend,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GPU-03 : lancée depuis le fournisseur, la session sert la connexion « ovh_gpu »."""
+    cloud_settings.cloud_monthly_cap_eur = 20.0
+    admin, _ = _admin_and_user(new_client)
+    conn_id = _gpu_connection(admin)
+    settings_out = admin.get("/api/settings").json()
+    assert next(c for c in settings_out["connections"] if c["id"] == conn_id)["base_url"] is None
+
+    async def deferred(*_: Any, **__: Any) -> None:
+        return None
+
+    monkeypatch.setattr(service, "run_gpu", deferred)
+    started = admin.post("/api/cloud/gpu", json={"connection_id": conn_id, "hours": 1})
+    assert started.status_code == 202, started.text
+    job = started.json()
+    assert job["status"] == "pending" and job["flavor"] == "h100-380" and job["origin"] == "admin"
+    assert job["estimate_eur"] > 2.80  # une heure + le démarrage
+    again = admin.post("/api/cloud/gpu", json={"connection_id": conn_id, "hours": 1})
+    assert again.status_code == 409
+
+    async def go() -> None:
+        task = asyncio.create_task(
+            _REAL_RUN_GPU(
+                job["id"], session_factory, fake_backend, cloud_settings, service.fake_probe, 0.01
+            )
+        )
+        for _ in range(300):
+            await asyncio.sleep(0.01)
+            with session_factory() as s:
+                current = s.get(CloudJob, job["id"])
+                assert current is not None
+                if current.status == "running":
+                    break
+        listed = admin.get("/api/settings").json()
+        conn = next(c for c in listed["connections"] if c["id"] == conn_id)
+        assert conn["base_url"] == "https://203-0-113-1.sslip.io/v1"
+        assert conn["model"] == "gpt-oss-120b" and conn["secret_hint"] is None
+        assert admin.post(f"/api/cloud/jobs/{job['id']}/stop").status_code == 200
+        await asyncio.wait_for(task, 5)
+
+    asyncio.run(go())
+    cloud = fake_backend.cloud
+    assert isinstance(cloud, FakeCloud) and cloud.flavors == ["h100-380"]
+    assert cloud.instances == {}
+    with session_factory() as s:
+        done = s.get(CloudJob, job["id"])
+        assert done is not None and done.status == "done" and done.endpoint is None
+        assert s.get(AIConnection, conn_id) is not None  # le fournisseur reste
+
+
+def _admin_settings(session_factory: sessionmaker[Session], **prefs: Any) -> int:
+    with session_factory() as s:
+        admin = User(email="ia@b.c", password_hash="x", is_admin=True)
+        s.add(admin)
+        s.commit()
+        stored = service.preferences(s, admin)
+        for name, value in prefs.items():
+            setattr(stored, name, value)
+        s.commit()
+        return admin.id
+
+
+def test_ai_asks_for_a_gpu_session_and_waits_for_approval(
+    cloud_settings: Settings,
+    fake_backend: service.Backend,
+    session_factory: sessionmaker[Session],
+) -> None:
+    """INS-06 : l'IA demande la session ; elle part une fois validée, et l'appel continue."""
+    from app.ai.base import AIError
+    from app.cloud.ondemand import GpuOnDemandProvider
+
+    cloud_settings.cloud_monthly_cap_eur = 20.0
+    user_id = _admin_settings(session_factory)
+    with session_factory() as s:
+        conn = AIConnection(
+            user_id=user_id,
+            kind="ovh_gpu",
+            model="openai/gpt-oss-20b",
+            options={"flavor": "auto", "hours": 1},
+        )
+        s.add(conn)
+        s.commit()
+        conn_id = conn.id
+    provider = GpuOnDemandProvider(session_factory, user_id, conn_id, cloud_settings, 0.01)
+
+    async def refused() -> None:
+        waiting = asyncio.create_task(provider.ensure())
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            with session_factory() as s:
+                job = s.query(CloudJob).filter_by(status="proposed").one_or_none()
+                if job is not None:
+                    assert (
+                        job.origin == "ia"
+                        and job.flavor == "l4-90"
+                        and "gpt-oss-20b" in (job.reason or "")
+                    )
+                    service.reject(s, job)
+                    break
+        with pytest.raises(AIError, match="refusée"):
+            await asyncio.wait_for(waiting, 5)
+
+    asyncio.run(refused())
+
+    async def approved() -> tuple[str, str, str]:
+        waiting = asyncio.create_task(provider.ensure())
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            with session_factory() as s:
+                job = s.query(CloudJob).filter_by(status="proposed").one_or_none()
+                if job is not None:
+                    service.approve(s, cloud_settings, job)
+                    service.spawn_gpu(job.id, session_factory, cloud_settings)
+                    break
+        result = await asyncio.wait_for(waiting, 5)
+        for task in list(service._tasks):
+            task.cancel()
+        await asyncio.sleep(0.05)
+        return result
+
+    endpoint, key, model = asyncio.run(approved())
+    assert endpoint.endswith(".sslip.io/v1") and len(key) > 20 and model == "gpt-oss-20b"
+
+
+def test_auto_approval_launches_without_asking_under_the_limit(
+    cloud_settings: Settings,
+    fake_backend: service.Backend,
+    session_factory: sessionmaker[Session],
+) -> None:
+    cloud_settings.cloud_monthly_cap_eur = 20.0
+    user_id = _admin_settings(session_factory, cloud_auto_approve=True, cloud_auto_max_eur=0.01)
+    with session_factory() as s:
+        user = s.get(User, user_id)
+        assert user is not None
+        cheap = asyncio.run(
+            service.propose_script(
+                s, user, cloud_settings, script="print(1)", minutes=1, packages=[], reason="essai"
+            )
+        )
+        assert cheap.status == "pending" and cheap.origin == "ia"
+        cheap.status = "done"
+        s.commit()
+        dear = asyncio.run(
+            service.propose_script(
+                s, user, cloud_settings, script="print(2)", minutes=15, packages=[], reason="long"
+            )
+        )
+        assert dear.status == "proposed"  # au-dessus du montant validé d'office
+
+
+def test_script_proposals_are_listed_then_approved_or_rejected(
+    new_client: Callable[[str], TestClient],
+    cloud_settings: Settings,
+    fake_backend: service.Backend,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admin, user = _admin_and_user(new_client)
+    with session_factory() as s:
+        owner = s.query(User).filter_by(email="admin@example.com").one()
+        first = asyncio.run(
+            service.propose_script(
+                s,
+                owner,
+                cloud_settings,
+                script="print(open('/work/in/data.txt').read())",
+                minutes=1,
+                packages=[],
+                reason="Vérifier le calcul de l'exercice",
+                files={"data.txt": b"42"},
+            )
+        )
+        second = asyncio.run(
+            service.propose_script(
+                s, owner, cloud_settings, script="print(3)", minutes=1, packages=[], reason="x"
+            )
+        )
+        first_id, second_id = first.id, second.id
+    assert user.get("/api/cloud/proposals").status_code == 403
+    waiting = admin.get("/api/cloud/proposals").json()
+    assert [j["id"] for j in waiting] == [first_id, second_id]
+    assert waiting[0]["reason"] == "Vérifier le calcul de l'exercice"
+    assert admin.post(f"/api/cloud/jobs/{second_id}/reject").json()["status"] == "rejected"
+    assert admin.post(f"/api/cloud/jobs/{second_id}/approve").status_code == 409
+    assert user.post(f"/api/cloud/jobs/{first_id}/approve").status_code == 403
+    calls: list[tuple[Any, ...]] = []
+
+    async def record(*args: Any, **__: Any) -> None:
+        calls.append(args)
+
+    monkeypatch.setattr(service, "run_job", record)
+    approved = admin.post(f"/api/cloud/jobs/{first_id}/approve")
+    assert approved.status_code == 200 and approved.json()["status"] == "pending"
+    assert calls and calls[0][0] == first_id
+    assert admin.get("/api/cloud/proposals").json() == []
+    # Les fichiers gardés avec la demande sont bien transmis à l'instance.
+    store = fake_backend.store
+    assert isinstance(store, MemoryStore)
+    assert asyncio.run(store.get(f"jobs/{first_id}/inputs.tar.gz")) is not None
+
+
+def test_a_stopped_gpu_provider_stays_usable_as_a_role(
+    new_client: Callable[[str], TestClient], cloud_settings: Settings
+) -> None:
+    """La connexion arrêtée n'est pas « en erreur » : l'IA lancera la session au besoin."""
+    from app.ai import routes as ai_routes
+    from app.ai.base import AIError
+    from app.ai.registry import Connection, build_provider
+    from app.cloud.ondemand import GpuOnDemandProvider
+
+    admin, _ = _admin_and_user(new_client)
+    conn_id = _gpu_connection(admin)
+    data = admin.get("/api/settings").json()
+    assert data["errors"] == {} and "main" in data["active"]
+    choice = ai_routes._Choice(conn_id, "openai/gpt-oss-120b")
+    with pytest.raises(AIError, match="Session GPU arrêtée"):
+        build_provider(Connection("ovh_gpu", "openai/gpt-oss-120b", None, None), True)
+    connections = {conn_id: Connection("ovh_gpu", "openai/gpt-oss-120b", None, None)}
+    owner = User(id=1, email="x", password_hash="x", is_admin=True)
+    built = ai_routes._build(choice, connections, {}, owner)
+    assert isinstance(getattr(built, "inner", None), GpuOnDemandProvider)

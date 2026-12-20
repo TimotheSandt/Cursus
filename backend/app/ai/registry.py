@@ -11,6 +11,18 @@ from dataclasses import dataclass
 
 from app.ai.base import AIError, Provider
 
+# Copie de app/cloud/catalog.MODELS (évite d'importer le cloud ici) ; un test les compare.
+GPU_MODELS = (
+    "openai/gpt-oss-20b",
+    "mistralai/Mistral-Small-3.2-24B-Instruct-2506",
+    "Qwen/Qwen3-30B-A3B-Instruct-2507",
+    "Qwen/Qwen3-32B",
+    "openai/gpt-oss-120b",
+    "Qwen/Qwen3-235B-A22B-Instruct-2507-FP8",
+    "deepseek-ai/DeepSeek-V3.1",
+    "Qwen/Qwen3.5-397B-A17B",
+)
+
 
 @dataclass(frozen=True)
 class Kind:
@@ -134,6 +146,22 @@ KINDS: tuple[Kind, ...] = (
         ),
     ),
     Kind(
+        "ovh_gpu",
+        "Grand modèle open source sur GPU OVH",
+        "optional",
+        "",
+        None,
+        None,
+        "openai/gpt-oss-120b",
+        "https://huggingface.co/models?pipeline_tag=text-generation",
+        admin_only=True,
+        hint="Le modèle tourne sur une instance GPU d'OVH louée à l'heure (GPU-03) : lancée "
+        "depuis ici, ou par une IA qui en a besoin (avec ta validation). Réservé à "
+        "l'administrateur tant que le paiement n'existe pas.",
+        # Dépôts Hugging Face du catalogue (app/cloud/catalog.py) ; un autre dépôt est accepté.
+        models=GPU_MODELS,
+    ),
+    Kind(
         "ollama",
         "Ollama (ton ordinateur, via un tunnel)",
         "optional",
@@ -211,6 +239,15 @@ def build_provider(conn: Connection, is_admin: bool) -> Provider:
 
     from app.ai.http import OllamaProvider, OpenAICompatibleProvider
 
+    if kind.name == "ovh_gpu":
+        # Adresse et clé de la session en cours (remplies par les routes) ; sinon arrêtée.
+        if not conn.base_url or not conn.secret:
+            raise AIError(
+                "Session GPU arrêtée : lance-la dans Réglages > IA (ou laisse une IA la demander)."
+            )
+        return OpenAICompatibleProvider(
+            kind.label, conn.base_url, conn.model, conn.secret, public_only=True
+        )
     url = conn.base_url or kind.default_url or ""
     # Adresse saisie par un utilisateur : jamais vers le réseau interne du serveur.
     # L'administrateur peut viser sa machine ou son réseau local.
