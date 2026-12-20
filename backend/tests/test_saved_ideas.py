@@ -113,3 +113,11 @@ def test_same_idea_saved_twice_at_once(
 
     assert saved.status_code == 200, saved.text
     assert [i["id"] for i in client.get("/api/ideas").json()] == [saved.json()["id"]]
+
+
+def test_key_stays_within_the_column(client: TestClient) -> None:
+    """« ß » devient « ss » en minuscules comparables : la clé ne dépasse pas 200 signes."""
+    assert len(saved_ideas.topic_key("ß" * 200)) == saved_ideas.TOPIC_MAX
+    saved = client.post("/api/ideas", json={"topic": "ß" * 200})
+    assert saved.status_code == 200, saved.text
+    assert client.post("/api/ideas", json={"topic": "ß" * 200}).json() == saved.json()
