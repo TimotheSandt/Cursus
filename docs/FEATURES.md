@@ -50,6 +50,14 @@
 | BLK-10 | Mini-jeu généré par l'IA en bac à sable (iframe isolée) | 2 | ✅ |
 | BLK-11 | QCM sans indice involontaire (leçons, tests, examens, résumés, Culture G) : bonne réponse pas nettement plus longue, parenthèses sur tous les choix ou aucun, pas de « toutes les réponses » (refusé à la validation, l'IA corrige ; question de Culture G écartée) ; consignes contre les autres biais (forme, nuances, mots de l'énoncé, distracteurs absurdes) ; relecture qui les signale ; ordre des choix mélangé à l'affichage (nombres et dates triés, Vrai/Faux gardé) | 2 | ✅ |
 
+## EXO : exercices réels corrigés par l'IA
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| EXO-01 | Question à réponse ouverte (`open_answer`) corrigée par l'IA du compte : éléments trouvés / en partie / manqués, trouvailles en plus, sur-analyse, erreurs, démarche, doutes de la correction, réponse modèle ; repli « me corriger moi-même » sans IA | — | ✅ |
+| EXO-02 | Vraies images (sources libres) trouvées pour une leçon, analysées par une IA qui voit les images | — | ❌ |
+| EXO-03 | Préparation lourde d'un exercice dans un environnement isolé temporaire (outils lancés), avec avertissement de durée et de coût et accord de l'élève | — | ❌ |
+| EXO-04 | Réglage « autoriser automatiquement le travail lourd » (désactivé par défaut) | — | ❌ |
+
 ## DOC : documents et chat
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|

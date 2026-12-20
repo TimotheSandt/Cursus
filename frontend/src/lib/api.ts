@@ -1,4 +1,4 @@
-import type { Block } from "./blocks";
+import type { Block, OpenAnswerBlock } from "./blocks";
 import type { AnswerOut, CultureOverview, Quiz, QuizRequest, Rating } from "./culture";
 
 export type Health = { status: string; database: boolean };
@@ -801,6 +801,25 @@ export const UNAUTHORIZED_EVENT = "cursus:unauthorized";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+/** Correction d'une réponse ouverte par l'IA (backend `courses.grading.GradeOut`). */
+export type OpenAnswerGrade = {
+  points: { index: number; status: "trouve" | "partiel" | "manque"; comment: string }[];
+  extra: string[];
+  overanalysis: string[];
+  errors: string[];
+  method: "bonne" | "a_ameliorer" | "absente";
+  method_comment: string;
+  score: number;
+  confidence: "haute" | "moyenne" | "basse";
+  doubts: string[];
+  summary: string;
+  found: number;
+  partial: number;
+  missed: number;
+  total: number;
+  correct: boolean;
+};
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -956,6 +975,12 @@ export const api = {
     request<TimezoneMatch[]>(`/api/learning/timezones?q=${encodeURIComponent(q)}`),
   getMistakes: (courseId?: number) =>
     request<MistakeBook>(`/api/mistakes${courseId ? `?course_id=${courseId}` : ""}`),
+  /** Correction par l'IA du compte d'une question ouverte de cette leçon (ou du carnet). */
+  gradeOpenAnswer: (lessonId: number, block: OpenAnswerBlock, answer: string) =>
+    request<OpenAnswerGrade>(`/api/lessons/${lessonId}/open-answer`, {
+      method: "POST",
+      body: JSON.stringify({ block, answer }),
+    }),
   reviewMistake: (id: number, correct: boolean, given = "") =>
     request<MistakeReview>(`/api/mistakes/${id}/review`, {
       method: "POST",

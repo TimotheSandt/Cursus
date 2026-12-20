@@ -63,7 +63,7 @@ def blocks_text(blocks: list[dict[str, Any]] | None) -> str:
             lines.append(
                 f"QCM : {block['question']} (réponse : {block['choices'][block['correct_index']]})"
             )
-        elif kind in {"numeric", "fill_blank", "ordering"}:
+        elif kind in {"numeric", "fill_blank", "ordering", "open_answer"}:
             lines.append(f"Exercice : {block['prompt']}")
         elif kind in {"function_plot", "scene3d", "simulation", "sandbox"}:
             lines.append(f"Élément interactif : {block['title']}")

@@ -10,6 +10,8 @@
 
 - **Q12. Avancer dans l'ordre, sauter par les tests** (2026-12-19, NIV-04 à 06) : réglé en partie par Timothe le 2026-12-20 (le résumé express devient une leçon condensée suivie de l'examen, qui seul valide ; un test raté ne valide rien ; on retente ou on refait la section ; refaire rapporte bien moins d'XP). Reste à valider : « voir le résumé » = l'ouvrir ; les niveaux s'ouvrent l'un après l'autre, les chapitres « pour aller plus loin » restent libres ; l'auteur peut faire écrire ses leçons à l'avance ; un niveau validé par un ancien résumé réussi le reste ; refaire = 1 XP par exercice gagné et 1 XP par jour.
 
+- **Q13. Questions ouvertes** (2026-12-20, EXO-01) : choix faits seul, à valider : correction par l'IA **principale** du compte qui répond (pas l'économique : juger demande de la finesse) ; réponse comptée juste à partir de **60/100** ; au plus une question ouverte par leçon ou test ; sans IA (ou si elle échoue), l'élève peut se corriger lui-même avec la réponse modèle.
+
 ## Réglées
 
 - **Q9. Réorienter et publier** (réglée le 2026-12-19 par Timothe) : réorienter refait le cours, mais l'IA qui le réécrit garde les parties qui servent encore (CAD-04) ; la progression hors de ces parties est effacée (l'XP reste) ; « complété par l'auteur » = chaque leçon, test et examen fait, de chaque branche, sans obligation de réussite (résumés express non comptés) ; un cours publié ne se réoriente pas.

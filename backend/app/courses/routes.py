@@ -1,9 +1,11 @@
 """Routes HTTP des cours, leçons et réglages."""
 
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
+from pydantic import BaseModel, StringConstraints
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
@@ -19,8 +21,8 @@ from app.ai.routes import (
 )
 from app.auth.routes import UserDep
 from app.config import Settings
-from app.courses import framing, ideas, jobs, saved_ideas, service, sources
-from app.courses.blocks import exercise_count
+from app.courses import framing, grading, ideas, jobs, saved_ideas, service, sources
+from app.courses.blocks import OpenAnswerBlock, exercise_count
 from app.courses.schemas import (
     ChapterCreate,
     CourseCreate,
@@ -42,7 +44,7 @@ from app.courses.schemas import (
 from app.db import get_session, get_session_factory
 from app.learning import service as learning
 from app.learning.schemas import NotionState
-from app.models import Course, CourseLevel, Lesson, Paper, User
+from app.models import Course, CourseLevel, Lesson, Mistake, Paper, User
 from app.papers import service as papers
 from app.papers.client import PaperSearchError
 from app.profile import service as profile
@@ -798,6 +800,43 @@ async def suggest_papers(
     ai = _ai_of(ai, course, session, settings, user, factory)
     background.add_task(jobs.run_source_rank, factory, ai.light or ai.main, course.id)
     return _lesson_out(session, lesson, user)
+
+
+class OpenAnswerIn(BaseModel):
+    block: OpenAnswerBlock
+    answer: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=grading.MAX_ANSWER_CHARS),
+    ]
+
+
+def _blocks_of(session: Session, user: User, lesson: Lesson) -> list[Any]:
+    """Blocs que ce compte peut voir pour cette leçon : la leçon, sa version adaptée, les
+    copies gardées dans son carnet d'erreurs (la leçon a pu être réécrite depuis)."""
+    found: list[Any] = list(lesson.blocks or [])
+    adapted = profile.adaptation_of(session, user.id, lesson.id)
+    if adapted is not None and adapted.blocks is not None:
+        found.extend(adapted.blocks)
+    found.extend(
+        session.scalars(
+            select(Mistake.block).where(Mistake.user_id == user.id, Mistake.lesson_id == lesson.id)
+        )
+    )
+    return found
+
+
+@router.post("/lessons/{lesson_id}/open-answer", response_model=grading.GradeOut)
+async def grade_open_answer(
+    lesson_id: int, body: OpenAnswerIn, user: UserDep, session: SessionDep, provider: ProviderDep
+) -> grading.GradeOut:
+    """Correction par l'IA (principale) du compte d'une question à réponse ouverte."""
+    lesson = _get_lesson_or_404(session, user, lesson_id)
+    if not any(grading.same_block(b, body.block) for b in _blocks_of(session, user, lesson)):
+        raise HTTPException(status_code=404, detail="Question introuvable dans cette leçon")
+    try:
+        return await grading.grade(provider, body.block, body.answer.strip())
+    except AIError as exc:
+        raise ai_failure(exc, provider, user, "correction d'une réponse ouverte") from exc
 
 
 @router.post("/lessons/{lesson_id}/progress", response_model=LessonOut)
