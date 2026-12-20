@@ -37,6 +37,8 @@ def test_lone_aside() -> None:
         is None
     )
     assert lone_aside(["Vrai (oui)", "Faux"]) is None
+    # Abréviations courtes : précisions comme les autres.
+    assert lone_aside(["Canberra (AC)", "Sydney (NS)", "Melbourne (VI)", "Perth (WA)"]) is None
 
 
 def test_parentheses_may_mark_the_answer_only_as_often_as_chance() -> None:
@@ -78,6 +80,8 @@ def test_notations_are_not_asides() -> None:
     assert cue_problems(["cos(x)", "-sin(x)", "tan x", "1/x"], 1) == []
     assert cue_problems(["O(n log n)", "n²", "2^n", "log n"], 0) == []
     assert cue_problems(["(a+b)²", "a² + b²", "a² - b²", "2ab"], 0) == []
+    # Groupes mathématiques : pas des précisions, même avec un mot dedans.
+    assert lone_aside(["(sin x)²", "sin x cos x", "cos 2x", "2 sin x"]) is None
     assert (
         cue_problems(['print("bonjour")', "echo bonjour", "puts bonjour", "say bonjour"], 0) == []
     )

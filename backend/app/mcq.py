@@ -35,9 +35,10 @@ SHORT = 15
 # La bonne réponse est trop longue si elle dépasse la moyenne des autres de 50 %.
 LONGER = 1.5
 
-# Précision entre parenthèses, « Paris (capitale depuis 508) » : précédée d'un espace et
-# contenant un mot. Les notations (f(x), cos(x), print("a")) ne comptent pas.
-_ASIDE = re.compile(r"(?:^|\s)\([^()]*[^\W\d_]{3}[^()]*\)")
+# Précision entre parenthèses, « Paris (capitale depuis 508) » : en fin de choix, précédée
+# d'un espace et contenant au moins deux lettres de suite (« (WA) » compte). Les notations
+# (f(x), cos(x), (sin x)², print("a")) ne comptent pas.
+_ASIDE = re.compile(r"\s\([^()]*[^\W\d_]{2}[^()]*\)\s*[.?!]?\s*$")
 
 _ALL_OR_NONE = re.compile(
     r"\b(toutes? (les|ces) (réponses|propositions)|aucune (des|de ces) (réponses|propositions)"
