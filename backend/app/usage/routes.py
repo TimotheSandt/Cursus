@@ -281,6 +281,8 @@ def estimate(body: EstimateIn, user: UserDep, session: SessionDep, ai: AIDep) ->
         light_levels=ai.light_levels,
         review=_choice(ai.review) if ai.review else None,
         review_auto=ai.review_auto,
+        review_scope=ai.review_scope,
+        review_iterations=ai.review_iterations,
         use_papers=body.use_papers,
     )
     plan, full = _estimate_out(result.plan), _estimate_out(result.full)

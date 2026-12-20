@@ -674,7 +674,23 @@ export type AppSettings = {
   review_scope: ReviewScope;
   /** Ce qu'une demande d'écriture génère. */
   generation_unit: GenerationUnit;
+  /**
+   * IA de secours classées, de la plus forte à la plus faible : quand l'IA d'un rôle échoue,
+   * on essaie celles placées plus bas, puis plus haut si `fallback_up`.
+   */
+  fallbacks: AIFallback[];
+  /** false : liste par défaut (modèle de base de chaque connexion), pas encore classée. */
+  fallback_custom: boolean;
+  fallback_enabled: boolean;
+  fallback_up: boolean;
   can_store_keys: boolean;
+};
+/** Une IA de la liste de secours ; `label` : « Connexion · modèle ». */
+export type AIFallback = { connection_id: number; model: string; label: string };
+export type FallbacksInput = {
+  entries: { connection_id: number; model: string }[];
+  enabled: boolean;
+  allow_up: boolean;
 };
 /** Ce que l'IA de revue lit d'un coup ; sauf « lecon », elle attend que tout soit écrit. */
 export type ReviewScope = "lecon" | "section" | "niveau" | "cours";
@@ -1089,6 +1105,8 @@ export const api = {
   getSettings: () => request<AppSettings>("/api/settings"),
   updateRoles: (roles: RolesInput) =>
     request<AppSettings>("/api/settings/roles", { method: "PUT", body: JSON.stringify(roles) }),
+  updateFallbacks: (input: FallbacksInput) =>
+    request<AppSettings>("/api/settings/fallbacks", { method: "PUT", body: JSON.stringify(input) }),
   createConnection: (kind: string, input: ConnectionInput) =>
     request<AppSettings>("/api/settings/connections", {
       method: "POST",

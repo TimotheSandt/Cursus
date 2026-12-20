@@ -119,6 +119,7 @@
 | AIP-15 | Relecture d'ensemble : l'IA de revue lit par défaut un niveau entier, et ne part qu'une fois tout le niveau écrit (fin de « Générer ce niveau », de « Tout générer » ou dernière leçon écrite) ; au choix dans Réglages ou les paramètres avancés du cours : le cours entier, une section entière ou chaque leçon ; avis rangé leçon par leçon avec un avis sur l'ensemble ; seules les leçons réécrites sont relues au tour suivant | 13 | ✅ |
 | AIP-16 | Génération par défaut réglable : la leçon demandée seule (défaut), toute sa section ou tout son niveau (la leçon demandée d'abord) ; Réglages ou paramètres avancés du cours | 13 | ✅ |
 | AIP-14 | Modèles proposés à la saisie : modèles connus de chaque fournisseur, et liste réelle demandée au fournisseur avec la clé de la connexion (bouton « Modèles du fournisseur ») | 13 | ✅ |
+| AIP-17 | IA de secours classées : liste « connexion + modèle » rangée de la plus forte à la plus faible (par défaut le modèle de base de chaque connexion ; plusieurs modèles d'une même connexion possibles) ; quand l'IA d'un rôle échoue, essai des IA plus bas dans la liste, puis plus haut seulement si le compte l'autorise ; désactivable ; vaut aussi pour les IA choisies dans les paramètres avancés d'un cours | 13 | ✅ |
 
 ## Niveaux, tests et génération complète (jalon 7)
 

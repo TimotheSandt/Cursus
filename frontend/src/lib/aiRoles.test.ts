@@ -45,6 +45,10 @@ const settings: AppSettings = {
   review_iterations: 2,
   review_scope: "niveau",
   generation_unit: "lecon",
+  fallbacks: [],
+  fallback_custom: false,
+  fallback_enabled: true,
+  fallback_up: false,
   can_store_keys: true,
 };
 

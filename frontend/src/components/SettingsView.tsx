@@ -29,12 +29,14 @@ import {
   type RoleDraft,
   type RolesDraft,
 } from "@/lib/aiRoles";
+import { fallbacksDraft } from "@/lib/fallbacks";
 import { useResource } from "@/lib/useResource";
 import { ApiStatus } from "./ApiStatus";
 import { useAuth } from "./AuthProvider";
 import { LearnerSettingsSection } from "./LearnerSettingsForm";
 import { WorkshopSettingsSection } from "./WorkshopSettingsSection";
 import { ErrorBox } from "./ErrorBox";
+import { FallbacksForm } from "./FallbacksForm";
 import { ModelPicker } from "./ModelPicker";
 
 const input =
@@ -162,6 +164,17 @@ export function SettingsView() {
               onSave={(roles) => run(() => api.updateRoles(roles))}
             />
           )}
+        </section>
+      )}
+
+      {settings && settings.connections.length > 0 && (
+        <section className="sheet">
+          <h2 className="sheet-title">Tes IA de secours</h2>
+          <FallbacksForm
+            key={JSON.stringify(fallbacksDraft(settings))}
+            settings={settings}
+            onSave={(value) => run(() => api.updateFallbacks(value))}
+          />
         </section>
       )}
 

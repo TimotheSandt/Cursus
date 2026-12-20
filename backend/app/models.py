@@ -85,6 +85,10 @@ class UserSettings(Base):
     generation_unit: Mapped[str] = mapped_column(
         String(10), default="lecon", server_default="lecon"
     )
+    # IA de secours (ai_fallbacks) : essayées quand l'IA d'un rôle échoue.
+    fallback_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Si aucune IA plus bas dans la liste ne répond, essayer aussi celles placées plus haut.
+    fallback_up: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class AIConnection(Base):
@@ -121,6 +125,22 @@ class AIRole(Base):
     )
     # Modèle à utiliser avec cette connexion ; None : le modèle par défaut de la connexion.
     model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class AIFallback(Base):
+    """Liste classée des IA de secours d'un compte (connexion + modèle), de la plus forte
+    (position 0) à la plus faible. Sans ligne : le modèle par défaut de chaque connexion,
+    dans l'ordre des connexions (voir app/ai/fallback.py)."""
+
+    __tablename__ = "ai_fallbacks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    connection_id: Mapped[int] = mapped_column(
+        ForeignKey("ai_connections.id", ondelete="CASCADE"), index=True
+    )
+    model: Mapped[str] = mapped_column(String(200))
 
 
 course_documents = Table(
