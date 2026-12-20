@@ -10,6 +10,7 @@ import { comboOf } from "@/lib/motivation";
 import { playCorrect } from "@/lib/sounds";
 import { BlockView } from "./blocks/BlockView";
 import { buttonClass } from "./blocks/Feedback";
+import { LessonIdProvider } from "./blocks/LessonContext";
 import { ComboToast } from "./ComboToast";
 import { RewardPanel } from "./RewardPanel";
 
@@ -129,109 +130,111 @@ export function LessonPlayer({
   );
 
   return (
-    <div className="grid gap-6">
-      {progressSlot ? createPortal(progressBar, progressSlot) : progressBar}
+    <LessonIdProvider value={lesson.id}>
+      <div className="grid gap-6">
+        {progressSlot ? createPortal(progressBar, progressSlot) : progressBar}
 
-      {blocks.slice(0, revealed).map((block, i) => (
-        <section key={i} className="animate-[fadein_.3s_ease-out]" data-block-type={block.type}>
-          <BlockView block={block} onAnswered={(ok, given = "") => onAnswered(i, ok, given)} />
-        </section>
-      ))}
+        {blocks.slice(0, revealed).map((block, i) => (
+          <section key={i} className="animate-[fadein_.3s_ease-out]" data-block-type={block.type}>
+            <BlockView block={block} onAnswered={(ok, given = "") => onAnswered(i, ok, given)} />
+          </section>
+        ))}
 
-      {!saved && combo >= 2 && <ComboToast key={answered} combo={combo} />}
+        {!saved && combo >= 2 && <ComboToast key={answered} combo={combo} />}
 
-      <div ref={endRef}>
-        {!finished && !waitingForAnswer && (
-          <button type="button" className={buttonClass} onClick={() => setRevealed((r) => r + 1)}>
-            Continuer
-          </button>
-        )}
-        {finished && !saved && (
-          <div className="panel-ok pop">
-            {!graded ? (
-              <>
-                <p className="flex items-center gap-3 font-display text-2xl font-bold">
-                  <span className="stamp stamp-in text-sm">Terminé</span>{" "}
-                  {lesson.kind === "recap" ? "Résumé express terminé" : "Leçon terminée"}
-                </p>
-                {lesson.kind === "recap" && (
-                  <p className="text-sm">Place à l&apos;examen du niveau : réussi (70 %), il le valide.</p>
-                )}
-                {total > 0 && (
-                  <p className="text-sm">
-                    {correct} / {total} exercice{total > 1 ? "s" : ""} réussi{correct > 1 ? "s" : ""} du
-                    premier coup.
-                  </p>
-                )}
-              </>
-            ) : (
-              <>
-                <p className="font-semibold">
-                  {FINISHED_LABELS[lesson.kind as Graded]} : {correct} / {total} (
-                  {total ? Math.round((correct / total) * 100) : 0} %)
-                </p>
-                <p className="text-sm">
-                  {resultMessage(lesson.kind as Graded, total > 0 && correct / total >= PASS_RATIO)}
-                </p>
-              </>
-            )}
-            <button type="button" className={`${buttonClass} mt-3`} disabled={saving} onClick={finish}>
-              {saving
-                ? "Enregistrement…"
-                : lesson.kind === "lesson"
-                  ? "Valider la leçon"
-                  : lesson.kind === "recap"
-                    ? "Terminer le résumé"
-                    : "Enregistrer mon score"}
+        <div ref={endRef}>
+          {!finished && !waitingForAnswer && (
+            <button type="button" className={buttonClass} onClick={() => setRevealed((r) => r + 1)}>
+              Continuer
             </button>
-            {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
-          </div>
-        )}
-        {saved?.reward && (
-          <RewardPanel reward={saved.reward} lessonTitle={saved.title} score={{ correct, total }} />
-        )}
-        {saved && (
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            {saved.passed && saved.kind === "exam" && (
-              <p className="flex w-full items-center gap-3 font-semibold text-emerald-700 dark:text-emerald-400">
-                <span className="stamp stamp-in">Niveau validé</span>« {saved.level_title} » est acquis.
-              </p>
-            )}
-            {saved.reward && saved.reward.new_mistakes > 0 && (
-              <Link href="/erreurs" className="btn btn-ghost">
-                {saved.reward.new_mistakes > 1
-                  ? `Revoir mes ${saved.reward.new_mistakes} erreurs`
-                  : "Revoir mon erreur"}
+          )}
+          {finished && !saved && (
+            <div className="panel-ok pop">
+              {!graded ? (
+                <>
+                  <p className="flex items-center gap-3 font-display text-2xl font-bold">
+                    <span className="stamp stamp-in text-sm">Terminé</span>{" "}
+                    {lesson.kind === "recap" ? "Résumé express terminé" : "Leçon terminée"}
+                  </p>
+                  {lesson.kind === "recap" && (
+                    <p className="text-sm">Place à l&apos;examen du niveau : réussi (70 %), il le valide.</p>
+                  )}
+                  {total > 0 && (
+                    <p className="text-sm">
+                      {correct} / {total} exercice{total > 1 ? "s" : ""} réussi{correct > 1 ? "s" : ""} du
+                      premier coup.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="font-semibold">
+                    {FINISHED_LABELS[lesson.kind as Graded]} : {correct} / {total} (
+                    {total ? Math.round((correct / total) * 100) : 0} %)
+                  </p>
+                  <p className="text-sm">
+                    {resultMessage(lesson.kind as Graded, total > 0 && correct / total >= PASS_RATIO)}
+                  </p>
+                </>
+              )}
+              <button type="button" className={`${buttonClass} mt-3`} disabled={saving} onClick={finish}>
+                {saving
+                  ? "Enregistrement…"
+                  : lesson.kind === "lesson"
+                    ? "Valider la leçon"
+                    : lesson.kind === "recap"
+                      ? "Terminer le résumé"
+                      : "Enregistrer mon score"}
+              </button>
+              {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+            </div>
+          )}
+          {saved?.reward && (
+            <RewardPanel reward={saved.reward} lessonTitle={saved.title} score={{ correct, total }} />
+          )}
+          {saved && (
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              {saved.passed && saved.kind === "exam" && (
+                <p className="flex w-full items-center gap-3 font-semibold text-emerald-700 dark:text-emerald-400">
+                  <span className="stamp stamp-in">Niveau validé</span>« {saved.level_title} » est acquis.
+                </p>
+              )}
+              {saved.reward && saved.reward.new_mistakes > 0 && (
+                <Link href="/erreurs" className="btn btn-ghost">
+                  {saved.reward.new_mistakes > 1
+                    ? `Revoir mes ${saved.reward.new_mistakes} erreurs`
+                    : "Revoir mon erreur"}
+                </Link>
+              )}
+              {saved.passed === false && (
+                <>
+                  <button type="button" className={buttonClass} onClick={retry}>
+                    Retenter {saved.kind === "exam" ? "l'examen" : "le test"}
+                  </button>
+                  {saved.section_first_lesson_id && (
+                    <Link href={`/lessons/${saved.section_first_lesson_id}`} className="btn btn-ghost">
+                      Refaire la section
+                    </Link>
+                  )}
+                </>
+              )}
+              {saved.passed === false ? null : saved.next_lesson_id ? (
+                <Link href={`/lessons/${saved.next_lesson_id}`} className={buttonClass}>
+                  {saved.kind === "recap" ? "Passer l'examen →" : "Étape suivante →"}
+                </Link>
+              ) : (
+                <p className="font-semibold">Tu as fini le cours ! 🏆</p>
+              )}
+              <Link href={`/courses/${saved.course_id}/niveaux/${saved.level_id}`} className="btn btn-ghost">
+                Retour au niveau
               </Link>
-            )}
-            {saved.passed === false && (
-              <>
-                <button type="button" className={buttonClass} onClick={retry}>
-                  Retenter {saved.kind === "exam" ? "l'examen" : "le test"}
-                </button>
-                {saved.section_first_lesson_id && (
-                  <Link href={`/lessons/${saved.section_first_lesson_id}`} className="btn btn-ghost">
-                    Refaire la section
-                  </Link>
-                )}
-              </>
-            )}
-            {saved.passed === false ? null : saved.next_lesson_id ? (
-              <Link href={`/lessons/${saved.next_lesson_id}`} className={buttonClass}>
-                {saved.kind === "recap" ? "Passer l'examen →" : "Étape suivante →"}
+              <Link href={`/courses/${saved.course_id}`} className="btn btn-ghost">
+                Chemin du cours
               </Link>
-            ) : (
-              <p className="font-semibold">Tu as fini le cours ! 🏆</p>
-            )}
-            <Link href={`/courses/${saved.course_id}/niveaux/${saved.level_id}`} className="btn btn-ghost">
-              Retour au niveau
-            </Link>
-            <Link href={`/courses/${saved.course_id}`} className="btn btn-ghost">
-              Chemin du cours
-            </Link>
-          </div>
-        )}
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+    </LessonIdProvider>
   );
 }

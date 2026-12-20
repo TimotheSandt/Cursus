@@ -1,4 +1,13 @@
-import type { AIConnection, AIRoleName, AppSettings, CourseAIOptions, Level, RolesInput } from "./api";
+import type {
+  AIConnection,
+  AIRoleName,
+  AppSettings,
+  CourseAIOptions,
+  GenerationUnit,
+  Level,
+  ReviewScope,
+  RolesInput,
+} from "./api";
 
 /** Choix d'un rôle dans le formulaire : connexion ("" : aucune) et modèle ("" : par défaut). */
 export type RoleDraft = { connection: string; model: string };
@@ -8,7 +17,24 @@ export type RolesDraft = Record<AIRoleName, RoleDraft> & {
   lightAuto: boolean;
   reviewAuto: boolean;
   reviewIterations: number;
+  reviewScope: ReviewScope;
+  generationUnit: GenerationUnit;
 };
+
+/** Ce que l'IA de revue lit d'un coup, dans l'ordre affiché (le niveau entier par défaut). */
+export const REVIEW_SCOPES: { value: ReviewScope; label: string }[] = [
+  { value: "niveau", label: "un niveau entier, quand tout le niveau est écrit" },
+  { value: "cours", label: "le cours entier, quand tout le cours est écrit" },
+  { value: "section", label: "une section entière, quand toute la section est écrite" },
+  { value: "lecon", label: "chaque leçon, dès qu'elle est écrite" },
+];
+
+/** Ce qu'une demande d'écriture génère (la leçon seule par défaut). */
+export const GENERATION_UNITS: { value: GenerationUnit; label: string }[] = [
+  { value: "lecon", label: "la leçon ouverte" },
+  { value: "section", label: "toute sa section" },
+  { value: "niveau", label: "tout son niveau" },
+];
 
 export const ROLE_NAMES: AIRoleName[] = ["main", "light", "review"];
 export const LEVEL_ORDER: Level[] = ["debutant", "intermediaire", "avance", "expert"];
@@ -35,6 +61,8 @@ export function draftFrom(settings: AppSettings): RolesDraft {
     lightAuto: settings.light_auto,
     reviewAuto: settings.review_auto,
     reviewIterations: settings.review_iterations,
+    reviewScope: settings.review_scope,
+    generationUnit: settings.generation_unit,
   };
 }
 
@@ -52,6 +80,8 @@ export function rolesInput(draft: RolesDraft): RolesInput {
     light_auto: draft.lightAuto,
     review_auto: draft.reviewAuto,
     review_iterations: draft.reviewIterations,
+    review_scope: draft.reviewScope,
+    generation_unit: draft.generationUnit,
   };
 }
 
@@ -70,6 +100,8 @@ export type CourseAIDraft = Record<AIRoleName, RoleDraft> & {
   lightAuto: "" | "oui" | "non";
   reviewAuto: "" | "oui" | "non";
   reviewIterations: string;
+  reviewScope: ReviewScope | "";
+  generationUnit: GenerationUnit | "";
 };
 
 export const EMPTY_COURSE_AI: CourseAIDraft = {
@@ -81,6 +113,8 @@ export const EMPTY_COURSE_AI: CourseAIDraft = {
   lightAuto: "",
   reviewAuto: "",
   reviewIterations: "",
+  reviewScope: "",
+  generationUnit: "",
 };
 
 /** Options envoyées au serveur (seulement ce qui change), ou null si rien ne change. */
@@ -100,5 +134,7 @@ export function courseAIOptions(draft: CourseAIDraft): CourseAIOptions | null {
   if (draft.lightAuto) out.light_auto = draft.lightAuto === "oui";
   if (draft.reviewAuto) out.review_auto = draft.reviewAuto === "oui";
   if (draft.reviewIterations.trim() !== "") out.review_iterations = Number(draft.reviewIterations);
+  if (draft.reviewScope) out.review_scope = draft.reviewScope;
+  if (draft.generationUnit) out.generation_unit = draft.generationUnit;
   return Object.keys(out).length ? out : null;
 }

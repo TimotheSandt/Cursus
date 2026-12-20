@@ -72,10 +72,19 @@ class UserSettings(Base):
     # L'IA principale peut confier à l'IA économique des modules simples hors de la plage
     # (jamais au niveau expert).
     light_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
-    # L'IA de revue relit chaque leçon dès qu'elle est écrite (sinon : à la demande).
+    # L'IA de revue relit le contenu dès qu'il est écrit (sinon : à la demande).
     review_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Tours « relecture → réécriture par l'IA qui a écrit la leçon » (0 : relecture seule).
     review_iterations: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # Préparations approfondies d'exercices (atelier) lancées sans demander : non par défaut.
+    workshop_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Ce que la revue lit d'un coup : lecon, section, niveau (défaut) ou cours ; elle part
+    # quand tout ce contenu est écrit.
+    review_scope: Mapped[str] = mapped_column(String(10), default="niveau", server_default="niveau")
+    # Ce qu'une demande d'écriture génère : lecon (défaut), section ou niveau.
+    generation_unit: Mapped[str] = mapped_column(
+        String(10), default="lecon", server_default="lecon"
+    )
 
 
 class AIConnection(Base):
@@ -864,3 +873,47 @@ class TriviaDaily(Base):
 
     day: Mapped[str] = mapped_column(String(10), primary_key=True)
     question_ids: Mapped[list[int]] = mapped_column(JSON)
+
+
+class Workshop(Base):
+    """Préparation approfondie d'un exercice (atelier) : l'IA analyse la vraie image avec des
+    outils (zoom, métadonnées, contraste…) lancés hors de l'API, puis réécrit le corrigé.
+    Plus longue et plus chère : proposée à l'auteur avec une estimation, lancée après son
+    accord (ou d'office si son réglage `workshop_auto` le permet)."""
+
+    __tablename__ = "workshops"
+    __table_args__ = (UniqueConstraint("lesson_id", "block_index"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lesson_id: Mapped[int] = mapped_column(ForeignKey("lessons.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    block_index: Mapped[int] = mapped_column(Integer)
+    # proposed, running, done, failed ou declined.
+    status: Mapped[str] = mapped_column(String(12), default="proposed")
+    # Pourquoi l'IA qui a écrit la leçon propose une préparation approfondie.
+    reason: Mapped[str] = mapped_column(Text)
+    # Estimation montrée avant l'accord : appels, jetons, coût, minutes.
+    estimate: Mapped[dict[str, Any]] = mapped_column(JSON)
+    # Journal des étapes (outil, ce que l'IA a trouvé), montré après coup.
+    steps: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SavedIdea(Base):
+    """Idée de cours gardée pour plus tard (CRS-12) : rien n'est généré tant que l'élève
+    ne lance pas le cours."""
+
+    __tablename__ = "saved_ideas"
+    __table_args__ = (UniqueConstraint("user_id", "topic_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    topic: Mapped[str] = mapped_column(String(200))
+    # Sujet normalisé (minuscules, espaces réduits) : une idée n'est gardée qu'une fois.
+    topic_key: Mapped[str] = mapped_column(String(200))
+    reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # creation (idées de la page de création), culture (Culture G), manuel (sujet tapé)
+    source: Mapped[str] = mapped_column(String(20), default="manuel", server_default="manuel")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

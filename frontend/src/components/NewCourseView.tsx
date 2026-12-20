@@ -13,12 +13,15 @@ import {
   levelRange,
 } from "@/lib/api";
 import { FORMAT_LABELS } from "@/lib/courseFormat";
+import { uploadAll } from "@/lib/fileDrop";
 import { courseAIOptions, EMPTY_COURSE_AI, type CourseAIDraft } from "@/lib/aiRoles";
 import { papersByDefault } from "@/lib/papers";
 import { useResetOnHide, useResource } from "@/lib/useResource";
 import { CostEstimateBox } from "./CostEstimateBox";
 import { CourseAIAdvanced } from "./CourseAIAdvanced";
 import { ErrorBox } from "./ErrorBox";
+import { FileDropZone, useDropTarget, useFileDrag } from "./FileDropZone";
+import { IdeaStar, SavedIdeasList, useSavedIdeas } from "./SavedIdeas";
 import { FramingChat } from "./FramingChat";
 import { TopicIdeas } from "./TopicIdeas";
 import { UrlImport } from "./UrlImport";
@@ -66,6 +69,9 @@ export function NewCourseView() {
   const usePapers = papersChoice ?? papersByDefault(levelEnd);
   const levels = Object.keys(LEVEL_LABELS) as Level[];
   const similar = useSimilar(topic);
+  // Idées gardées pour plus tard (« Intéressant ») : rien n'est généré avant la création.
+  const saved = useSavedIdeas();
+  const typed = topic.trim();
   const [creating, setCreating] = useState(false);
   // Au retour sur la page (gardée par Next), le cours créé n'est plus « en création ».
   useResetOnHide(() => setCreating(false));
@@ -79,6 +85,23 @@ export function NewCourseView() {
   const shownDocuments = (documents ?? []).filter(
     (d) => showUsed || d.course_count === 0 || selected.includes(d.id),
   );
+  // Fichiers glissés sur le formulaire : importés, cochés, et les options s'ouvrent pour les montrer.
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [uploading, setUploading] = useState<string | null>(null);
+  const [uploadErrors, setUploadErrors] = useState<string[]>([]);
+  const addFiles = async (files: File[]) => {
+    setOptionsOpen(true);
+    setUploadErrors([]);
+    const { uploaded, errors } = await uploadAll(files, api.uploadDocument, setUploading);
+    setUploading(null);
+    setUploadErrors(errors);
+    if (uploaded.length) {
+      setSelected((s) => [...s, ...uploaded.map((d) => d.id).filter((id) => !s.includes(id))]);
+      reloadDocuments();
+    }
+  };
+  const pageDragging = useFileDrag();
+  const formDrop = useDropTarget(addFiles, creating || uploading !== null);
   const hiddenDocuments = (documents?.length ?? 0) - shownDocuments.length;
   const optionsSummary = [
     selected.length ? `${selected.length} source${selected.length > 1 ? "s" : ""}` : "sans document",
@@ -118,16 +141,51 @@ export function NewCourseView() {
           <p className="eyebrow">Nouveau cours</p>
           <h1 className="text-4xl font-bold">Qu&apos;as-tu envie d&apos;explorer ?</h1>
         </div>
-        <form onSubmit={create} className="card grid gap-6 p-7">
-          <input
-            aria-label="Sujet"
-            placeholder="Ex. : la loi d'Ohm, l'histoire de l'art, les shaders…"
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            disabled={creating}
-            className="input text-lg"
-          />
-          <TopicIdeas disabled={creating} onPick={setTopic} />
+        <form onSubmit={create} className="card relative grid gap-6 p-7">
+          {pageDragging && !creating && uploading === null && (
+            <div
+              data-testid="form-drop"
+              data-state={formDrop.over ? "over" : "ready"}
+              className={`absolute inset-0 z-20 grid place-items-center rounded-[inherit] border-[3px] border-dashed p-6 text-center backdrop-blur-sm transition-colors ${
+                formDrop.over
+                  ? "border-solid border-red-600 bg-red-50/95 ring-4 ring-red-200 dark:border-red-400 dark:bg-red-950/90 dark:ring-red-500/30"
+                  : "border-indigo-500 bg-indigo-50/90 dark:border-amber-300 dark:bg-zinc-950/85"
+              }`}
+              {...formDrop.handlers}
+            >
+              <div className="pointer-events-none grid gap-2">
+                <span className="text-5xl" aria-hidden>
+                  📥
+                </span>
+                <span className="text-xl font-bold">
+                  {formDrop.over ? "Lâche pour importer" : "Dépose tes documents ici"}
+                </span>
+                <span className="text-sm text-zinc-600 dark:text-zinc-300">
+                  Le cours s&apos;appuiera dessus · PDF, DOCX, TXT, MD · 20 Mo max par fichier
+                </span>
+              </div>
+            </div>
+          )}
+          <div className="flex items-center gap-2">
+            <input
+              aria-label="Sujet"
+              placeholder="Ex. : la loi d'Ohm, l'histoire de l'art, les shaders…"
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              disabled={creating}
+              className="input min-w-0 flex-1 text-lg"
+            />
+            {typed.length >= 2 && (
+              <IdeaStar
+                topic={typed}
+                saved={saved.isSaved(typed)}
+                disabled={creating}
+                onToggle={() => saved.toggle({ topic: typed, source: "manuel" })}
+              />
+            )}
+          </div>
+          <TopicIdeas disabled={creating} onPick={setTopic} saved={saved} />
+          <SavedIdeasList saved={saved} disabled={creating} onPick={setTopic} />
           {similar.length > 0 && (
             <div className="rounded-2xl border-[1.5px] border-teal-200 bg-teal-100 p-3 text-sm dark:border-teal-700 dark:bg-teal-700/20">
               <p className="font-bold text-teal-700">Un cours public existe déjà sur ce sujet :</p>
@@ -274,7 +332,11 @@ export function NewCourseView() {
               </label>
             )}
           </div>
-          <details className="group rounded-2xl border border-zinc-200 dark:border-zinc-800">
+          <details
+            open={optionsOpen}
+            onToggle={(e) => setOptionsOpen(e.currentTarget.open)}
+            className="group rounded-2xl border border-zinc-200 dark:border-zinc-800"
+          >
             <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-5 py-4">
               <span className="font-bold">Options</span>
               <span className="text-sm text-zinc-500">{optionsSummary}</span>
@@ -312,6 +374,16 @@ export function NewCourseView() {
                       Réutiliser un document déjà pris par un autre cours ({hiddenDocuments})
                     </button>
                   )}
+                  <FileDropZone
+                    compact
+                    onFiles={addFiles}
+                    busy={uploading}
+                    disabled={creating}
+                    label="Ajouter des fichiers : glisse-les ici ou clique pour choisir"
+                  />
+                  {uploadErrors.map((message, i) => (
+                    <ErrorBox key={`${i}-${message}`} message={message} />
+                  ))}
                   <UrlImport
                     disabled={creating}
                     onImported={(doc) => {
