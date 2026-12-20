@@ -131,8 +131,9 @@ describe("nextStepLabel", () => {
     expect(nextStepLabel({ kind: "test", next_lesson_id: 7, module_steps: steps })).toBe("Module suivant");
   });
 
-  it("mène au niveau suivant après un résumé express, à rien en fin de cours", () => {
+  it("mène au niveau suivant après un résumé express ou l'examen, à rien en fin de cours", () => {
     expect(nextStepLabel({ kind: "recap", next_lesson_id: 7, module_steps: [] })).toBe("Niveau suivant");
+    expect(nextStepLabel({ kind: "exam", next_lesson_id: 7, module_steps: steps })).toBe("Niveau suivant");
     expect(nextStepLabel({ kind: "lesson", next_lesson_id: null, module_steps: steps })).toBeNull();
   });
 });
