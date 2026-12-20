@@ -163,3 +163,20 @@ def test_recap_seen_by_someone_else_does_not_open_my_exam(
     # Un compte sans accès ne marque rien : 404.
     stranger = new_client("inconnu@example.com")
     assert stranger.get(f"/api/lessons/{level['recap_lesson_id']}").status_code == 404
+
+
+def test_author_can_publish_with_a_failed_exam(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    """Q9 : pour publier, l'auteur fait chaque étape, sans obligation de réussite."""
+    course = _full_course(client, fake_provider)
+    level = course["levels"][0]
+    for module in level["modules"]:
+        for le in module["lessons"]:
+            if le["kind"] in ("lesson", "test"):
+                total = 5 if le["kind"] == "test" else 1
+                assert _answer(client, le, total, total).status_code == 200
+    exam = {"id": level["exam_lesson_id"]}
+    assert _answer(client, exam, 0, len(EXAM["blocks"]) - 1).json()["passed"] is False
+    after = client.get(f"/api/courses/{course['id']}").json()
+    assert after["author_steps_left"] == 0
