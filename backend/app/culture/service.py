@@ -46,6 +46,7 @@ from app.models import (
     TriviaProgress,
     TriviaQuestion,
     TriviaQuiz,
+    TriviaRating,
     TriviaReport,
     TriviaReview,
     User,
@@ -100,6 +101,35 @@ def _active(
     return stmt.where(TriviaQuestion.subject_key == subject_key)
 
 
+def _ratings(session: Session, user_id: int) -> dict[int, str]:
+    """Notes d'intérêt du compte, par question."""
+    return dict(
+        session.execute(
+            select(TriviaRating.question_id, TriviaRating.rating).where(
+                TriviaRating.user_id == user_id
+            )
+        ).all()
+    )
+
+
+def _tastes(session: Session, user_id: int) -> tuple[dict[str, float], dict[str, float]]:
+    """Intérêt du compte par thème et par sujet de cours normalisé (de -1 à 1)."""
+    by_theme: dict[str, list[str]] = {}
+    by_topic: dict[str, list[str]] = {}
+    rows = session.execute(
+        select(TriviaQuestion.theme, TriviaQuestion.topic, TriviaRating.rating)
+        .join(TriviaRating, TriviaRating.question_id == TriviaQuestion.id)
+        .where(TriviaRating.user_id == user_id)
+    )
+    for theme, topic, rating in rows:
+        by_theme.setdefault(theme, []).append(rating)
+        if topic:
+            by_topic.setdefault(rules.normalize(topic), []).append(rating)
+    themes = {k: v for k, r in by_theme.items() if (v := rules.interest(r)) is not None}
+    topics = {k: v for k, r in by_topic.items() if (v := rules.interest(r)) is not None}
+    return themes, topics
+
+
 def level_of(session: Session, user_id: int, theme: str) -> int:
     found = session.get(TriviaProgress, (user_id, theme))
     return found.level if found else rules.MIN_LEVEL
@@ -150,6 +180,7 @@ def question_out(
     answer: TriviaAnswer | None,
     stats: AnswerStats | None,
     reported: bool,
+    rating: str | None = None,
 ) -> QuestionOut:
     out = QuestionOut(
         id=q.id,
@@ -161,6 +192,7 @@ def question_out(
         reported=reported,
     )
     if answer is not None:
+        out.rating = rating  # type: ignore[assignment]
         out.choice = answer.choice
         out.correct = answer.correct
         out.correct_index = q.correct_index
@@ -205,6 +237,7 @@ def quiz_out(session: Session, user_id: int, quiz: TriviaQuiz) -> QuizOut:
     answers = _answers(session, quiz)
     stats = _stats(session, answers)
     reported = _reported(session, user_id)
+    ratings = _ratings(session, user_id)
     result = None
     if quiz.finished_at is not None:
         themed = quiz.kind == "theme" and quiz.theme
@@ -218,7 +251,13 @@ def quiz_out(session: Session, user_id: int, quiz: TriviaQuiz) -> QuizOut:
         subject=quiz.subject,
         level=quiz.level,
         questions=[
-            question_out(questions[qid], answers.get(qid), stats.get(qid), qid in reported)
+            question_out(
+                questions[qid],
+                answers.get(qid),
+                stats.get(qid),
+                qid in reported,
+                ratings.get(qid),
+            )
             for qid in quiz.question_ids
             if qid in questions
         ],
@@ -285,6 +324,28 @@ def _recent_questions(session: Session, theme: str | None, subject_key: str) -> 
     return list(session.scalars(stmt))
 
 
+def _rated_topics(
+    session: Session, user_id: int, theme: str | None, limit: int = 8
+) -> tuple[list[str], list[str]]:
+    """Sujets de cours des questions que le compte a trouvées intéressantes, et de celles qui
+    ne l'ont pas intéressé (les plus récentes d'abord) : l'IA en tient compte en écrivant."""
+    stmt = (
+        select(TriviaQuestion.topic, TriviaRating.rating)
+        .join(TriviaRating, TriviaRating.question_id == TriviaQuestion.id)
+        .where(TriviaRating.user_id == user_id, TriviaRating.rating != "moyen")
+        .order_by(TriviaRating.updated_at.desc())
+    )
+    if theme:
+        stmt = stmt.where(TriviaQuestion.theme == theme)
+    likes: list[str] = []
+    dislikes: list[str] = []
+    for topic, rating in session.execute(stmt):
+        target = likes if rating == "interessant" else dislikes
+        if topic and topic not in target and len(target) < limit:
+            target.append(topic)
+    return likes, dislikes
+
+
 async def _fill(
     session: Session,
     user_id: int,
@@ -302,8 +363,15 @@ async def _fill(
             503,
         )
     key = rules.normalize(subject)
+    likes, dislikes = ([], []) if subject else _rated_topics(session, user_id, theme)
     written = await write_batch(
-        writer, reviewer, theme, subject, _recent_questions(session, theme, key)
+        writer,
+        reviewer,
+        theme,
+        subject,
+        _recent_questions(session, theme, key),
+        likes=likes,
+        dislikes=dislikes,
     )
     return store(session, user_id, label_of(writer), subject, written)
 
@@ -365,10 +433,19 @@ async def _pick_confirmed(
 
 
 def _unseen(session: Session, user_id: int, stmt: Select[TriviaQuestion]) -> list[TriviaQuestion]:
+    """Questions jamais vues ni signalées par le compte, mélangées, puis celles des thèmes et
+    sujets qui lui plaisent d'abord (CUL-13)."""
     excluded = _seen(session, user_id) | _reported(session, user_id)
     found = [q for q in session.scalars(stmt) if q.id not in excluded]
     random.shuffle(found)
-    return found
+    themes, topics = _tastes(session, user_id)
+    if not themes and not topics:
+        return found
+    by_id = {q.id: q for q in found}
+    order = rules.by_interest(
+        [(q.id, q.theme, rules.normalize(q.topic or "")) for q in found], themes, topics
+    )
+    return [by_id[qid] for qid in order]
 
 
 def _new_quiz(
@@ -450,13 +527,22 @@ async def create_quiz(
         due_stmt = (
             select(TriviaQuestion)
             .join(TriviaReview, TriviaQuestion.id == TriviaReview.question_id)
+            .outerjoin(
+                TriviaRating,
+                (TriviaRating.question_id == TriviaQuestion.id) & (TriviaRating.user_id == uid),
+            )
             .where(
                 TriviaReview.user_id == uid,
                 TriviaReview.status == "open",
                 TriviaReview.due <= today,
                 TriviaQuestion.status == "active",
             )
-            .order_by(TriviaReview.due, TriviaReview.id)
+            # Les questions notées « intéressantes » d'abord (CUL-13).
+            .order_by(
+                case((TriviaRating.rating == "interessant", 0), else_=1),
+                TriviaReview.due,
+                TriviaReview.id,
+            )
             .limit(rules.QUIZ_SIZE)
         )
         for _ in range(CONFIRM_ROUNDS):
@@ -629,8 +715,53 @@ def answer(
         result = _result(session, quiz, level_after)
         result.reward = learning.grant(session, user_id, gains)
     stats = _stats(session, [question_id]).get(question_id)
-    out = question_out(question, row, stats, question_id in _reported(session, user_id))
+    out = question_out(
+        question,
+        row,
+        stats,
+        question_id in _reported(session, user_id),
+        _ratings(session, user_id).get(question_id),
+    )
     return out, finished, result
+
+
+def rate(session: Session, user_id: int, question_id: int, rating: str | None) -> bool:
+    """Note (ou dé-note avec None) une question servie au compte ; False si elle ne lui a
+    jamais été servie. « Pas intéressante » la sort de « À revoir » ; une autre note l'y
+    remet si elle en avait été sortie."""
+    if session.get(TriviaQuestion, question_id) is None or question_id not in _seen(
+        session, user_id
+    ):
+        return False
+    found = session.scalar(
+        select(TriviaRating).where(
+            TriviaRating.user_id == user_id, TriviaRating.question_id == question_id
+        )
+    )
+    if rating is None:
+        if found is not None:
+            session.delete(found)
+    elif found is None:
+        session.add(TriviaRating(user_id=user_id, question_id=question_id, rating=rating))
+    else:
+        found.rating = rating
+        found.updated_at = datetime.now(UTC)
+    review = session.scalar(
+        select(TriviaReview).where(
+            TriviaReview.user_id == user_id, TriviaReview.question_id == question_id
+        )
+    )
+    if review is not None:
+        if rating == "pas_interessant" and review.status == "open":
+            review.status = "skipped"
+        elif rating != "pas_interessant" and review.status == "skipped":
+            review.status = "open"
+            review.due = learning.today_of(session, user_id).isoformat()
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()  # même note envoyée deux fois en même temps : la première compte
+    return True
 
 
 def report(session: Session, user: User, question_id: int, reason: str) -> bool | None:
@@ -715,6 +846,7 @@ def overview(session: Session, user_id: int, has_ai: bool) -> CultureOverview:
             .group_by(TriviaQuestion.theme)
         )
     }
+    themes_interest, _ = _tastes(session, user_id)
     levels = {
         p.theme: p.level
         for p in session.scalars(select(TriviaProgress).where(TriviaProgress.user_id == user_id))
@@ -734,6 +866,9 @@ def overview(session: Session, user_id: int, has_ai: bool) -> CultureOverview:
                 correct=good,
                 available=available[t.code],
                 unseen=unseen[t.code],
+                interest=(
+                    round(100 * themes_interest[t.code]) if t.code in themes_interest else None
+                ),
             )
         )
     ready = sorted(

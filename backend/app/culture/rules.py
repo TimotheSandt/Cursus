@@ -20,6 +20,32 @@ XP_DAILY = 10  # défi du jour terminé
 # Signalements de comptes différents qui retirent une question pour tous.
 REPORTS_TO_HIDE = 2
 
+# Notes d'intérêt d'une question (CUL-13) et leur poids.
+RATING_WEIGHT = {"interessant": 1, "moyen": 0, "pas_interessant": -1}
+
+
+def interest(ratings: Sequence[str]) -> float | None:
+    """Intérêt moyen, de -1 (rien ne plaît) à 1 (tout plaît) ; None sans note."""
+    if not ratings:
+        return None
+    return sum(RATING_WEIGHT[r] for r in ratings) / len(ratings)
+
+
+def by_interest(
+    candidates: Sequence[tuple[int, str, str]],
+    themes: dict[str, float],
+    topics: dict[str, float],
+) -> list[int]:
+    """Ordonne des questions (id, thème, sujet de cours normalisé) : d'abord celles des thèmes
+    et sujets qui plaisent, en dernier celles qui ne plaisent pas. L'ordre reçu (mélangé)
+    départage les égalités ; l'intérêt est arrondi pour que de petits écarts n'y touchent pas."""
+
+    def score(item: tuple[int, str, str]) -> float:
+        _, theme, topic = item
+        return round(themes.get(theme, 0.0) + 2 * topics.get(topic, 0.0), 1)
+
+    return [qid for qid, _, _ in sorted(candidates, key=score, reverse=True)]
+
 
 def normalize(text: str) -> str:
     """Minuscules, sans accents ni ponctuation, espaces simples."""

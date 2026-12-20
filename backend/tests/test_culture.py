@@ -7,12 +7,14 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.ai.base import AIError
 from app.culture import generate, rules
 from app.culture.routes import CultureAI, culture_ai
 from app.learning import service as learning
 from app.main import app
+from app.models import TriviaQuiz
 from tests.conftest import FakeProvider
 
 
@@ -677,3 +679,103 @@ def test_last_two_answers_sent_together_finish_the_quiz(
     assert errors == []
     final = client.get(f"/api/culture/quizzes/{quiz['id']}").json()
     assert final["result"] is not None and final["result"]["correct"] == 10
+
+
+# --- Notes d'intérêt (CUL-13) ------------------------------------------------------------
+
+
+def test_interest_rules() -> None:
+    assert rules.interest([]) is None
+    assert rules.interest(["interessant", "pas_interessant", "moyen", "interessant"]) == 0.25
+    order = rules.by_interest(
+        [(1, "sport", "foot"), (2, "arts", "peinture"), (3, "sport", "tennis"), (4, "ecrans", "")],
+        {"sport": -1.0, "arts": 0.5},
+        {"tennis": 1.0},
+    )
+    # Tennis plaît (sujet) malgré le sport ; les arts plaisent ; le foot (sport) en dernier.
+    assert order == [3, 2, 4, 1]
+
+
+def test_rating_a_question(
+    client: TestClient, writer: CultureFake, new_client: Callable[[str], TestClient]
+) -> None:
+    writer.responses = [batch("arts")]
+    quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "arts"}).json()
+    q = quiz["questions"][0]
+    url = f"/api/culture/questions/{q['id']}/rating"
+    assert client.put(url, json={"rating": "interessant"}).json() == {"rating": "interessant"}
+    assert client.put(url, json={"rating": "nul"}).status_code == 422
+    # Un autre compte ne peut pas noter une question qu'il n'a jamais vue.
+    assert new_client("autre@example.com").put(url, json={"rating": "moyen"}).status_code == 404
+    # La note revient avec la question, une fois répondue.
+    out = client.post(
+        f"/api/culture/quizzes/{quiz['id']}/answers",
+        json={"question_id": q["id"], "choice": _right(q)},
+    ).json()["question"]
+    assert out["rating"] == "interessant"
+    assert client.get(f"/api/culture/quizzes/{quiz['id']}").json()["questions"][0]["rating"] == (
+        "interessant"
+    )
+    arts = next(t for t in client.get("/api/culture").json()["themes"] if t["code"] == "arts")
+    assert arts["interest"] == 100
+    # Retirer la note.
+    assert client.put(url, json={"rating": None}).json() == {"rating": None}
+    arts = next(t for t in client.get("/api/culture").json()["themes"] if t["code"] == "arts")
+    assert arts["interest"] is None
+
+
+def test_boring_questions_leave_review_and_interesting_ones_come_first(
+    client: TestClient, writer: CultureFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    writer.responses = [batch("sport")]
+    quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "sport"}).json()
+    _play(client, quiz, good=lambda i: i >= 3)  # 3 erreurs
+    missed = [q["id"] for q in quiz["questions"][:3]]
+
+    def rate(qid: int, rating: str) -> None:
+        client.put(f"/api/culture/questions/{qid}/rating", json={"rating": rating})
+
+    rate(missed[0], "pas_interessant")
+    rate(missed[2], "interessant")
+    assert client.get("/api/culture").json()["reviews_open"] == 2
+    tomorrow = datetime.now(UTC) + timedelta(days=1)
+    monkeypatch.setattr(learning, "now", lambda: tomorrow)
+    review = client.post("/api/culture/quizzes", json={"kind": "review"}).json()
+    assert [q["id"] for q in review["questions"]] == [missed[2], missed[1]]
+    # Changer d'avis la remet dans « À revoir ».
+    rate(missed[0], "moyen")
+    assert client.get("/api/culture").json()["reviews_open"] == 3
+
+
+def test_next_questions_follow_tastes(
+    client: TestClient, writer: CultureFake, session_factory: Any
+) -> None:
+    """Le mélange prend d'abord les thèmes qui plaisent, en dernier ceux qui ne plaisent pas ;
+    l'IA reçoit les goûts quand elle écrit."""
+    from app.culture import service
+    from app.models import TriviaQuestion
+
+    writer.responses = [batch("sport"), batch("arts")]
+    first = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "sport"}).json()
+    client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "arts"})
+    sport = first["questions"][0]
+    client.put(f"/api/culture/questions/{sport['id']}/rating", json={"rating": "pas_interessant"})
+    with session_factory() as session:
+        user_id = session.scalar(select(TriviaQuiz.user_id).where(TriviaQuiz.id == first["id"]))
+        found = service._unseen(session, user_id, select(TriviaQuestion))
+        themes = [q.theme for q in found]
+        # Les questions de sport jamais vues passent après toutes les autres.
+        assert themes.index("sport") > max(i for i, t in enumerate(themes) if t != "sport")
+        likes, dislikes = service._rated_topics(session, user_id, None)
+    assert likes == [] and dislikes == [sport_topic(session_factory, sport["id"])]
+    prompt = generate.write_prompt("sport", "", [], ["Le tennis"], ["Le foot <b>"])
+    assert "<aime>Le tennis</aime>" in prompt and "<aime_pas>Le foot ‹b›</aime_pas>" in prompt
+
+
+def sport_topic(session_factory: Any, qid: int) -> str:
+    from app.models import TriviaQuestion
+
+    with session_factory() as session:
+        row = session.get(TriviaQuestion, qid)
+        assert row is not None
+        return str(row.topic)

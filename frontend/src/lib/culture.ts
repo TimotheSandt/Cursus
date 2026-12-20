@@ -16,6 +16,8 @@ export type CultureTheme = {
   correct: number;
   available: number;
   unseen: number;
+  /** Intérêt d'après les notes, de -100 à 100 (null : aucune note). */
+  interest?: number | null;
 };
 
 export type CultureSubject = { subject: string; theme: string; questions: number; unseen: number };
@@ -60,7 +62,24 @@ export type TriviaQuestion = {
   topic: string | null;
   stats: AnswerStats | null;
   reported: boolean;
+  rating?: Rating | null;
 };
+
+export type Rating = "interessant" | "moyen" | "pas_interessant";
+
+export const RATINGS: { value: Rating; label: string; icon: string }[] = [
+  { value: "interessant", label: "Intéressant", icon: "🤩" },
+  { value: "moyen", label: "Moyen", icon: "😐" },
+  { value: "pas_interessant", label: "Pas intéressant", icon: "🥱" },
+];
+
+/** Goût pour un thème, d'après l'intérêt moyen des questions notées. */
+export function tasteLabel(interest: number | null | undefined): string | null {
+  if (interest === null || interest === undefined) return null;
+  if (interest >= 34) return "Tu aimes";
+  if (interest <= -34) return "Peu pour toi";
+  return null;
+}
 
 export type Ranking = { players: number; average: number; beaten: number | null };
 
