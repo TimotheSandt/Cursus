@@ -764,7 +764,11 @@ async def run_gpu(
         ended = datetime.now(UTC)
         with factory() as session:
             job = session.get(CloudJob, job_id)
-            if job is not None:
+            if job is not None and job.status not in ACTIVE:
+                # Déjà terminée par le ramasse-miettes : son état et son erreur sont gardés.
+                job.endpoint = None
+                session.commit()
+            elif job is not None:
                 job.ended_at = ended
                 job.endpoint = None
                 job.cost_eur = cost(active_at or created_at, ended, job.eur_per_hour)
