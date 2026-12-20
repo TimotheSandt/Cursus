@@ -254,7 +254,7 @@ def test_same_notion_in_two_levels_shows_the_best_state(
         """Résumé express lu, puis examen du niveau réussi : le niveau est validé."""
         fake_provider.responses.extend([RECAP, EXAM])
         client.post(f"/api/lessons/{level['recap_lesson_id']}/generate")
-        client.get(f"/api/lessons/{level['recap_lesson_id']}")
+        client.post(f"/api/lessons/{level['recap_lesson_id']}/seen")
         exam = level["exam_lesson_id"]
         client.post(f"/api/lessons/{exam}/generate")
         answers = [{"index": i, "correct": i <= correct} for i in range(1, 11)]

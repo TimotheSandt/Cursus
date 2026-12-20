@@ -978,6 +978,8 @@ export const api = {
     request<CourseSources>(`/api/courses/${id}/sources/rank`, { method: "POST" }),
   deleteCourse: (id: number) => request<void>(`/api/courses/${id}`, { method: "DELETE" }),
   getLesson: (id: number) => request<Lesson>(`/api/lessons/${id}`),
+  /** Note qu'un résumé express a été affiché : il ouvre l'examen du niveau (NIV-06). */
+  markSeen: (id: number) => request<void>(`/api/lessons/${id}/seen`, { method: "POST" }),
   /** Lance la génération en arrière-plan ; renvoie la leçon (generating: true) ou son contenu. */
   generateLesson: (id: number, force = false) =>
     request<Lesson>(`/api/lessons/${id}/generate${force ? "?force=true" : ""}`, { method: "POST" }),
