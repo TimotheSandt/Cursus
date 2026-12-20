@@ -42,7 +42,7 @@ def by_interest(
 
     def score(item: tuple[int, str, str]) -> float:
         _, theme, topic = item
-        return round(themes.get(theme, 0.0) + 2 * topics.get(topic, 0.0), 1)
+        return round(themes.get(theme, 0.0) + 2 * topics.get(topic or "", 0.0), 1)
 
     return [qid for qid, _, _ in sorted(candidates, key=score, reverse=True)]
 

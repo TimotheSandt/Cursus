@@ -10,7 +10,7 @@ from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, date, datetime
 
-from sqlalchemy import Select, case, func, select
+from sqlalchemy import Select, case, exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -101,15 +101,32 @@ def _active(
     return stmt.where(TriviaQuestion.subject_key == subject_key)
 
 
-def _ratings(session: Session, user_id: int) -> dict[int, str]:
-    """Notes d'intérêt du compte, par question."""
-    return dict(
-        session.execute(
-            select(TriviaRating.question_id, TriviaRating.rating).where(
-                TriviaRating.user_id == user_id
-            )
-        ).all()
+def _ratings(
+    session: Session, user_id: int, question_ids: Iterable[int] | None = None
+) -> dict[int, str]:
+    """Notes d'intérêt du compte, par question (seulement `question_ids` s'il est donné)."""
+    stmt = select(TriviaRating.question_id, TriviaRating.rating).where(
+        TriviaRating.user_id == user_id
     )
+    if question_ids is not None:
+        stmt = stmt.where(TriviaRating.question_id.in_(list(question_ids)))
+    return dict(session.execute(stmt).all())
+
+
+def _was_served(session: Session, user_id: int, question_id: int) -> bool:
+    """La question a-t-elle été servie au compte ? Une réponse le prouve (requête indexée) ;
+    sinon on ne regarde que les parties pas finies, où une question peut rester sans réponse."""
+    answered = session.scalar(
+        select(
+            exists().where(TriviaAnswer.user_id == user_id, TriviaAnswer.question_id == question_id)
+        )
+    )
+    if answered:
+        return True
+    pending = select(TriviaQuiz.question_ids).where(
+        TriviaQuiz.user_id == user_id, TriviaQuiz.finished_at.is_(None)
+    )
+    return any(question_id in ids for ids in session.scalars(pending))
 
 
 def _tastes(session: Session, user_id: int) -> tuple[dict[str, float], dict[str, float]]:
@@ -237,7 +254,7 @@ def quiz_out(session: Session, user_id: int, quiz: TriviaQuiz) -> QuizOut:
     answers = _answers(session, quiz)
     stats = _stats(session, answers)
     reported = _reported(session, user_id)
-    ratings = _ratings(session, user_id)
+    ratings = _ratings(session, user_id, quiz.question_ids)
     result = None
     if quiz.finished_at is not None:
         themed = quiz.kind == "theme" and quiz.theme
@@ -720,7 +737,7 @@ def answer(
         row,
         stats,
         question_id in _reported(session, user_id),
-        _ratings(session, user_id).get(question_id),
+        _ratings(session, user_id, [question_id]).get(question_id),
     )
     return out, finished, result
 
@@ -729,8 +746,8 @@ def rate(session: Session, user_id: int, question_id: int, rating: str | None) -
     """Note (ou dé-note avec None) une question servie au compte ; False si elle ne lui a
     jamais été servie. « Pas intéressante » la sort de « À revoir » ; une autre note l'y
     remet si elle en avait été sortie."""
-    if session.get(TriviaQuestion, question_id) is None or question_id not in _seen(
-        session, user_id
+    if session.get(TriviaQuestion, question_id) is None or not _was_served(
+        session, user_id, question_id
     ):
         return False
     found = session.scalar(
