@@ -16,8 +16,10 @@ connaître le sujet.
 - Tous les choix ont à peu près la même longueur et la même forme (même nature, même
   construction grammaticale, accordés avec l'énoncé) ; la bonne réponse n'est pas la plus
   longue ni la plus précise.
-- Précisions entre parenthèses : sur tous les choix ou sur aucun (les notations comme
-  f(x) ou cos(x) ne comptent pas).
+- Les précisions entre parenthèses sont permises, mais ne doivent jamais signaler la
+  bonne réponse : mets-en aussi sur des distracteurs (parfois sur un seul distracteur et
+  pas sur la bonne réponse), avec des commentaires aussi crédibles que les siens. Les
+  notations comme f(x) ou O(n) ne comptent pas.
 - Pas de « toutes les réponses », « aucune de ces réponses », « A et B ».
 - Les nuances (« souvent », « en général ») et les mots absolus (« toujours », « jamais »)
   sont répartis entre bonne réponse et distracteurs, pas réservés à l'une ou aux autres.
@@ -62,7 +64,7 @@ def cue_problems(choices: list[str], correct_index: int) -> list[str]:
     if sum(aside) in (1, len(choices) - 1) and aside.count(aside[correct_index]) == 1:
         problems.append(
             "seule la bonne réponse a (ou n'a pas) de précision entre parenthèses : "
-            "mets-en sur tous les choix ou sur aucun"
+            "mets-en aussi sur des distracteurs, ou retire-la"
         )
     if any(_ALL_OR_NONE.search(c) for c in choices):
         problems.append("pas de choix « toutes les réponses », « aucune » ou « A et B »")

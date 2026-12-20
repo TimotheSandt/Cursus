@@ -37,11 +37,15 @@ def test_parentheses_on_all_or_none() -> None:
     assert cue_problems(only_right_lacks, 0)
     # Un distracteur seul avec une précision ne trahit rien.
     assert cue_problems(["Canberra", "Sydney (ville)", "Melbourne", "Perth"], 0) == []
+    # Commentaires sur une partie des choix seulement, sans désigner la bonne réponse.
+    mixed = ["Canberra (depuis 1913)", "Sydney (la plus peuplée)", "Melbourne", "Perth"]
+    assert cue_problems(mixed, 0) == []
 
 
 def test_notations_are_not_asides() -> None:
     """Maths et code : f(x), cos(x), print("a") ne sont pas des précisions."""
     assert cue_problems(["cos(x)", "-sin(x)", "tan x", "1/x"], 1) == []
+    assert cue_problems(["O(n log n)", "n²", "2^n", "log n"], 0) == []
     assert cue_problems(["(a+b)²", "a² + b²", "a² - b²", "2ab"], 0) == []
     assert (
         cue_problems(['print("bonjour")', "echo bonjour", "puts bonjour", "say bonjour"], 0) == []
