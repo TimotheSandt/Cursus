@@ -526,3 +526,142 @@ def test_month_spent_counts_estimates_when_cost_is_unknown(
         )
         s.commit()
         assert service.month_spent(s) == pytest.approx(0.7)
+
+
+def _gpu_job(s: Session, settings: Settings, **extra: Any) -> CloudJob:
+    from app.auth import crypto
+
+    user = s.query(User).filter_by(email="gpu@b.c").one_or_none()
+    if user is None:
+        user = User(email="gpu@b.c", password_hash="x", is_admin=True)
+        s.add(user)
+        s.commit()
+    job = CloudJob(
+        user_id=user.id,
+        purpose="gpu",
+        script="",
+        minutes=60,
+        packages=[],
+        eur_per_hour=2.8,
+        estimate_eur=4.2,
+        model="openai/gpt-oss-120b",
+        secret=crypto.encrypt(settings.secret_key, "cle-de-test-assez-longue"),
+        **extra,
+    )
+    s.add(job)
+    s.commit()
+    s.refresh(job)
+    return job
+
+
+def test_gpu_stop_during_startup_is_honoured(
+    cloud_settings: Settings, session_factory: sessionmaker[Session]
+) -> None:
+    """Revuo : un arrêt demandé pendant le démarrage arrête tout, sans connexion ajoutée."""
+    store = MemoryStore({})
+    be = service.Backend(FakeCloud(store), store)
+    with session_factory() as s:
+        job_id = _gpu_job(s, cloud_settings).id
+
+    async def never(endpoint: str, key: str) -> bool:
+        with session_factory() as s:
+            job = s.get(CloudJob, job_id)
+            assert job is not None
+            if job.status != "stopping":
+                service.stop_gpu(s, job)
+        return False
+
+    asyncio.run(
+        asyncio.wait_for(_REAL_RUN_GPU(job_id, session_factory, be, cloud_settings, never, 0.01), 5)
+    )
+    with session_factory() as s:
+        job = s.get(CloudJob, job_id)
+        assert job is not None and job.status == "done" and job.connection_id is None
+        assert s.query(AIConnection).count() == 0
+    assert isinstance(be.cloud, FakeCloud) and be.cloud.instances == {}
+
+
+def test_gpu_stop_before_start_and_stop_is_conditional(
+    cloud_settings: Settings, session_factory: sessionmaker[Session]
+) -> None:
+    store = MemoryStore({})
+    be = service.Backend(FakeCloud(store), store)
+    with session_factory() as s:
+        first = _gpu_job(s, cloud_settings)
+        service.stop_gpu(s, first)
+        job_id = first.id
+    asyncio.run(_REAL_RUN_GPU(job_id, session_factory, be, cloud_settings, service.fake_probe))
+    with session_factory() as s:
+        job = s.get(CloudJob, job_id)
+        assert job is not None and job.status == "done" and job.cost_eur == 0.0
+        with pytest.raises(CloudError):
+            service.stop_gpu(s, job)
+        assert job.status == "done"
+    assert isinstance(be.cloud, FakeCloud) and be.cloud.deleted == []
+
+
+def test_gpu_startup_tolerates_a_few_api_failures(
+    cloud_settings: Settings, session_factory: sessionmaker[Session]
+) -> None:
+    store = MemoryStore({})
+    cloud = FakeCloud(store)
+    be = service.Backend(cloud, store)
+    real_get = cloud.get
+    failures = iter([True, True, False])
+
+    async def flaky(instance_id: str) -> Any:
+        if next(failures, False):
+            raise CloudError("503 chez OVH")
+        return await real_get(instance_id)
+
+    cloud.get = flaky  # type: ignore[method-assign]
+    with session_factory() as s:
+        job_id = _gpu_job(s, cloud_settings).id
+
+    async def go() -> None:
+        task = asyncio.create_task(
+            _REAL_RUN_GPU(job_id, session_factory, be, cloud_settings, service.fake_probe, 0.01)
+        )
+        for _ in range(300):
+            await asyncio.sleep(0.01)
+            with session_factory() as s:
+                job = s.get(CloudJob, job_id)
+                assert job is not None
+                if job.status == "running":
+                    service.stop_gpu(s, job)
+                    break
+        await asyncio.wait_for(task, 5)
+
+    asyncio.run(go())
+    with session_factory() as s:
+        job = s.get(CloudJob, job_id)
+        assert job is not None and job.status == "done" and job.error is None
+
+
+def test_reaper_removes_leftover_gpu_connections_and_shutoff_gpu_instances(
+    cloud_settings: Settings, session_factory: sessionmaker[Session]
+) -> None:
+    from app.cloud.ovh import Instance
+
+    store = MemoryStore({})
+    cloud = FakeCloud(store)
+    be = service.Backend(cloud, store)
+    now = datetime.now(UTC)
+    with session_factory() as s:
+        done = _gpu_job(s, cloud_settings, status="done")
+        conn = AIConnection(user_id=done.user_id, kind="openai_compatible", label="x", model="m")
+        s.add(conn)
+        s.commit()
+        done.connection_id = conn.id
+        live = _gpu_job(s, cloud_settings, status="running", created_at=now)
+        s.commit()
+        done_id, live_id = done.id, live.id
+    cloud.instances["i-off"] = Instance("i-off", f"cursus-gpu-{live_id}", "SHUTOFF", now, None)
+    removed = asyncio.run(service.reap(session_factory, be, now))
+    assert removed == 1 and cloud.instances == {}
+    with session_factory() as s:
+        done_job = s.get(CloudJob, done_id)
+        assert done_job is not None and done_job.connection_id is None
+        assert s.query(AIConnection).count() == 0
+        live_job = s.get(CloudJob, live_id)
+        assert live_job is not None and live_job.status == "failed"

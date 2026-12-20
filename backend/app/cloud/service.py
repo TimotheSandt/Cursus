@@ -19,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
 
 import httpx2
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.auth import crypto
@@ -35,6 +35,7 @@ logger = logging.getLogger("cursus.cloud")
 PREFIX = "cursus-job-"
 GPU_PREFIX = "cursus-gpu-"
 # Démarrage d'une session GPU (pilotes, téléchargement du modèle, chargement) : au plus.
+GPU_MAX_MISSES = 4
 GPU_START_MINUTES = 45
 HF_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 GPU_LABEL = "Session GPU OVH"
@@ -351,8 +352,17 @@ async def reap(factory: Callable[[], Session], be: Backend, now: datetime | None
             ghost.ended_at = now
             if ghost.cost_eur is None:
                 ghost.cost_eur = ghost.estimate_eur if ghost.instance_id else 0.0
-            if ghost.connection_id is not None:
-                remove_connection(session, ghost.connection_id)
+        session.commit()
+        # Connexions « Session GPU OVH » restées après la fin d'une session (API redémarrée
+        # pendant le nettoyage…) : retirées, que l'instance soit encore listée ou non.
+        for left in session.scalars(
+            select(CloudJob).where(
+                CloudJob.connection_id.is_not(None), CloudJob.status.not_in(ACTIVE)
+            )
+        ).all():
+            assert left.connection_id is not None
+            remove_connection(session, left.connection_id)
+            left.connection_id = None
         session.commit()
     for inst in instances:
         prefix = next((p for p in (PREFIX, GPU_PREFIX) if inst.name.startswith(p)), None)
@@ -371,13 +381,19 @@ async def reap(factory: Callable[[], Session], be: Backend, now: datetime | None
             limit = timedelta(minutes=(job.minutes if job else 0) + GRACE_MINUTES + start)
             too_old = created is None or now - created > limit
             finished = job is None or job.status not in ACTIVE
-            if not (finished or too_old):
+            # Éteinte mais encore facturée par OVH : une session GPU éteinte ne servira plus.
+            off = inst.status == "SHUTOFF" and prefix == GPU_PREFIX
+            if not (finished or too_old or off):
                 continue
             await be.cloud.delete(inst.id)
             removed += 1
             if job is not None and job.status in ACTIVE:
                 job.status = "failed"
-                job.error = "Arrêtée par le ramasse-miettes (trop longue)."
+                job.error = (
+                    "Instance GPU éteinte : supprimée par le ramasse-miettes."
+                    if off and not too_old
+                    else "Arrêtée par le ramasse-miettes (trop longue)."
+                )
                 job.ended_at = now
                 active = job.active_at
                 if active is not None and active.tzinfo is None:
@@ -386,6 +402,8 @@ async def reap(factory: Callable[[], Session], be: Backend, now: datetime | None
                 session.commit()
             if job is not None and job.connection_id is not None:
                 remove_connection(session, job.connection_id)
+                job.connection_id = None
+                session.commit()
     return removed
 
 
@@ -474,6 +492,11 @@ async def run_gpu(
     OVH » au compte, puis supprime tout à la fin de la durée ou sur demande d'arrêt."""
     with factory() as session:
         job = session.get(CloudJob, job_id)
+        if job is not None and job.status == "stopping" and job.instance_id is None:
+            # Arrêtée avant même d'avoir démarré : rien n'a été créé ni facturé.
+            job.status, job.ended_at, job.cost_eur = "done", datetime.now(UTC), 0.0
+            session.commit()
+            return
         if job is None or job.status != "pending" or not job.model or not job.secret:
             return
         model, hours, user_id = job.model, job.minutes // 60, job.user_id
@@ -502,9 +525,25 @@ async def run_gpu(
             session.commit()
         start_deadline = datetime.now(UTC) + timedelta(minutes=GPU_START_MINUTES)
         endpoint: str | None = None
+        stopped = False
+        misses = 0
         while datetime.now(UTC) < start_deadline:
-            inst = await be.cloud.get(instance_id)
-            if inst is None or inst.status in ("ERROR", "DELETED", "SHUTOFF"):
+            if _stopping(factory, job_id):
+                stopped = True
+                break
+            try:
+                inst = await be.cloud.get(instance_id)
+            except CloudError:
+                inst = None
+            if inst is None:
+                # Panne passagère de l'API d'OVH : on réessaie quelques fois avant d'abandonner.
+                misses += 1
+                if misses >= GPU_MAX_MISSES:
+                    raise CloudError("L'instance GPU est introuvable chez OVH.")
+                await asyncio.sleep(poll_seconds)
+                continue
+            misses = 0
+            if inst.status in ("ERROR", "DELETED", "SHUTOFF"):
                 raise CloudError("L'instance GPU s'est arrêtée ou est en erreur chez OVH.")
             if inst.status == "ACTIVE" and active_at is None:
                 active_at = datetime.now(UTC)
@@ -520,8 +559,13 @@ async def run_gpu(
             await asyncio.sleep(poll_seconds)
         else:
             raise CloudError("Le modèle n'a pas démarré à temps (45 min) : session arrêtée.")
+        if stopped:
+            return
         assert endpoint is not None
         with factory() as session:
+            job = session.get(CloudJob, job_id)
+            if job is None or job.status == "stopping":
+                return
             conn = AIConnection(
                 user_id=user_id,
                 kind="openai_compatible",
@@ -533,8 +577,6 @@ async def run_gpu(
             session.add(conn)
             session.flush()
             connection_id = conn.id
-            job = session.get(CloudJob, job_id)
-            assert job is not None
             job.endpoint, job.connection_id, job.status = endpoint, conn.id, "running"
             session.commit()
         end = (active_at or datetime.now(UTC)) + timedelta(hours=hours)
@@ -561,6 +603,7 @@ async def run_gpu(
                 remove_connection(session, connection_id)
             job = session.get(CloudJob, job_id)
             if job is not None:
+                job.connection_id = None
                 job.ended_at = ended
                 job.cost_eur = cost(active_at or created_at, ended, job.eur_per_hour)
                 job.error = error
@@ -580,8 +623,26 @@ def remove_connection(session: Session, connection_id: int) -> None:
     session.commit()
 
 
+def _stopping(factory: Callable[[], Session], job_id: int) -> bool:
+    with factory() as session:
+        job = session.get(CloudJob, job_id)
+        return job is None or job.status == "stopping"
+
+
 def stop_gpu(session: Session, job: CloudJob) -> None:
-    if job.purpose != "gpu" or job.status not in ("pending", "creating", "running"):
-        raise CloudError("Cette session n'est pas en cours.")
-    job.status = "stopping"
+    """Demande l'arrêt, en une seule requête conditionnelle : une session qui vient de finir
+    n'est pas remise à « stopping »."""
+    result = session.execute(
+        update(CloudJob)
+        .where(
+            CloudJob.id == job.id,
+            CloudJob.purpose == "gpu",
+            CloudJob.status.in_(("pending", "creating", "running")),
+        )
+        .values(status="stopping")
+    )
+    changed = getattr(result, "rowcount", 0)
     session.commit()
+    session.refresh(job)
+    if not changed:
+        raise CloudError("Cette session n'est pas en cours.")
