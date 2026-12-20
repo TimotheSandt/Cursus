@@ -10,28 +10,26 @@ import { BlockView } from "./blocks/BlockView";
 import { buttonClass } from "./blocks/Feedback";
 import { RewardPanel } from "./RewardPanel";
 
-/** Part de bonnes réponses pour réussir un test, un résumé express ou un examen (comme l'API). */
+/** Part de bonnes réponses pour réussir un test ou un examen (comme l'API). */
 const PASS_RATIO = 0.7;
 
-const FINISHED_LABELS: Record<Exclude<Lesson["kind"], "lesson">, string> = {
+/** Étapes notées : un test de section ou l'examen du niveau (pas les leçons ni le résumé express). */
+type Graded = "test" | "exam";
+
+const FINISHED_LABELS: Record<Graded, string> = {
   test: "Test terminé",
   exam: "Examen du niveau terminé",
-  recap: "Résumé express terminé",
 };
 
 /** Message après un test noté, selon son type et sa réussite. */
-function resultMessage(kind: Exclude<Lesson["kind"], "lesson">, passed: boolean): string {
-  if (kind === "recap")
-    return passed
-      ? "Niveau validé ! ✅ Tu peux passer au niveau suivant."
-      : "Pas encore : 70 % de bonnes réponses sont demandés. Suis les leçons du niveau, ou retente le résumé.";
+function resultMessage(kind: Graded, passed: boolean): string {
   if (kind === "exam")
     return passed
       ? "Réussi ✅ Niveau validé !"
       : "Pas encore : 70 % de bonnes réponses sont demandés. Revois les leçons du niveau, puis retente.";
   return passed
     ? "Réussi ✅"
-    : "Pas encore : 70 % de bonnes réponses sont demandés. Revois les leçons du module, puis retente.";
+    : "Pas encore : 70 % de bonnes réponses sont demandés. Refais la section, ou retente le test tout de suite.";
 }
 
 /**
@@ -63,6 +61,15 @@ export function LessonPlayer({
   const waitingForAnswer = isExercise(blocks[current]) && !(current in answers);
   const finished = revealed >= blocks.length && !waitingForAnswer;
   const total = blocks.filter(isExercise).length;
+  const graded = lesson.kind === "test" || lesson.kind === "exam";
+
+  // Retenter tout de suite (test raté) : on repart du premier bloc.
+  const retry = () => {
+    setRevealed(1);
+    setAnswers({});
+    setSaved(null);
+    setError(null);
+  };
   const correct = Object.values(answers).filter((a) => a.correct).length;
 
   useEffect(() => {
@@ -131,11 +138,15 @@ export function LessonPlayer({
         )}
         {finished && !saved && (
           <div className="panel-ok pop">
-            {lesson.kind === "lesson" ? (
+            {!graded ? (
               <>
                 <p className="flex items-center gap-3 font-display text-2xl font-bold">
-                  <span className="stamp stamp-in text-sm">Terminé</span> Leçon terminée
+                  <span className="stamp stamp-in text-sm">Terminé</span>{" "}
+                  {lesson.kind === "recap" ? "Résumé express terminé" : "Leçon terminée"}
                 </p>
+                {lesson.kind === "recap" && (
+                  <p className="text-sm">Place à l&apos;examen du niveau : réussi (70 %), il le valide.</p>
+                )}
                 {total > 0 && (
                   <p className="text-sm">
                     {correct} / {total} exercice{total > 1 ? "s" : ""} réussi{correct > 1 ? "s" : ""} du
@@ -146,11 +157,11 @@ export function LessonPlayer({
             ) : (
               <>
                 <p className="font-semibold">
-                  {FINISHED_LABELS[lesson.kind]} : {correct} / {total} (
+                  {FINISHED_LABELS[lesson.kind as Graded]} : {correct} / {total} (
                   {total ? Math.round((correct / total) * 100) : 0} %)
                 </p>
                 <p className="text-sm">
-                  {resultMessage(lesson.kind, total > 0 && correct / total >= PASS_RATIO)}
+                  {resultMessage(lesson.kind as Graded, total > 0 && correct / total >= PASS_RATIO)}
                 </p>
               </>
             )}
@@ -159,7 +170,9 @@ export function LessonPlayer({
                 ? "Enregistrement…"
                 : lesson.kind === "lesson"
                   ? "Valider la leçon"
-                  : "Enregistrer mon score"}
+                  : lesson.kind === "recap"
+                    ? "Terminer le résumé"
+                    : "Enregistrer mon score"}
             </button>
             {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
           </div>
@@ -167,7 +180,7 @@ export function LessonPlayer({
         {saved?.reward && <RewardPanel reward={saved.reward} lessonTitle={saved.title} />}
         {saved && (
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            {saved.passed && (saved.kind === "recap" || saved.kind === "exam") && (
+            {saved.passed && saved.kind === "exam" && (
               <p className="flex w-full items-center gap-3 font-semibold text-emerald-700 dark:text-emerald-400">
                 <span className="stamp stamp-in">Niveau validé</span>« {saved.level_title} » est acquis.
               </p>
@@ -179,9 +192,21 @@ export function LessonPlayer({
                   : "Revoir mon erreur"}
               </Link>
             )}
-            {saved.next_lesson_id ? (
+            {saved.passed === false && (
+              <>
+                <button type="button" className={buttonClass} onClick={retry}>
+                  Retenter {saved.kind === "exam" ? "l'examen" : "le test"}
+                </button>
+                {saved.section_first_lesson_id && (
+                  <Link href={`/lessons/${saved.section_first_lesson_id}`} className="btn btn-ghost">
+                    Refaire la section
+                  </Link>
+                )}
+              </>
+            )}
+            {saved.passed === false ? null : saved.next_lesson_id ? (
               <Link href={`/lessons/${saved.next_lesson_id}`} className={buttonClass}>
-                Suivant →
+                {saved.kind === "recap" ? "Passer l'examen →" : "Étape suivante →"}
               </Link>
             ) : (
               <p className="font-semibold">Tu as fini le cours ! 🏆</p>

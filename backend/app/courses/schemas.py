@@ -296,6 +296,8 @@ class LessonOut(BaseModel):
     score_total: int | None
     passed: bool | None
     previous_lesson_id: int | None
+    # Test de section : sa première leçon (pour refaire la section après un échec).
+    section_first_lesson_id: int | None = None
     next_lesson_id: int | None
     # Version réécrite pour ce compte (« Adapter pour moi »), None s'il n'en a pas.
     adaptation: AdaptationOut | None = None

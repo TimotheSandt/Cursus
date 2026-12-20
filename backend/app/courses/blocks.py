@@ -343,13 +343,12 @@ class ExamContent(TestContent):
     MIN_EXERCISES: ClassVar[int] = 10
 
 
-class RecapContent(TestContent):
-    """Résumé express d'un niveau : une fiche de rappel, puis un petit test qui le valide."""
-
-    MIN_EXERCISES: ClassVar[int] = 4
+class RecapContent(LessonContent):
+    """Résumé express d'un niveau : une leçon condensée (tout le niveau, vite), qui finit par
+    une fiche de rappel en texte, juste avant l'examen du niveau (c'est lui qui valide)."""
 
     @model_validator(mode="after")
     def _check_sheet(self) -> "RecapContent":
-        if not any(b.type == "text" for b in self.blocks):
-            raise ValueError("le résumé doit commencer par une fiche de rappel (bloc text)")
+        if self.blocks[-1].type != "text":
+            raise ValueError("le résumé doit finir par une fiche de rappel (bloc text)")
         return self

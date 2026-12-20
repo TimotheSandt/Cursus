@@ -327,6 +327,9 @@ class LessonProgress(Base):
     completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     score_correct: Mapped[int] = mapped_column(Integer)
     score_total: Mapped[int] = mapped_column(Integer)
+    # Résumé express réussi avant qu'il ne devienne une leçon condensée (sans test) : il
+    # validait le niveau, ce qui reste acquis. Toujours faux pour une nouvelle progression.
+    validates_level: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class LessonView(Base):
