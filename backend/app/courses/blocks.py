@@ -9,7 +9,7 @@ from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.mcq import cue_problems
+from app.mcq import aside_problems, cue_problems
 
 IDENT = re.compile(r"^[a-zA-Z]\w*$")
 
@@ -381,6 +381,15 @@ def exercise_count(blocks: list[dict[str, Any]]) -> int:
     )
 
 
+def _check_asides(blocks: list[Any]) -> None:
+    """Parenthèses des QCM : vérifiées sur l'ensemble de la leçon ou du test (BLK-11)."""
+    problems = aside_problems(
+        [(b.choices, b.correct_index) for b in blocks if isinstance(b, QuizBlock)]
+    )
+    if problems:
+        raise ValueError("QCM qui trahissent leur réponse : " + " ; ".join(problems))
+
+
 class LessonContent(BaseModel):
     """Contenu complet d'une leçon, tel que l'IA doit le produire."""
 
@@ -392,6 +401,7 @@ class LessonContent(BaseModel):
             raise ValueError("une leçon doit contenir au moins 3 blocs")
         if not any(b.type in INTERACTIVE_TYPES for b in self.blocks):
             raise ValueError("une leçon doit contenir au moins un bloc interactif")
+        _check_asides(self.blocks)
         return self
 
 
@@ -409,6 +419,7 @@ class TestContent(BaseModel):
             raise ValueError(
                 f"il faut au moins {self.MIN_EXERCISES} questions notées ({found} trouvées)"
             )
+        _check_asides(self.blocks)
         return self
 
 

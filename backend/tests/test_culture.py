@@ -546,6 +546,8 @@ def test_few_true_false_with_traps() -> None:
     # Cours proposé à la bonne échelle : élargi pour un détail, précis sinon.
     assert "Les capitales du monde" in generate.WRITE_SYSTEM
     assert "Miles Davis et le jazz modal" in generate.WRITE_SYSTEM
+    # La vérification écarte aussi les QCM trop faciles à deviner.
+    assert "trop facile à deviner" in generate.CHECK_SYSTEM
 
 
 def test_several_courses_can_be_suggested(client: TestClient, writer: CultureFake) -> None:
@@ -565,7 +567,6 @@ def test_several_courses_can_be_suggested(client: TestClient, writer: CultureFak
     assert out["topics"] == ["Miles Davis et le jazz modal", "L'histoire du jazz"]
     # Avant la réponse : rien n'est révélé.
     assert quiz["questions"][1]["topics"] == []
-    assert "trop facile à deviner" in generate.CHECK_SYSTEM
 
 
 def test_questions_from_before_the_check_are_checked_before_being_served(
