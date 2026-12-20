@@ -17,6 +17,8 @@ from app.culture.schemas import (
     CultureOverview,
     QuizIn,
     QuizOut,
+    RatingIn,
+    RatingOut,
     ReportIn,
     ReportOut,
 )
@@ -97,6 +99,14 @@ def answer(quiz_id: int, body: AnswerIn, user: UserDep, session: SessionDep) -> 
     except service.CultureError as exc:
         raise _error(exc) from exc
     return AnswerOut(question=question, finished=finished, result=result)
+
+
+@router.put("/questions/{question_id}/rating", response_model=RatingOut)
+def rate(question_id: int, body: RatingIn, user: UserDep, session: SessionDep) -> RatingOut:
+    """Note d'intérêt d'une question déjà servie au compte (CUL-13)."""
+    if not service.rate(session, user.id, question_id, body.rating):
+        raise HTTPException(status_code=404, detail="Question introuvable")
+    return RatingOut(rating=body.rating)
 
 
 @router.post("/questions/{question_id}/report", response_model=ReportOut)
