@@ -103,7 +103,8 @@ async def _resolve(
             break
         try:
             images.append(await Commons.download(candidate.url))
-        except CommonsError:
+        except CommonsError as exc:
+            logger.warning("Image candidate inaccessible (%s) : %s", candidate.url, exc)
             continue
         shown.append(candidate)
     if not shown:

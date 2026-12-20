@@ -4,10 +4,12 @@ Adresses fixes : l'API de Commons et ses miniatures sur upload.wikimedia.org. Ri
 qu'un utilisateur ou une IA écrit ne sert d'adresse : la requête n'est qu'un mot-clé.
 """
 
+import asyncio
 import html
 import re
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx2
 
@@ -20,8 +22,18 @@ PAGE_PREFIX = "https://commons.wikimedia.org/"
 THUMB_WIDTH = 1024
 MAX_IMAGE_BYTES = 5_000_000
 _TIMEOUT = httpx2.Timeout(20.0, connect=10.0)
-# Politique de Wikimedia : un User-Agent qui décrit l'outil (sans donnée personnelle).
-_HEADERS = {"User-Agent": "Cursus/1.0 (application d'apprentissage open source)"}
+_USER_AGENT = "Cursus/1.0 (application d'apprentissage open source)"
+
+
+def user_agent() -> str:
+    """Politique de Wikimedia : un User-Agent qui décrit l'outil et, si l'administrateur l'a
+    donné (COMMONS_CONTACT), un contact."""
+    from app.config import get_settings
+
+    contact = (get_settings().commons_contact or "").strip()
+    return f"Cursus/1.0 ({contact})" if contact else _USER_AGENT
+
+
 _MEDIA_TYPES = {
     "jpg": "image/jpeg",
     "jpeg": "image/jpeg",
@@ -30,6 +42,17 @@ _MEDIA_TYPES = {
     "gif": "image/gif",
 }
 _TAGS = re.compile(r"<[^>]+>")
+
+
+# Wikimedia limite les rafales (429) : une seule nouvelle tentative, après au plus 5 s.
+MAX_RETRY_WAIT = 5.0
+
+
+def _wait_of(response: httpx2.Response) -> float:
+    try:
+        return min(MAX_RETRY_WAIT, max(0.0, float(response.headers.get("retry-after", "2"))))
+    except ValueError:
+        return 2.0
 
 
 class CommonsError(Exception):
@@ -57,6 +80,22 @@ def _text(value: Any, limit: int = 300) -> str:
     return cleaned[:limit]
 
 
+# Commons donne ses miniatures sur thumb.wikimedia.org (avec des paramètres de suivi) ;
+# le même chemin est servi par upload.wikimedia.org (vérifié le 2026-12-20).
+_IMAGE_HOSTS = {"upload.wikimedia.org", "thumb.wikimedia.org"}
+
+
+def normalize(url: Any) -> str | None:
+    """Adresse d'image de Commons ramenée à upload.wikimedia.org, sans paramètres ; None si
+    elle vient d'ailleurs."""
+    if not isinstance(url, str):
+        return None
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.hostname not in _IMAGE_HOSTS or not parts.path:
+        return None
+    return f"{UPLOAD_PREFIX.rstrip('/')}{parts.path}"
+
+
 def media_type(url: str) -> str | None:
     ext = url.rsplit("?", 1)[0].rsplit(".", 1)[-1].lower()
     return _MEDIA_TYPES.get(ext)
@@ -69,9 +108,9 @@ def _candidate(page: Any) -> Candidate | None:
     if not isinstance(infos, list) or not infos or not isinstance(infos[0], dict):
         return None
     info = infos[0]
-    url = info.get("thumburl") or info.get("url")
+    url = normalize(info.get("thumburl") or info.get("url"))
     page_url = info.get("descriptionurl")
-    if not isinstance(url, str) or not url.startswith(UPLOAD_PREFIX) or media_type(url) is None:
+    if url is None or media_type(url) is None:
         return None
     if not isinstance(page_url, str) or not page_url.startswith(PAGE_PREFIX):
         return None
@@ -105,7 +144,10 @@ class Commons:
     @classmethod
     def _client(cls) -> httpx2.AsyncClient:
         return httpx2.AsyncClient(
-            timeout=_TIMEOUT, headers=_HEADERS, follow_redirects=False, transport=cls.transport
+            timeout=_TIMEOUT,
+            headers={"User-Agent": user_agent()},
+            follow_redirects=False,
+            transport=cls.transport,
         )
 
     @classmethod
@@ -128,6 +170,9 @@ class Commons:
         try:
             async with cls._client() as client:
                 response = await client.get(API_URL, params=params)
+                if response.status_code == 429:
+                    await asyncio.sleep(_wait_of(response))
+                    response = await client.get(API_URL, params=params)
         except httpx2.HTTPError as exc:
             raise CommonsError(f"Commons injoignable ({type(exc).__name__})") from exc
         if response.status_code != 200:
@@ -152,14 +197,20 @@ class Commons:
         if not url.startswith(UPLOAD_PREFIX) or kind is None:
             raise CommonsError("Adresse d'image refusée")
         try:
-            async with cls._client() as client, client.stream("GET", url) as response:
-                if response.status_code != 200:
-                    raise CommonsError(f"Image : erreur {response.status_code}")
-                data = bytearray()
-                async for piece in response.aiter_bytes():
-                    data += piece
-                    if len(data) > MAX_IMAGE_BYTES:
-                        raise CommonsError("Image trop lourde")
+            async with cls._client() as client:
+                for attempt in range(2):
+                    async with client.stream("GET", url) as response:
+                        if response.status_code == 429 and attempt == 0:
+                            await asyncio.sleep(_wait_of(response))
+                            continue
+                        if response.status_code != 200:
+                            raise CommonsError(f"Image : erreur {response.status_code}")
+                        data = bytearray()
+                        async for piece in response.aiter_bytes():
+                            data += piece
+                            if len(data) > MAX_IMAGE_BYTES:
+                                raise CommonsError("Image trop lourde")
+                        return Image(bytes(data), kind)
         except httpx2.HTTPError as exc:
             raise CommonsError(f"Image injoignable ({type(exc).__name__})") from exc
-        return Image(bytes(data), kind)
+        raise CommonsError("Image : trop de requêtes (429)")

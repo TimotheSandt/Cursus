@@ -105,9 +105,36 @@ PICK: dict[str, Any] = {
 def test_commons_results_keep_free_images_with_credit(commons: list[httpx2.Request]) -> None:
     found = asyncio.run(Commons.search("tram street"))
     assert [c.title for c in found] == ["Rue 1.jpg", "Rue 2.jpg"]
+    # Miniature ramenée sur upload.wikimedia.org, sans paramètres de suivi.
+    assert found[0].url == "https://upload.wikimedia.org/thumb/rue1.jpg/1024px-rue1.jpg"
     assert found[0].author == "Jeanne Dupont" and found[0].license == "CC BY-SA 4.0"
     assert commons[0].url.params["gsrsearch"] == "tram street filetype:bitmap"
     assert "Cursus" in commons[0].headers["user-agent"]
+
+
+def test_the_admin_contact_goes_in_the_user_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import config
+    from app.images.commons import user_agent
+
+    monkeypatch.setattr(
+        config, "get_settings", lambda: config.Settings(commons_contact="site.example")
+    )
+    assert user_agent() == "Cursus/1.0 (site.example)"
+
+
+def test_a_burst_limit_is_retried_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.images import commons as commons_module
+
+    monkeypatch.setattr(commons_module, "MAX_RETRY_WAIT", 0.0)
+    replies = iter(
+        [httpx2.Response(429, headers={"retry-after": "1"}), httpx2.Response(200, content=PNG)]
+    )
+    Commons.transport = httpx2.MockTransport(lambda request: next(replies))
+    try:
+        image = asyncio.run(Commons.download("https://upload.wikimedia.org/a/b.png"))
+        assert image.data == PNG and image.media_type == "image/png"
+    finally:
+        Commons.transport = None
 
 
 def test_only_commons_images_are_accepted() -> None:

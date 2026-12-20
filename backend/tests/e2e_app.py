@@ -467,4 +467,6 @@ def _culture(user: UserDep, factory: FactoryDep) -> CultureAI:
 
 app.dependency_overrides[culture_ai] = _culture
 app.dependency_overrides[cards_provider] = _provider
-Commons.transport = httpx2.MockTransport(_fake_commons)
+# E2E_REAL_COMMONS=1 : vraie recherche sur Wikimedia Commons (réseau requis).
+if not os.environ.get("E2E_REAL_COMMONS"):
+    Commons.transport = httpx2.MockTransport(_fake_commons)
