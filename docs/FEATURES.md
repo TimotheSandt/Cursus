@@ -293,7 +293,7 @@ Demandée par Timothe le 2026-12-19. Choix de techno et périmètre : `QUESTIONS
 | MOB-02 | Connexion : adresse du serveur, e-mail, mot de passe ; jeton de session gardé dans le trousseau du téléphone (`POST /api/auth/token`, en-tête `Authorization: Bearer`) ; déconnexion | mobile | ✅ |
 | MOB-03 | Accueil : série, XP, objectif du jour, cours à reprendre, révisions du jour | mobile | ✅ |
 | MOB-04 | Mes cours et page d'un cours : niveaux, modules, étapes et leur état, prochaine étape | mobile | ✅ |
-| MOB-05 | Lecteur de leçon natif (texte, formule, QCM, numérique, texte à trous, remise en ordre) ; score, XP et récompenses enregistrés ; l'auteur fait écrire une étape ; graphiques, schémas, 3D, simulations et mini-jeux ouverts sur le site | mobile | 🟡 |
+| MOB-05 | Lecteur de leçon natif (texte, formule, vraie image, QCM, numérique, texte à trous, remise en ordre) ; score, XP et récompenses enregistrés ; l'auteur fait écrire une étape ; graphiques, schémas, 3D, simulations et mini-jeux ouverts sur le site | mobile | 🟡 |
 | MOB-06 | Révisions : paquets de cartes de mémorisation et séance recto-verso | mobile | ✅ |
 | MOB-07 | Blocs riches dans l'app (graphique, schéma, 3D, simulation, mini-jeu), formules rendues | mobile | ⬜ |
 | MOB-08 | Carnet d'erreurs, carte du savoir, Culture G dans l'app | mobile | ⬜ |

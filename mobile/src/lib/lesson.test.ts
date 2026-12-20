@@ -38,6 +38,10 @@ describe("leçon dans l'app", () => {
     };
     expect(hasWebOnlyExercise([text, open])).toBe(true);
   });
+  it("affiche les vraies images dans l'app", () => {
+    const image: Block = { type: "image", image: { query: "q", alt: "a" }, caption: "" };
+    expect(webOnlyCount([image])).toBe(0);
+  });
   it("compte les blocs à ouvrir sur le site", () => {
     expect(webOnlyCount([text, quiz, game, plot])).toBe(2);
   });

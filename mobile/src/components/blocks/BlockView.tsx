@@ -10,6 +10,7 @@ import { FillBlankView } from "./FillBlankView";
 import { NumericView } from "./NumericView";
 import { OrderingView } from "./OrderingView";
 import { QuizView } from "./QuizView";
+import { RealImage } from "./RealImage";
 
 /** Bloc que l'app n'affiche pas encore : on le nomme et on propose la leçon sur le site. */
 function WebOnly({ block, webUrl }: { block: Block; webUrl: string }) {
@@ -63,6 +64,8 @@ export function BlockView({
           {!!block.caption && <Muted>{block.caption}</Muted>}
         </View>
       );
+    case "image":
+      return <RealImage image={block.image} caption={block.caption} />;
     case "quiz":
       return <QuizView block={block} onAnswered={onAnswered} />;
     case "numeric":

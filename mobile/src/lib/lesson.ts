@@ -7,6 +7,7 @@ import { isExercise } from "@shared/blocks";
 export const NATIVE_TYPES = new Set<Block["type"]>([
   "text",
   "math",
+  "image",
   "quiz",
   "numeric",
   "fill_blank",
