@@ -366,8 +366,8 @@ export function NewCourseView() {
                     disabled={creating}
                     label="Ajouter des fichiers : glisse-les ici ou clique pour choisir"
                   />
-                  {uploadErrors.map((message) => (
-                    <ErrorBox key={message} message={message} />
+                  {uploadErrors.map((message, i) => (
+                    <ErrorBox key={`${i}-${message}`} message={message} />
                   ))}
                   <UrlImport
                     disabled={creating}
