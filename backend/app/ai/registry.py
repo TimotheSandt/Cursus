@@ -113,6 +113,26 @@ KINDS: tuple[Kind, ...] = (
         models=("openrouter/auto",),
     ),
     Kind(
+        "ovh_ai_endpoints",
+        "IA open source (OVH AI Endpoints)",
+        "required",
+        "Jeton d'accès",
+        None,
+        "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+        "gpt-oss-120b",
+        "https://www.ovhcloud.com/fr/public-cloud/ai-endpoints/catalog/",
+        hint="Gros modèles open source hébergés par OVH en Europe, payés au jeton (GPU-01). "
+        "Jeton à créer dans l'espace client OVH (Public Cloud > AI Endpoints).",
+        # Catalogue relevé le 2026-12-20 ; noms sensibles à la casse.
+        models=(
+            "gpt-oss-120b",
+            "Qwen3.5-397B-A17B",
+            "DeepSeek-V4.1-Flash-1017",
+            "qwen3.6-35b-a3b",
+            "Mistral-Small-3.2-24B-Instruct-2506",
+        ),
+    ),
+    Kind(
         "ollama",
         "Ollama (ton ordinateur, via un tunnel)",
         "optional",

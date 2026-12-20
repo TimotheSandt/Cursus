@@ -1,6 +1,6 @@
 # Instances à la demande payantes : conception (à valider)
 
-État : **conception seulement**, rien n'est codé. Aucun code qui facture ou crée une ressource
+État : conception ; seul GPU-01 (connexion OVH AI Endpoints avec la clé du compte) est codé. Aucun code qui facture ou crée une ressource
 réelle avant la validation de Timothe (questions Q13 à Q18 dans `QUESTIONS.md`).
 Prix vérifiés en ligne le 2026-12-20 (sources en bas de page).
 
@@ -64,7 +64,7 @@ plus (0,128 $ CA/Go/mois) et lit moins vite en parallèle. Le démarrage tombera
 du coût : une session d'1 h vaut ~60 cours complets sur AI Endpoints. Rentable seulement si
 beaucoup d'élèves partagent la même session (créneaux communs).
 
-**Recommandation (Q13)** : la « grosse IA open source » passe par **AI Endpoints** (facturée
+**Choix (Q13, Timothe le 2026-12-20)** : préparer les deux, en commençant par **AI Endpoints** tant qu'il y a peu d'élèves. La « grosse IA open source » passe d'abord par **AI Endpoints** (facturée
 au jeton, avec marge), pas par une instance GPU. L'instance GPU à la demande reste possible
 plus tard pour un modèle absent du catalogue, en mode « session réservée » (on loue 1 h, le
 prix du démarrage est annoncé).
@@ -107,58 +107,64 @@ Clé API OVH dédiée, limitée à `/cloud/project/<projet>/*`, dans `.env` (sec
 
 ### Modèle : un solde prépayé
 
-- L'élève **recharge** son solde (10, 20 ou 50 $ par exemple) ; chaque usage est débité au réel.
-- Prix affiché = coût OVH × (1 + marge). Marge proposée : **30 %** (Q15), qui couvre aussi les
-  frais de paiement.
+- L'élève **recharge** son solde (10, 20 ou 50 €) ; chaque usage est débité au réel.
+- Prix affiché = coût OVH × (1 + marge). La marge doit couvrir les frais de Paddle **et les
+  cotisations de la micro-entreprise, calculées sur le chiffre d'affaires** (voir plus bas) :
+  30 % ne suffit pas : il faut **au moins ~65 à 75 %** selon le montant des recharges (Q15).
 - Journal des mouvements (recharge, réserve, débit, remboursement) en base ; le solde est la
   somme du journal, jamais un nombre modifié à la main.
-- Remboursement du solde non utilisé : à décider (Q15), selon le prestataire.
-- Aucune donnée de carte ne passe par Cursus : page de paiement hébergée par le prestataire,
-  qui prévient Cursus par un webhook signé (traitement idempotent).
+- Remboursement du solde non utilisé : à décider (Q15) ; Paddle impose une politique de
+  remboursement publiée.
+- Aucune donnée de carte ne passe par Cursus : page de paiement hébergée par Paddle, qui
+  prévient Cursus par un webhook signé (traitement idempotent).
 
-### Prestataire (Q14)
+### Prestataire : Paddle (Q14, choisi par Timothe le 2026-12-20)
 
-Timothe vit à Toronto : le vendeur est donc au Canada, et les élèves sont surtout en France
-et dans l'UE. Un vendeur hors UE qui vend un service numérique à des particuliers de l'UE doit
-facturer la TVA de leur pays dès la première vente (guichet « non-Union OSS »).
+Paddle est le **vendeur officiel** (« merchant of record ») : c'est lui qui vend à l'élève,
+applique et reverse la TVA de chaque pays, fait les factures et gère les contestations. Timothe
+vend à Paddle et reçoit un virement. Frais : 5 % + 0,50 $ par paiement (~1 € sur une recharge de
+10 €, ~3 € sur 50 €), d'où des recharges de 10 € au minimum.
 
-| Prestataire | Frais | Taxes (TPS/TVH, TVA UE…) | Sur une recharge de 10 $ |
+| Prestataire | Frais | Taxes | Sur une recharge de 10 |
 |---|---|---|---|
-| Stripe seul | 2,9 % + 0,30 $ CA (+0,8 % carte étrangère, +2 % si conversion) | **À ta charge**, chaque pays | ~0,59 $ (carte canadienne) à ~0,87 $ (carte UE avec conversion) |
-| Stripe Managed Payments | +3,5 % en plus de Stripe | Stripe est le vendeur et s'en charge | ~0,94 à ~1,22 $ |
-| Paddle | 5 % + 0,50 $ | Paddle est le vendeur et s'en charge | ~1,00 $ |
-
-**Recommandation** : un **vendeur officiel** (« merchant of record ») : Paddle, ou Stripe
-Managed Payments si le Canada y est accepté (à vérifier à l'inscription, la page ne le dit
-pas). Il encaisse, applique et reverse les taxes de chaque pays, fait les factures, gère les
-contestations ; Timothe reçoit un virement et déclare un seul revenu. Pour une carte de l'UE
-(cas le plus courant), Paddle coûte ~0,13 $ de plus que Stripe seul sur une recharge de 10 $
-(~0,40 $ pour une carte canadienne) ; Stripe Managed Payments ~0,35 $ de plus dans les deux
-cas, donc plus cher que Paddle pour une carte UE. Les deux évitent de s'inscrire à la TVA
-européenne.
-Lemon Squeezy est écarté : racheté par Stripe, il ferme aux nouveaux vendeurs (à confirmer).
+| **Paddle (choisi)** | 5 % + 0,50 $ | Paddle s'en charge | ~1,00 |
+| Stripe seul | ~1,5 % + 0,25 € (carte UE, compte français) | À ta charge (TVA de chaque pays au-delà de 10 000 € de ventes dans l'UE hors France) | ~0,40 |
+| Stripe Managed Payments | +3,5 % en plus de Stripe | Stripe s'en charge | ~0,75 |
 
 ### Toucher l'argent en prod
 
-Le prestataire verse le solde de ventes (moins frais et taxes) sur un **compte bancaire
-canadien** à intervalles réguliers. Il faut à l'inscription : identité, numéro d'assurance
-sociale ou d'entreprise selon le prestataire, compte bancaire, site en ligne avec conditions de
-vente, politique de remboursement et contact.
+Paddle verse les ventes (moins frais et taxes) sur un **compte bancaire** (en France, un
+compte dédié à l'activité devient obligatoire après deux années de suite au-delà de 10 000 € de
+chiffre d'affaires). À l'inscription chez Paddle : identité, numéro SIRET, compte bancaire,
+site en ligne avec conditions de vente, politique de remboursement et contact ; Paddle vérifie
+le site avant d'ouvrir les paiements réels.
 
-### Ce qu'il faut faire légalement (Canada, Ontario ; à faire confirmer par un comptable)
+### Ce qu'il faut faire légalement (France ; à faire confirmer par un comptable)
 
-- **Statut** : entreprise individuelle (« sole proprietorship »). Rien à créer sous son propre
-  nom ; enregistrer le nom en Ontario si on vend sous le nom « Cursus ».
-- **Impôt sur le revenu** : bénéfice déclaré dans sa déclaration (T1, formulaire T2125).
-- **TPS/TVH** : obligatoire au-delà de 30 000 $ de ventes sur quatre trimestres ; avant,
-  inscription facultative. Avec un vendeur officiel, c'est lui qui vend à l'élève.
-- **Taxes étrangères** (TVA UE…) : gérées par le vendeur officiel ; sinon inscription non-Union
-  OSS dès la première vente à un particulier de l'UE.
-- **Documents** : conditions d'utilisation et de vente, politique de remboursement, politique
-  de confidentialité (LPRPDE au Canada, RGPD pour les élèves de l'UE).
-- **Titre de séjour** (Q16) : si Timothe est au Canada avec un permis d'études ou de travail,
-  vérifier qu'il permet une activité à son compte.
-- Garder les factures OVH : ce sont des dépenses déductibles.
+Timothe est au Canada pour l'instant mais revient vivre en France : la structure sera
+française.
+
+- **Statut** : **micro-entreprise** (entreprise individuelle au régime micro), créée en ligne
+  et gratuitement sur le guichet unique de l'INPI. Plafond : 83 600 € de chiffre d'affaires
+  par an pour les services (2026-2028).
+- **Nature de l'activité** (Q16) : vente d'un service en ligne, sans doute « prestations de
+  services commerciales » (BIC) ; à confirmer à l'inscription.
+- **Cotisations sociales** sur le **chiffre d'affaires**, pas sur le bénéfice : 21,2 % en BIC,
+  25,6 % en BNC (taux 2026). Les factures d'OVH **ne se déduisent pas** au régime micro.
+- **Impôt sur le revenu** : chiffre d'affaires moins un abattement forfaitaire (50 % en BIC
+  services), ou versement libératoire sur option.
+- **TVA** : franchise en base jusqu'à 37 500 € de services par an (la baisse à 25 000 € a été
+  abandonnée) : pas de TVA facturée, mais celle payée à OVH (20 %) n'est pas récupérée.
+  Comme Paddle vend aux élèves, Timothe vend à une société (Paddle), ce qui simplifie la TVA ;
+  à faire confirmer.
+- **CFE** (taxe locale des entreprises) à partir de la 2e année.
+- **Documents** : conditions générales de vente et d'utilisation, politique de remboursement,
+  mentions légales, politique de confidentialité (RGPD).
+- **Calcul de la marge minimale** (micro, BIC) : sur 100 € encaissés, ~10 € de frais Paddle
+  et 21,2 € de cotisations ; il reste ~69 € pour payer OVH **TTC** (le HT × 1,2). Il faut donc
+  un prix ≥ ~1,75 × le coût HT d'OVH pour ne pas perdre d'argent, avant impôt. Une
+  entreprise au **régime réel** (EI au réel ou SASU) déduit ses coûts et récupère la TVA, mais
+  coûte un comptable : à envisager si le volume grandit.
 
 ## 5. Administrateur et staging
 
@@ -192,9 +198,9 @@ prestataire choisi (sandbox d'abord), et les points légaux ci-dessus avant `liv
 - Facturation OVH : https://docs.ovhcloud.com/fr/guides/public-cloud/cross-functional/analyze-billing
   et https://docs.ovhcloud.com/en/guides/public-cloud/cross-functional/compute-essential-information
 - AI Endpoints : https://www.ovhcloud.com/en/public-cloud/ai-endpoints/catalog/
-- Stripe Canada : https://stripe.com/en-ca/payments/pricing ; Managed Payments :
+- Stripe France : https://stripe.com/fr/payments/pricing ; Stripe Canada : https://stripe.com/en-ca/payments/pricing ; Managed Payments :
   https://stripe.com/en-ca/managed-payments/pricing
 - Paddle / Lemon Squeezy : https://dodopayments.com/blogs/paddle-vs-lemon-squeezy/ (site d'un
   concurrent, à recouper sur https://www.paddle.com)
-- TPS/TVH : https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/gst-hst-businesses/when-register-charge
-- TVA UE pour vendeurs hors UE : https://vatit.com/blog/oss-for-digital-services-10-things-eu-and-non-eu-suppliers-need-to-check/
+- Micro-entreprise 2026 (plafonds, franchise de TVA) : https://www.lecoindesentrepreneurs.fr/changements-micro-entrepreneur-2026/
+- Cotisations 2026 : https://www.lecoindesentrepreneurs.fr/taux-cotisations-sociales-2026-micro-entrepreneur/

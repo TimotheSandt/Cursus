@@ -52,6 +52,8 @@ def _use(provider: Any) -> None:
 
 
 def test_find_price_exact_dated_prefixed_custom_and_unknown() -> None:
+    assert find_price("Qwen3.5-397B-A17B") == Price(0.71, 4.25)  # OVH, casse ignorée
+    assert find_price("gpt-oss-120b") == Price(0.09, 0.47)
     assert find_price("claude-sonnet-5-5") == Price(2.0, 10.0)
     assert find_price("claude-opus-5-5-20261101") == Price(4.0, 20.0)
     assert find_price("anthropic/claude-haiku-5-5") == Price(0.10, 0.50)

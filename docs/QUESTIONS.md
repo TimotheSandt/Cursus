@@ -10,15 +10,16 @@
 
 - **Q12. Avancer dans l'ordre, sauter par les tests** (2026-12-19, NIV-04 à 06) : choix faits seul, à valider : « voir le résumé » = ouvrir le résumé express (sa fiche s'affiche), sans devoir réussir son petit test ; une section dont toutes les étapes sont faites est franchie même si son test est raté (comme avant) ; les niveaux s'ouvrent l'un après l'autre (examen ou résumé express réussi), les chapitres « pour aller plus loin » restent libres ; le résumé express réussi valide toujours le niveau (NIV-03 gardé) ; l'auteur peut faire écrire ses leçons à l'avance (seul l'examen attend d'être ouvert).
 
-- **Q13 à Q18. Instances à la demande payantes** (2026-12-20, détail dans `docs/INSTANCES-PAYANTES.md`) : conception à valider par Timothe avant tout code qui facture ou crée une ressource réelle.
-  - **Q13. Grosse IA open source** : proposé = OVH AI Endpoints facturé au jeton (un cours ≈ 0,10 à 0,85 $), plutôt qu'une instance GPU (2,80 à 42 €/h + démarrage facturé). Session GPU réservée plus tard si un modèle manque.
-  - **Q14. Prestataire de paiement** : proposé = vendeur officiel (Paddle, ou Stripe Managed Payments si le Canada est accepté), qui gère les taxes de chaque pays, plutôt que Stripe seul.
-  - **Q15. Prix** : solde prépayé, recharges de 10/20/50 $, marge de 30 % sur le coût OVH ; remboursement du solde non utilisé à décider. Devise : $ CA ou € ?
-  - **Q16. Légal** : Timothe vend en entreprise individuelle en Ontario ? Statut au Canada (citoyen, résident permanent, permis d'études ou de travail) à préciser ; avis d'un comptable avant `live`.
+- **Q15 à Q18. Instances à la demande payantes** (2026-12-20, détail dans `docs/INSTANCES-PAYANTES.md`) : à valider par Timothe avant tout code qui facture ou crée une ressource réelle.
+  - **Q15. Prix** : solde prépayé, recharges de 10/20/50 €, marge d'au moins ~65 à 75 % sur le coût HT d'OVH (frais Paddle + cotisations micro-entreprise sur le chiffre d'affaires + TVA d'OVH non récupérée) ; remboursement du solde non utilisé à décider.
+  - **Q16. Légal** : micro-entreprise française (Timothe revient vivre en France), activité BIC « prestations de services commerciales » à confirmer ; avis d'un comptable avant `live`.
   - **Q17. Scripts libres** : projet Public Cloud OVH séparé, instance sans accès au VPS, entrée et sortie par Object Storage, ramasse-miettes et plafond mensuel global.
   - **Q18. Admin et staging** : admin jamais facturé (usage noté « pris en charge par l'admin ») ; staging en `sandbox` avec crédit de test et faux fournisseur OVH par défaut.
 
 ## Réglées
+
+- **Q13. Grosse IA open source** (réglée le 2026-12-20 par Timothe) : préparer les deux, AI Endpoints d'OVH (au jeton) d'abord tant qu'il y a peu d'élèves, session GPU réservée ensuite.
+- **Q14. Prestataire de paiement** (réglée le 2026-12-20 par Timothe) : Paddle, vendeur officiel qui gère les taxes de chaque pays.
 
 - **Q9. Réorienter et publier** (réglée le 2026-12-19 par Timothe) : réorienter refait le cours, mais l'IA qui le réécrit garde les parties qui servent encore (CAD-04) ; la progression hors de ces parties est effacée (l'XP reste) ; « complété par l'auteur » = chaque leçon, test et examen fait, de chaque branche, sans obligation de réussite (résumés express non comptés) ; un cours publié ne se réoriente pas.
 - **Q6. Profil d'apprenant** (réglée le 2026-12-18 par Timothe, choix validés tels quels) : (a) une suggestion est relue par l'IA de revue de celui qui l'envoie (à défaut, son IA principale) ; (b) confiance = historique des verdicts sur le contenu, par domaine, sans effet sur la pédagogie ; (c) une suggestion pédagogique jugée générale entre dans la mémoire commune sans condition de confiance ; une correction de contenu y entre seulement venant d'un compte fiable (≥ 3 relues, confiance ≥ 0,7 dans le domaine) ; (d) les cours d'un auteur sont écrits avec SA mémoire, même s'il les partage : chaque lecteur peut ensuite « adapter pour lui » ; (e) l'administrateur voit et nettoie la mémoire commune.
