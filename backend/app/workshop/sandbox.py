@@ -3,7 +3,9 @@
 - processus Python séparé (`-I` : ni PYTHONPATH, ni dossier courant, ni site utilisateur),
   qui ne charge que `runner.py` et Pillow ;
 - environnement vide, dossier temporaire vide supprimé à la fin ;
-- limites : mémoire, temps de calcul, taille des fichiers, nombre de processus ;
+- limites : mémoire, temps de calcul, taille des fichiers ; pas de limite du nombre de
+  processus (RLIMIT_NPROC compte tous ceux du compte qui fait tourner le serveur), mais
+  l'outil tourne dans son propre groupe, tué en entier à la fin (enfants compris) ;
 - sans réseau quand le noyau le permet (`unshare -rn`, nouvel espace réseau vide) ;
 - arrêté au bout de TIMEOUT secondes.
 
@@ -14,8 +16,10 @@ exécuté.
 import asyncio
 import base64
 import json
+import os
 import resource
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -75,6 +79,14 @@ def command() -> list[str]:
     return base
 
 
+def _kill_group(pid: int) -> None:
+    """Tue le groupe de l'outil : rien ne lui survit, même un processus qu'il aurait lancé."""
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
 async def run_tool(tool: str, args: dict[str, Any], image: Image) -> ToolResult:
     payload = json.dumps({"tool": tool, "args": args, "image": image.b64()}).encode()
     with tempfile.TemporaryDirectory(prefix="cursus-atelier-") as workdir:
@@ -86,13 +98,16 @@ async def run_tool(tool: str, args: dict[str, Any], image: Image) -> ToolResult:
             cwd=workdir,
             env={},
             preexec_fn=_limits,
+            start_new_session=True,
         )
         try:
             out, _ = await asyncio.wait_for(process.communicate(payload), TIMEOUT)
         except TimeoutError as exc:
-            process.kill()
+            _kill_group(process.pid)
             await process.wait()
             raise SandboxError(f"Outil « {tool} » trop long (plus de {TIMEOUT:g} s)") from exc
+        finally:
+            _kill_group(process.pid)
     if len(out) > MAX_OUTPUT:
         raise SandboxError("Sortie de l'outil trop grande")
     try:
