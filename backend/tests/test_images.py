@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.ai import claude as claude_module
-from app.ai.base import Image, generate, sees_images
+from app.ai.base import AIError, Image, generate, sees_images
 from app.ai.claude import ClaudeProvider
 from app.ai.http import OllamaProvider, OpenAICompatibleProvider, _HttpProvider
 from app.ai.roles import LabeledProvider
@@ -211,6 +211,18 @@ def test_grading_shows_the_image_to_a_seeing_ai(commons: list[httpx2.Request]) -
     blind = FakeProvider([verdict])
     asyncio.run(grade(blind, block, "Un tram."))
     assert "Image analysée : non jointe" in blind.prompts[0]
+
+    # Un modèle qui se dit capable de voir mais refuse les images : correction sans l'image.
+    class Refusing(SeeingProvider):
+        async def complete_json_images(
+            self, system: str, prompt: str, schema: dict[str, Any], images: Sequence[Image]
+        ) -> Any:
+            raise AIError("Ce modèle n'accepte pas les images.")
+
+    refusing = Refusing([verdict])
+    out = asyncio.run(grade(refusing, block, "Un tram."))
+    assert out.score == 50
+    assert "Image analysée : non jointe" in refusing.prompts[0]
 
 
 def test_labeled_provider_forwards_images() -> None:

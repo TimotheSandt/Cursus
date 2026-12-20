@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -798,7 +798,10 @@ async def suggest_papers(
 
 class OpenAnswerIn(BaseModel):
     block: OpenAnswerBlock
-    answer: str = Field(min_length=1, max_length=grading.MAX_ANSWER_CHARS)
+    answer: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=grading.MAX_ANSWER_CHARS),
+    ]
 
 
 def _blocks_of(session: Session, user: User, lesson: Lesson) -> list[Any]:
