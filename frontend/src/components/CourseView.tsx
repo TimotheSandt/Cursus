@@ -205,6 +205,11 @@ export function CourseView() {
                 {course.lessons_completed ? "Reprendre" : "Commencer"}
               </Link>
             )}
+            {revision && course.role !== "visitor" && course.levels.length > 0 && (
+              <Link href={`/courses/${course.id}/reviser`} className="btn btn-ghost">
+                🎓 Réviser avec l&apos;assistant
+              </Link>
+            )}
             {course.role === "visitor" && (
               <button type="button" onClick={followCourse} className="btn btn-ghost">
                 Ajouter à mes cours
@@ -287,6 +292,17 @@ export function CourseView() {
           <div className="card grid gap-2">
             <h2 className="font-sans text-base font-bold">Notions du {unit.one}</h2>
             <NotionsMastery level={current} />
+          </div>
+        )}
+        {course.role !== "visitor" && course.levels.length > 0 && (
+          <div className="card grid gap-2">
+            <h2 className="font-sans text-base font-bold">Réviser avec l&apos;assistant</h2>
+            <p className="text-sm text-zinc-500">
+              Il mène la révision pour toi : rappels, exercices, à ton rythme et à ton niveau.
+            </p>
+            <Link href={`/courses/${course.id}/reviser`} className="btn btn-ghost btn-sm w-fit">
+              🎓 Lancer une séance
+            </Link>
           </div>
         )}
         {course.role !== "visitor" && (

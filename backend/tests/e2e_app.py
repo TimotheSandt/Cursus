@@ -134,6 +134,96 @@ def _fake_commons(request: httpx2.Request) -> httpx2.Response:
     return httpx2.Response(200, content=b"\xff\xd8\xff\xe0e2e")
 
 
+def _coach_step(prompt: str) -> dict[str, Any]:
+    """Un tour de la révision avec l'assistant (ASR-*), selon le moment de la séance."""
+    todo = [
+        (int(n), title)
+        for n, title, seen in re.findall(
+            r"\[L(\d+)\] ([^:]+) :[^\n]*?( · DÉJÀ RÉVISÉE)?$", prompt, re.M
+        )
+        if not seen
+    ]
+    now = prompt.rsplit("Maintenant : ", 1)[-1]
+    base = {"done": False, "remember": [], "lesson_ids": [todo[0][0]] if todo else []}
+    if "bilan" in now or not todo:
+        return {
+            **base,
+            "done": True,
+            "lesson_ids": [],
+            "message": "**Bilan de la séance**\n\n- Solide : l'unité de la tension, le rôle du "
+            "générateur.\n- À revoir : la loi d'Ohm quand on cherche $R$ (refais la leçon "
+            "« U = RI »).\n\nConseil : une séance *rapide* demain pour vérifier que c'est resté.",
+            "blocks": [],
+            "suggestions": ["Encore un exercice sur U = RI"],
+        }
+    title = todo[0][1]
+    if "début de la séance" in now:
+        return {
+            **base,
+            "message": f"Salut ! On fait le tour du cours point par point ; je vérifie à chaque "
+            f"fois avec une question, et tu me dis si je vais trop vite.\n\n**{title}** : un "
+            "courant électrique, ce sont des charges qui se déplacent dans un circuit fermé. On le "
+            "mesure en **ampères** (A) avec un ampèremètre placé *en série*.",
+            "blocks": [
+                {
+                    "type": "quiz",
+                    "question": "Où place-t-on l'ampèremètre pour mesurer le courant ?",
+                    "choices": ["En série", "En dérivation", "N'importe où"],
+                    "correct_index": 0,
+                    "explanation": "En série : tout le courant doit le traverser.",
+                },
+            ],
+            "suggestions": ["Plus vite", "Donne un exemple", "Je connais, passe"],
+        }
+    if ": faux" in now:
+        return {
+            **base,
+            "lesson_ids": [],
+            "message": "Pas grave, c'est le piège classique. Pense à un compteur d'eau : il "
+            "doit être **sur** le tuyau pour compter l'eau qui passe, pas à côté. "
+            "L'ampèremètre, c'est pareil : *en série*.",
+            "blocks": [
+                {
+                    "type": "fill_blank",
+                    "prompt": "Pour mesurer une tension, le voltmètre se branche en ___.",
+                    "answers": ["dérivation", "derivation", "parallèle"],
+                    "explanation": "La tension se mesure entre deux points : en dérivation.",
+                }
+            ],
+            "suggestions": ["Réexplique autrement", "C'est bon, continue"],
+        }
+    return {
+        **base,
+        "message": f"Bien joué. On passe à **{title}**. La loi d'Ohm relie tension, résistance "
+        "et courant : $U = R \\times I$. Bouge le curseur : plus $R$ est grand, plus il faut de "
+        "tension pour le même courant.",
+        "blocks": [
+            {
+                "type": "function_plot",
+                "title": "U en fonction de I",
+                "curves": [{"expr": "R*x", "label": "U = R·I"}],
+                "x_min": 0,
+                "x_max": 2,
+                "y_min": None,
+                "y_max": None,
+                "params": [
+                    {"name": "R", "label": "R (Ω)", "min": 1, "max": 100, "step": 1, "default": 10}
+                ],
+                "caption": "La pente de la droite, c'est R.",
+            },
+            {
+                "type": "numeric",
+                "prompt": "20 Ω traversée par 0,5 A : quelle tension à ses bornes ?",
+                "answer": 10,
+                "tolerance": 0,
+                "unit": "V",
+                "explanation": "$U = 20 \\times 0{,}5 = 10$ V.",
+            },
+        ],
+        "suggestions": ["Plus vite", "Un autre exercice", "Passe à la suite"],
+    }
+
+
 class ScriptedProvider:
     name = "e2e"
     vision = True
@@ -166,6 +256,8 @@ class ScriptedProvider:
             question = ["Pourquoi veux-tu apprendre ce sujet ?", "Que sais-tu déjà ?"][asked]
             choices = [["Un projet", "Un examen"], ["Rien", "Les bases"]][asked]
             return {"reply": question, "choices": choices, "ready": False}
+        if "lesson_ids" in properties and "done" in properties:  # révision avec l'assistant
+            return _coach_step(prompt)
         if "issues" in properties:  # relecture d'une leçon
             return {
                 "verdict": "a_ameliorer",

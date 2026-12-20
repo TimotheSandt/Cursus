@@ -260,6 +260,44 @@ export type DocumentInfo = {
   /** Nombre de cours qui s'appuient déjà sur ce document. */
   course_count: number;
 };
+/** Révision menée par l'assistant (ASR-*). */
+export type CoachPace = "rapide" | "normal" | "approfondi";
+export type CoachResult = { index: number; correct: boolean; given: string };
+export type CoachTurn = {
+  id: number;
+  role: "assistant" | "user";
+  content: string;
+  blocks: Block[];
+  lesson_ids: number[];
+  suggestions: string[];
+  results: CoachResult[];
+  created_at: string;
+};
+export type CoachSummary = {
+  id: number;
+  course_id: number;
+  level_id: number | null;
+  /** Titre du niveau / chapitre révisé, ou « Tout le cours ». */
+  scope: string;
+  pace: CoachPace;
+  goal: string;
+  status: "active" | "done";
+  covered: number;
+  total: number;
+  correct: number;
+  answered: number;
+  created_at: string;
+  updated_at: string;
+};
+export type CoachSession = CoachSummary & { covered_ids: number[]; turns: CoachTurn[] };
+export type CoachReply = { session: CoachSession; remembered: MemoryNote[] };
+export type CoachTurnInput = {
+  message?: string;
+  results?: CoachResult[];
+  pace?: CoachPace;
+  finish?: boolean;
+};
+
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 export type ChatReply = {
   answer: string;
@@ -921,6 +959,13 @@ async function request<T>(
 
 export const api = {
   listCourses: () => request<CourseSummary[]>("/api/courses"),
+  listCoach: (courseId: number) => request<CoachSummary[]>(`/api/courses/${courseId}/coach`),
+  startCoach: (courseId: number, body: { level_id: number | null; pace: CoachPace; goal: string }) =>
+    request<CoachReply>(`/api/courses/${courseId}/coach`, { method: "POST", body: JSON.stringify(body) }),
+  getCoach: (id: number) => request<CoachSession>(`/api/coach/${id}`),
+  playCoach: (id: number, body: CoachTurnInput) =>
+    request<CoachReply>(`/api/coach/${id}/turns`, { method: "POST", body: JSON.stringify(body) }),
+  deleteCoach: (id: number) => request<void>(`/api/coach/${id}`, { method: "DELETE" }),
   /** Crée le cours ; le plan est écrit en arrière-plan (suivre `status`). */
   createCourse: ({
     topic,
