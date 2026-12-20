@@ -153,13 +153,13 @@ async def _write(
         return INTERNAL_ERROR
     finally:
         jobs.end_lesson(lesson.id)
-    await _auto_workshops(session, ai.main, lesson)
     return None
 
 
 async def _auto_workshops(session: Session, provider: Provider, lesson: Lesson) -> None:
     """Préparations approfondies lancées d'office si l'auteur l'a permis (réglage, non par
-    défaut) ; sinon elles attendent son accord."""
+    défaut) ; sinon elles attendent son accord. Appelée une fois la version finale de la
+    leçon fixée (après la relecture et ses réécritures), hors du verrou de la leçon."""
     if not workshops.settings_auto(session, lesson.module.course.user_id):
         return
     for workshop in workshops.of_lesson(session, lesson.id):
@@ -221,6 +221,7 @@ async def _generate_one(
         session.commit()
         if ai.review_auto:
             await _review_loop(session, ai, lesson, user_id)
+    await _auto_workshops(session, ai.main, lesson)
     return None
 
 
@@ -419,6 +420,7 @@ async def run_review(factory: SessionFactory, ai: AISet, lesson_id: int, user_id
                 async with jobs.locks.hold(lesson_id):  # pas pendant une réécriture
                     session.refresh(lesson)
                     await _review_loop(session, ai, lesson, user_id)
+                await _auto_workshops(session, ai.main, lesson)
     finally:
         jobs.end_review(lesson_id)  # marque posée par la route
 

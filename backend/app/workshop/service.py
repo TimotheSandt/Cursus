@@ -157,6 +157,7 @@ async def run(session: Session, provider: Provider, workshop: Workshop) -> None:
         error = str(exc)
     except Exception:
         logger.exception("Atelier %s", workshop_id)
+        session.rollback()  # l'erreur a pu venir de la base : session à remettre en état
         error = "Erreur interne (voir les journaux)."
     finally:
         running.ids.discard(workshop_id)

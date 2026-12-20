@@ -252,6 +252,33 @@ def test_deep_work_is_led_by_the_main_ai_even_when_the_light_ai_wrote_the_lesson
         app.dependency_overrides.pop(get_ai, None)
 
 
+def test_auto_deep_work_runs_once_on_the_final_version_after_review(
+    client: TestClient, commons: None
+) -> None:
+    from tests.test_ai_roles import REVIEW
+
+    text = {"type": "text", "markdown": "Une photo."}
+    lesson = {"blocks": [text, text, DEEP_QUESTION]}
+    # Écriture, réécriture après relecture, puis une seule préparation (2 étapes).
+    main = SeeingProvider([*PLAN, lesson, PICK, lesson, PICK, _step("info"), FINISH])
+    reviewer = FakeProvider([REVIEW, REVIEW])
+    app.dependency_overrides[get_ai] = lambda: AISet(
+        main=main, review=reviewer, review_auto=True, review_iterations=1
+    )
+    try:
+        client.put("/api/settings/workshop", json={"auto": True})
+        course_id = client.post("/api/courses", json={"topic": "OSINT"}).json()["id"]
+        course = client.get(f"/api/courses/{course_id}").json()
+        lesson_id = course["levels"][0]["modules"][1]["lessons"][0]["id"]
+        client.post(f"/api/lessons/{lesson_id}/generate")
+        assert client.get(f"/api/lessons/{lesson_id}").json()["review_rewrites"] == 1
+        found = client.get(f"/api/lessons/{lesson_id}/workshops").json()
+        assert [w["status"] for w in found] == ["done"]
+        assert not main.responses and not reviewer.responses
+    finally:
+        app.dependency_overrides.pop(get_ai, None)
+
+
 def test_a_lesson_rewritten_during_the_work_is_kept(
     client: TestClient,
     seeing: SeeingProvider,
