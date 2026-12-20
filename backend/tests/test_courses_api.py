@@ -190,7 +190,18 @@ def test_generate_lesson_in_background_then_record_progress(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
     course = _create(client, fake_provider)
-    first, second, _test = (le["id"] for le in course["levels"][0]["modules"][1]["lessons"])
+    first, second, test = (le["id"] for le in course["levels"][0]["modules"][1]["lessons"])
+    # La 2e leçon reste fermée (contenu caché) tant que la 1re n'est pas faite.
+    fake_provider.responses.append(LESSON)
+    client.post(f"/api/lessons/{first}/generate")
+    locked = client.get(f"/api/lessons/{second}").json()
+    assert locked["locked"] is True
+    assert "leçon d'avant" in locked["lock_reason"]
+    assert (
+        client.post(f"/api/lessons/{second}/progress", json={"correct": 1, "total": 1}).status_code
+        == 409
+    )
+    client.post(f"/api/lessons/{first}/progress", json={"correct": 1, "total": 1})
 
     lesson = client.get(f"/api/lessons/{second}").json()
     assert lesson["blocks"] is None
@@ -209,8 +220,8 @@ def test_generate_lesson_in_background_then_record_progress(
     assert lesson["passed"] is None  # pas de réussite / échec pour une leçon
 
     summary = client.get("/api/courses").json()[0]
-    assert summary["lessons_completed"] == 1 and summary["lessons_generated"] == 1
-    assert summary["next_lesson_id"] == first
+    assert summary["lessons_completed"] == 2 and summary["lessons_generated"] == 2
+    assert summary["next_lesson_id"] == test
 
 
 def test_lesson_failure_is_kept_on_the_lesson(

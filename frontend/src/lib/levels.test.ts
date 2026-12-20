@@ -23,6 +23,7 @@ const lesson: LessonSummary = {
   generation_error: null,
   completed: false,
   locked: false,
+  lock_reason: null,
   score_correct: null,
   score_total: null,
   passed: null,

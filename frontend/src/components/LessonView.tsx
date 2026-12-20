@@ -136,12 +136,11 @@ export function LessonView() {
 
       {lesson.locked && (
         <div className="rounded-xl border border-zinc-200 p-6 text-center dark:border-zinc-800">
-          <p className="text-lg">
-            🔒 L&apos;examen du niveau s&apos;ouvre quand toutes les leçons et tous les tests du niveau sont
-            faits.
-          </p>
+          <p className="text-lg">🔒 {lesson.lock_reason ?? "Cette étape n'est pas encore ouverte."}</p>
           <p className="mt-1 text-sm text-zinc-500">
-            Tu connais déjà ce niveau ? Le résumé express le valide aussi.
+            {lesson.kind === "exam"
+              ? "Le résumé express, une fois lu, ouvre l'examen ; réussi, il valide aussi le niveau."
+              : "On avance dans l'ordre. Le test d'une section, réussi, la valide sans faire ses leçons."}
           </p>
           <Link href={levelHref} className={`${buttonClass} mt-3 inline-block`}>
             Voir ce qu&apos;il reste
