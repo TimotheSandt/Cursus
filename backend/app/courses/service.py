@@ -25,6 +25,7 @@ from app.courses.plan import (
 )
 from app.courses.schemas import LEVEL_ORDER
 from app.documents import service as documents
+from app.images.resolve import resolve_images
 from app.learning.rules import match_notions
 from app.models import (
     Course,
@@ -988,7 +989,12 @@ async def generate_lesson(
             ),
             LessonContent,
         )
-    lesson.blocks = [b.model_dump(mode="json") for b in content.blocks]
+    blocks = [b.model_dump(mode="json") for b in content.blocks]
+    if any(b.get("type") == "image" or b.get("image") for b in blocks):
+        # Vraies images : cherchées sur Commons, choisies et décrites par l'IA si elle voit.
+        with meter.context(purpose=lesson.kind, **meter.of(course, step)):
+            blocks = await resolve_images(provider, blocks)
+    lesson.blocks = blocks
     lesson.sources = [p.source() for p in passages] or None
     lesson.generated_at = datetime.now(UTC)
     if major:
