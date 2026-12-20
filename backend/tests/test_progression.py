@@ -74,8 +74,18 @@ def test_lessons_open_one_after_the_other(client: TestClient, fake_provider: Fak
     assert not _locked(client, second)
     assert _locked(client, ohm_lesson)
     _answer(client, second, 1, 1)
-    # Test raté : la section est quand même finie (toutes ses étapes faites).
-    _answer(client, test, 1, 5)
+    # Test raté : la section n'est pas validée, même ses leçons faites (70 % demandés).
+    failed = _answer(client, test, 3, 5).json()
+    assert failed["passed"] is False
+    assert _locked(client, ohm_lesson)
+    assert (
+        "test de la section d'avant"
+        in client.get(f"/api/lessons/{ohm_lesson['id']}").json()["lock_reason"]
+    )
+    # On peut refaire la section depuis sa première leçon, ou retenter le test tout de suite.
+    assert failed["section_first_lesson_id"] == first["id"]
+    assert _level(client, course)["next_lesson_id"] == test["id"]  # à retenter
+    assert _answer(client, test, 4, 5).json()["passed"] is True
     assert not _locked(client, ohm_lesson)
 
 

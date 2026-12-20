@@ -352,8 +352,8 @@ def test_generate_one_level_only(
     assert new_client("autre@example.com").post(url).status_code == 404
 
 
-def test_recap_validates_a_level_and_the_course_moves_on(
-    client: TestClient, fake_provider: FakeProvider
+def test_recap_is_a_quick_lesson_then_the_exam_validates_the_level(
+    client: TestClient, fake_provider: FakeProvider, session_factory: sessionmaker[Session]
 ) -> None:
     course = _two_levels(client, fake_provider)
     first, second = course["levels"]
@@ -362,22 +362,54 @@ def test_recap_validates_a_level_and_the_course_moves_on(
     client.post(f"/api/lessons/{recap_id}/generate")
     recap = client.get(f"/api/lessons/{recap_id}").json()
     assert recap["kind"] == "recap" and recap["locked"] is False
+    assert recap["blocks"][-1]["type"] == "text"  # la fiche de rappel, juste avant l'examen
     assert (recap["level_id"], recap["level"]) == (first["id"], "debutant")
     assert recap["previous_lesson_id"] is None
-    assert recap["next_lesson_id"] == second["modules"][1]["lessons"][0]["id"]
+    # Après le résumé express : l'examen du niveau, directement.
+    assert recap["next_lesson_id"] == first["exam_lesson_id"]
 
-    failed = client.post(f"/api/lessons/{recap_id}/progress", json={"correct": 2, "total": 4})
-    assert failed.json()["passed"] is False
-    assert client.get(f"/api/courses/{course['id']}").json()["levels_validated"] == 0
+    # Le résumé ne se réussit pas : même parfait, il ne valide pas le niveau.
+    done = client.post(f"/api/lessons/{recap_id}/progress", json={"correct": 4, "total": 4})
+    assert done.json()["passed"] is None and done.json()["completed"] is True
+    course = client.get(f"/api/courses/{course['id']}").json()
+    assert course["levels_validated"] == 0
 
-    client.post(f"/api/lessons/{recap_id}/progress", json={"correct": 3, "total": 4})
+    fake_provider.responses.append(EXAM)
+    exam_id = first["exam_lesson_id"]
+    client.post(f"/api/lessons/{exam_id}/generate")
+    client.post(f"/api/lessons/{exam_id}/progress", json={"correct": 10, "total": 10})
     course = client.get(f"/api/courses/{course['id']}").json()
     first, second = course["levels"]
-    assert first["validated"] is True and first["validated_by"] == "recap"
-    assert second["validated"] is False
-    assert course["levels_validated"] == 1
+    assert first["validated_by"] == "exam" and second["validated"] is False
     # Le niveau validé est sauté : on reprend au début du niveau suivant.
     assert course["next_lesson_id"] == second["modules"][1]["lessons"][0]["id"]
+
+
+def test_level_validated_by_an_old_recap_stays_validated(
+    client: TestClient, fake_provider: FakeProvider, session_factory: sessionmaker[Session]
+) -> None:
+    """Un résumé express réussi avant le changement (migration d8b3f6a2c9e4) reste acquis,
+    jusqu'à ce qu'on le refasse."""
+    from app.models import LessonProgress
+
+    course = _two_levels(client, fake_provider)
+    first = course["levels"][0]
+    recap_id = first["recap_lesson_id"]
+    with session_factory() as session:
+        session.add(
+            LessonProgress(
+                user_id=1, lesson_id=recap_id, score_correct=3, score_total=4, validates_level=True
+            )
+        )
+        session.commit()
+    level = client.get(f"/api/courses/{course['id']}").json()["levels"][0]
+    assert level["validated_by"] == "recap"
+
+    fake_provider.responses.append(RECAP)
+    client.post(f"/api/lessons/{recap_id}/generate", params={"force": True})
+    client.post(f"/api/lessons/{recap_id}/progress", json={"correct": 4, "total": 4})
+    level = client.get(f"/api/courses/{course['id']}").json()["levels"][0]
+    assert level["validated"] is False
 
 
 def test_level_exam_opens_when_its_own_level_is_done(
@@ -427,6 +459,9 @@ def test_tests_are_scored_and_exam_opens_when_everything_is_done(
     for lesson in _lessons(course, "lesson"):
         client.post(f"/api/lessons/{lesson['id']}/progress", json={"correct": 1, "total": 1})
 
+    # Un test raté ne valide rien, même toutes les leçons faites : l'examen reste fermé.
+    assert client.get(f"/api/lessons/{exam_id}").json()["locked"] is True
+    client.post(f"/api/lessons/{second_test}/progress", json={"correct": 4, "total": 5})
     exam = client.get(f"/api/lessons/{exam_id}").json()
     assert exam["locked"] is False and len(exam["blocks"]) == 11
 
