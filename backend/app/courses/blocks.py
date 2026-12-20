@@ -9,6 +9,8 @@ from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.mcq import cue_problems
+
 IDENT = re.compile(r"^[a-zA-Z]\w*$")
 
 
@@ -84,6 +86,9 @@ class QuizBlock(BaseModel):
             raise ValueError("un QCM demande au moins 2 choix")
         if not 0 <= self.correct_index < len(self.choices):
             raise ValueError("correct_index hors des choix")
+        problems = cue_problems(self.choices, self.correct_index)
+        if problems:
+            raise ValueError("QCM qui trahit sa réponse : " + " ; ".join(problems))
         return self
 
 
