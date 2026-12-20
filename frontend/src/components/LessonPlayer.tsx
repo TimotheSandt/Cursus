@@ -181,7 +181,7 @@ export function LessonPlayer({
             )}
             {saved.next_lesson_id ? (
               <Link href={`/lessons/${saved.next_lesson_id}`} className={buttonClass}>
-                Suivant →
+                Étape suivante →
               </Link>
             ) : (
               <p className="font-semibold">Tu as fini le cours ! 🏆</p>
