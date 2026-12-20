@@ -131,6 +131,8 @@ def test_level_exam_after_seeing_the_recap_skips_the_level(
 
     # Sauter les parties : il faut au moins voir le résumé express ; il ouvre l'examen.
     assert client.get(f"/api/lessons/{recap['id']}").json()["blocks"]
+    assert _locked(client, exam)  # un simple chargement (préchargement) ne compte pas
+    assert client.post(f"/api/lessons/{recap['id']}/seen").status_code == 204  # affiché
     assert not _locked(client, exam)
     total = len(EXAM["blocks"]) - 1
     assert _answer(client, exam, 6, total).status_code == 200  # raté : rien ne change
@@ -156,10 +158,29 @@ def test_recap_seen_by_someone_else_does_not_open_my_exam(
     reader = new_client("lecteur@example.com")
     reader.post(f"/api/shared/{token}")
 
-    assert reader.get(f"/api/lessons/{level['recap_lesson_id']}").json()["blocks"]
+    assert reader.post(f"/api/lessons/{level['recap_lesson_id']}/seen").status_code == 204
     assert not _locked(reader, {"id": level["exam_lesson_id"]})
     # Chacun sa progression : l'auteur n'a pas vu le résumé, son examen reste fermé.
     assert _locked(client, {"id": level["exam_lesson_id"]})
     # Un compte sans accès ne marque rien : 404.
     stranger = new_client("inconnu@example.com")
-    assert stranger.get(f"/api/lessons/{level['recap_lesson_id']}").status_code == 404
+    assert stranger.post(f"/api/lessons/{level['recap_lesson_id']}/seen").status_code == 404
+    # Seul un résumé express se marque comme vu.
+    assert client.post(f"/api/lessons/{level['exam_lesson_id']}/seen").status_code == 422
+
+
+def test_author_can_publish_with_a_failed_exam(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    """Q9 : pour publier, l'auteur fait chaque étape, sans obligation de réussite."""
+    course = _full_course(client, fake_provider)
+    level = course["levels"][0]
+    for module in level["modules"]:
+        for le in module["lessons"]:
+            if le["kind"] in ("lesson", "test"):
+                total = 5 if le["kind"] == "test" else 1
+                assert _answer(client, le, total, total).status_code == 200
+    exam = {"id": level["exam_lesson_id"]}
+    assert _answer(client, exam, 0, len(EXAM["blocks"]) - 1).json()["passed"] is False
+    after = client.get(f"/api/courses/{course['id']}").json()
+    assert after["author_steps_left"] == 0

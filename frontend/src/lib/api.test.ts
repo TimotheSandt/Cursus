@@ -89,6 +89,23 @@ describe("generateLevel", () => {
   });
 });
 
+describe("markSeen", () => {
+  it("marque le résumé vu par un POST explicite (204 sans corps)", async () => {
+    let seen: { url: string; method?: string } | undefined;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      seen = { url, method: init?.method };
+      return new Response(null, { status: 204 });
+    });
+    try {
+      expect(await api.markSeen(12)).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(seen?.method).toBe("POST");
+    expect(seen?.url).toMatch(/\/api\/lessons\/12\/seen$/);
+  });
+});
+
 describe("cadrage", () => {
   const capture = () => {
     const bodies: unknown[] = [];
