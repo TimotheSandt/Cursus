@@ -98,3 +98,42 @@ def user_data(
         "finish",
     ]
     return "\n".join(lines) + "\n"
+
+
+def gpu_user_data(
+    *, model: str, served_name: str, api_key: str, hours: int, hf_token: str | None
+) -> str:
+    """Session GPU : vLLM (API compatible OpenAI, protégée par une clé) derrière Caddy, qui
+    obtient un certificat HTTPS pour <ip>.sslip.io. Pilotes NVIDIA attendus dans l'image ;
+    Docker et le kit NVIDIA pour conteneurs sont installés s'ils manquent. Arrêt forcé à la
+    fin de la durée réservée (Cursus supprime aussi l'instance)."""
+    q = shlex.quote
+    env = f"-e HF_TOKEN={q(hf_token)} " if hf_token else ""
+    lines = [
+        "#!/bin/bash",
+        "set -eu",
+        "exec > /var/log/cursus-gpu.log 2>&1",
+        f"( sleep {hours * 3600 + 900}; poweroff -f ) &",
+        "nvidia-smi -L",
+        "if ! command -v docker >/dev/null; then curl -fsSL https://get.docker.com | sh; fi",
+        "if ! command -v nvidia-ctk >/dev/null; then",
+        "  curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey"
+        " | gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg",
+        "  curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/"
+        "nvidia-container-toolkit.list | sed 's#deb https://#deb [signed-by=/usr/share/"
+        "keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' "
+        "> /etc/apt/sources.list.d/nvidia-container-toolkit.list",
+        "  apt-get update -q && apt-get install -y -q nvidia-container-toolkit",
+        "  nvidia-ctk runtime configure --runtime=docker && systemctl restart docker",
+        "fi",
+        "GPUS=$(nvidia-smi -L | wc -l)",
+        "IP=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i==\"src\") print $(i+1)}')",
+        'HOST="$(echo "$IP" | tr . -).sslip.io"',
+        "docker run -d --name vllm --restart unless-stopped --gpus all --network host "
+        f"--ipc=host -v /root/hf:/root/.cache/huggingface {env}vllm/vllm-openai:latest "
+        f"--model {q(model)} --served-model-name {q(served_name)} --api-key {q(api_key)} "
+        '--host 127.0.0.1 --port 8000 --tensor-parallel-size "$GPUS"',
+        "docker run -d --name caddy --restart unless-stopped --network host caddy:2 "
+        'caddy reverse-proxy --from "$HOST" --to 127.0.0.1:8000',
+    ]
+    return "\n".join(lines) + "\n"

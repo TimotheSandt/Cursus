@@ -26,10 +26,12 @@ class FakeCloud:
     hang: bool = False
     _count: int = 0
 
-    async def create(self, name: str, user_data: str) -> str:
+    async def create(self, name: str, user_data: str, *, gpu: bool = False) -> str:
         self._count += 1
         instance_id = f"fake-{self._count}"
-        self.instances[instance_id] = Instance(instance_id, name, "BUILD", datetime.now(UTC))
+        self.instances[instance_id] = Instance(
+            instance_id, name, "BUILD", datetime.now(UTC), f"203.0.113.{self._count}"
+        )
         return instance_id
 
     async def get(self, instance_id: str) -> Instance | None:
@@ -37,12 +39,12 @@ class FakeCloud:
         if inst is None:
             return None
         if inst.status == "BUILD":
-            inst = Instance(inst.id, inst.name, "ACTIVE", inst.created)
-        elif inst.status == "ACTIVE" and not self.hang:
+            inst = Instance(inst.id, inst.name, "ACTIVE", inst.created, inst.ip)
+        elif inst.status == "ACTIVE" and not self.hang and inst.name.startswith("cursus-job-"):
             job_id = int(inst.name.rsplit("-", 1)[-1])
             result = {"exit_code": 0, "stdout": SIMULATED, "stderr": "", "files": {}}
             await self.store.put(result_key(job_id), json.dumps(result).encode())
-            inst = Instance(inst.id, inst.name, "SHUTOFF", inst.created)
+            inst = Instance(inst.id, inst.name, "SHUTOFF", inst.created, inst.ip)
         self.instances[instance_id] = inst
         return inst
 

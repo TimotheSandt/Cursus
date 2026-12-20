@@ -1,6 +1,6 @@
 # Instances à la demande payantes : conception (à valider)
 
-État : conception ; seul GPU-01 (connexion OVH AI Endpoints avec la clé du compte) est codé. Aucun code qui facture ou crée une ressource
+État : sans paiement ni entreprise pour l'instant (Timothe, 2026-12-20), les options sont **réservées à l'administrateur** et codées : connexion OVH AI Endpoints (GPU-01), instances jetables pour les scripts (INS-01 à 04), session GPU (GPU-02). Paiement (PAY-*), solde et branchement à l'atelier (INS-05) restent à faire. Aucun code qui facture ou crée une ressource
 réelle avant la validation de Timothe (questions Q15 à Q18 dans `QUESTIONS.md` ; Q13 et Q14 réglées).
 Prix vérifiés en ligne le 2026-12-20 (sources en bas de page).
 

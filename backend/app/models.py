@@ -867,3 +867,8 @@ class CloudJob(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Session GPU (purpose « gpu ») : modèle servi, adresse, clé chiffrée, connexion d'IA créée.
+    model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    endpoint: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    connection_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

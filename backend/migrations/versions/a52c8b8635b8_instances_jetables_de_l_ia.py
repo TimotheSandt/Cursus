@@ -38,6 +38,10 @@ def upgrade() -> None:
         sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
         sa.Column('active_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('ended_at', sa.DateTime(timezone=True), nullable=True),
+        sa.Column('model', sa.String(length=200), nullable=True),
+        sa.Column('endpoint', sa.String(length=300), nullable=True),
+        sa.Column('secret', sa.Text(), nullable=True),
+        sa.Column('connection_id', sa.Integer(), nullable=True),
         sa.ForeignKeyConstraint(['user_id'], ['users.id'], ondelete='CASCADE'),
         sa.PrimaryKeyConstraint('id'),
     )

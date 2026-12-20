@@ -31,10 +31,11 @@ class Instance:
     name: str
     status: str  # BUILD, ACTIVE, SHUTOFF, ERROR, DELETED…
     created: datetime | None
+    ip: str | None = None  # IPv4 publique
 
 
 class Cloud(Protocol):
-    async def create(self, name: str, user_data: str) -> str: ...
+    async def create(self, name: str, user_data: str, *, gpu: bool = False) -> str: ...
     async def get(self, instance_id: str) -> Instance | None: ...
     async def list(self) -> list[Instance]: ...
     async def delete(self, instance_id: str) -> None: ...
@@ -49,12 +50,20 @@ def _parse_time(value: Any) -> datetime | None:
         return None
 
 
+def _public_ipv4(item: dict[str, Any]) -> str | None:
+    for addr in item.get("ipAddresses") or []:
+        if isinstance(addr, dict) and addr.get("type") == "public" and addr.get("version") == 4:
+            return str(addr.get("ip"))
+    return None
+
+
 def _instance(item: dict[str, Any]) -> Instance:
     return Instance(
         id=str(item.get("id", "")),
         name=str(item.get("name", "")),
         status=str(item.get("status", "")).upper(),
         created=_parse_time(item.get("created")),
+        ip=_public_ipv4(item),
     )
 
 
@@ -105,8 +114,13 @@ class OvhCloud:
             raise CloudError(f"OVH a refusé ({response.status_code}) : {detail[:300]}")
         return response.json() if response.content else None
 
-    async def create(self, name: str, user_data: str) -> str:
+    gpu_flavor_id: str = ""
+    gpu_image_id: str = ""
+
+    async def create(self, name: str, user_data: str, *, gpu: bool = False) -> str:
         p, r = self.project_id, self.region
+        flavor = self.gpu_flavor_id if gpu else self.flavor_id
+        image = self.gpu_image_id if gpu else self.image_id
         op = await self._request(
             "POST",
             f"/cloud/project/{p}/region/{r}/instance",
@@ -114,8 +128,8 @@ class OvhCloud:
                 "name": name,
                 "billingPeriod": "hourly",
                 "bulk": 1,
-                "flavor": {"id": self.flavor_id},
-                "bootFrom": {"imageId": self.image_id},
+                "flavor": {"id": flavor},
+                "bootFrom": {"imageId": image},
                 "network": {"public": True},
                 "userData": user_data,
             },

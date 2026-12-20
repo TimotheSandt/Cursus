@@ -760,7 +760,10 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000
 /** Tâche d'un script de l'IA sur une instance OVH jetable (INS-*, administrateur). */
 export type CloudJob = {
   id: number;
-  status: "pending" | "creating" | "running" | "done" | "failed";
+  purpose: "script" | "gpu";
+  status: "pending" | "creating" | "running" | "stopping" | "done" | "failed";
+  model: string | null;
+  endpoint: string | null;
   minutes: number;
   packages: string[];
   estimate_eur: number;
@@ -787,6 +790,9 @@ export type CloudOverview = {
   monthly_cap_eur: number;
   max_minutes: number;
   packages: string[];
+  gpu_ready: boolean;
+  gpu_eur_per_hour: number;
+  gpu_max_hours: number;
   jobs: CloudJob[];
 };
 
@@ -1050,6 +1056,9 @@ export const api = {
   cloud: () => request<CloudOverview>("/api/cloud"),
   startCloudJob: (body: { script: string; minutes: number; packages: string[] }) =>
     request<CloudJob>("/api/cloud/jobs", { method: "POST", body: JSON.stringify(body) }),
+  startGpuSession: (body: { model: string; hours: number }) =>
+    request<CloudJob>("/api/cloud/gpu", { method: "POST", body: JSON.stringify(body) }),
+  stopCloudJob: (id: number) => request<CloudJob>(`/api/cloud/jobs/${id}/stop`, { method: "POST" }),
   deleteGlobalNote: (id: number) => request<void>(`/api/memory/global/${id}`, { method: "DELETE" }),
   /** Envoie une suggestion ; l'IA la relit en arrière-plan (suivre `status`). */
   suggest: ({ kind, text, lessonId, courseId }: SuggestionInput) =>

@@ -10,30 +10,39 @@ import asyncio
 import io
 import json
 import logging
+import re
+import secrets
 import tarfile
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
 
+import httpx2
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.cloud.bootstrap import PACKAGES, user_data
+from app.auth import crypto
+from app.cloud.bootstrap import PACKAGES, gpu_user_data, user_data
 from app.cloud.fake import FakeCloud, result_key
 from app.cloud.ovh import Cloud, CloudError, OvhCloud
 from app.cloud.s3 import MemoryStore, ObjectStore, S3Store
 from app.config import Settings
-from app.models import CloudJob, User
+from app.models import AIConnection, AIRole, CloudJob, User
 
 logger = logging.getLogger("cursus.cloud")
 
 PREFIX = "cursus-job-"
+GPU_PREFIX = "cursus-gpu-"
+# Démarrage d'une session GPU (pilotes, téléchargement du modèle, chargement) : au plus.
+GPU_START_MINUTES = 45
+HF_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+GPU_LABEL = "Session GPU OVH"
 # Démarrage et extinction comptés dans l'estimation (minutes).
 BOOT_MINUTES = 3
 # Marge du ramasse-miettes au-delà de la durée prévue (minutes).
 GRACE_MINUTES = 15
-ACTIVE = ("pending", "creating", "running")
+ACTIVE = ("pending", "creating", "running", "stopping")
 
 
 @dataclass
@@ -85,8 +94,18 @@ def backend(settings: Settings) -> Backend | None:
         settings.ovh_region,
         settings.ovh_flavor_id or "",
         settings.ovh_image_id or "",
+        gpu_flavor_id=settings.ovh_gpu_flavor_id or "",
+        gpu_image_id=settings.ovh_gpu_image_id or "",
     )
     return Backend(cloud, store)
+
+
+def gpu_ready(settings: Settings) -> bool:
+    if backend(settings) is None:
+        return False
+    return settings.cloud_provider == "fake" or bool(
+        settings.ovh_gpu_flavor_id and settings.ovh_gpu_image_id
+    )
 
 
 def estimate(minutes: int, eur_per_hour: float) -> float:
@@ -293,10 +312,11 @@ async def reap(factory: Callable[[], Session], be: Backend, now: datetime | None
     now = now or datetime.now(UTC)
     removed = 0
     for inst in await be.cloud.list():
-        if not inst.name.startswith(PREFIX):
+        prefix = next((p for p in (PREFIX, GPU_PREFIX) if inst.name.startswith(p)), None)
+        if prefix is None:
             continue
         try:
-            job_id = int(inst.name[len(PREFIX) :])
+            job_id = int(inst.name[len(prefix) :])
         except ValueError:
             continue
         with factory() as session:
@@ -304,7 +324,8 @@ async def reap(factory: Callable[[], Session], be: Backend, now: datetime | None
             created = job.created_at if job is not None else inst.created
             if created is not None and created.tzinfo is None:
                 created = created.replace(tzinfo=UTC)
-            limit = timedelta(minutes=(job.minutes if job else 0) + GRACE_MINUTES + BOOT_MINUTES)
+            start = GPU_START_MINUTES if prefix == GPU_PREFIX else BOOT_MINUTES
+            limit = timedelta(minutes=(job.minutes if job else 0) + GRACE_MINUTES + start)
             too_old = created is None or now - created > limit
             finished = job is None or job.status not in ACTIVE
             if not (finished or too_old):
@@ -320,4 +341,202 @@ async def reap(factory: Callable[[], Session], be: Backend, now: datetime | None
                     active = active.replace(tzinfo=UTC)
                 job.cost_eur = cost(active or created, now, job.eur_per_hour)
                 session.commit()
+            if job is not None and job.connection_id is not None:
+                remove_connection(session, job.connection_id)
     return removed
+
+
+# --- Session GPU réservée (GPU-02) ---------------------------------------------------------
+
+
+def gpu_estimate(hours: int, eur_per_hour: float) -> float:
+    """Durée réservée + démarrage (environ 30 min, payé lui aussi)."""
+    return round((hours + 0.5) * eur_per_hour, 2)
+
+
+def start_gpu(
+    session: Session, user: User, settings: Settings, *, model: str, hours: int
+) -> CloudJob:
+    if not user.is_admin:
+        raise PermissionError("Réservé à l'administrateur.")
+    if not gpu_ready(settings):
+        raise CloudError("Session GPU non configurée (OVH_GPU_FLAVOR_ID, OVH_GPU_IMAGE_ID).")
+    if not settings.secret_key:
+        raise CloudError("SECRET_KEY manquante : impossible de garder la clé de la session.")
+    if not HF_REPO.match(model):
+        raise CloudError("Modèle attendu sous la forme « organisation/nom » (Hugging Face).")
+    if not 1 <= hours <= settings.gpu_max_hours:
+        raise CloudError(f"Durée entre 1 et {settings.gpu_max_hours} heures.")
+    busy = session.scalar(
+        select(func.count())
+        .select_from(CloudJob)
+        .where(CloudJob.purpose == "gpu", CloudJob.status.in_(ACTIVE))
+    )
+    if busy:
+        raise CloudError("Une session GPU est déjà en cours.")
+    price = settings.ovh_gpu_eur_per_hour
+    planned = gpu_estimate(hours, price)
+    if month_spent(session) + planned > settings.cloud_monthly_cap_eur:
+        raise CloudError(
+            f"Plafond du mois atteint ({settings.cloud_monthly_cap_eur:.2f} € HT) : "
+            f"cette session coûterait jusqu'à {planned:.2f} € HT."
+        )
+    job = CloudJob(
+        user_id=user.id,
+        purpose="gpu",
+        script="",
+        minutes=hours * 60,
+        packages=[],
+        eur_per_hour=price,
+        estimate_eur=planned,
+        model=model,
+        secret=crypto.encrypt(settings.secret_key, secrets.token_urlsafe(32)),
+    )
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def served_name(model: str) -> str:
+    return model.rsplit("/", 1)[-1]
+
+
+async def probe_http(endpoint: str, key: str) -> bool:
+    """Le serveur du modèle répond-il (GET /models avec la clé) ?"""
+    try:
+        async with httpx2.AsyncClient(timeout=10.0) as client:
+            response = await client.get(
+                f"{endpoint}/models", headers={"Authorization": f"Bearer {key}"}
+            )
+        return response.status_code == 200
+    except httpx2.HTTPError:
+        return False
+
+
+async def fake_probe(endpoint: str, key: str) -> bool:
+    """Simulation : le « modèle » répond tout de suite (aucune instance réelle)."""
+    return True
+
+
+async def run_gpu(
+    job_id: int,
+    factory: Callable[[], Session],
+    be: Backend,
+    settings: Settings,
+    probe: Callable[[str, str], Awaitable[bool]] = probe_http,
+    poll_seconds: float = 15.0,
+) -> None:
+    """Crée l'instance, attend que le modèle réponde, ajoute la connexion d'IA « Session GPU
+    OVH » au compte, puis supprime tout à la fin de la durée ou sur demande d'arrêt."""
+    with factory() as session:
+        job = session.get(CloudJob, job_id)
+        if job is None or job.status != "pending" or not job.model or not job.secret:
+            return
+        model, hours, user_id = job.model, job.minutes // 60, job.user_id
+        key = crypto.decrypt(settings.secret_key, job.secret)
+        job.status = "creating"
+        session.commit()
+    instance_id: str | None = None
+    active_at: datetime | None = None
+    error: str | None = None
+    connection_id: int | None = None
+    try:
+        data = gpu_user_data(
+            model=model,
+            served_name=served_name(model),
+            api_key=key,
+            hours=hours,
+            hf_token=settings.hf_token,
+        )
+        instance_id = await be.cloud.create(f"{GPU_PREFIX}{job_id}", data, gpu=True)
+        with factory() as session:
+            job = session.get(CloudJob, job_id)
+            assert job is not None
+            job.instance_id = instance_id
+            session.commit()
+        start_deadline = datetime.now(UTC) + timedelta(minutes=GPU_START_MINUTES)
+        endpoint: str | None = None
+        while datetime.now(UTC) < start_deadline:
+            inst = await be.cloud.get(instance_id)
+            if inst is None or inst.status in ("ERROR", "DELETED", "SHUTOFF"):
+                raise CloudError("L'instance GPU s'est arrêtée ou est en erreur chez OVH.")
+            if inst.status == "ACTIVE" and active_at is None:
+                active_at = datetime.now(UTC)
+                with factory() as session:
+                    job = session.get(CloudJob, job_id)
+                    assert job is not None
+                    job.active_at = active_at
+                    session.commit()
+            if inst.status == "ACTIVE" and inst.ip and endpoint is None:
+                endpoint = f"https://{inst.ip.replace('.', '-')}.sslip.io/v1"
+            if endpoint and await probe(endpoint, key):
+                break
+            await asyncio.sleep(poll_seconds)
+        else:
+            raise CloudError("Le modèle n'a pas démarré à temps (45 min) : session arrêtée.")
+        assert endpoint is not None
+        with factory() as session:
+            conn = AIConnection(
+                user_id=user_id,
+                kind="openai_compatible",
+                label=GPU_LABEL,
+                model=served_name(model),
+                base_url=endpoint,
+                secret=crypto.encrypt(settings.secret_key, key),
+            )
+            session.add(conn)
+            session.flush()
+            connection_id = conn.id
+            job = session.get(CloudJob, job_id)
+            assert job is not None
+            job.endpoint, job.connection_id, job.status = endpoint, conn.id, "running"
+            session.commit()
+        end = (active_at or datetime.now(UTC)) + timedelta(hours=hours)
+        while datetime.now(UTC) < end:
+            with factory() as session:
+                job = session.get(CloudJob, job_id)
+                if job is None or job.status == "stopping":
+                    break
+            await asyncio.sleep(poll_seconds)
+    except (CloudError, ValueError) as exc:
+        error = str(exc)
+    except Exception as exc:  # noqa: BLE001 : toute panne doit finir par supprimer l'instance
+        logger.exception("Session GPU %s", job_id)
+        error = f"Erreur inattendue : {exc}"
+    finally:
+        if instance_id is not None:
+            try:
+                await be.cloud.delete(instance_id)
+            except Exception:  # noqa: BLE001 : le ramasse-miettes réessaiera
+                logger.warning("Instance GPU %s non supprimée", instance_id)
+        ended = datetime.now(UTC)
+        with factory() as session:
+            if connection_id is not None:
+                remove_connection(session, connection_id)
+            job = session.get(CloudJob, job_id)
+            if job is not None:
+                job.ended_at = ended
+                job.cost_eur = cost(active_at, ended, job.eur_per_hour)
+                job.error = error
+                job.status = "failed" if error else "done"
+                session.commit()
+
+
+def remove_connection(session: Session, connection_id: int) -> None:
+    """Retire la connexion de la session (et les rôles qui la visaient)."""
+    conn = session.get(AIConnection, connection_id)
+    if conn is None:
+        return
+    for role in session.scalars(select(AIRole).where(AIRole.connection_id == connection_id)):
+        session.delete(role)
+    session.flush()
+    session.delete(conn)
+    session.commit()
+
+
+def stop_gpu(session: Session, job: CloudJob) -> None:
+    if job.purpose != "gpu" or job.status not in ("pending", "creating", "running"):
+        raise CloudError("Cette session n'est pas en cours.")
+    job.status = "stopping"
+    session.commit()

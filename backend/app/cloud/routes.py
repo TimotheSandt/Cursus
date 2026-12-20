@@ -36,7 +36,10 @@ AdminDep = Annotated[User, Depends(_admin)]
 
 class JobOut(BaseModel):
     id: int
+    purpose: str
     status: str
+    model: str | None
+    endpoint: str | None
     minutes: int
     packages: list[str]
     estimate_eur: float
@@ -57,6 +60,9 @@ class CloudOut(BaseModel):
     monthly_cap_eur: float
     max_minutes: int
     packages: list[str]
+    gpu_ready: bool
+    gpu_eur_per_hour: float
+    gpu_max_hours: int
     jobs: list[JobOut]
 
 
@@ -75,7 +81,10 @@ class JobIn(BaseModel):
 def _out(job: CloudJob) -> JobOut:
     return JobOut(
         id=job.id,
+        purpose=job.purpose,
         status=job.status,
+        model=job.model,
+        endpoint=job.endpoint,
         minutes=job.minutes,
         packages=list(job.packages),
         estimate_eur=job.estimate_eur,
@@ -102,6 +111,9 @@ def overview(user: AdminDep, session: SessionDep, settings: SettingsDep) -> Clou
         monthly_cap_eur=settings.cloud_monthly_cap_eur,
         max_minutes=settings.cloud_max_minutes,
         packages=sorted(PACKAGES),
+        gpu_ready=service.gpu_ready(settings),
+        gpu_eur_per_hour=settings.ovh_gpu_eur_per_hour,
+        gpu_max_hours=settings.gpu_max_hours,
         jobs=[_out(j) for j in jobs],
     )
 
@@ -144,4 +156,41 @@ def get_job(job_id: int, user: AdminDep, session: SessionDep) -> JobOut:
     job = session.get(CloudJob, job_id)
     if job is None or job.user_id != user.id:
         raise HTTPException(status_code=404, detail="Tâche introuvable")
+    return _out(job)
+
+
+class GpuIn(BaseModel):
+    model: str = Field(min_length=3, max_length=200)
+    hours: int = Field(ge=1, le=24)
+
+
+@router.post("/gpu", response_model=JobOut, status_code=202)
+def start_gpu(
+    body: GpuIn,
+    user: AdminDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    factory: FactoryDep,
+    background: BackgroundTasks,
+) -> JobOut:
+    try:
+        job = service.start_gpu(session, user, settings, model=body.model, hours=body.hours)
+    except CloudError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    be = service.backend(settings)
+    assert be is not None
+    probe = service.fake_probe if settings.cloud_provider == "fake" else service.probe_http
+    background.add_task(service.run_gpu, job.id, factory, be, settings, probe)
+    return _out(job)
+
+
+@router.post("/jobs/{job_id}/stop", response_model=JobOut)
+def stop(job_id: int, user: AdminDep, session: SessionDep) -> JobOut:
+    job = session.get(CloudJob, job_id)
+    if job is None or job.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Tâche introuvable")
+    try:
+        service.stop_gpu(session, job)
+    except CloudError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return _out(job)

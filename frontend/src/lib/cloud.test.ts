@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { CloudJob } from "./api";
-import { cloudBusy, formatEur } from "./cloud";
+import { cloudBusy, formatEur, gpuEstimate } from "./cloud";
 
 const job = (status: CloudJob["status"]) => ({ status }) as CloudJob;
 
@@ -10,6 +10,11 @@ describe("cloud", () => {
     expect(cloudBusy([job("done"), job("failed")])).toBe(false);
     expect(cloudBusy([job("done"), job("running")])).toBe(true);
     expect(cloudBusy([job("pending")])).toBe(true);
+    expect(cloudBusy([job("stopping")])).toBe(true);
+  });
+
+  it("compte le démarrage d'une session GPU", () => {
+    expect(gpuEstimate(2, 2.8)).toBeCloseTo(7);
   });
 
   it("affiche les petites sommes en millièmes", () => {

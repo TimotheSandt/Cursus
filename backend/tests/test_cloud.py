@@ -19,7 +19,7 @@ from app.cloud.ovh import CloudError, OvhCloud, signature
 from app.cloud.s3 import MemoryStore, presign
 from app.config import Settings, get_settings
 from app.main import app
-from app.models import CloudJob, User
+from app.models import AIConnection, CloudJob, User
 
 
 def test_presign_matches_the_aws_reference_example() -> None:
@@ -159,6 +159,10 @@ def test_pack_flattens_names_and_refuses_odd_ones() -> None:
         assert sorted(tar.getnames()) == ["notes.txt", "photo.jpg"]
     with pytest.raises(ValueError):
         service.pack({"..": b"x"})
+
+
+# Gardée avant que les tests ne remplacent `service.run_gpu`.
+_REAL_RUN_GPU = service.run_gpu
 
 
 @pytest.fixture
@@ -337,3 +341,88 @@ def test_cost_and_estimate() -> None:
     assert service.cost(t, t + timedelta(seconds=10), 3.6) == 0.06  # une minute au moins
     assert service.cost(t, t + timedelta(minutes=30), 2.0) == 1.0
     assert service.estimate(12, 0.06) == pytest.approx(0.015)
+
+
+def test_gpu_session_adds_then_removes_an_ai_connection(
+    new_client: Callable[[str], TestClient],
+    cloud_settings: Settings,
+    fake_backend: service.Backend,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GPU-02 : session réservée, la connexion « Session GPU OVH » n'existe que pendant."""
+    cloud_settings.cloud_monthly_cap_eur = 20.0
+    admin, user = _admin_and_user(new_client)
+    assert (
+        user.post("/api/cloud/gpu", json={"model": "openai/gpt-oss-120b", "hours": 1}).status_code
+        == 403
+    )
+    seen: list[str] = []
+    started: dict[str, int] = {}
+
+    async def probe(endpoint: str, key: str) -> bool:
+        seen.append(endpoint)
+        assert len(key) > 20
+        with session_factory() as s:
+            conns = s.query(AIConnection).filter_by(label=service.GPU_LABEL).all()
+            assert conns == []  # pas de connexion tant que le modèle ne répond pas
+        return len(seen) >= 2
+
+    async def deferred(*_: Any, **__: Any) -> None:
+        return None
+
+    monkeypatch.setattr(service, "run_gpu", deferred)
+    bad = admin.post("/api/cloud/gpu", json={"model": "pas un modèle", "hours": 1})
+    assert bad.status_code == 409 and "organisation/nom" in bad.json()["detail"]
+    long = admin.post("/api/cloud/gpu", json={"model": "openai/gpt-oss-120b", "hours": 9})
+    assert long.status_code == 409 and "Durée" in long.json()["detail"]
+    created = admin.post("/api/cloud/gpu", json={"model": "openai/gpt-oss-120b", "hours": 1})
+    assert created.status_code == 202, created.text
+    started["id"] = created.json()["id"]
+    again = admin.post("/api/cloud/gpu", json={"model": "openai/gpt-oss-120b", "hours": 1})
+    assert again.status_code == 409 and "déjà" in again.json()["detail"]
+
+    async def go() -> None:
+        task = asyncio.create_task(
+            _REAL_RUN_GPU(started["id"], session_factory, fake_backend, cloud_settings, probe, 0.01)
+        )
+        for _ in range(500):
+            await asyncio.sleep(0.01)
+            with session_factory() as s:
+                job = s.get(CloudJob, started["id"])
+                assert job is not None
+                if job.status == "running":
+                    break
+        with session_factory() as s:
+            conn = s.query(AIConnection).filter_by(label=service.GPU_LABEL).one()
+            assert conn.base_url == "https://203-0-113-1.sslip.io/v1"
+            assert conn.model == "gpt-oss-120b" and conn.kind == "openai_compatible"
+        stopped = admin.post(f"/api/cloud/jobs/{started['id']}/stop")
+        assert stopped.status_code == 200, stopped.text
+        await asyncio.wait_for(task, 5)
+
+    asyncio.run(go())
+    with session_factory() as s:
+        job = s.get(CloudJob, started["id"])
+        assert job is not None and job.status == "done" and job.cost_eur is not None
+        assert s.query(AIConnection).filter_by(label=service.GPU_LABEL).count() == 0
+    cloud = fake_backend.cloud
+    assert isinstance(cloud, FakeCloud) and cloud.instances == {}
+    assert admin.post(f"/api/cloud/jobs/{started['id']}/stop").status_code == 409
+
+
+def test_gpu_user_data_serves_the_model_behind_https_with_a_key() -> None:
+    from app.cloud.bootstrap import gpu_user_data
+
+    data = gpu_user_data(
+        model="openai/gpt-oss-120b",
+        served_name="gpt-oss-120b",
+        api_key="clé'x",
+        hours=2,
+        hf_token=None,
+    )
+    assert "--api-key 'clé'\"'\"'x'" in data
+    assert "--host 127.0.0.1 --port 8000" in data  # vLLM jamais exposé sans HTTPS
+    assert 'caddy reverse-proxy --from "$HOST"' in data
+    assert "sleep 8100; poweroff -f" in data
+    assert "HF_TOKEN" not in data

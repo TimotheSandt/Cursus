@@ -306,6 +306,13 @@ Sans réglage, la fonction est désactivée (`CLOUD_PROVIDER=off`).
 6. `CLOUD_PROVIDER=ovh`, puis redémarre le backend. Dans Réglages, la section « Instances OVH
    jetables » lance un script d'essai et affiche son résultat et son coût.
 
+**Session GPU (grosse IA open source)** : ajoute `OVH_GPU_FLAVOR_ID` (par exemple `h100-380`,
+1 × H100, 2,80 € HT de l'heure le 2026-12-20, à reporter dans `OVH_GPU_EUR_PER_HOUR`) et
+`OVH_GPU_IMAGE_ID` (une image avec les pilotes NVIDIA), `GPU_MAX_HOURS`, et `HF_TOKEN` pour
+un modèle protégé sur Hugging Face. Monte `CLOUD_MONTHLY_CAP_EUR` en conséquence. Le quota GPU
+d'un compte OVH récent est souvent à demander au support. Pendant la session, la connexion
+« Session GPU OVH » apparaît dans tes IA (Réglages) ; elle disparaît à l'arrêt.
+
 Sur le **staging**, mets `CLOUD_PROVIDER=fake` : tout se déroule (estimation, suivi, résultat)
 sans créer d'instance ni rien payer. Le serveur supprime chaque minute toute instance
 « cursus-job-* » finie ou trop vieille ; vérifie quand même de temps en temps la liste des
