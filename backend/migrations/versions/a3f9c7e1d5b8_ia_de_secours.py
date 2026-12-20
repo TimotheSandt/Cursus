@@ -1,7 +1,7 @@
 """IA de secours classées
 
 Revision ID: a3f9c7e1d5b8
-Revises: e1f4b7c2a9d6
+Revises: d8f3b6a2c9e4
 Create Date: 2026-12-20 07:30:00.000000
 
 """
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "a3f9c7e1d5b8"
-down_revision: Union[str, Sequence[str], None] = "e1f4b7c2a9d6"
+down_revision: Union[str, Sequence[str], None] = "d8f3b6a2c9e4"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
