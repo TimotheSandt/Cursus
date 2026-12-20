@@ -20,7 +20,7 @@ from app.ai.base import Provider, generate
 from app.culture.rules import fingerprint
 from app.culture.themes import THEME_BY_CODE, THEME_CODES, THEMES
 from app.mcq import RULES as MCQ_RULES
-from app.mcq import cue_problems
+from app.mcq import aside_problems, cue_problems
 from app.usage import meter
 
 logger = logging.getLogger(__name__)
@@ -170,6 +170,9 @@ class AIBatch(BaseModel):
         prints = [fingerprint(q.question) for q in self.questions]
         if len(set(prints)) != len(prints):
             raise ValueError("deux questions sont identiques")
+        problems = aside_problems([(q.choices, q.correct_index) for q in self.questions])
+        if problems:
+            raise ValueError("; ".join(problems))
         return self
 
 

@@ -75,6 +75,16 @@ export function LessonPlayer({
     setError(null);
   };
   const correct = Object.values(answers).filter((a) => a.correct).length;
+  const attemptPassed = total > 0 && correct / total >= PASS_RATIO;
+  // Test déjà réussi, raté en le rejouant : le meilleur score est gardé (comme l'API).
+  const best = saved ?? lesson;
+  const keptBest = graded && finished && !attemptPassed && best.passed === true;
+  const keptBestNote = keptBest ? (
+    <p className="text-sm font-semibold">
+      Ton meilleur score ({best.score_correct}/{best.score_total}) est conservé :{" "}
+      {lesson.kind === "exam" ? "l'examen reste réussi" : "le test reste réussi"}.
+    </p>
+  ) : null;
   // Bonnes réponses d'affilée : une bulle qui monte et un son un peu plus aigu à chaque fois.
   const combo = comboOf(answers);
   const answered = Object.keys(answers).length;
@@ -172,9 +182,8 @@ export function LessonPlayer({
                     {FINISHED_LABELS[lesson.kind as Graded]} : {correct} / {total} (
                     {total ? Math.round((correct / total) * 100) : 0} %)
                   </p>
-                  <p className="text-sm">
-                    {resultMessage(lesson.kind as Graded, total > 0 && correct / total >= PASS_RATIO)}
-                  </p>
+                  <p className="text-sm">{resultMessage(lesson.kind as Graded, attemptPassed)}</p>
+                  {keptBestNote}
                 </>
               )}
               <button type="button" className={`${buttonClass} mt-3`} disabled={saving} onClick={finish}>
@@ -194,6 +203,7 @@ export function LessonPlayer({
           )}
           {saved && (
             <div className="mt-4 flex flex-wrap items-center gap-3">
+              {keptBestNote}
               {saved.passed && saved.kind === "exam" && (
                 <p className="flex w-full items-center gap-3 font-semibold text-emerald-700 dark:text-emerald-400">
                   <span className="stamp stamp-in">Niveau validé</span>« {saved.level_title} » est acquis.
