@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { api, type Lesson } from "@/lib/api";
 
 import { KIND_LABELS } from "@/lib/levels";
@@ -44,6 +44,16 @@ export function LessonView() {
     Boolean(lesson?.generating || lesson?.reviewing || lesson?.adaptation?.status === "running"),
     reload,
   );
+  // Un résumé express affiché avec son contenu compte comme vu : il ouvre l'examen du niveau.
+  // Appel explicite (le GET ne marque rien : un préchargement n'ouvre pas l'examen).
+  const recapShown = lesson?.kind === "recap" && lesson.blocks !== null && !lesson.locked;
+  const recapId = recapShown ? lesson.id : null;
+  useEffect(() => {
+    if (recapId === null) return;
+    api.markSeen(recapId).catch(() => {
+      // Sans gravité : le résumé sera marqué à la prochaine ouverture.
+    });
+  }, [recapId]);
   // Version affichée quand une adaptation est prête : la sienne (par défaut) ou l'originale.
   const [showAdapted, setShowAdapted] = useState(true);
   // Emplacement, dans la barre flottante du haut, de l'avancement dans la leçon (UI-19).
