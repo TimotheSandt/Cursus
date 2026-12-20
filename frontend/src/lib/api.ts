@@ -776,6 +776,38 @@ export type OpenAnswerGrade = {
   correct: boolean;
 };
 
+/** Estimation d'une préparation approfondie (pire cas : toutes les étapes). */
+export type WorkshopEstimate = {
+  ai: string;
+  steps: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number | null;
+  included: boolean;
+  minutes_min: number;
+  minutes_max: number;
+};
+export type WorkshopStep = {
+  action: "info" | "zoom" | "enhance" | "finish";
+  args?: Record<string, number | string> | null;
+  thought?: string;
+  result?: string;
+  finding?: string;
+  doubts?: string[];
+};
+/** Préparation approfondie d'un exercice (atelier), visible de l'auteur seulement. */
+export type Workshop = {
+  id: number;
+  lesson_id: number;
+  block_index: number;
+  status: "proposed" | "running" | "done" | "failed" | "declined";
+  reason: string;
+  estimate: WorkshopEstimate;
+  steps: WorkshopStep[];
+  error: string | null;
+  finished_at: string | null;
+};
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -931,6 +963,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ block, answer }),
     }),
+  listWorkshops: (lessonId: number) => request<Workshop[]>(`/api/lessons/${lessonId}/workshops`),
+  startWorkshop: (id: number) => request<Workshop>(`/api/workshops/${id}/start`, { method: "POST" }),
+  declineWorkshop: (id: number) => request<Workshop>(`/api/workshops/${id}/decline`, { method: "POST" }),
+  getWorkshopSettings: () => request<{ auto: boolean }>("/api/settings/workshop"),
+  saveWorkshopSettings: (auto: boolean) =>
+    request<{ auto: boolean }>("/api/settings/workshop", { method: "PUT", body: JSON.stringify({ auto }) }),
   reviewMistake: (id: number, correct: boolean, given = "") =>
     request<MistakeReview>(`/api/mistakes/${id}/review`, {
       method: "POST",

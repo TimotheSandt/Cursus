@@ -29,6 +29,7 @@ import { useResource } from "@/lib/useResource";
 import { ApiStatus } from "./ApiStatus";
 import { useAuth } from "./AuthProvider";
 import { LearnerSettingsSection } from "./LearnerSettingsForm";
+import { WorkshopSettingsSection } from "./WorkshopSettingsSection";
 import { ErrorBox } from "./ErrorBox";
 import { ModelPicker } from "./ModelPicker";
 
@@ -161,6 +162,8 @@ export function SettingsView() {
       )}
 
       <LearnerSettingsSection />
+
+      <WorkshopSettingsSection />
 
       {user?.is_admin && (
         <section className="sheet">

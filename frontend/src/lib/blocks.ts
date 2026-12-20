@@ -66,6 +66,8 @@ export type OpenAnswerBlock = {
   method: string;
   model_answer: string;
   image?: ImageSpec | null;
+  /** Pourquoi une préparation approfondie (atelier) aiderait ; null sinon. */
+  deep_work?: string | null;
 };
 export type DiagramBlock = { type: "diagram"; mermaid: string; caption?: string | null };
 
