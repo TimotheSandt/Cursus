@@ -1,7 +1,7 @@
 """revue par niveau entier, génération par section ou niveau
 
 Revision ID: e1f4b7c2a9d6
-Revises: c5e2a8f4d1b7
+Revises: b9d4e2f7a1c3
 Create Date: 2026-12-20 05:10:00.000000
 
 """
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "e1f4b7c2a9d6"
-down_revision: Union[str, Sequence[str], None] = "c5e2a8f4d1b7"
+down_revision: Union[str, Sequence[str], None] = "b9d4e2f7a1c3"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
