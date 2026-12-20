@@ -394,3 +394,22 @@ def test_only_the_author_sees_and_starts_deep_work(
     seeing.responses.append(PICK)
     client.post(f"/api/lessons/{lesson_id}/generate?force=true")
     assert client.get(f"/api/lessons/{lesson_id}/workshops").json() == []
+
+
+def test_auto_deep_work_waits_for_the_task_leading_a_scope_review() -> None:
+    """Une relecture d'ensemble déjà menée par une autre tâche : l'appel rend la main sans
+    lancer l'atelier (la tâche qui relit le lancera sur la version finale)."""
+    from types import SimpleNamespace
+
+    from app.courses import jobs as course_jobs
+
+    key = ("niveau", 999)
+    scope = SimpleNamespace(key=key, lessons=[])
+    ai = AISet(main=FakeProvider(), review=FakeProvider(), review_auto=True)
+    course_jobs.jobs.scopes.add(key)
+    try:
+        led = asyncio.run(course_jobs._review_scope_loop(None, ai, scope, 1))  # type: ignore[arg-type]
+        assert led is False and key in course_jobs.jobs.scopes_again
+    finally:
+        course_jobs.jobs.scopes.discard(key)
+        course_jobs.jobs.scopes_again.discard(key)

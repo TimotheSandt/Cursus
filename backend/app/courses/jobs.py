@@ -250,27 +250,29 @@ async def _review_batch(
 
 async def _review_scope_loop(
     session: Session, ai: AISet, scope: review.Scope, user_id: int
-) -> None:
+) -> bool:
     """Relecture d'un ensemble entièrement écrit : l'IA de revue lit tout l'ensemble et juge
     les leçons pas encore relues ; celles qui ne la satisfont pas vont à l'IA qui les a
     écrites, puis seules les leçons réécrites sont relues à nouveau (avec tout l'ensemble
-    sous les yeux), tant qu'il reste des tours."""
+    sous les yeux), tant qu'il reste des tours. Renvoie True si cet appel a mené la
+    relecture jusqu'au bout (False si une autre tâche la mène déjà)."""
     if ai.review is None:
-        return
+        return False
     if scope.key in jobs.scopes:
         # Relecture déjà en cours : elle refera un tour à la fin pour cette leçon.
         jobs.scopes_again.add(scope.key)
-        return
+        return False
     jobs.scopes.add(scope.key)
     try:
         targets = review.pending(scope)
         while targets:
             await _review_rounds(session, ai, scope, targets, user_id)
             if scope.key not in jobs.scopes_again:
-                return
+                return True
             jobs.scopes_again.discard(scope.key)
             session.expire_all()  # leçons écrites par d'autres tâches pendant la relecture
             targets = review.pending(scope)
+        return True
     finally:
         jobs.scopes.discard(scope.key)
         jobs.scopes_again.discard(scope.key)
@@ -310,8 +312,10 @@ async def _review_written(session: Session, ai: AISet, lesson: Lesson, user_id: 
     session.expire_all()
     scope = review.scope_of(ai.review_scope, lesson)
     if scope is not None:
-        await _review_scope_loop(session, ai, scope, user_id)
-        # Atelier automatique une fois l'ensemble relu (et ses leçons réécrites au besoin).
+        # Atelier automatique une fois l'ensemble relu (et ses leçons réécrites au besoin),
+        # par la tâche qui a mené la relecture : sinon elle tourne encore.
+        if not await _review_scope_loop(session, ai, scope, user_id):
+            return
         for each in scope.lessons:
             await _auto_workshops(session, ai.main, each)
 
