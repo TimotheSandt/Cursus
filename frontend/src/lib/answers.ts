@@ -65,23 +65,31 @@ export function shuffleDeterministic<T>(items: T[], seed: string): T[] {
   return out;
 }
 
-function leadingNumber(text: string): number | null {
-  const match = /^\s*(-?\d[\d\s\u202f]*(?:[.,]\d+)?)/.exec(text);
-  return match ? parseNumber(match[1]) : null;
+/** Nombre suivi d'une unité éventuelle (« 42,195 km » → 42.195 et « km »). */
+function numberWithUnit(text: string): { value: number; unit: string } | null {
+  const match = /^\s*(-?\d[\d\s\u202f]*(?:[.,]\d+)?)\s*([^\d]{0,6})$/.exec(text);
+  const value = match ? parseNumber(match[1]) : null;
+  return match && value !== null ? { value, unit: normalizeText(match[2]) } : null;
 }
 
 /**
  * Ordre d'affichage des choix d'un QCM écrit par une IA, qui place souvent la bonne réponse
- * au même endroit : des nombres (ou des dates) vont du plus petit au plus grand, « Vrai /
- * Faux » garde son ordre, le reste est mélangé (de façon déterministe, d'après `seed`).
+ * au même endroit : des nombres de même unité (ou des années) vont du plus petit au plus
+ * grand, « Vrai / Faux » garde son ordre, le reste est mélangé (de façon déterministe,
+ * d'après `seed`).
  * Renvoie les indices des choix, dans l'ordre où les montrer.
  */
 export function choiceOrder(choices: string[], seed: string): number[] {
   const indices = choices.map((_, i) => i);
   if (choices.map(normalizeText).join(" ") === "vrai faux") return indices;
-  const numbers = choices.map(leadingNumber);
-  if (numbers.every((n) => n !== null)) {
-    return indices.sort((a, b) => (numbers[a] as number) - (numbers[b] as number) || a - b);
+  // Seulement des nombres distincts de même unité : « 3 étapes » / « 3D » se mélangent.
+  const numbers = choices.map(numberWithUnit);
+  const values = numbers.map((n) => n?.value);
+  if (
+    numbers.every((n) => n !== null && n.unit === numbers[0]?.unit) &&
+    new Set(values).size === values.length
+  ) {
+    return indices.sort((a, b) => (values[a] as number) - (values[b] as number));
   }
   return shuffleDeterministic(indices, seed);
 }

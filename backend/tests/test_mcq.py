@@ -39,6 +39,10 @@ def test_all_or_none_of_the_above_is_refused() -> None:
     choices = ["Le fer", "Le cuivre", "L'or", "Toutes les réponses"]
     assert cue_problems(choices, 3)
     assert cue_problems(["Oui", "Non", "A et B", "Peut-être"], 0)
+    # Des lettres dans un vrai contenu (points, vecteurs) ne sont pas « A et B ».
+    points = ["Les points C et D", "Les points A et E", "Les points B et F", "Les points A et D"]
+    assert cue_problems(points, 0) == []
+    assert cue_problems(["a et b sont nuls", "a est nul", "b est nul", "ni a ni b"], 3) == []
 
 
 def test_course_quiz_with_a_cue_is_sent_back_to_the_ai() -> None:

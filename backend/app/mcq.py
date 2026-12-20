@@ -31,7 +31,9 @@ LONGER = 1.5
 
 _ALL_OR_NONE = re.compile(
     r"\b(toutes? (les|ces) (réponses|propositions)|aucune (des|de ces) (réponses|propositions)"
-    r"|[a-d] et [a-d])\b",
+    r")\b"
+    # « A et B » seulement quand c'est tout le choix : « Les points C et D » reste permis.
+    r"|^\s*(les (réponses|propositions) )?[a-d] et [a-d]\s*\.?\s*$",
     re.IGNORECASE,
 )
 

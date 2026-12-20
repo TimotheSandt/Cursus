@@ -86,6 +86,13 @@ describe("choiceOrder", () => {
     expect(choiceOrder(["1 200", "950", "1 050"], "x")).toEqual([1, 2, 0]);
   });
 
+  it("mélange quand ce ne sont pas des nombres comparables", () => {
+    const mixed = ["3 étapes", "3D", "2 jours", "2 mois"];
+    expect(choiceOrder(mixed, "x")).toEqual(shuffleDeterministic([0, 1, 2, 3], "x"));
+    const units = ["12 km", "5 %", "3 pommes", "8 m"];
+    expect(choiceOrder(units, "y")).toEqual(shuffleDeterministic([0, 1, 2, 3], "y"));
+  });
+
   it("garde Vrai puis Faux", () => {
     expect(choiceOrder(["Vrai", "Faux"], "x")).toEqual([0, 1]);
   });
