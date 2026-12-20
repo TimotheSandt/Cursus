@@ -215,11 +215,12 @@ function QuestionCard({
                 {last ? "Voir le résultat" : "Suivante →"}
               </button>
             )}
-            {q.topic && (
-              <Link href={courseLink(q.topic)} className="btn btn-ghost btn-sm">
-                📚 En faire un cours : {q.topic}
+            {(q.topics?.length ? q.topics : q.topic ? [q.topic] : []).map((topic, i) => (
+              <Link key={topic} href={courseLink(topic)} className="btn btn-ghost btn-sm">
+                {i === 0 ? "📚 En faire un cours : " : "📚 Ou : "}
+                {topic}
               </Link>
-            )}
+            ))}
             <ReportButton question={q} onReported={onReported} />
           </div>
         </div>

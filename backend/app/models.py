@@ -735,6 +735,8 @@ class TriviaQuestion(Base):
     explanation: Mapped[str] = mapped_column(Text)
     # Sujet de cours proposé par « En faire un cours ».
     topic: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # Autres cours proposés, à une autre échelle (plus précis ou plus large).
+    more_topics: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     # Texte normalisé de la question : écarte les doublons.
     fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
     # active ou hidden (retirée après signalements, ou écartée à la vérification).

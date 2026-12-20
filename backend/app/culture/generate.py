@@ -63,12 +63,15 @@ Règles :
 - QCM : varie ce qui est demandé d'une question à l'autre (une date, un lieu, une personne,
   une œuvre, un nombre, une cause, une conséquence, une définition…), avec 4 choix de même
   nature et plausibles ;
-- topic (le cours proposé après la réponse) : plus large que la question, mais
-  spécialisé. Il couvre toute une famille de faits semblables, jamais le seul fait de la
-  question ni le thème entier. Exemples : capitale du Canada → « Les capitales du monde et
-  leur histoire » (pas « La capitale du Canada », pas « La géographie ») ; bosse du chameau →
-  « Les stratégies de survie des animaux en milieu extrême » (pas « Les adaptations du
-  chameau ») ; Le Voyage de Chihiro → « Le cinéma d'animation japonais » ;
+- topic (le cours proposé après la réponse) : le cours le plus utile, à la bonne échelle.
+  Élargis quand la question porte sur un détail qui ne fait pas un cours : il couvre alors une
+  famille de faits semblables, sans aller jusqu'au thème entier. Exemples : capitale du
+  Canada → « Les capitales du monde et leur histoire » (pas « La capitale du Canada », pas
+  « La géographie ») ; bosse du chameau → « Les stratégies de survie des animaux en milieu
+  extrême ». Garde-le précis quand le sujet de la question fait déjà un bon cours : Miles
+  Davis → « Miles Davis et le jazz modal ». more_topics : 0 à 2 autres cours à une autre
+  échelle, seulement s'ils sont vraiment intéressants (Miles Davis → « L'histoire du
+  jazz ») ;
 - jamais de question sur une personne privée ni d'information personnelle.
 """
     + MCQ_RULES
@@ -112,10 +115,11 @@ class AIQuestion(BaseModel):
     topic: str = Field(
         min_length=2,
         max_length=120,
-        description=(
-            "Titre court d'un cours qui élargit la question à toute une famille de faits "
-            "semblables, assez précis pour un vrai cours (voir les règles)"
-        ),
+        description="Titre court du cours le plus utile après cette question (voir les règles)",
+    )
+    more_topics: list[str] = Field(
+        default_factory=list,
+        description="0 à 2 autres cours possibles, à une autre échelle (plus précis ou plus large)",
     )
 
     @model_validator(mode="after")
@@ -133,6 +137,14 @@ class AIQuestion(BaseModel):
                 raise ValueError("les 4 choix doivent être différents")
         if self.correct_index >= len(self.choices):
             raise ValueError("correct_index hors des choix")
+        seen = {self.topic.strip().casefold()}
+        more = []
+        for t in self.more_topics:
+            t = " ".join(t.split())[:120]
+            if len(t) >= 2 and t.casefold() not in seen:
+                seen.add(t.casefold())
+                more.append(t)
+        self.more_topics = more[:2]
         self.explanation = clean_explanation(self.explanation)
         return self
 

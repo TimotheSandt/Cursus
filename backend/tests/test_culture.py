@@ -541,9 +541,28 @@ def test_few_true_false_with_traps() -> None:
         generate.AIBatch.model_validate({"questions": always_true})
     prompt = generate.write_prompt("histoire", "", [])
     assert "3 vrai ou faux" in prompt and "piège" in prompt
-    # Cours proposé : une famille de faits, ni la question seule ni tout le thème.
+    # Cours proposé à la bonne échelle : élargi pour un détail, précis sinon.
     assert "Les capitales du monde" in generate.WRITE_SYSTEM
-    assert "famille de faits" in str(generate.AIQuestion.model_json_schema())
+    assert "Miles Davis et le jazz modal" in generate.WRITE_SYSTEM
+
+
+def test_several_courses_can_be_suggested(client: TestClient, writer: CultureFake) -> None:
+    """Plusieurs cours à des échelles différentes ; les doublons du premier sont retirés."""
+    lot = batch("musique")
+    for q in lot["questions"]:
+        q["topic"] = "Miles Davis et le jazz modal"
+        q["more_topics"] = ["L'histoire du jazz", "miles davis et le jazz modal", "  "]
+    writer.responses = [lot]
+    quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "musique"}).json()
+    first = quiz["questions"][0]
+    out = client.post(
+        f"/api/culture/quizzes/{quiz['id']}/answers",
+        json={"question_id": first["id"], "choice": _right(first)},
+    ).json()["question"]
+    assert out["topic"] == "Miles Davis et le jazz modal"
+    assert out["topics"] == ["Miles Davis et le jazz modal", "L'histoire du jazz"]
+    # Avant la réponse : rien n'est révélé.
+    assert quiz["questions"][1]["topics"] == []
     assert "trop facile à deviner" in generate.CHECK_SYSTEM
 
 

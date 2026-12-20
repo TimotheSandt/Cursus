@@ -167,6 +167,7 @@ def question_out(
         out.correct_index = q.correct_index
         out.explanation = clean_explanation(q.explanation)
         out.topic = q.topic or None
+        out.topics = [t for t in [q.topic, *(q.more_topics or [])] if t]
         out.stats = stats or AnswerStats(count=0, correct=0, rate=None)
     return out
 
@@ -261,6 +262,7 @@ def store(
             correct_index=q.correct_index,
             explanation=q.explanation.strip(),
             topic=q.topic.strip()[:120],
+            more_topics=q.more_topics,
             fingerprint=print_,
             # write_batch ne renvoie que des questions confirmées par la vérification.
             checked=True,
