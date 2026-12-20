@@ -21,7 +21,10 @@ from app.courses.plan import (
     CourseOutline,
     KeepChoice,
     LevelPlan,
+    ModulePlan,
     NewChapter,
+    RevisionOutline,
+    RevisionPlan,
 )
 from app.courses.schemas import LEVEL_ORDER
 from app.documents import service as documents
@@ -31,6 +34,7 @@ from app.models import (
     Course,
     CourseLevel,
     CourseReader,
+    CourseUnlock,
     Document,
     Flashcard,
     FlashcardState,
@@ -221,6 +225,9 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
             # Étape facultative : sans papiers, le cours se fait quand même. Une IA en panne
             # (quota, clé) fera de toute façon échouer le plan juste après, avec son message.
             logger.warning("Papiers du cours %s : %s", course.id, exc)
+    if is_revision(course):
+        await _plan_revision(session, provider, course, extracts, kept)
+        return
     if is_chapters(course):
         await _plan_chapters(session, provider, course, extracts, kept)
         return
@@ -289,8 +296,19 @@ def _drop_old_plan(session: Session, course: Course, kept: list[Module]) -> None
 
 
 def is_chapters(course: Course) -> bool:
-    """Cours « classique » en chapitres (un seul niveau), et non parcours en niveaux."""
-    return course.format == "cours"
+    """Cours en chapitres (un seul niveau : cours « classique » ou révision d'examen), et non
+    parcours en niveaux."""
+    return course.format in ("cours", "revision")
+
+
+def is_revision(course: Course) -> bool:
+    """Révision d'examen : chaque chapitre a l'essentiel, puis des détails facultatifs."""
+    return course.format == "revision"
+
+
+def essentials(level: CourseLevel) -> list[Module]:
+    """Révision : modules de l'essentiel du chapitre (ceux qui font avancer)."""
+    return [m for m in level.modules if m.kind == "module" and not m.detail]
 
 
 # Chapitre « pour aller plus loin » pas encore préparé : son plan se fait à la demande.
@@ -375,6 +393,64 @@ async def _plan_chapters(
     session.commit()
 
 
+async def _plan_revision(
+    session: Session, provider: Provider, course: Course, extracts: str, kept: list[Module]
+) -> None:
+    """Révision d'examen : l'IA choisit le niveau du cours révisé et suit son découpage en
+    chapitres (sans mini-niveaux), plus quelques sujets « pour aller plus loin »."""
+    names = [d.filename for d in course.documents]
+    with meter.context(purpose="plan", **meter.of(course)):
+        outline = await generate(
+            provider,
+            prompts.PLAN_SYSTEM,
+            _with_memory(
+                prompts.with_brief(
+                    prompts.revision_outline_prompt(
+                        course.topic, extracts, papers.format_for_prompt(course), names
+                    )
+                    + prompts.kept_part(_kept_outline(kept)),
+                    course.brief,
+                ),
+                memory_prompt(session, course.user_id, course.topic),
+            ),
+            RevisionOutline,
+        )
+    old_rank = {m.id: m.course_level.position if m.course_level else 0 for m in kept}
+    _drop_old_plan(session, course, kept)
+    last = len(outline.chapters) - 1
+    course.kept_modules = {str(m.id): min(old_rank[m.id], last) for m in kept} or None
+    course.level = course.level_end = outline.level
+    course.levels = [
+        CourseLevel(
+            level=outline.level,
+            title=ch.title,
+            description=ch.description,
+            notions=ch.notions,
+            status="planning",
+        )
+        for ch in outline.chapters
+    ] + [
+        CourseLevel(
+            level=outline.level,
+            title=ch.title,
+            description=ch.description,
+            notions=ch.notions,
+            part=FURTHER,
+            status=TODO,
+        )
+        for ch in outline.further
+    ]
+    for i, level in enumerate(course.levels):
+        level.position = i
+    course.title = outline.title
+    course.description = outline.description
+    course.domain = outline.domain
+    course.discipline = clean_discipline(outline.discipline)
+    course.status = "ready"
+    course.error = None
+    session.commit()
+
+
 async def new_chapter(
     session: Session, provider: Provider, course: Course, subject: str, further: bool = False
 ) -> CourseLevel:
@@ -405,7 +481,8 @@ async def new_chapter(
         title=chapter.title,
         description=chapter.description,
         notions=chapter.notions,
-        part=FURTHER if further else chapter.part,
+        # Révision : pas de mini-niveaux.
+        part=FURTHER if further else None if is_revision(course) else chapter.part,
         status="planning",
     )
     levels = list(course.levels)
@@ -448,6 +525,9 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
             session, [d.id for d in course.documents], f"{level.title} {' '.join(level.notions)}"
         )
     )
+    if is_revision(course):
+        await _plan_revision_chapter(session, provider, level, kept, extracts)
+        return
     with meter.context(purpose="plan", **meter.of(course, level)):
         plan = await generate(
             provider,
@@ -563,6 +643,118 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
     session.refresh(level)
 
 
+def _new_module(
+    level: CourseLevel, position: int, plan: ModulePlan, detail: bool, test: bool
+) -> Module:
+    """Module planifié par l'IA, avec ses leçons et (si `test`) son test de fin."""
+    module = Module(
+        course=level.course,
+        course_level=level,
+        position=position,
+        kind="module",
+        title=plan.title,
+        objectives=plan.objectives,
+        level=level.level,
+        simple=plan.simple,
+        difficulty=plan.difficulty,
+        detail=detail,
+    )
+    module.lessons = [
+        Lesson(
+            position=j,
+            kind="lesson",
+            title=lp.title,
+            summary=lp.summary,
+            notions=match_notions(lp.notions, level.notions) or None,
+        )
+        for j, lp in enumerate(plan.lessons)
+    ]
+    if test:
+        module.lessons.append(
+            Lesson(
+                position=len(plan.lessons),
+                kind="test",
+                title=f"Test : {plan.title}",
+                summary="Vérifie que l'essentiel est acquis.",
+            )
+        )
+    return module
+
+
+async def _plan_revision_chapter(
+    session: Session, provider: Provider, level: CourseLevel, kept: list[Module], extracts: str
+) -> None:
+    """Chapitre de révision : l'essentiel (modules courts avec un test, qui font avancer),
+    l'examen du chapitre, puis les détails (sans test, facultatifs). Pas de résumé express :
+    l'essentiel en tient lieu. Un module gardé à la réorientation compte dans l'essentiel."""
+    course = level.course
+    with meter.context(purpose="plan", **meter.of(course, level)):
+        plan = await generate(
+            provider,
+            prompts.PLAN_SYSTEM,
+            _with_memory(
+                prompts.with_brief(
+                    prompts.revision_plan_prompt(
+                        course.topic,
+                        course.title,
+                        _steps(course),
+                        course.levels.index(level),
+                        extracts,
+                        papers.format_for_prompt(course),
+                    )
+                    + prompts.kept_part(_kept_outline(kept), in_level=True)
+                    + _map_for_plan(course, level),
+                    course.brief,
+                ),
+                memory_prompt(session, course.user_id, course.topic),
+            ),
+            RevisionPlan,
+        )
+    for module in list(level.modules):
+        session.delete(module)
+    session.flush()
+    modules: list[Module] = []
+    for module in kept:
+        module.course_level = level
+        module.position = len(modules)
+        module.level = level.level
+        module.branch = None
+        module.detail = False
+        modules.append(module)
+    if kept:
+        left = {
+            k: v for k, v in (course.kept_modules or {}).items() if v != course.levels.index(level)
+        }
+        course.kept_modules = left or None
+    for m in plan.essentials:
+        modules.append(_new_module(level, len(modules), m, detail=False, test=True))
+    exam = Module(
+        course=course,
+        course_level=level,
+        position=len(modules),
+        kind="exam",
+        title=CHAPTER_EXAM_TITLE,
+        objectives=["Vérifier l'essentiel du chapitre"],
+        level=level.level,
+    )
+    exam.lessons = [
+        Lesson(
+            position=0,
+            kind="exam",
+            title=f"{CHAPTER_EXAM_TITLE} : {level.title}",
+            summary="L'essentiel du chapitre (facultatif : l'essentiel franchi suffit).",
+        )
+    ]
+    modules.append(exam)
+    for m in plan.details:
+        modules.append(_new_module(level, len(modules), m, detail=True, test=False))
+    session.add_all(modules)
+    level.status = "ready"
+    level.error = None
+    session.commit()
+    session.refresh(level)
+
+
 def framing_sources(session: Session, docs: list[Document], course: Course | None = None) -> str:
     """Ce que lit l'IA de la discussion de cadrage ou de réorientation : une vue d'ensemble des
     documents et pages web fournis, et les papiers déjà trouvés pour le cours."""
@@ -655,20 +847,34 @@ def outline_text(course: Course) -> str:
 def author_steps_left(course: Course, progress: "Progress") -> int:
     """Étapes que l'auteur doit encore faire avant de publier : toutes les leçons, tous les
     tests et examens, réussis ou non, de chaque branche (pas les résumés express, qui ne
-    font que reprendre le niveau), sauf les chapitres facultatifs « pour aller plus loin ».
-    Une étape mise à jour depuis qu'il l'a faite est à refaire."""
+    font que reprendre le niveau), sauf les chapitres facultatifs « pour aller plus loin » et
+    les détails d'une révision. Une étape mise à jour depuis qu'il l'a faite est à refaire."""
     return sum(
         1
         for le in path_lessons(course)
         if not is_further(lesson_level(le))
+        and not le.module.detail
         # Q9 : faite suffit, sans obligation de réussite (un test raté compte comme fait).
         and (le.id not in progress or updated_since(le, progress[le.id]))
     )
 
 
 def path_lessons(course: Course) -> list[Lesson]:
-    """Le parcours normal, sans les résumés express (on y accède depuis la page du niveau)."""
-    return [le for le in ordered_lessons(course) if le.kind != "recap"]
+    """Le parcours normal, sans les résumés express (on y accède depuis la page du niveau).
+
+    Révision d'examen : d'abord l'essentiel de tous les chapitres (le tour du cours), puis
+    chapitre par chapitre son examen et ses détails, puis « pour aller plus loin »."""
+    lessons = [le for le in ordered_lessons(course) if le.kind != "recap"]
+    if not is_revision(course):
+        return lessons
+
+    def first_pass(le: Lesson) -> bool:
+        return le.module.kind == "module" and not le.module.detail
+
+    core = {lv.id for lv in core_levels(course)}
+    tour = [le for le in lessons if lesson_level(le).id in core and first_pass(le)]
+    taken = {le.id for le in tour}
+    return tour + [le for le in lessons if le.id not in taken]
 
 
 def lesson_level(lesson: Lesson) -> CourseLevel:
@@ -681,9 +887,16 @@ class Progress(dict[int, LessonProgress]):
     """Progression du compte sur les leçons du cours, par id de leçon ; `seen` : étapes
     ouvertes (seul le résumé express vu compte, voir lock_reason)."""
 
-    def __init__(self, done: dict[int, LessonProgress] | None = None, seen: set[int] | None = None):
+    def __init__(
+        self,
+        done: dict[int, LessonProgress] | None = None,
+        seen: set[int] | None = None,
+        unlocked: bool = False,
+    ):
         super().__init__(done or {})
         self.seen: set[int] = seen or set()
+        # Révision d'examen : ordre levé par le compte, toutes les étapes ouvertes.
+        self.unlocked = unlocked
         # Calculé une fois par requête : niveau -> raison de le garder fermé (None : ouvert).
         self.level_locks: dict[int, str | None] = {}
 
@@ -691,15 +904,35 @@ class Progress(dict[int, LessonProgress]):
 def progress_of(session: Session, user_id: int, course: Course) -> Progress:
     """Progression du compte sur les leçons du cours."""
     ids = [le.id for le in ordered_lessons(course)]
+    unlocked = is_revision(course) and is_unlocked(session, user_id, course)
     if not ids:
-        return Progress()
+        return Progress(unlocked=unlocked)
     stmt = select(LessonProgress).where(
         LessonProgress.user_id == user_id, LessonProgress.lesson_id.in_(ids)
     )
     seen = select(LessonView.lesson_id).where(
         LessonView.user_id == user_id, LessonView.lesson_id.in_(ids)
     )
-    return Progress({p.lesson_id: p for p in session.scalars(stmt)}, set(session.scalars(seen)))
+    return Progress(
+        {p.lesson_id: p for p in session.scalars(stmt)}, set(session.scalars(seen)), unlocked
+    )
+
+
+def is_unlocked(session: Session, user_id: int, course: Course) -> bool:
+    return session.get(CourseUnlock, (user_id, course.id)) is not None
+
+
+def set_unlocked(session: Session, user_id: int, course: Course, unlocked: bool) -> None:
+    """Révision d'examen : lève (ou remet) l'ordre imposé pour ce compte."""
+    found = session.get(CourseUnlock, (user_id, course.id))
+    if unlocked and found is None:
+        session.add(CourseUnlock(user_id=user_id, course_id=course.id))
+    elif not unlocked and found is not None:
+        session.delete(found)
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()  # une autre requête vient de l'ajouter
 
 
 def mark_seen(session: Session, user_id: int, lesson: Lesson) -> None:
@@ -723,7 +956,12 @@ def branches(level: CourseLevel) -> dict[str, list[Lesson]]:
 
 
 def _trunk(level: CourseLevel) -> list[Lesson]:
-    return [le for m in level.modules if m.kind == "module" and not m.branch for le in m.lessons]
+    return [
+        le
+        for m in level.modules
+        if m.kind == "module" and not m.branch and not m.detail
+        for le in m.lessons
+    ]
 
 
 def chosen_branch(level: CourseLevel, progress: Progress) -> str | None:
@@ -739,7 +977,7 @@ def chosen_branch(level: CourseLevel, progress: Progress) -> str | None:
     return None
 
 
-def module_cleared(module: Module, progress: Progress) -> bool:
+def module_cleared(module: Module, progress: Mapping[int, LessonProgress]) -> bool:
     """Section franchie : son test réussi (70 %), avec ou sans ses leçons. Un test raté ne
     valide rien, même si toutes les leçons sont faites. Section sans test (cas d'avant) :
     toutes ses étapes faites."""
@@ -769,7 +1007,12 @@ def _level_lock(level: CourseLevel, progress: Progress) -> str | None:
         if any(lv.status != "ready" for lv in before):
             reason = f"Un {unit} d'avant n'est pas encore prêt : il faut d'abord le préparer."
         elif any(validated_by(lv, progress) is None for lv in before):
-            reason = f"Valide d'abord le {unit} d'avant (son examen ou son résumé express)."
+            reason = (
+                "Franchis d'abord l'essentiel du chapitre d'avant (ses tests), ou lève l'ordre "
+                "imposé si tu le connais déjà."
+                if is_revision(level.course)
+                else f"Valide d'abord le {unit} d'avant (son examen ou son résumé express)."
+            )
     progress.level_locks[level.id] = reason
     return reason
 
@@ -784,6 +1027,8 @@ def _module_open(module: Module, progress: Progress) -> bool:
             return True
         if other.kind != "module" or (other.branch and other.branch != module.branch):
             continue
+        if other.detail:
+            continue  # Révision : les détails ne bloquent jamais la suite.
         if not module_cleared(other, progress):
             return False
     return True
@@ -799,7 +1044,7 @@ def lock_reason(lesson: Lesson, progress: Progress) -> str | None:
     fois le résumé express vu. Une étape déjà faite, ou d'un niveau validé, reste ouverte.
     """
     level = lesson_level(lesson)
-    if lesson.id in progress or validated_by(level, progress) is not None:
+    if progress.unlocked or lesson.id in progress or validated_by(level, progress) is not None:
         return None
     unit = "chapitre" if is_chapters(level.course) else "niveau"
     closed = _level_lock(level, progress)
@@ -813,7 +1058,7 @@ def lock_reason(lesson: Lesson, progress: Progress) -> str | None:
             for le in level_lessons(level)
         ):
             return None
-        trunk = [m for m in level.modules if m.kind == "module" and not m.branch]
+        trunk = [m for m in level.modules if m.kind == "module" and not m.branch and not m.detail]
         paths: dict[str, list[Module]] = {}
         for m in level.modules:
             if m.kind == "module" and m.branch:
@@ -822,8 +1067,16 @@ def lock_reason(lesson: Lesson, progress: Progress) -> str | None:
             not paths or any(all(module_cleared(m, progress) for m in p) for p in paths.values())
         ):
             return None
+        if is_revision(level.course):
+            return "L'examen s'ouvre une fois l'essentiel du chapitre revu (ou l'ordre levé)."
         return f"Pour passer l'examen sans tout faire, lis au moins le résumé express du {unit}."
     module = lesson.module
+    if module.detail:
+        # Révision : les détails s'ouvrent une fois l'essentiel du chapitre franchi, dans
+        # n'importe quel ordre.
+        if all(module_cleared(m, progress) for m in essentials(level)):
+            return None
+        return "Les détails s'ouvrent après l'essentiel du chapitre (ou lève l'ordre imposé)."
     if not _module_open(module, progress):
         return "Réussis d'abord le test de la section d'avant (70 % de bonnes réponses)."
     if lesson.kind == "test" or module_cleared(module, progress):
@@ -851,10 +1104,15 @@ def passed(lesson: Lesson, progress: Mapping[int, LessonProgress]) -> bool | Non
 
 def validated_by(level: CourseLevel, progress: Mapping[int, LessonProgress]) -> str | None:
     """Niveau validé par son examen réussi. « recap » : validé par un résumé express réussi
-    avant qu'il ne devienne une leçon condensée (progression d'avant, gardée)."""
+    avant qu'il ne devienne une leçon condensée (progression d'avant, gardée). « essentiel » :
+    chapitre de révision dont l'essentiel est franchi (ses tests réussis), examen facultatif."""
     lessons = level_lessons(level)
     if any(le.kind == "exam" and passed(le, progress) for le in lessons):
         return "exam"
+    if is_revision(level.course) and level.status == "ready":
+        core = essentials(level)
+        if core and all(module_cleared(m, progress) for m in core):
+            return "essentiel"
     if any(
         le.kind == "recap" and (done := progress.get(le.id)) is not None and done.validates_level
         for le in lessons
@@ -889,13 +1147,18 @@ def next_lesson(lessons: list[Lesson], progress: Progress) -> Lesson | None:
 
 def course_next_lesson(course: Course, progress: Progress) -> Lesson | None:
     """Prochaine étape : dans le premier niveau pas encore validé (sinon n'importe où dans le
-    cours, sans la partie « pour aller plus loin », facultative)."""
+    cours, sans la partie « pour aller plus loin », facultative). Révision d'examen : le tour
+    de l'essentiel de tout le cours d'abord, puis les examens et les détails."""
+    core = {lv.id for lv in core_levels(course)}
+    if is_revision(course):
+        return next_lesson(
+            [le for le in path_lessons(course) if lesson_level(le).id in core], progress
+        )
     for level in core_levels(course):
         if validated_by(level, progress) is None:
             found = next_lesson(level_lessons(level), progress)
             if found is not None:
                 return found
-    core = {lv.id for lv in core_levels(course)}
     return next_lesson([le for le in path_lessons(course) if lesson_level(le).id in core], progress)
 
 
@@ -980,7 +1243,8 @@ async def generate_lesson(
                     module.objectives,
                     [le.title for le in module.lessons if le.kind == "lesson"],
                     documents.format_passages(passages),
-                ),
+                )
+                + (prompts.REVISION_TEST_PART if is_revision(course) else ""),
                 course.brief,
             ),
             TestContent,
@@ -1009,7 +1273,8 @@ async def generate_lesson(
                     course_map,
                     documents.format_passages(passages),
                     papers.format_for_prompt(course),
-                ),
+                )
+                + (prompts.revision_lesson_part(module.detail) if is_revision(course) else ""),
                 course.brief,
             ),
             LessonContent,

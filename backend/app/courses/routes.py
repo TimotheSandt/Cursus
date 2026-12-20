@@ -31,6 +31,7 @@ from app.courses.schemas import (
     CourseSourceOut,
     CourseSourcesOut,
     CourseSummary,
+    CourseUnlockIn,
     DocumentRef,
     LessonOut,
     LessonPaperOut,
@@ -106,6 +107,7 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
         levels_total=len(core),
         levels_validated=sum(1 for lv in core if service.validated_by(lv, progress) is not None),
         next_lesson_id=next_lesson.id if next_lesson else None,
+        unlocked=progress.unlocked,
     )
 
 
@@ -202,6 +204,7 @@ def _level_out(
                 id=m.id,
                 kind=m.kind,
                 branch=m.branch,
+                detail=m.detail,
                 difficulty=learning.module_difficulty(m),
                 title=m.title,
                 level=m.level,
@@ -606,6 +609,21 @@ def add_chapter(
     background.add_task(
         jobs.run_chapter, factory, ai, course.id, body.subject.strip(), user.id, body.further
     )
+    return course_out(session, course, user)
+
+
+@router.put("/courses/{course_id}/unlock", response_model=CourseOut)
+def set_unlock(
+    course_id: int, body: CourseUnlockIn, user: UserDep, session: SessionDep
+) -> CourseOut:
+    """Révision d'examen : lève (ou remet) l'ordre imposé, pour ce compte seulement (auteur ou
+    lecteur) ; utile quand on connaît déjà certaines parties."""
+    course = get_course_or_404(session, user, course_id)
+    if not service.is_revision(course):
+        raise HTTPException(
+            status_code=409, detail="Seule une révision d'examen peut lever l'ordre imposé."
+        )
+    service.set_unlocked(session, user.id, course, body.unlocked)
     return course_out(session, course, user)
 
 

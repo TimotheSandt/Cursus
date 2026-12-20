@@ -1,6 +1,6 @@
 """Consignes données à l'IA pour générer plans et leçons."""
 
-from app.courses.plan import document_label
+from app.courses.plan import MAX_REVISION_CHAPTERS, MIN_CHAPTERS, document_label
 from app.mcq import RULES as MCQ_RULES
 
 LEVELS = {
@@ -71,6 +71,9 @@ Règles :
 - Varie les blocs : vise au moins un bloc manipulable (graphique, 3D, simulation, jeu) par
   leçon, en choisissant celui qui sert le mieux l'idée à comprendre.
 - Termine par un petit défi qui mobilise l'idée de la leçon.
+- Va à l'essentiel : chaque bloc sert l'idée clé. Laisse de côté les détails qui servent peu
+  (anecdotes, digressions, cas rares, exceptions pointues) sauf s'ils aident vraiment à
+  comprendre ou à se servir de l'idée.
 - Sois exact. Si un fait est incertain, ne l'invente pas."""
 LESSON_SYSTEM += "\n\n" + MCQ_RULES
 
@@ -182,6 +185,109 @@ FURTHER_RULES = (
     "Propose enfin 1 à 3 sujets « pour aller plus loin » (`further`) : des notions qui sortent "
     "du cours (sujet voisin, prolongement, application avancée), chacune avec un titre, une "
     "description et 2 à 6 notions. Ils forment une partie facultative, à part."
+)
+
+
+REVISION_GOAL = (
+    "C'est une RÉVISION D'EXAMEN : l'élève a déjà suivi ce cours et veut le réviser. Le but "
+    "n'est pas d'en faire un expert ni de tout savoir, mais de comprendre et retenir "
+    "l'essentiel, de s'exercer un peu quand le sujet s'y prête, puis, s'il le veut, d'aller "
+    "plus loin dans les détails."
+)
+
+
+def revision_outline_prompt(
+    topic: str, extracts: str = "", papers: str = "", documents: list[str] | None = None
+) -> str:
+    """Révision d'examen : niveau du cours révisé (déduit par l'IA) et chapitres dans l'ordre
+    du cours ; `documents` : noms des documents fournis (souvent le cours lui-même)."""
+    names = list(dict.fromkeys(document_label(d) for d in documents or []))
+    sources = (
+        f"\n\n{DOCUMENTS_RULES}\nLa révision couvre tout le contenu de ces documents, sans en "
+        f"sortir.\n\nExtraits :\n{extracts}"
+        if extracts
+        else ""
+    )
+    layout = (
+        "Suis le découpage des documents (leurs parties, leurs chapitres), dans leur ordre"
+        if names
+        else "Découpe-le comme le ferait un bon professeur pour un examen"
+    )
+    return (
+        f"Sujet à réviser : {topic}{sources}\n\n{REVISION_GOAL}\n\n"
+        "Choisis d'abord le niveau du cours révisé (`level`), d'après le sujet et les "
+        "documents : l'élève ne le donne pas. "
+        f"{layout}, en {MIN_CHAPTERS} à {MAX_REVISION_CHAPTERS} chapitres qui couvrent tout "
+        "le cours, rien de plus. "
+        "Pour chaque chapitre : un titre court et parlant, une description de 1 à 2 phrases "
+        "(ce qu'il faut savoir à la fin) et 2 à 6 notions clés, celles qui comptent pour "
+        f"l'examen. {CHAPTER_SEPARATION} Propose enfin 0 à 3 sujets « pour aller plus loin » "
+        "(`further`) : des connaissances plus pointues ou un peu de niche, utiles seulement "
+        "à qui veut en savoir plus. Place aussi le cours sur la carte du savoir : son grand "
+        "domaine (`domain`) et sa discipline en un ou deux mots (`discipline`)."
+        + _papers_part(papers)
+    )
+
+
+def revision_plan_prompt(
+    topic: str,
+    course_title: str,
+    steps: list[tuple[str, str, list[str]]],
+    index: int,
+    extracts: str = "",
+    papers: str = "",
+) -> str:
+    """Plan d'un chapitre de révision : l'essentiel, puis les détails facultatifs."""
+    level, title, notions = steps[index]
+    others = "\n".join(
+        f"- Chapitre {i + 1} « {t} » : " + "; ".join(n)
+        for i, (_, t, n) in enumerate(steps)
+        if i != index
+    )
+    documents = f"\n\n{DOCUMENTS_RULES}\n\nExtraits :\n{extracts}" if extracts else ""
+    own = "\n".join(f"- {n}" for n in notions)
+    return (
+        f"Sujet : {topic}\nCours : {course_title}\n"
+        f"Chapitre à planifier : {index + 1} sur {len(steps)}, « {title} », niveau : "
+        f"{LEVELS[level]}\nNotions du chapitre :\n{own}\n\n"
+        f"Autres chapitres (à ne pas traiter ici) :\n{others or '(aucun)'}\n\n"
+        f"{REVISION_GOAL}{documents}\n\n"
+        "Le chapitre a deux parties. D'abord l'ESSENTIEL (`essentials`) : 1 à 2 modules "
+        "courts, de 2 à 4 leçons chacun, qui font revoir rapidement la grande majorité de ce "
+        "qu'il faut savoir du chapitre pour l'examen (définitions, idées, méthodes et résultats "
+        "clés), toutes ses notions comprises. Ensuite les DÉTAILS (`details`) : 0 à 3 modules "
+        "facultatifs, de 1 à 3 leçons chacun, pour les précisions utiles, les cas particuliers "
+        "et les approfondissements ; jamais l'essentiel, et rien qui serve peu (anecdotes, "
+        "digressions). Pas de détails si le chapitre n'en a pas besoin. Pour chaque module, "
+        "2 à 4 objectifs concrets. Pour chaque leçon, un titre, un résumé d'une phrase et les "
+        "1 à 3 notions du chapitre qu'elle travaille (recopiées telles quelles depuis la liste "
+        "ci-dessus). Ne prévois ni test ni examen : ils sont ajoutés automatiquement. Pour "
+        "chaque module, indique `simple` (true s'il est assez simple pour une IA moins "
+        "puissante) et sa `difficulty` (« facile », « moyen » ou « difficile »). Laisse "
+        "`branch` à null." + _papers_part(papers)
+    )
+
+
+def revision_lesson_part(detail: bool) -> str:
+    """Consigne ajoutée à une leçon ou un test de révision d'examen."""
+    if detail:
+        return (
+            f"\n\n{REVISION_GOAL} Cette leçon fait partie des DÉTAILS facultatifs du chapitre "
+            "(l'essentiel est déjà revu) : précise, nuance, donne les cas particuliers utiles, "
+            "sans refaire l'essentiel. Reste court : 6 à 10 blocs."
+        )
+    return (
+        f"\n\n{REVISION_GOAL} Cette leçon fait partie de l'ESSENTIEL du chapitre : va droit "
+        "aux idées, définitions, méthodes et résultats à connaître, avec des textes très "
+        "courts ; pas de longue mise en situation. Un ou deux exercices rapides seulement si "
+        "le sujet s'y prête (calcul, méthode, vocabulaire) ; pas de mini-jeu. 6 à 10 blocs, "
+        "et termine par un bloc `text` qui récapitule en quelques puces ce qu'il faut retenir."
+    )
+
+
+REVISION_TEST_PART = (
+    f"\n\n{REVISION_GOAL} Test court : 4 à 6 questions sur ce qui compte pour l'examen, "
+    "sans piège sur un détail secondaire."
 )
 
 

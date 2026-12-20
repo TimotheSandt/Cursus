@@ -14,6 +14,7 @@ export function validatedLabel(level: Pick<CourseLevel, "validated" | "validated
   if (!level.validated) return null;
   if (level.validated_by === "exam") return "✓ Validé (examen)";
   if (level.validated_by === "recap") return "✓ Validé (résumé express)";
+  if (level.validated_by === "essentiel") return "✓ Essentiel revu";
   return "✓ Validé";
 }
 

@@ -200,6 +200,9 @@ class Course(Base):
     # « parcours » : de débutant à expert, découpé en niveaux ; « cours » : un seul niveau,
     # découpé en chapitres comme un cours classique, et complétable par de nouveaux chapitres.
     # Les chapitres sont des CourseLevel (même modèle : résumé express, modules, examen).
+    # « revision » : révision d'examen, en chapitres au niveau du cours révisé (choisi par
+    # l'IA) ; chaque chapitre a l'essentiel (rapide, qui fait avancer) puis les détails
+    # (facultatifs, jamais bloquants). Pas de résumé express : l'essentiel en tient lieu.
     format: Mapped[str] = mapped_column(String(10), default="parcours", server_default="parcours")
 
     documents: Mapped[list["Document"]] = relationship(secondary=course_documents)
@@ -273,6 +276,9 @@ class Module(Base):
     difficulty: Mapped[str | None] = mapped_column(String(10), nullable=True)
     # Branche du chemin : None pour le tronc commun, sinon le nom de la spécialisation.
     branch: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Révision d'examen : module « détails » d'un chapitre (facultatif, après l'essentiel ;
+    # il ne bloque jamais la suite). False : l'essentiel, ou un module d'un autre format.
+    detail: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     course: Mapped[Course] = relationship(back_populates="modules")
     course_level: Mapped[CourseLevel | None] = relationship(back_populates="modules")
@@ -359,6 +365,21 @@ class LessonProgress(Base):
     # Résumé express réussi avant qu'il ne devienne une leçon condensée (sans test) : il
     # validait le niveau, ce qui reste acquis. Toujours faux pour une nouvelle progression.
     validates_level: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
+class CourseUnlock(Base):
+    """Révision d'examen : le compte a levé l'ordre imposé de ce cours (il connaît déjà
+    certaines parties) ; toutes les étapes lui sont ouvertes."""
+
+    __tablename__ = "course_unlocks"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class LessonView(Base):
