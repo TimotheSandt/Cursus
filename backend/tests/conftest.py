@@ -20,6 +20,7 @@ from app.courses.jobs import jobs
 from app.db import Base, get_session, get_session_factory
 from app.main import app
 from app.profile.jobs import jobs as profile_jobs
+from app.workshop import service as workshops
 
 # Clé Fernet de test (32 octets en base64 url).
 TEST_SECRET_KEY = "Y2xlLWRlLXRlc3QtY2hpZmZyZW1lbnQtY3Vyc3VzLTE="
@@ -190,6 +191,7 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     card_jobs.clear()
     profile_jobs.clear()
     ideas.cache.clear()
+    workshops.running.clear()
     yield
     login_attempts._failures.clear()
     ai_routes._last_test.clear()

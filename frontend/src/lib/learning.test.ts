@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Badge } from "./api";
+import { isExercise, type OpenAnswerBlock } from "./blocks";
 import {
   factorLabel,
   answerResults,
@@ -42,6 +43,19 @@ describe("learning", () => {
     expect(
       exercisePrompt({ type: "quiz", question: "Q ?", choices: [], correct_index: 0, explanation: "" }),
     ).toBe("Q ?");
+  });
+
+  it("décrit une question ouverte par sa consigne et ses éléments attendus", () => {
+    const block: OpenAnswerBlock = {
+      type: "open_answer",
+      prompt: "Que révèle la photo ?",
+      expected: ["Le café", "Le tram"],
+      method: "Recouper.",
+      model_answer: "Le café et le tram.",
+    };
+    expect(exercisePrompt(block)).toBe("Que révèle la photo ?");
+    expect(expectedAnswer(block)).toBe("Le café ; Le tram");
+    expect(isExercise(block)).toBe(true);
   });
 
   it("prépare les réponses pour l'API, dans l'ordre des blocs", () => {

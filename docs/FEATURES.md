@@ -50,6 +50,14 @@
 | BLK-10 | Mini-jeu généré par l'IA en bac à sable (iframe isolée) | 2 | ✅ |
 | BLK-11 | QCM sans indice involontaire (leçons, tests, examens, résumés, Culture G) : bonne réponse pas nettement plus longue, parenthèses sur tous les choix ou aucun, pas de « toutes les réponses » (refusé à la validation, l'IA corrige ; question de Culture G écartée) ; consignes contre les autres biais (forme, nuances, mots de l'énoncé, distracteurs absurdes) ; relecture qui les signale ; ordre des choix mélangé à l'affichage (nombres et dates triés, Vrai/Faux gardé) | 2 | ✅ |
 
+## EXO : exercices réels corrigés par l'IA
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| EXO-01 | Question à réponse ouverte (`open_answer`) corrigée par l'IA du compte : éléments trouvés / en partie / manqués, trouvailles en plus, sur-analyse, erreurs, démarche, doutes de la correction, réponse modèle ; repli « me corriger moi-même » sans IA | — | ✅ |
+| EXO-02 | Vraies images libres (Wikimedia Commons) dans les leçons et les questions ouvertes : l'IA donne des mots-clés, le serveur cherche ; une IA qui voit choisit l'image, décrit ce qu'elle montre et réécrit les éléments attendus d'après l'image ; la correction regarde l'image ; crédit auteur et licence | — | 🟡 Partiel (recherche Commons réelle non vérifiée) |
+| EXO-03 | Préparation lourde d'un exercice dans un environnement isolé temporaire (outils lancés), avec avertissement de durée et de coût et accord de l'élève | — | 🟡 Partiel (outils fixes en processus jetable ; vraie IA non vérifiée) |
+| EXO-04 | Réglage « autoriser automatiquement le travail lourd » (désactivé par défaut) | — | ✅ Fait |
+
 ## DOC : documents et chat
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
@@ -108,6 +116,8 @@
 | AIP-11 | Boucle de revue : le rapport va à l'IA qui a écrit la leçon, qui applique les remarques qu'elle juge justes, puis nouvelle relecture ; nombre d'allers-retours réglable (0 à 5) | 13 | ✅ |
 | AIP-12 | Paramètres avancés à la création d'un cours : IA et modèles par rôle, IA économique ou revue coupées, plage, délégation, relecture automatique, allers-retours | 13 | ✅ |
 | AIP-13 | Réécriture d'une leçon : scores des lecteurs gardés ; leçon marquée « mise à jour » (à refaire) si le changement est important (réécrite de zéro, verdict « à réécrire » ou problème grave) | 13 | ✅ |
+| AIP-15 | Relecture d'ensemble : l'IA de revue lit par défaut un niveau entier, et ne part qu'une fois tout le niveau écrit (fin de « Générer ce niveau », de « Tout générer » ou dernière leçon écrite) ; au choix dans Réglages ou les paramètres avancés du cours : le cours entier, une section entière ou chaque leçon ; avis rangé leçon par leçon avec un avis sur l'ensemble ; seules les leçons réécrites sont relues au tour suivant | 13 | ✅ |
+| AIP-16 | Génération par défaut réglable : la leçon demandée seule (défaut), toute sa section ou tout son niveau (la leçon demandée d'abord) ; Réglages ou paramètres avancés du cours | 13 | ✅ |
 | AIP-14 | Modèles proposés à la saisie : modèles connus de chaque fournisseur, et liste réelle demandée au fournisseur avec la clé de la connexion (bouton « Modèles du fournisseur ») | 13 | ✅ |
 
 ## Niveaux, tests et génération complète (jalon 7)
@@ -216,7 +226,7 @@ Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validé
 | UI-17 | Création de cours allégée : sujet et niveaux visibles, sources et options repliées sous « Options » avec un résumé ; documents déjà utilisés par un autre cours cachés (réutilisables sur demande) | ux | ✅ |
 | UI-18 | Retour sur une page déjà ouverte (Next la garde cachée) : boutons « Préparation… » / grisés remis à zéro et données rechargées sans actualiser (Culture G, fin de partie, nouveau cours) | ux | ✅ |
 | UI-19 | Avancement flottant en haut de la leçon : segments de la leçon et pastilles des étapes du module (titre, place « 2/3 », chaque pastille mène à son étape), toujours visibles en défilant | ux | ✅ |
-| UI-20 | Plus de bouton « Suivant » en bas de la leçon (confondu avec « Continuer ») : l'étape suivante s'ouvre après validation (« Étape suivante → ») ou par les pastilles du module en haut | ux | ✅ |
+| UI-20 | Plus de bouton « Suivant » en bas de la leçon (confondu avec « Continuer ») : l'étape suivante s'ouvre après validation (« Étape suivante → ») ou par les pastilles du module en haut ; une étape déjà faite garde un lien « Étape suivante → » (ou « Module suivant → », « Niveau suivant → ») en bas, et la dernière étape d'un module un lien « Module suivant → » en haut | ux | ✅ |
 
 ## Mécaniques d'apprentissage
 

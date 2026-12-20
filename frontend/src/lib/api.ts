@@ -1,4 +1,4 @@
-import type { Block } from "./blocks";
+import type { Block, OpenAnswerBlock } from "./blocks";
 import type { AnswerOut, CultureOverview, Quiz, QuizRequest, Rating } from "./culture";
 
 export type Health = { status: string; database: boolean };
@@ -603,6 +603,9 @@ export type LessonReview = {
   issues: ReviewIssue[];
   suggestions: string[];
   exercise_ideas: { title: string; description: string; block_type: string }[];
+  /** Relecture d'ensemble : avis sur tout ce qui a été lu d'un coup, et ce que c'était. */
+  overview?: string;
+  scope?: "section" | "niveau" | "cours";
 };
 
 /** Type de fournisseur d'IA qu'un compte peut configurer. */
@@ -660,14 +663,24 @@ export type AppSettings = {
   review_auto: boolean;
   /** Tours « relecture → corrections par l'IA qui a écrit » (0 : relecture seule). */
   review_iterations: number;
+  /** Ce que la revue lit d'un coup (et attend d'avoir en entier). */
+  review_scope: ReviewScope;
+  /** Ce qu'une demande d'écriture génère. */
+  generation_unit: GenerationUnit;
   can_store_keys: boolean;
 };
+/** Ce que l'IA de revue lit d'un coup ; sauf « lecon », elle attend que tout soit écrit. */
+export type ReviewScope = "lecon" | "section" | "niveau" | "cours";
+/** Ce qu'une demande d'écriture génère : la leçon, sa section ou son niveau. */
+export type GenerationUnit = "lecon" | "section" | "niveau";
 export type RolesInput = Partial<Record<AIRoleName, AIRoleChoice | null>> & {
   light_min_level: Level;
   light_max_level: Level;
   light_auto: boolean;
   review_auto: boolean;
   review_iterations: number;
+  review_scope: ReviewScope;
+  generation_unit: GenerationUnit;
 };
 /** Nombre maximal de tours de relecture (comme le serveur). */
 export const MAX_REVIEW_ITERATIONS = 5;
@@ -680,6 +693,8 @@ export type CourseAIOptions = Partial<Record<AIRoleName, AIRoleChoice>> & {
   light_auto?: boolean;
   review_auto?: boolean;
   review_iterations?: number;
+  review_scope?: ReviewScope;
+  generation_unit?: GenerationUnit;
 };
 export type ConnectionTest = { ok: boolean; message: string };
 /** Modèles donnés par le fournisseur ; `error` : pourquoi la liste manque. */
@@ -785,6 +800,57 @@ export type ModelPrices = { prices_date: string; builtin: ModelPrice[]; custom: 
 export const UNAUTHORIZED_EVENT = "cursus:unauthorized";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+/** Correction d'une réponse ouverte par l'IA (backend `courses.grading.GradeOut`). */
+export type OpenAnswerGrade = {
+  points: { index: number; status: "trouve" | "partiel" | "manque"; comment: string }[];
+  extra: string[];
+  overanalysis: string[];
+  errors: string[];
+  method: "bonne" | "a_ameliorer" | "absente";
+  method_comment: string;
+  score: number;
+  confidence: "haute" | "moyenne" | "basse";
+  doubts: string[];
+  summary: string;
+  found: number;
+  partial: number;
+  missed: number;
+  total: number;
+  correct: boolean;
+};
+
+/** Estimation d'une préparation approfondie (pire cas : toutes les étapes). */
+export type WorkshopEstimate = {
+  ai: string;
+  steps: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number | null;
+  included: boolean;
+  minutes_min: number;
+  minutes_max: number;
+};
+export type WorkshopStep = {
+  action: "info" | "zoom" | "enhance" | "finish";
+  args?: Record<string, number | string> | null;
+  thought?: string;
+  result?: string;
+  finding?: string;
+  doubts?: string[];
+};
+/** Préparation approfondie d'un exercice (atelier), visible de l'auteur seulement. */
+export type Workshop = {
+  id: number;
+  lesson_id: number;
+  block_index: number;
+  status: "proposed" | "running" | "done" | "failed" | "declined";
+  reason: string;
+  estimate: WorkshopEstimate;
+  steps: WorkshopStep[];
+  error: string | null;
+  finished_at: string | null;
+};
 
 export class ApiError extends Error {
   constructor(
@@ -902,6 +968,8 @@ export const api = {
     request<CourseSources>(`/api/courses/${id}/sources/rank`, { method: "POST" }),
   deleteCourse: (id: number) => request<void>(`/api/courses/${id}`, { method: "DELETE" }),
   getLesson: (id: number) => request<Lesson>(`/api/lessons/${id}`),
+  /** Note qu'un résumé express a été affiché : il ouvre l'examen du niveau (NIV-06). */
+  markSeen: (id: number) => request<void>(`/api/lessons/${id}/seen`, { method: "POST" }),
   /** Lance la génération en arrière-plan ; renvoie la leçon (generating: true) ou son contenu. */
   generateLesson: (id: number, force = false) =>
     request<Lesson>(`/api/lessons/${id}/generate${force ? "?force=true" : ""}`, { method: "POST" }),
@@ -941,6 +1009,18 @@ export const api = {
     request<TimezoneMatch[]>(`/api/learning/timezones?q=${encodeURIComponent(q)}`),
   getMistakes: (courseId?: number) =>
     request<MistakeBook>(`/api/mistakes${courseId ? `?course_id=${courseId}` : ""}`),
+  /** Correction par l'IA du compte d'une question ouverte de cette leçon (ou du carnet). */
+  gradeOpenAnswer: (lessonId: number, block: OpenAnswerBlock, answer: string) =>
+    request<OpenAnswerGrade>(`/api/lessons/${lessonId}/open-answer`, {
+      method: "POST",
+      body: JSON.stringify({ block, answer }),
+    }),
+  listWorkshops: (lessonId: number) => request<Workshop[]>(`/api/lessons/${lessonId}/workshops`),
+  startWorkshop: (id: number) => request<Workshop>(`/api/workshops/${id}/start`, { method: "POST" }),
+  declineWorkshop: (id: number) => request<Workshop>(`/api/workshops/${id}/decline`, { method: "POST" }),
+  getWorkshopSettings: () => request<{ auto: boolean }>("/api/settings/workshop"),
+  saveWorkshopSettings: (auto: boolean) =>
+    request<{ auto: boolean }>("/api/settings/workshop", { method: "PUT", body: JSON.stringify({ auto }) }),
   reviewMistake: (id: number, correct: boolean, given = "") =>
     request<MistakeReview>(`/api/mistakes/${id}/review`, {
       method: "POST",

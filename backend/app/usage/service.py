@@ -20,6 +20,9 @@ PURPOSES: dict[str, str] = {
     "exam": "Examens",
     "recap": "Résumés express",
     "review": "Relectures",
+    # Relecture d'une section, d'un niveau ou du cours entier, à part : un appel lit plusieurs
+    # leçons, il fausserait la moyenne par leçon de l'estimation.
+    "review_scope": "Relectures d'ensemble",
     "framing": "Cadrage",
     "tutor": "Tuteur",
     "assistant": "Assistant",
@@ -31,6 +34,8 @@ PURPOSES: dict[str, str] = {
     "ideas": "Idées de cours",
     "culture": "Culture générale",
     "cards": "Cartes de mémorisation",
+    "grading": "Corrections de réponses ouvertes",
+    "workshop": "Atelier (préparations approfondies)",
     "other": "Autre",
 }
 
@@ -428,3 +433,12 @@ def estimate(
         steps_per_level=steps,
         basis=basis,
     )
+
+
+def estimate_calls(
+    session: Session, user_id: int, ai: AIChoice, calls: float, tokens: tuple[float, float]
+) -> Estimate:
+    """Coût probable de `calls` appels de `tokens` (entrée, sortie) chacun, avec cette IA."""
+    lines: dict[str, EstimateLine] = {}
+    _line(lines, "main", ai, custom_prices(session, user_id), calls, tokens)
+    return Estimate(list(lines.values()))

@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     # Recherche de papiers : clé Semantic Scholar facultative (quota propre ; sans elle, quota
     # partagé). Ce n'est pas une clé d'IA.
     semantic_scholar_api_key: str | None = None
+    # Images de Wikimedia Commons : contact (adresse ou page) ajouté au User-Agent, comme le
+    # demande Wikimedia ; sans lui, les requêtes sont plus vite limitées (erreurs 429).
+    commons_contact: str | None = None
 
     # Fournisseurs d'IA : configurés par chaque compte dans Réglages (table ai_connections),
     # jamais ici.
