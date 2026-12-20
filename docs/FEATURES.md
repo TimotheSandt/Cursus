@@ -285,4 +285,4 @@ Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœu
 |---|---|---|---|
 | REV-01 | Aide à la révision (répétition espacée sur les exercices ratés) | plus tard | ⬜ |
 | REV-02 | Planning d'apprentissage / de révision | plus tard | ⬜ |
-| PAY-01 | Options de paiement | plus tard | ⬜ |
+| PAY-01 | Options de paiement (détaillé en PAY-02 à 05, voir `docs/INSTANCES-PAYANTES.md`) | plus tard | ⬜ |

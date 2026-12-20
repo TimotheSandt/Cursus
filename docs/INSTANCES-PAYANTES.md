@@ -72,12 +72,22 @@ compatible OpenAI »). Le service payant ajoute : pas de clé à créer, paiemen
 3. Le script et les fichiers d'entrée arrivent par des **liens temporaires** de l'Object Storage
    OVH (S3) ; le résultat repart par un lien d'envoi temporaire. **L'instance ne contacte jamais
    le VPS** et ne porte aucun secret de Cursus.
-4. Pare-feu (groupe de sécurité) : **rien en entrée**, en sortie seulement l'Object Storage.
+4. Pare-feu (groupe de sécurité) : **rien en entrée** ; en sortie seulement les adresses du point
+   d'accès Object Storage de la région ; accès aux métadonnées cloud (169.254.169.254) bloqué.
+   Un pare-feu filtre par adresse, pas par conteneur : le script pourrait écrire dans un autre
+   conteneur S3 de la même région. On limite donc la casse : liens présignés limités à un
+   chemin unique par tâche, aucune clé S3 sur l'instance, et **seules les données strictement
+   nécessaires** sont envoyées (risque assumé pour celles-là, dit à l'élève avant l'accord).
 5. Limite de temps dure dans l'instance (`timeout`) + suppression par Cursus à la fin.
 6. **Ramasse-miettes** côté serveur, chaque minute : supprime toute instance Cursus plus vieille
    que sa limite, même si la tâche a planté. Plafonds : instances simultanées (par compte et au
    total), dépense mensuelle totale ; au-delà, le service se met en pause et l'admin est prévenu.
 7. Le coût réel (secondes × prix × marge) est débité ; le reste de la réserve est rendu.
+   Chaque réserve porte une clé d'idempotence liée à la tâche et se termine dans un seul état
+   (débitée ou libérée), en transaction ; une relance ne débite pas deux fois. Le
+   ramasse-miettes liquide aussi la réserve d'une tâche plantée (temps écoulé jusqu'à la
+   suppression). Deux tâches simultanées ne peuvent pas réserver plus que le solde (verrou sur
+   le compte pendant la réserve).
 8. Le résultat est une **donnée** (fichiers, texte) relue avant d'entrer dans un exercice, jamais
    du code exécuté sur le VPS (règle du projet).
 
@@ -105,15 +115,16 @@ facturer la TVA de leur pays dès la première vente (guichet « non-Union OSS �
 
 | Prestataire | Frais | Taxes (TPS/TVH, TVA UE…) | Sur une recharge de 10 $ |
 |---|---|---|---|
-| Stripe seul | 2,9 % + 0,30 $ CA (+0,8 % carte étrangère, +2 % si conversion) | **À ta charge**, chaque pays | ~0,59 à 0,87 $ |
-| Stripe Managed Payments | +3,5 % en plus de Stripe | Stripe est le vendeur et s'en charge | ~0,94 $ |
+| Stripe seul | 2,9 % + 0,30 $ CA (+0,8 % carte étrangère, +2 % si conversion) | **À ta charge**, chaque pays | ~0,59 $ (carte canadienne) à ~0,87 $ (carte UE avec conversion) |
+| Stripe Managed Payments | +3,5 % en plus de Stripe | Stripe est le vendeur et s'en charge | ~0,94 à ~1,22 $ |
 | Paddle | 5 % + 0,50 $ | Paddle est le vendeur et s'en charge | ~1,00 $ |
 
 **Recommandation** : un **vendeur officiel** (« merchant of record ») : Paddle, ou Stripe
 Managed Payments si le Canada y est accepté (à vérifier à l'inscription, la page ne le dit
 pas). Il encaisse, applique et reverse les taxes de chaque pays, fait les factures, gère les
-contestations ; Timothe reçoit un virement et déclare un seul revenu. Il coûte ~0,40 $ de plus
-par recharge de 10 $, mais évite de s'inscrire à la TVA européenne.
+contestations ; Timothe reçoit un virement et déclare un seul revenu. Pour une carte de l'UE
+(cas le plus courant), il coûte ~0,13 $ de plus qu'avec Stripe seul sur une recharge de 10 $
+(~0,40 $ pour une carte canadienne), et évite de s'inscrire à la TVA européenne.
 Lemon Squeezy est écarté : racheté par Stripe, il ferme aux nouveaux vendeurs (à confirmer).
 
 ### Toucher l'argent en prod
@@ -154,7 +165,7 @@ vente, politique de remboursement et contact.
 
 Jalon `milestone/instances-payantes`, dans cet ordre :
 
-1. **PAY-02 à 05** : solde, journal, réserve/débit, admin exempté, mode sandbox, prestataire.
+1. **PAY-02 à 05** (détaillent PAY-01 « Options de paiement ») : solde, journal, réserve/débit, admin exempté, mode sandbox, prestataire.
 2. **INS-01 à 05** : fournisseur OVH (et faux), image préparée, ramasse-miettes, plafonds,
    branchement à l'atelier (exécuteur « instance OVH » à côté des outils fixes).
 3. **GPU-01** : IA « Cursus (AI Endpoints) » payée en crédits, ajoutée à `registry.KINDS`.

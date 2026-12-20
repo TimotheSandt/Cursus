@@ -23,6 +23,6 @@
 | Mécaniques d'apprentissage | `milestone/mecaniques-apprentissage` | XP, série, objectif du jour, badges, maîtrise par notion, carnet d'erreurs, récompenses de fin d'étape ; puis carte du savoir et branches du chemin | MEC-* |
 | Cartes de mémorisation | (branche de thread) | Cartes recto-verso d'un cours écrites par l'IA ou à la main, répétition espacée, séance (M10) | MEM-* |
 
-Ensuite, à planifier : aide à la révision et planning (REV-*), paiement et instances à la demande (PAY-*, INS-*, GPU-*, conception dans `docs/INSTANCES-PAYANTES.md`, à valider), modes Explorer et S'informer, réinitialisation du mot de passe par e-mail.
+Ensuite, à planifier : aide à la révision et planning (REV-*), paiement et instances à la demande (PAY-01 détaillé en PAY-02 à 05, INS-*, GPU-*, conception dans `docs/INSTANCES-PAYANTES.md`, à valider), modes Explorer et S'informer, réinitialisation du mot de passe par e-mail.
 
 À la fin de chaque jalon : notes de version, PR `dev` → `main` préparée ; Timothe fusionne (merge commit) et pose le tag.
