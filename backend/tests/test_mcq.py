@@ -81,3 +81,16 @@ def test_rules_are_given_to_every_ai_that_writes_a_quiz() -> None:
     assert RULES in generate.WRITE_SYSTEM
     assert "se devine sans connaître le sujet" in prompts.REVIEW_SYSTEM
     assert "se devine sans connaître le sujet" in generate.CHECK_SYSTEM
+
+
+def test_math_quiz_block_is_accepted() -> None:
+    """Les leçons de maths passent la validation des blocs (QuizBlock appelle cue_problems)."""
+    from app.courses.blocks import QuizBlock
+
+    QuizBlock(
+        type="quiz",
+        question="Dérivée de cos(x) ?",
+        choices=["cos(x)", "-sin(x)", "tan x", "sin(x)"],
+        correct_index=1,
+        explanation="(cos x)' = -sin x",
+    )
