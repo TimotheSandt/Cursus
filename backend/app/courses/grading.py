@@ -91,12 +91,17 @@ def _grade_model(expected: int) -> type[OpenAnswerGrade]:
     return type("OpenAnswerGradeFor", (OpenAnswerGrade,), {"EXPECTED": expected})
 
 
+def _as_data(text: str) -> str:
+    """La réponse ne peut pas fermer la balise qui l'encadre."""
+    return text.replace("<", "‹").replace(">", "›")
+
+
 def grade_prompt(block: OpenAnswerBlock, answer: str) -> str:
     expected = "\n".join(f"{i}. {e}" for i, e in enumerate(block.expected))
     return (
         f"Consigne :\n{block.prompt}\n\nÉléments attendus :\n{expected}\n\n"
         f"Démarche attendue : {block.method}\n\nRéponse modèle :\n{block.model_answer}\n\n"
-        f"<reponse>\n{answer}\n</reponse>"
+        f"<reponse>\n{_as_data(answer)}\n</reponse>"
     )
 
 
