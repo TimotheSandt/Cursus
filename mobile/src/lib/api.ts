@@ -40,6 +40,9 @@ export class ApiError extends Error {
 
 export type Connection = { server: string; token: string | null };
 
+/** Délai d'un appel : sans lui, `fetch` peut attendre sans fin sur un réseau instable. */
+export const TIMEOUT_MS = 30_000;
+
 /** Appel de l'API ; `onUnauthorized` est appelé sur un 401 hors des routes de connexion. */
 export async function request<T>(
   conn: Connection,
@@ -49,8 +52,11 @@ export async function request<T>(
   fetchImpl: typeof fetch = fetch,
 ): Promise<T> {
   let response: Response;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     response = await fetchImpl(`${conn.server}${path}`, {
+      signal: controller.signal,
       ...init,
       headers: {
         "Content-Type": "application/json",
@@ -59,7 +65,14 @@ export async function request<T>(
       },
     });
   } catch {
-    throw new ApiError(0, "Serveur injoignable. Vérifie l'adresse et ta connexion.");
+    throw new ApiError(
+      0,
+      controller.signal.aborted
+        ? "Le serveur ne répond pas. Réessaie dans un instant."
+        : "Serveur injoignable. Vérifie l'adresse et ta connexion.",
+    );
+  } finally {
+    clearTimeout(timer);
   }
   if (response.status === 401 && !path.startsWith("/api/auth/")) onUnauthorized?.();
   if (!response.ok) {

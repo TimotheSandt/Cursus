@@ -23,7 +23,7 @@ export function scoredIndexes(blocks: Block[]): number[] {
 }
 
 /**
- * Mini-jeu noté que l'app ne sait pas jouer. L'API exige une réponse par exercice : le score
+ * Exercice que l'app ne sait pas encore faire (mini-jeu noté, question ouverte corrigée par l'IA). L'API exige une réponse par exercice : le score
  * d'une telle étape ne s'enregistre que sur le site.
  */
 export function hasWebOnlyExercise(blocks: Block[]): boolean {
@@ -49,6 +49,7 @@ export const WEB_ONLY_LABELS: Partial<Record<Block["type"], string>> = {
   scene3d: "Scène 3D",
   simulation: "Simulation",
   sandbox: "Mini-jeu",
+  open_answer: "Question ouverte",
 };
 
 /** Titre d'un bloc ouvert sur le site, quand il en a un. */

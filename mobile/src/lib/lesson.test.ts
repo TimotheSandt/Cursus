@@ -29,6 +29,14 @@ describe("leçon dans l'app", () => {
   it("repère un mini-jeu noté (score à enregistrer sur le site)", () => {
     expect(hasWebOnlyExercise([text, quiz, game])).toBe(true);
     expect(hasWebOnlyExercise([text, quiz, plot, { ...game, is_exercise: false }])).toBe(false);
+    const open: Block = {
+      type: "open_answer",
+      prompt: "Pourquoi ?",
+      expected: [],
+      method: "",
+      model_answer: "",
+    };
+    expect(hasWebOnlyExercise([text, open])).toBe(true);
   });
   it("compte les blocs à ouvrir sur le site", () => {
     expect(webOnlyCount([text, quiz, game, plot])).toBe(2);

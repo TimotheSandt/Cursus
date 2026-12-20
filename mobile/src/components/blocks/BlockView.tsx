@@ -1,6 +1,6 @@
 import * as Linking from "expo-linking";
 import { Text, View } from "react-native";
-import type { Block } from "@shared/blocks";
+import { isExercise, type Block } from "@shared/blocks";
 import { blockTitle, WEB_ONLY_LABELS } from "@/lib/lesson";
 import { fonts, useTheme } from "@/theme";
 import { Markdown } from "../Markdown";
@@ -15,7 +15,7 @@ import { QuizView } from "./QuizView";
 function WebOnly({ block, webUrl }: { block: Block; webUrl: string }) {
   const t = useTheme();
   const title = blockTitle(block);
-  const scoredGame = block.type === "sandbox" && block.is_exercise;
+  const scored = isExercise(block);
   return (
     <Card style={{ borderStyle: "dashed", gap: 10 }}>
       <Text style={{ fontWeight: "700", fontSize: 16, color: t.ink }}>
@@ -23,8 +23,8 @@ function WebOnly({ block, webUrl }: { block: Block; webUrl: string }) {
         {title ? ` : ${title}` : ""}
       </Text>
       <Muted>
-        {scoredGame
-          ? "Ce mini-jeu noté se joue sur le site : c'est là que se valide cette étape."
+        {scored
+          ? "Cet exercice se fait sur le site : c'est là que se valide cette étape."
           : "Ce bloc s'affiche sur le site pour l'instant."}
       </Muted>
       <Button label="Ouvrir la leçon sur le site" tone="ghost" onPress={() => void Linking.openURL(webUrl)} />

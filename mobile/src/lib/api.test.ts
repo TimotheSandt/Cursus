@@ -37,6 +37,24 @@ describe("client de l'API", () => {
     expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
   });
 
+  it("abandonne après le délai", async () => {
+    vi.useFakeTimers();
+    const hanging = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_, reject) =>
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))),
+        ),
+    );
+    const pending = login("https://c.fr", "a", "b", hanging as unknown as typeof fetch).catch(
+      (e: unknown) => e,
+    );
+    await vi.advanceTimersByTimeAsync(30_000);
+    const error = (await pending) as ApiError;
+    expect(error.status).toBe(0);
+    expect(error.message).toMatch(/ne répond pas/);
+    vi.useRealTimers();
+  });
+
   it("serveur injoignable : message clair", async () => {
     const failing = vi.fn(async () => {
       throw new TypeError("Network request failed");
