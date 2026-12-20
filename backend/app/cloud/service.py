@@ -124,17 +124,12 @@ def month_spent(session: Session, now: datetime | None = None) -> float:
     """Dépense du mois en cours : coûts connus + estimations des tâches en cours."""
     now = now or datetime.now(UTC)
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    done = session.scalar(
-        select(func.coalesce(func.sum(CloudJob.cost_eur), 0.0)).where(
-            CloudJob.created_at >= start, CloudJob.cost_eur.is_not(None)
-        )
+    total = session.scalar(
+        select(
+            func.coalesce(func.sum(func.coalesce(CloudJob.cost_eur, CloudJob.estimate_eur)), 0.0)
+        ).where(CloudJob.created_at >= start)
     )
-    running = session.scalar(
-        select(func.coalesce(func.sum(CloudJob.estimate_eur), 0.0)).where(
-            CloudJob.created_at >= start, CloudJob.status.in_(ACTIVE)
-        )
-    )
-    return round(float(done or 0) + float(running or 0), 4)
+    return round(float(total or 0), 4)
 
 
 def _safe_name(name: str) -> str:
@@ -145,11 +140,14 @@ def _safe_name(name: str) -> str:
 
 
 def pack(files: dict[str, bytes]) -> bytes:
-    """Archive tar.gz des fichiers d'entrée, à plat (noms nettoyés)."""
+    """Archive tar.gz des fichiers d'entrée, à plat (noms nettoyés, sans doublon)."""
+    names = [_safe_name(n) for n in files]
+    if len(set(names)) != len(names):
+        raise ValueError("Deux fichiers portent le même nom une fois les dossiers retirés.")
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w:gz") as tar:
-        for name, data in files.items():
-            info = tarfile.TarInfo(_safe_name(name))
+        for name, data in zip(names, files.values(), strict=True):
+            info = tarfile.TarInfo(name)
             info.size = len(data)
             info.mode = 0o644
             tar.addfile(info, io.BytesIO(data))
@@ -200,6 +198,21 @@ def start_job(
     return job
 
 
+def _result(raw: bytes) -> dict[str, object]:
+    """Résultat renvoyé par l'instance ; ValueError s'il n'a pas la forme attendue."""
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("Résultat illisible renvoyé par l'instance.")
+    files = data.get("files")
+    return {
+        "exit_code": data.get("exit_code") if isinstance(data.get("exit_code"), int) else -1,
+        "stdout": str(data.get("stdout", ""))[:100_000],
+        "stderr": str(data.get("stderr", ""))[:100_000],
+        "error": str(data.get("error", ""))[:2000],
+        "files": {str(k): str(v) for k, v in files.items()} if isinstance(files, dict) else {},
+    }
+
+
 def _keys(job_id: int) -> tuple[str, str, str]:
     return f"jobs/{job_id}/script.py", f"jobs/{job_id}/inputs.tar.gz", result_key(job_id)
 
@@ -230,6 +243,7 @@ async def run_job(
     script_key, inputs_key, out_key = _keys(job_id)
     life = (minutes + GRACE_MINUTES) * 60
     instance_id: str | None = None
+    created_at: datetime | None = None
     active_at: datetime | None = None
     result: dict[str, object] | None = None
     error: str | None = None
@@ -247,6 +261,7 @@ async def run_job(
             packages=packages,
         )
         instance_id = await be.cloud.create(f"{PREFIX}{job_id}", data)
+        created_at = datetime.now(UTC)
         with factory() as session:
             job = session.get(CloudJob, job_id)
             assert job is not None
@@ -264,7 +279,7 @@ async def run_job(
                     session.commit()
             raw = await be.store.get(out_key)
             if raw is not None:
-                result = json.loads(raw)
+                result = _result(raw)
                 break
             if inst is None or inst.status in ("ERROR", "DELETED"):
                 error = "L'instance a disparu ou est en erreur chez OVH."
@@ -273,7 +288,7 @@ async def run_job(
                 # Éteinte : laisse au résultat le temps d'arriver, une dernière fois.
                 await asyncio.sleep(poll_seconds)
                 raw = await be.store.get(out_key)
-                result = json.loads(raw) if raw is not None else None
+                result = _result(raw) if raw is not None else None
                 if result is None:
                     error = "L'instance s'est arrêtée sans renvoyer de résultat."
                 break
@@ -299,9 +314,12 @@ async def run_job(
             job = session.get(CloudJob, job_id)
             if job is not None:
                 job.ended_at = ended
-                job.cost_eur = cost(active_at, ended, job.eur_per_hour)
+                # Instance créée mais jamais vue active : facturée quand même (une minute au
+                # moins, depuis sa création).
+                job.cost_eur = cost(active_at or created_at, ended, job.eur_per_hour)
                 job.result = result
-                job.error = error or (result or {}).get("error") or None  # type: ignore[assignment]
+                reported = (result or {}).get("error")
+                job.error = error or (reported if isinstance(reported, str) and reported else None)
                 job.status = "done" if result is not None and not error else "failed"
                 session.commit()
 
@@ -311,7 +329,32 @@ async def reap(factory: Callable[[], Session], be: Backend, now: datetime | None
     Renvoie le nombre d'instances supprimées."""
     now = now or datetime.now(UTC)
     removed = 0
-    for inst in await be.cloud.list():
+    instances = await be.cloud.list()
+    listed = {i.name for i in instances}
+    # Tâches restées « en cours » en base sans instance (API redémarrée avant le lancement,
+    # instance déjà supprimée…) : marquées en échec une fois leur délai passé.
+    with factory() as session:
+        for ghost in session.scalars(select(CloudJob).where(CloudJob.status.in_(ACTIVE))).all():
+            ghost_prefix = GPU_PREFIX if ghost.purpose == "gpu" else PREFIX
+            if f"{ghost_prefix}{ghost.id}" in listed:
+                continue
+            born = ghost.created_at
+            if born.tzinfo is None:
+                born = born.replace(tzinfo=UTC)
+            boot = GPU_START_MINUTES if ghost.purpose == "gpu" else BOOT_MINUTES
+            if now - born <= timedelta(minutes=ghost.minutes + GRACE_MINUTES + boot):
+                continue
+            ghost.status = "failed"
+            ghost.error = (
+                ghost.error or "Tâche interrompue (serveur redémarré ou instance disparue)."
+            )
+            ghost.ended_at = now
+            if ghost.cost_eur is None:
+                ghost.cost_eur = ghost.estimate_eur if ghost.instance_id else 0.0
+            if ghost.connection_id is not None:
+                remove_connection(session, ghost.connection_id)
+        session.commit()
+    for inst in instances:
         prefix = next((p for p in (PREFIX, GPU_PREFIX) if inst.name.startswith(p)), None)
         if prefix is None:
             continue
@@ -438,6 +481,7 @@ async def run_gpu(
         job.status = "creating"
         session.commit()
     instance_id: str | None = None
+    created_at: datetime | None = None
     active_at: datetime | None = None
     error: str | None = None
     connection_id: int | None = None
@@ -450,6 +494,7 @@ async def run_gpu(
             hf_token=settings.hf_token,
         )
         instance_id = await be.cloud.create(f"{GPU_PREFIX}{job_id}", data, gpu=True)
+        created_at = datetime.now(UTC)
         with factory() as session:
             job = session.get(CloudJob, job_id)
             assert job is not None
@@ -517,7 +562,7 @@ async def run_gpu(
             job = session.get(CloudJob, job_id)
             if job is not None:
                 job.ended_at = ended
-                job.cost_eur = cost(active_at, ended, job.eur_per_hour)
+                job.cost_eur = cost(active_at or created_at, ended, job.eur_per_hour)
                 job.error = error
                 job.status = "failed" if error else "done"
                 session.commit()

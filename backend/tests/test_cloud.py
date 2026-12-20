@@ -426,3 +426,103 @@ def test_gpu_user_data_serves_the_model_behind_https_with_a_key() -> None:
     assert 'caddy reverse-proxy --from "$HOST"' in data
     assert "sleep 8100; poweroff -f" in data
     assert "HF_TOKEN" not in data
+
+
+def test_ghost_jobs_without_instance_are_failed_after_their_delay(
+    session_factory: sessionmaker[Session],
+) -> None:
+    """Tâche restée « en attente » (API redémarrée avant le lancement) : ne bloque pas à vie."""
+    store = MemoryStore({})
+    be = service.Backend(FakeCloud(store), store)
+    now = datetime.now(UTC)
+    with session_factory() as s:
+        user = User(email="g@b.c", password_hash="x", is_admin=True)
+        s.add(user)
+        s.commit()
+        ghost = CloudJob(
+            user_id=user.id,
+            script="x",
+            minutes=1,
+            packages=[],
+            eur_per_hour=0.06,
+            estimate_eur=0.004,
+            status="pending",
+            created_at=now - timedelta(hours=2),
+        )
+        recent = CloudJob(
+            user_id=user.id,
+            script="x",
+            minutes=1,
+            packages=[],
+            eur_per_hour=0.06,
+            estimate_eur=0.004,
+            status="pending",
+            created_at=now,
+        )
+        s.add_all([ghost, recent])
+        s.commit()
+        ids = (ghost.id, recent.id)
+    asyncio.run(service.reap(session_factory, be, now))
+    with session_factory() as s:
+        g, r = s.get(CloudJob, ids[0]), s.get(CloudJob, ids[1])
+        assert g is not None and g.status == "failed" and g.cost_eur == 0.0
+        assert r is not None and r.status == "pending"
+
+
+def test_odd_results_and_names_are_refused() -> None:
+    with pytest.raises(ValueError):
+        service._result(b"[]")
+    clean = service._result(b'{"exit_code": "x", "stdout": 3, "files": [], "error": null}')
+    assert clean["exit_code"] == -1 and clean["stdout"] == "3" and clean["files"] == {}
+    with pytest.raises(ValueError, match="même nom"):
+        service.pack({"a/x.txt": b"1", "b/x.txt": b"2"})
+
+
+def test_user_data_hides_links_and_stops_on_missing_packages() -> None:
+    data = user_data(
+        script_url="https://s3/get",
+        inputs_url=None,
+        result_url="https://s3/put",
+        minutes=1,
+        packages=["numpy"],
+    )
+    assert "chmod 600 /var/log/cursus-job.log" in data
+    assert "chmod -R go-rwx /var/lib/cloud" in data
+    assert "|| { fail 'paquets non installés'; finish; }" in data
+    assert "-d 169.254.169.254 -m owner ! --uid-owner 0 -j REJECT" in data
+    assert data.index("pkill -9 -u runner") < data.rindex("finish")
+
+
+def test_month_spent_counts_estimates_when_cost_is_unknown(
+    session_factory: sessionmaker[Session],
+) -> None:
+    with session_factory() as s:
+        user = User(email="m@b.c", password_hash="x", is_admin=True)
+        s.add(user)
+        s.commit()
+        s.add_all(
+            [
+                CloudJob(
+                    user_id=user.id,
+                    script="x",
+                    minutes=1,
+                    packages=[],
+                    eur_per_hour=1,
+                    estimate_eur=0.5,
+                    status="failed",
+                    cost_eur=None,
+                ),
+                CloudJob(
+                    user_id=user.id,
+                    script="x",
+                    minutes=1,
+                    packages=[],
+                    eur_per_hour=1,
+                    estimate_eur=0.5,
+                    status="done",
+                    cost_eur=0.2,
+                ),
+            ]
+        )
+        s.commit()
+        assert service.month_spent(s) == pytest.approx(0.7)

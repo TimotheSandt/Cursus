@@ -145,6 +145,8 @@ def create_job(
         )
     except (CloudError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     be = service.backend(settings)
     assert be is not None
     background.add_task(service.run_job, job.id, factory, be, files)
@@ -177,6 +179,8 @@ def start_gpu(
         job = service.start_gpu(session, user, settings, model=body.model, hours=body.hours)
     except CloudError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     be = service.backend(settings)
     assert be is not None
     probe = service.fake_probe if settings.cloud_provider == "fake" else service.probe_http

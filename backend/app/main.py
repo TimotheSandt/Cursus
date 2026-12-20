@@ -30,7 +30,8 @@ from app.usage.routes import router as usage_router
 
 
 async def _reaper() -> None:
-    """Toutes les minutes : supprime les instances OVH jetables oubliées (INS-04)."""
+    """Toutes les minutes : supprime les instances OVH jetables oubliées (INS-04). L'API
+    tourne avec un seul worker (tâches de fond en mémoire) : un seul ramasse-miettes."""
     while True:
         be = cloud.backend(get_settings())
         if be is not None:

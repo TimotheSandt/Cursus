@@ -58,6 +58,9 @@ def user_data(
         "#!/bin/bash",
         "set -u",
         "exec > /var/log/cursus-job.log 2>&1",
+        # Journal et données de cloud-init (qui contiennent les liens présignés) : root seul.
+        "chmod 600 /var/log/cursus-job.log",
+        "chmod -R go-rwx /var/lib/cloud /var/log/cloud-init*.log 2>/dev/null || true",
         # Arrêt forcé quoi qu'il arrive (le ramasse-miettes de Cursus supprime aussi l'instance).
         f"( sleep {minutes * 60 + 600}; poweroff -f ) &",
         "mkdir -p /work/in /work/out",
@@ -74,7 +77,8 @@ def user_data(
     if apt:
         lines += [
             "export DEBIAN_FRONTEND=noninteractive",
-            f"apt-get update -q && apt-get install -y -q {apt} || fail 'paquets non installés'",
+            f"apt-get update -q && apt-get install -y -q {apt} "
+            "|| { fail 'paquets non installés'; finish; }",
         ]
     lines += [
         f"curl -fsS --retry 3 -o /work/script.py {q(script_url)} "
@@ -92,9 +96,13 @@ def user_data(
         "iptables -A OUTPUT -m owner --uid-owner runner -j REJECT "
         "|| { fail 'réseau non coupé : script non lancé'; finish; }",
         "ip6tables -A OUTPUT -m owner --uid-owner runner -j REJECT || true",
+        # Métadonnées du cloud : interdites à tout autre utilisateur que root.
+        "iptables -A OUTPUT -d 169.254.169.254 -m owner ! --uid-owner 0 -j REJECT",
         "chown -R runner /work/in /work/out && chmod 755 /work && chmod 644 /work/script.py",
         f"cd /work && timeout {minutes}m runuser -u runner -- python3 /work/script.py "
         "> /work/stdout 2> /work/stderr; echo $? > /work/exit",
+        # Aucun processus du script ne survit à la fin (il ne verra pas le résultat).
+        "pkill -9 -u runner || true",
         "finish",
     ]
     return "\n".join(lines) + "\n"
