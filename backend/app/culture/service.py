@@ -40,6 +40,7 @@ from app.culture.schemas import (
 from app.culture.themes import THEME_BY_CODE, THEMES
 from app.learning import rules as learning_rules
 from app.learning import service as learning
+from app.mcq import cue_problems
 from app.models import (
     TriviaAnswer,
     TriviaDaily,
@@ -215,6 +216,7 @@ def question_out(
         out.correct_index = q.correct_index
         out.explanation = clean_explanation(q.explanation)
         out.topic = q.topic or None
+        out.topics = [t for t in [q.topic, *(q.more_topics or [])] if t]
         out.stats = stats or AnswerStats(count=0, correct=0, rate=None)
     return out
 
@@ -316,6 +318,7 @@ def store(
             correct_index=q.correct_index,
             explanation=q.explanation.strip(),
             topic=q.topic.strip()[:120],
+            more_topics=q.more_topics,
             fingerprint=print_,
             # write_batch ne renvoie que des questions confirmées par la vérification.
             checked=True,
@@ -407,7 +410,9 @@ async def confirm(
     if not pending:
         return False
     items = [ToCheck(q.question, list(q.choices), q.explanation, q.correct_index) for q in pending]
-    verdicts: list[bool | None] = [False if contradicts(i) else None for i in items]
+    verdicts: list[bool | None] = [
+        False if contradicts(i) or cue_problems(i.choices, i.correct_index) else None for i in items
+    ]
     if verifier is not None:
         try:
             confirmed = await check(verifier, items)

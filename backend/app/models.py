@@ -327,6 +327,9 @@ class LessonProgress(Base):
     completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     score_correct: Mapped[int] = mapped_column(Integer)
     score_total: Mapped[int] = mapped_column(Integer)
+    # Résumé express réussi avant qu'il ne devienne une leçon condensée (sans test) : il
+    # validait le niveau, ce qui reste acquis. Toujours faux pour une nouvelle progression.
+    validates_level: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class LessonView(Base):
@@ -735,6 +738,8 @@ class TriviaQuestion(Base):
     explanation: Mapped[str] = mapped_column(Text)
     # Sujet de cours proposé par « En faire un cours ».
     topic: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # Autres cours proposés, à une autre échelle (plus précis ou plus large).
+    more_topics: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     # Texte normalisé de la question : écarte les doublons.
     fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
     # active ou hidden (retirée après signalements, ou écartée à la vérification).

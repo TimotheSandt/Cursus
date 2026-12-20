@@ -1,7 +1,7 @@
 """culture : notes d'intérêt des questions (intéressant, moyen, pas intéressant)
 
 Revision ID: d7b3f1a9e2c4
-Revises: c5e2a8f4d1b7
+Revises: c4e8a2d6f9b1
 Create Date: 2026-12-20 04:50:00.000000
 
 """
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "d7b3f1a9e2c4"
-down_revision: Union[str, Sequence[str], None] = "c5e2a8f4d1b7"
+down_revision: Union[str, Sequence[str], None] = "c4e8a2d6f9b1"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

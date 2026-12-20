@@ -477,6 +477,22 @@ def test_explanation_starting_with_the_opposite_answer_is_a_contradiction() -> N
     assert not generate.contradicts(generate.ToCheck("Q ?", list("ABCD"), "Faux, c'est C.", 2))
 
 
+def test_culture_quiz_with_a_cue_is_dropped(client: TestClient, writer: CultureFake) -> None:
+    """La bonne réponse est la seule avec des parenthèses : la question est écartée."""
+    lot = batch("geographie")
+    i = next(n for n, q in enumerate(lot["questions"]) if q["kind"] == "qcm")
+    lot["questions"][i] = {
+        **lot["questions"][i],
+        "question": "Quelle est la capitale de l'Australie ?",
+        "choices": ["Sydney", "Melbourne", "Canberra (capitale fédérale)", "Perth"],
+    }
+    writer.responses = [lot]
+    client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "geographie"})
+    geo = next(t for t in client.get("/api/culture").json()["themes"] if t["code"] == "geographie")
+    assert geo["available"] == 11
+    assert "Australie" not in "".join(writer.check_prompts)
+
+
 def test_le_saviez_vous_is_not_repeated() -> None:
     q = generate.AIQuestion.model_validate(
         {**_question(1, "arts"), "explanation": "Le saviez-vous ? Il a aussi eu l'Ours d'or."}
@@ -527,6 +543,28 @@ def test_few_true_false_with_traps() -> None:
         generate.AIBatch.model_validate({"questions": always_true})
     prompt = generate.write_prompt("histoire", "", [])
     assert "3 vrai ou faux" in prompt and "piège" in prompt
+    # Cours proposé à la bonne échelle : élargi pour un détail, précis sinon.
+    assert "Les capitales du monde" in generate.WRITE_SYSTEM
+    assert "Miles Davis et le jazz modal" in generate.WRITE_SYSTEM
+
+
+def test_several_courses_can_be_suggested(client: TestClient, writer: CultureFake) -> None:
+    """Plusieurs cours à des échelles différentes ; les doublons du premier sont retirés."""
+    lot = batch("musique")
+    for q in lot["questions"]:
+        q["topic"] = "Miles Davis et le jazz modal"
+        q["more_topics"] = ["L'histoire du jazz", "miles davis et le jazz modal", "  "]
+    writer.responses = [lot]
+    quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "musique"}).json()
+    first = quiz["questions"][0]
+    out = client.post(
+        f"/api/culture/quizzes/{quiz['id']}/answers",
+        json={"question_id": first["id"], "choice": _right(first)},
+    ).json()["question"]
+    assert out["topic"] == "Miles Davis et le jazz modal"
+    assert out["topics"] == ["Miles Davis et le jazz modal", "L'histoire du jazz"]
+    # Avant la réponse : rien n'est révélé.
+    assert quiz["questions"][1]["topics"] == []
     assert "trop facile à deviner" in generate.CHECK_SYSTEM
 
 

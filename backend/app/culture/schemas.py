@@ -91,6 +91,8 @@ class QuestionOut(BaseModel):
     correct_index: int | None = None
     explanation: str | None = None
     topic: str | None = None
+    # Tous les cours proposés (topic en premier), une fois la question répondue.
+    topics: list[str] = []
     stats: AnswerStats | None = None
     reported: bool = False
     # Note d'intérêt du compte, une fois la question répondue.
