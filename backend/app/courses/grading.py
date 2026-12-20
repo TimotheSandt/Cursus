@@ -5,12 +5,16 @@ vérité complète : ce que l'élève trouve en plus est jugé sur le fond, ce q
 appui est signalé comme surinterprétation, et l'IA dit où elle doute de sa propre correction.
 """
 
+import logging
 from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.ai.base import Provider, generate
+from app.ai.base import AIError, Image, Provider, generate, sees_images
 from app.courses.blocks import OpenAnswerBlock
+from app.images.commons import Commons, CommonsError
+
+logger = logging.getLogger(__name__)
 
 # Score (sur 100) à partir duquel la réponse compte comme juste dans la leçon.
 PASS_SCORE = 60
@@ -38,7 +42,10 @@ Sois honnête et humble :
   liste dans `doubts` les points où ta correction peut se tromper.
 - `score` (0 à 100) reflète la couverture des éléments attendus, les trouvailles en plus, la
   démarche, et retire des points pour les erreurs et la sur-interprétation.
-- `summary` : un bilan de 2 à 4 phrases, bienveillant et précis, qui dit quoi travailler."""
+- `summary` : un bilan de 2 à 4 phrases, bienveillant et précis, qui dit quoi travailler.
+- Si l'image analysée par l'élève est jointe, vérifie toi-même sur l'image ce qu'il affirme :
+  un détail juste qu'il a vu et que la liste n'a pas va dans `extra`. Sans l'image, dis dans
+  `doubts` que tu ne peux pas vérifier ce qu'il dit avoir vu."""
 
 PointStatus = Literal["trouve", "partiel", "manque"]
 
@@ -96,19 +103,45 @@ def _as_data(text: str) -> str:
     return text.replace("<", "‹").replace(">", "›")
 
 
-def grade_prompt(block: OpenAnswerBlock, answer: str) -> str:
+def grade_prompt(block: OpenAnswerBlock, answer: str, image_joined: bool = False) -> str:
     expected = "\n".join(f"{i}. {e}" for i, e in enumerate(block.expected))
+    image = ""
+    if block.image is not None and block.image.url:
+        image = "Image analysée : " + ("jointe" if image_joined else "non jointe") + ".\n"
+        if block.image.seen:
+            image += f"Ce qu'une IA a vu sur l'image en préparant l'exercice : {block.image.seen}\n"
+        image += "\n"
     return (
-        f"Consigne :\n{block.prompt}\n\nÉléments attendus :\n{expected}\n\n"
+        f"{image}Consigne :\n{block.prompt}\n\nÉléments attendus :\n{expected}\n\n"
         f"Démarche attendue : {block.method}\n\nRéponse modèle :\n{block.model_answer}\n\n"
         f"<reponse>\n{_as_data(answer)}\n</reponse>"
     )
 
 
+async def _image_of(provider: Provider, block: OpenAnswerBlock) -> list[Image]:
+    if block.image is None or not block.image.url or not sees_images(provider):
+        return []
+    try:
+        return [await Commons.download(block.image.url)]
+    except CommonsError as exc:
+        logger.warning("Image de la question indisponible pour la correction : %s", exc)
+        return []
+
+
 async def grade(provider: Provider, block: OpenAnswerBlock, answer: str) -> GradeOut:
-    result = await generate(
-        provider, GRADE_SYSTEM, grade_prompt(block, answer), _grade_model(len(block.expected))
-    )
+    images = await _image_of(provider, block)
+    model = _grade_model(len(block.expected))
+    try:
+        result = await generate(
+            provider, GRADE_SYSTEM, grade_prompt(block, answer, bool(images)), model, images=images
+        )
+    except AIError:
+        if not images:
+            raise
+        # Le modèle refuse peut-être les images (modèle texte seul) : correction sans l'image,
+        # qui le dira dans ses doutes.
+        logger.warning("Correction avec image refusée, nouvel essai sans l'image")
+        result = await generate(provider, GRADE_SYSTEM, grade_prompt(block, answer), model)
     points = sorted(result.points, key=lambda p: p.index)
     counts = {s: sum(p.status == s for p in points) for s in ("trouve", "partiel", "manque")}
     data: dict[str, Any] = result.model_dump()
