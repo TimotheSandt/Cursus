@@ -20,17 +20,20 @@ router = APIRouter(prefix="/api")
 SessionDep = Annotated[Session, Depends(get_session)]
 
 IdeaSource = Literal["creation", "culture", "manuel"]
+# Taille des colonnes topic et topic_key.
+TOPIC_MAX = 200
 # Au-delà, la liste ne sert plus à grand-chose : l'élève fait le tri.
 MAX_IDEAS = 200
 
 
 def topic_key(topic: str) -> str:
     """Sujet normalisé : « Les  Fractales » et « les fractales » sont la même idée."""
-    return " ".join(topic.split()).casefold()
+    # casefold peut allonger le texte (« ß » → « ss ») : la clé reste à la taille de la colonne.
+    return " ".join(topic.split()).casefold()[:TOPIC_MAX]
 
 
 class SavedIdeaIn(BaseModel):
-    topic: str = Field(min_length=2, max_length=200)
+    topic: str = Field(min_length=2, max_length=TOPIC_MAX)
     reason: str = Field(default="", max_length=300)
     source: IdeaSource = "manuel"
 
