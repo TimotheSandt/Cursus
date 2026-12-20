@@ -105,3 +105,10 @@ compte qui a déjà vu une question du défi peut la retrouver : c'est accepté.
 - Images dans les questions (drapeaux, tableaux) : les questions restent en texte.
 - Page d'administration des questions signalées : l'administrateur retire une question en la
   signalant.
+
+## Notes d'intérêt (CUL-13)
+Après chaque réponse : « 🤩 Intéressant », « 😐 Moyen », « 🥱 Pas intéressant » (re-cliquer retire la note).
+- **À revoir** : une question « pas intéressante » n'y revient plus (elle y retourne si la note change) ; les « intéressantes » passent d'abord.
+- **Prochaines parties** : parmi les questions jamais vues, celles des thèmes et sujets de cours qui plaisent d'abord, celles qui ne plaisent pas en dernier (le défi du jour, commun à tous, n'en tient pas compte).
+- **Écriture** : l'IA reçoit les sujets aimés et pas aimés du compte (comme des données) pour écrire plutôt dans ce qui plaît.
+- **Page Culture G** : « Tu aimes » ou « Peu pour toi » sur un thème d'après ses notes.

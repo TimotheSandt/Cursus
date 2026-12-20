@@ -20,6 +20,8 @@ class ThemeOut(BaseModel):
     # Questions de la banque dans ce thème, et celles jamais vues par le compte.
     available: int
     unseen: int
+    # Intérêt du compte pour ce thème, de -100 à 100, d'après ses notes (None : aucune note).
+    interest: int | None = None
 
 
 class DailyOut(BaseModel):
@@ -93,6 +95,8 @@ class QuestionOut(BaseModel):
     topics: list[str] = []
     stats: AnswerStats | None = None
     reported: bool = False
+    # Note d'intérêt du compte, une fois la question répondue.
+    rating: Literal["interessant", "moyen", "pas_interessant"] | None = None
 
 
 class RankingOut(BaseModel):
@@ -132,6 +136,18 @@ class AnswerOut(BaseModel):
     # Toutes les questions sont répondues.
     finished: bool
     result: QuizResult | None
+
+
+Rating = Literal["interessant", "moyen", "pas_interessant"]
+
+
+class RatingIn(BaseModel):
+    # None retire la note.
+    rating: Rating | None
+
+
+class RatingOut(BaseModel):
+    rating: Rating | None
 
 
 class ReportIn(BaseModel):
