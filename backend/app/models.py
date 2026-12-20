@@ -892,3 +892,21 @@ class Workshop(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SavedIdea(Base):
+    """Idée de cours gardée pour plus tard (CRS-12) : rien n'est généré tant que l'élève
+    ne lance pas le cours."""
+
+    __tablename__ = "saved_ideas"
+    __table_args__ = (UniqueConstraint("user_id", "topic_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    topic: Mapped[str] = mapped_column(String(200))
+    # Sujet normalisé (minuscules, espaces réduits) : une idée n'est gardée qu'une fois.
+    topic_key: Mapped[str] = mapped_column(String(200))
+    reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # creation (idées de la page de création), culture (Culture G), manuel (sujet tapé)
+    source: Mapped[str] = mapped_column(String(20), default="manuel", server_default="manuel")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
