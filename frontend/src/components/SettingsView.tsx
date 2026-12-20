@@ -10,16 +10,20 @@ import {
   type AIRoleName,
   type AppSettings,
   type ConnectionInput,
+  type GenerationUnit,
   type ConnectionTest,
   type Level,
   type ProviderKind,
+  type ReviewScope,
   type RolesInput,
 } from "@/lib/api";
 import {
   connectionName,
   draftFrom,
+  GENERATION_UNITS,
   LEVEL_ORDER,
   orderedRange,
+  REVIEW_SCOPES,
   ROLE_NAMES,
   rolesInput,
   type RoleDraft,
@@ -338,9 +342,28 @@ function RolesForm({
                     onChange={(e) => setDraft((d) => ({ ...d, reviewAuto: e.target.checked }))}
                     className="accent-indigo-600"
                   />
-                  Relire chaque leçon dès qu&apos;elle est écrite (sinon : bouton « Faire relire » dans la
-                  leçon)
+                  Relire le contenu dès qu&apos;il est écrit (sinon : bouton « Faire relire » dans la leçon)
                 </label>
+                <label className="flex flex-wrap items-center gap-2 text-sm" htmlFor="role-review-scope">
+                  L&apos;IA de revue lit d&apos;un coup
+                  <select
+                    id="role-review-scope"
+                    value={draft.reviewScope}
+                    onChange={(e) => setDraft((d) => ({ ...d, reviewScope: e.target.value as ReviewScope }))}
+                    className={input}
+                  >
+                    {REVIEW_SCOPES.map((scope) => (
+                      <option key={scope.value} value={scope.value}>
+                        {scope.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="text-xs text-zinc-500">
+                  Lire tout un niveau (ou tout le cours, ou toute une section) lui permet de juger aussi la
+                  progression : répétitions, notion utilisée avant d&apos;être expliquée, test qui porte sur
+                  ce qui n&apos;a pas été vu. La relecture ne part qu&apos;une fois tout ce contenu écrit.
+                </p>
                 <label className="flex flex-wrap items-center gap-2 text-sm" htmlFor="role-review-iterations">
                   Nombre d&apos;allers-retours max avec l&apos;IA qui a écrit la leçon
                   <input
@@ -384,6 +407,28 @@ function RolesForm({
           </fieldset>
         );
       })}
+      <fieldset className="grid gap-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+        <legend className="px-1 font-medium">Génération</legend>
+        <label className="flex flex-wrap items-center gap-2 text-sm" htmlFor="generation-unit">
+          Quand une leçon pas encore écrite est demandée, écrire
+          <select
+            id="generation-unit"
+            value={draft.generationUnit}
+            onChange={(e) => setDraft((d) => ({ ...d, generationUnit: e.target.value as GenerationUnit }))}
+            className={input}
+          >
+            {GENERATION_UNITS.map((unit) => (
+              <option key={unit.value} value={unit.value}>
+                {unit.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="text-xs text-zinc-500">
+          La leçon demandée est écrite en premier, puis le reste de sa section ou de son niveau. « Générer ce
+          niveau » et « Tout générer » restent disponibles sur la page du cours.
+        </p>
+      </fieldset>
       <button type="submit" disabled={busy || !changed} className="w-fit btn btn-sm">
         Enregistrer les rôles
       </button>

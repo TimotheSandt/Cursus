@@ -574,6 +574,9 @@ export type LessonReview = {
   issues: ReviewIssue[];
   suggestions: string[];
   exercise_ideas: { title: string; description: string; block_type: string }[];
+  /** Relecture d'ensemble : avis sur tout ce qui a été lu d'un coup, et ce que c'était. */
+  overview?: string;
+  scope?: "section" | "niveau" | "cours";
 };
 
 /** Type de fournisseur d'IA qu'un compte peut configurer. */
@@ -631,14 +634,24 @@ export type AppSettings = {
   review_auto: boolean;
   /** Tours « relecture → corrections par l'IA qui a écrit » (0 : relecture seule). */
   review_iterations: number;
+  /** Ce que la revue lit d'un coup (et attend d'avoir en entier). */
+  review_scope: ReviewScope;
+  /** Ce qu'une demande d'écriture génère. */
+  generation_unit: GenerationUnit;
   can_store_keys: boolean;
 };
+/** Ce que l'IA de revue lit d'un coup ; sauf « lecon », elle attend que tout soit écrit. */
+export type ReviewScope = "lecon" | "section" | "niveau" | "cours";
+/** Ce qu'une demande d'écriture génère : la leçon, sa section ou son niveau. */
+export type GenerationUnit = "lecon" | "section" | "niveau";
 export type RolesInput = Partial<Record<AIRoleName, AIRoleChoice | null>> & {
   light_min_level: Level;
   light_max_level: Level;
   light_auto: boolean;
   review_auto: boolean;
   review_iterations: number;
+  review_scope: ReviewScope;
+  generation_unit: GenerationUnit;
 };
 /** Nombre maximal de tours de relecture (comme le serveur). */
 export const MAX_REVIEW_ITERATIONS = 5;
@@ -651,6 +664,8 @@ export type CourseAIOptions = Partial<Record<AIRoleName, AIRoleChoice>> & {
   light_auto?: boolean;
   review_auto?: boolean;
   review_iterations?: number;
+  review_scope?: ReviewScope;
+  generation_unit?: GenerationUnit;
 };
 export type ConnectionTest = { ok: boolean; message: string };
 /** Modèles donnés par le fournisseur ; `error` : pourquoi la liste manque. */
