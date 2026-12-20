@@ -421,18 +421,21 @@ def exam_prompt(
     )
 
 
-RECAP_SYSTEM = """Tu écris le « résumé express » d'un niveau de cours, en français : il sert à
-l'élève qui connaît déjà ce niveau à se rafraîchir la mémoire en quelques minutes, puis à
-prouver qu'il le maîtrise pour passer au suivant.
+RECAP_SYSTEM = """Tu écris le « résumé express » d'un niveau de cours, en français : une leçon
+interactive condensée qui reprend TOUT le niveau en quelques minutes, pour l'élève qui le
+connaît déjà ou veut aller vite. Juste après, il passe l'examen du niveau (c'est l'examen qui
+valide le niveau, pas ce résumé).
 
 Règles :
-- D'abord la fiche de rappel : 1 à 3 blocs `text` (Markdown) denses et clairs, avec les
-  définitions, règles, formules (entre $...$) et pièges à retenir, sous forme de listes.
-  Un bloc `math` ou `diagram` est permis s'il résume mieux qu'un texte.
-- Ensuite le petit test : 5 à 8 questions notées (`quiz`, `numeric`, `fill_blank`,
-  `ordering`), qui couvrent toutes les notions du niveau, dont au moins deux d'application.
-- Chaque question a une explication qui corrige l'erreur fréquente.
-- Pas de graphique interactif, de 3D, de simulation ni de mini-jeu.
+- Même esprit qu'une leçon (dans l'esprit de Brilliant.org) mais en accéléré : pour chaque
+  notion du niveau, un bloc de texte TRÈS court (1 à 3 phrases) puis, si utile, un bloc
+  interactif rapide (`quiz`, `numeric`, `fill_blank`, `ordering`, ou un graphique
+  `function_plot` à curseurs) ; vise 8 à 14 blocs au total.
+- Chaque exercice a une explication qui corrige l'erreur fréquente.
+- Pas de 3D, de simulation ni de mini-jeu : ça doit aller vite.
+- Le DERNIER bloc est la fiche de rappel : un bloc `text` (Markdown) dense et clair, en
+  listes, avec les définitions, règles, formules (entre $...$) et pièges à retenir avant
+  l'examen.
 - Sois exact. Si un fait est incertain, ne l'écris pas."""
 
 
@@ -451,7 +454,7 @@ def recap_prompt(
         f"{documents}Cours : {course_title}\nÉtape : « {level_title} », niveau : "
         f"{LEVELS[level]}\nNotions :\n{own}\n\nModules et objectifs :\n"
         f"{parts or '(plan pas encore détaillé : appuie-toi sur les notions)'}\n\n"
-        "Écris le résumé express de ce niveau : fiche de rappel puis petit test."
+        "Écris le résumé express de ce niveau : leçon condensée, puis la fiche de rappel à la fin."
     )
 
 
