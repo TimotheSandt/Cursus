@@ -133,6 +133,8 @@ def test_finish_makes_a_review_and_closes_the_session(
     assert body["session"]["correct"] == 1
     assert [n["text"] for n in body["remembered"]] == ["Connaît l'unité de la tension."]
     assert "fais le bilan" in fake_provider.prompts[-1]
+    # Le bilan connaît la dernière réponse de l'élève.
+    assert "exercice 1 : juste (réponse : Volt)" in fake_provider.prompts[-1]
     # Une bonne réponse rapporte de l'XP.
     assert client.get("/api/learning").json()["total_xp"] == 1
 

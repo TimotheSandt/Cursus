@@ -269,10 +269,11 @@ def _prompt(
     if not coach.turns:
         now = "C'est le début de la séance : accueille l'élève en une phrase, dis comment tu "
         now += "vas t'y prendre, puis attaque le premier point."
-    elif finish:
-        now = "L'élève veut terminer : fais le bilan (done = vrai)."
     else:
         now = _turn_text(CoachTurn(role="user", content=message, results=results))
+        if finish:
+            now += "\nL'élève veut terminer : tiens compte de ce tour, puis fais le bilan "
+            now += "(done = vrai)."
     parts = [
         f"Cours : {course.title} (sujet : {course.topic}). Révision de {scope}.",
         f"Rythme demandé : {PACES[coach.pace]}",
