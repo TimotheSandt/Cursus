@@ -263,18 +263,28 @@ def test_auto_deep_work_runs_once_on_the_final_version_after_review(
     main = SeeingProvider([*PLAN, lesson, PICK, lesson, PICK, _step("info"), FINISH])
     reviewer = FakeProvider([REVIEW, REVIEW])
     app.dependency_overrides[get_ai] = lambda: AISet(
-        main=main, review=reviewer, review_auto=True, review_iterations=1
+        main=main, review=reviewer, review_auto=True, review_iterations=1, review_scope="lecon"
     )
     try:
         client.put("/api/settings/workshop", json={"auto": True})
         course_id = client.post("/api/courses", json={"topic": "OSINT"}).json()["id"]
         course = client.get(f"/api/courses/{course_id}").json()
-        lesson_id = course["levels"][0]["modules"][1]["lessons"][0]["id"]
-        client.post(f"/api/lessons/{lesson_id}/generate")
-        assert client.get(f"/api/lessons/{lesson_id}").json()["review_rewrites"] == 1
-        found = client.get(f"/api/lessons/{lesson_id}/workshops").json()
+        lessons = [le["id"] for le in course["levels"][0]["modules"][1]["lessons"]]
+        client.post(f"/api/lessons/{lessons[0]}/generate")
+        assert client.get(f"/api/lessons/{lessons[0]}").json()["review_rewrites"] == 1
+        found = client.get(f"/api/lessons/{lessons[0]}/workshops").json()
         assert [w["status"] for w in found] == ["done"]
         assert not main.responses and not reviewer.responses
+
+        # Relecture du niveau entier : l'atelier attend que le niveau soit écrit et relu.
+        app.dependency_overrides[get_ai] = lambda: AISet(
+            main=main, review=reviewer, review_auto=True, review_scope="niveau"
+        )
+        main.responses.extend([lesson, PICK])
+        client.post(f"/api/lessons/{lessons[1]}/generate")
+        waiting = client.get(f"/api/lessons/{lessons[1]}/workshops").json()
+        assert [w["status"] for w in waiting] == ["proposed"]
+        assert not main.responses
     finally:
         app.dependency_overrides.pop(get_ai, None)
 

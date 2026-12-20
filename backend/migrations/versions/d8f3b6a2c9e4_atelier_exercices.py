@@ -1,7 +1,7 @@
 """atelier : préparations approfondies d'exercices, réglage workshop_auto
 
 Revision ID: d8f3b6a2c9e4
-Revises: b9d4e2f7a1c3
+Revises: e1f4b7c2a9d6
 Create Date: 2026-12-20 06:30:00.000000
 
 """
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "d8f3b6a2c9e4"
-down_revision: Union[str, Sequence[str], None] = "b9d4e2f7a1c3"
+down_revision: Union[str, Sequence[str], None] = "e1f4b7c2a9d6"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

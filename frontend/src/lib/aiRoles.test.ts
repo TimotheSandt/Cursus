@@ -43,6 +43,8 @@ const settings: AppSettings = {
   light_auto: true,
   review_auto: false,
   review_iterations: 2,
+  review_scope: "niveau",
+  generation_unit: "lecon",
   can_store_keys: true,
 };
 
@@ -72,6 +74,12 @@ describe("rôles", () => {
       light_auto: true,
       review_auto: false,
       review_iterations: 2,
+      review_scope: "niveau",
+      generation_unit: "lecon",
+    });
+    expect(rolesInput({ ...draft, reviewScope: "cours", generationUnit: "niveau" })).toMatchObject({
+      review_scope: "cours",
+      generation_unit: "niveau",
     });
   });
 });
@@ -88,6 +96,8 @@ describe("paramètres avancés d'un cours", () => {
         lightMaxLevel: "avance",
         lightAuto: "non",
         reviewIterations: "0",
+        reviewScope: "section",
+        generationUnit: "niveau",
       }),
     ).toEqual({
       main: { connection_id: 3, model: "pro" },
@@ -96,6 +106,8 @@ describe("paramètres avancés d'un cours", () => {
       light_max_level: "avance",
       light_auto: false,
       review_iterations: 0,
+      review_scope: "section",
+      generation_unit: "niveau",
     });
   });
 

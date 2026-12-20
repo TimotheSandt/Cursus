@@ -72,12 +72,19 @@ class UserSettings(Base):
     # L'IA principale peut confier à l'IA économique des modules simples hors de la plage
     # (jamais au niveau expert).
     light_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
-    # L'IA de revue relit chaque leçon dès qu'elle est écrite (sinon : à la demande).
+    # L'IA de revue relit le contenu dès qu'il est écrit (sinon : à la demande).
     review_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Tours « relecture → réécriture par l'IA qui a écrit la leçon » (0 : relecture seule).
     review_iterations: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     # Préparations approfondies d'exercices (atelier) lancées sans demander : non par défaut.
     workshop_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Ce que la revue lit d'un coup : lecon, section, niveau (défaut) ou cours ; elle part
+    # quand tout ce contenu est écrit.
+    review_scope: Mapped[str] = mapped_column(String(10), default="niveau", server_default="niveau")
+    # Ce qu'une demande d'écriture génère : lecon (défaut), section ou niveau.
+    generation_unit: Mapped[str] = mapped_column(
+        String(10), default="lecon", server_default="lecon"
+    )
 
 
 class AIConnection(Base):
