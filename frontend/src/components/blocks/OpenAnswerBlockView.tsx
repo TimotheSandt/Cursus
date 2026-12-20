@@ -6,6 +6,7 @@ import type { OpenAnswerBlock } from "@/lib/blocks";
 import { buttonClass, type ExerciseProps } from "./Feedback";
 import { useLessonId } from "./LessonContext";
 import { Markdown } from "./Markdown";
+import { RealImage } from "./RealImage";
 
 const MAX_CHARS = 6000;
 
@@ -130,6 +131,11 @@ export function OpenAnswerBlockView({ block, onAnswered }: ExerciseProps<OpenAns
 
   return (
     <div>
+      {block.image && (
+        <div className="mb-3">
+          <RealImage image={block.image} />
+        </div>
+      )}
       <Markdown>{block.prompt}</Markdown>
       <form
         className="mt-3 grid gap-2"
