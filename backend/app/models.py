@@ -740,6 +740,8 @@ class TriviaQuestion(Base):
     explanation: Mapped[str] = mapped_column(Text)
     # Sujet de cours proposé par « En faire un cours ».
     topic: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # Autres cours proposés, à une autre échelle (plus précis ou plus large).
+    more_topics: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     # Texte normalisé de la question : écarte les doublons.
     fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
     # active ou hidden (retirée après signalements, ou écartée à la vérification).
@@ -818,10 +820,28 @@ class TriviaReview(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     question_id: Mapped[int] = mapped_column(ForeignKey("trivia_questions.id", ondelete="CASCADE"))
-    # open (à revoir) ou fixed (acquise : juste deux fois de suite).
+    # open (à revoir), fixed (acquise : juste deux fois de suite) ou skipped (notée « pas
+    # intéressante » : ne revient plus).
     status: Mapped[str] = mapped_column(String(10), default="open", server_default="open")
     streak: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     due: Mapped[str] = mapped_column(String(10))
+
+
+class TriviaRating(Base):
+    """Note d'intérêt d'un compte sur une question (CUL-13) : oriente ses révisions et ses
+    prochaines parties."""
+
+    __tablename__ = "trivia_ratings"
+    __table_args__ = (UniqueConstraint("user_id", "question_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    question_id: Mapped[int] = mapped_column(
+        ForeignKey("trivia_questions.id", ondelete="CASCADE"), index=True
+    )
+    # interessant, moyen ou pas_interessant.
+    rating: Mapped[str] = mapped_column(String(20))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class TriviaReport(Base):

@@ -1,5 +1,5 @@
 import type { Block, OpenAnswerBlock } from "./blocks";
-import type { AnswerOut, CultureOverview, Quiz, QuizRequest } from "./culture";
+import type { AnswerOut, CultureOverview, Quiz, QuizRequest, Rating } from "./culture";
 
 export type Health = { status: string; database: boolean };
 export type Level = "debutant" | "intermediaire" | "avance" | "expert";
@@ -985,6 +985,11 @@ export const api = {
     request<AnswerOut>(`/api/culture/quizzes/${id}/answers`, {
       method: "POST",
       body: JSON.stringify({ question_id: questionId, choice }),
+    }),
+  rateQuestion: (id: number, rating: Rating | null) =>
+    request<{ rating: Rating | null }>(`/api/culture/questions/${id}/rating`, {
+      method: "PUT",
+      body: JSON.stringify({ rating }),
     }),
   reportQuestion: (id: number, reason: string) =>
     request<{ hidden: boolean }>(`/api/culture/questions/${id}/report`, {
