@@ -58,6 +58,8 @@ export type TriviaQuestion = {
   correct_index: number | null;
   explanation: string | null;
   topic: string | null;
+  /** Cours proposés, du plus utile aux autres échelles (topic en premier). */
+  topics?: string[];
   stats: AnswerStats | null;
   reported: boolean;
 };

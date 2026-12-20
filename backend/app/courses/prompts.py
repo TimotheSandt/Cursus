@@ -1,6 +1,7 @@
 """Consignes données à l'IA pour générer plans et leçons."""
 
 from app.courses.plan import document_label
+from app.mcq import RULES as MCQ_RULES
 
 LEVELS = {
     "debutant": "débutant complet, aucun prérequis",
@@ -56,6 +57,7 @@ Règles :
   leçon, en choisissant celui qui sert le mieux l'idée à comprendre.
 - Termine par un petit défi qui mobilise l'idée de la leçon.
 - Sois exact. Si un fait est incertain, ne l'invente pas."""
+LESSON_SYSTEM += "\n\n" + MCQ_RULES
 
 
 DOCUMENTS_RULES = (
@@ -375,6 +377,7 @@ Règles :
 - Chaque question a une explication qui corrige l'erreur fréquente.
 - Pas de graphique, de 3D, de simulation ni de mini-jeu : c'est un test.
 - Sois exact. Si un fait est incertain, ne pose pas la question."""
+TEST_SYSTEM += "\n\n" + MCQ_RULES
 
 
 def test_prompt(
@@ -431,6 +434,7 @@ Règles :
   listes, avec les définitions, règles, formules (entre $...$) et pièges à retenir avant
   l'examen.
 - Sois exact. Si un fait est incertain, ne l'écris pas."""
+RECAP_SYSTEM += "\n\n" + MCQ_RULES
 
 
 def recap_prompt(
@@ -482,7 +486,9 @@ Tu cherches :
 - les erreurs : fait faux, calcul faux, bonne réponse mal indiquée, explication qui contredit
   la réponse, formule ou expression de graphique incorrecte, curseurs mal bornés ;
 - ce qui gêne l'apprentissage : notion utilisée avant d'être expliquée, saut de difficulté,
-  texte trop long, niveau inadapté, exercice ambigu ou trop facile, distracteurs absurdes ;
+  texte trop long, niveau inadapté, exercice ambigu ou trop facile, distracteurs absurdes,
+  QCM dont la bonne réponse se devine sans connaître le sujet (plus longue ou plus précise,
+  seule avec des parenthèses ou une nuance, seule à reprendre un mot de l'énoncé) ;
 - ce qui rendrait la leçon plus vivante et plus agréable : situation concrète, défi, jeu,
   manipulation, surprise, lien avec la vie réelle.
 
