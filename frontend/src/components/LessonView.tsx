@@ -229,11 +229,8 @@ export function LessonView() {
             ) : (
               <span className="ml-auto" />
             )}
-            {lesson.next_lesson_id && (
-              <Link href={`/lessons/${lesson.next_lesson_id}`} className={buttonClass}>
-                Suivant →
-              </Link>
-            )}
+            {/* Pas de « Suivant » ici : on le confondait avec « Continuer » de la leçon (UI-20).
+                L'étape suivante s'ouvre après validation, ou par les pastilles du haut. */}
           </footer>
           <section
             aria-label="Autour de cette leçon"
