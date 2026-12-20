@@ -10,7 +10,7 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.ai.base import Image, Provider, generate, sees_images
+from app.ai.base import AIError, Image, Provider, generate, sees_images
 from app.courses.blocks import OpenAnswerBlock
 from app.images.commons import Commons, CommonsError
 
@@ -98,6 +98,11 @@ def _grade_model(expected: int) -> type[OpenAnswerGrade]:
     return type("OpenAnswerGradeFor", (OpenAnswerGrade,), {"EXPECTED": expected})
 
 
+def _as_data(text: str) -> str:
+    """La réponse ne peut pas fermer la balise qui l'encadre."""
+    return text.replace("<", "‹").replace(">", "›")
+
+
 def grade_prompt(block: OpenAnswerBlock, answer: str, image_joined: bool = False) -> str:
     expected = "\n".join(f"{i}. {e}" for i, e in enumerate(block.expected))
     image = ""
@@ -109,7 +114,7 @@ def grade_prompt(block: OpenAnswerBlock, answer: str, image_joined: bool = False
     return (
         f"{image}Consigne :\n{block.prompt}\n\nÉléments attendus :\n{expected}\n\n"
         f"Démarche attendue : {block.method}\n\nRéponse modèle :\n{block.model_answer}\n\n"
-        f"<reponse>\n{answer}\n</reponse>"
+        f"<reponse>\n{_as_data(answer)}\n</reponse>"
     )
 
 
@@ -125,13 +130,18 @@ async def _image_of(provider: Provider, block: OpenAnswerBlock) -> list[Image]:
 
 async def grade(provider: Provider, block: OpenAnswerBlock, answer: str) -> GradeOut:
     images = await _image_of(provider, block)
-    result = await generate(
-        provider,
-        GRADE_SYSTEM,
-        grade_prompt(block, answer, bool(images)),
-        _grade_model(len(block.expected)),
-        images=images,
-    )
+    model = _grade_model(len(block.expected))
+    try:
+        result = await generate(
+            provider, GRADE_SYSTEM, grade_prompt(block, answer, bool(images)), model, images=images
+        )
+    except AIError:
+        if not images:
+            raise
+        # Le modèle refuse peut-être les images (modèle texte seul) : correction sans l'image,
+        # qui le dira dans ses doutes.
+        logger.warning("Correction avec image refusée, nouvel essai sans l'image")
+        result = await generate(provider, GRADE_SYSTEM, grade_prompt(block, answer), model)
     points = sorted(result.points, key=lambda p: p.index)
     counts = {s: sum(p.status == s for p in points) for s in ("trouve", "partiel", "manque")}
     data: dict[str, Any] = result.model_dump()
