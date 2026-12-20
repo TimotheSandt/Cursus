@@ -6,9 +6,12 @@ import { createPortal } from "react-dom";
 import { api, type Lesson } from "@/lib/api";
 import { isExercise } from "@/lib/blocks";
 import { answerResults, notifyLearning } from "@/lib/learning";
+import { comboOf } from "@/lib/motivation";
+import { playCorrect } from "@/lib/sounds";
 import { BlockView } from "./blocks/BlockView";
 import { buttonClass } from "./blocks/Feedback";
 import { LessonIdProvider } from "./blocks/LessonContext";
+import { ComboToast } from "./ComboToast";
 import { RewardPanel } from "./RewardPanel";
 
 /** Part de bonnes réponses pour réussir un test ou un examen (comme l'API). */
@@ -72,6 +75,16 @@ export function LessonPlayer({
     setError(null);
   };
   const correct = Object.values(answers).filter((a) => a.correct).length;
+  // Bonnes réponses d'affilée : une bulle qui monte et un son un peu plus aigu à chaque fois.
+  const combo = comboOf(answers);
+  const answered = Object.keys(answers).length;
+
+  const onAnswered = (i: number, ok: boolean, given: string) => {
+    if (i in answers) return;
+    const next = { ...answers, [i]: { correct: ok, given } };
+    setAnswers(next);
+    if (ok) playCorrect(comboOf(next));
+  };
 
   useEffect(() => {
     if (revealed > 1) endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -123,14 +136,11 @@ export function LessonPlayer({
 
         {blocks.slice(0, revealed).map((block, i) => (
           <section key={i} className="animate-[fadein_.3s_ease-out]" data-block-type={block.type}>
-            <BlockView
-              block={block}
-              onAnswered={(ok, given = "") =>
-                setAnswers((a) => (i in a ? a : { ...a, [i]: { correct: ok, given } }))
-              }
-            />
+            <BlockView block={block} onAnswered={(ok, given = "") => onAnswered(i, ok, given)} />
           </section>
         ))}
+
+        {!saved && combo >= 2 && <ComboToast key={answered} combo={combo} />}
 
         <div ref={endRef}>
           {!finished && !waitingForAnswer && (
@@ -179,7 +189,9 @@ export function LessonPlayer({
               {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
             </div>
           )}
-          {saved?.reward && <RewardPanel reward={saved.reward} lessonTitle={saved.title} />}
+          {saved?.reward && (
+            <RewardPanel reward={saved.reward} lessonTitle={saved.title} score={{ correct, total }} />
+          )}
           {saved && (
             <div className="mt-4 flex flex-wrap items-center gap-3">
               {saved.passed && saved.kind === "exam" && (
