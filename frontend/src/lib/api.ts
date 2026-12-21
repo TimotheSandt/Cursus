@@ -305,6 +305,16 @@ export type CoachRace = {
   questions: RaceQuestion[];
   best: { correct: number; total: number; seconds: number } | null;
 };
+/**
+ * Mini cours de révision : leçon très condensée de tout le périmètre, puis un test qui résume
+ * tout (à relire quand on a déjà tout révisé).
+ */
+export type CoachMini = {
+  title: string;
+  blocks: Block[];
+  test: RaceQuestion[];
+  best: { correct: number; total: number } | null;
+};
 export type CoachSession = CoachSummary & {
   covered_ids: number[];
   /** Plan de révision de l'IA, dans l'ordre (vide pendant le diagnostic). */
@@ -312,6 +322,7 @@ export type CoachSession = CoachSummary & {
   /** Fiche de révision en Markdown, null tant qu'elle n'est pas écrite. */
   sheet: string | null;
   race: CoachRace | null;
+  mini: CoachMini | null;
   /** IA choisie dans la discussion ; null : celle des réglages. */
   ai: AIRoleChoice | null;
   turns: CoachTurn[];
@@ -1022,6 +1033,12 @@ export const api = {
     request<CoachSession>(`/api/coach/${id}/sheet`, {
       method: "POST",
       body: JSON.stringify({ request: ask }),
+    }),
+  newMini: (id: number) => request<CoachSession>(`/api/coach/${id}/mini`, { method: "POST" }),
+  miniResult: (id: number, correct: number) =>
+    request<{ best: boolean; session: CoachSession }>(`/api/coach/${id}/mini/result`, {
+      method: "POST",
+      body: JSON.stringify({ correct }),
     }),
   newRace: (id: number) => request<CoachSession>(`/api/coach/${id}/race`, { method: "POST" }),
   raceResult: (id: number, correct: number, seconds: number) =>

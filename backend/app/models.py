@@ -990,6 +990,8 @@ class CoachSession(Base):
     sheet: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Course contre la montre : {questions, best: {correct, total, seconds} | None, awarded}.
     race: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # Mini cours de révision : {title, blocks, test, best: {correct, total} | None, awarded}.
+    mini: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # IA choisie dans la discussion (une des IA de secours du compte) ; None : celle des
     # réglages (voir app/ai/routes.py, use_provider).
     ai_connection_id: Mapped[int | None] = mapped_column(

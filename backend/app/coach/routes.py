@@ -97,6 +97,10 @@ class SheetIn(BaseModel):
     request: str = Field(default="", max_length=2000)
 
 
+class MiniResultIn(BaseModel):
+    correct: int = Field(ge=0)
+
+
 class RaceResultIn(BaseModel):
     correct: int = Field(ge=0)
     seconds: float = Field(gt=0, le=3600)
@@ -112,6 +116,16 @@ class PlanItemOut(BaseModel):
 
 class RaceOut(BaseModel):
     questions: list[dict[str, Any]]
+    best: dict[str, Any] | None
+
+
+class MiniOut(BaseModel):
+    """Mini cours de révision : blocs de la leçon condensée, puis le test qui résume tout."""
+
+    title: str
+    blocks: list[dict[str, Any]]
+    test: list[dict[str, Any]]
+    # Meilleur score du test : {correct, total} ; None avant le premier essai.
     best: dict[str, Any] | None
 
 
@@ -148,6 +162,7 @@ class CoachOut(CoachSummaryOut):
     plan: list[PlanItemOut]
     sheet: str | None
     race: RaceOut | None
+    mini: MiniOut | None
     # IA choisie dans la discussion ; None : celle des réglages.
     ai: RoleOut | None
     turns: list[CoachTurnOut]
@@ -212,12 +227,23 @@ def _out(session: Session, c: CoachSession) -> CoachOut:
         if item["lesson_id"] in titles
     ]
     race = RaceOut(questions=c.race["questions"], best=c.race.get("best")) if c.race else None
+    mini = (
+        MiniOut(
+            title=c.mini["title"],
+            blocks=c.mini["blocks"],
+            test=c.mini["test"],
+            best=c.mini.get("best"),
+        )
+        if c.mini
+        else None
+    )
     return CoachOut(
         **_summary(session, c),
         covered_ids=c.covered,
         plan=plan,
         sheet=c.sheet,
         race=race,
+        mini=mini,
         ai=(
             RoleOut(connection_id=c.ai_connection_id, model=c.ai_model)
             if c.ai_connection_id is not None
@@ -367,6 +393,31 @@ async def new_race(coach_id: int, user: UserDep, session: SessionDep, ai: CoachA
         session.rollback()
         raise ai_failure(exc, provider, user, "course contre la montre") from exc
     return _out(session, coach)
+
+
+@router.post("/coach/{coach_id}/mini", response_model=CoachOut)
+async def new_mini(coach_id: int, user: UserDep, session: SessionDep, ai: CoachAIDep) -> CoachOut:
+    """Écrit le mini cours de révision (leçon condensée + test qui résume tout)."""
+    coach = _owned(session, user.id, coach_id)
+    provider = _provider(session, ai, coach)
+    try:
+        await extras.new_mini(session, provider, coach)
+    except AIError as exc:
+        session.rollback()
+        raise ai_failure(exc, provider, user, "mini cours de révision") from exc
+    return _out(session, coach)
+
+
+@router.post("/coach/{coach_id}/mini/result", response_model=RaceResultOut)
+def mini_result(
+    coach_id: int, body: MiniResultIn, user: UserDep, session: SessionDep
+) -> RaceResultOut:
+    coach = _owned(session, user.id, coach_id)
+    try:
+        best = extras.mini_result(session, coach, body.correct)
+    except CoachError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return RaceResultOut(best=best, session=_out(session, coach))
 
 
 @router.post("/coach/{coach_id}/race/result", response_model=RaceResultOut)

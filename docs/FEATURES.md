@@ -313,6 +313,7 @@ Demandée par Timothe le 2026-12-20 : à côté du parcours normal, un assistant
 | ASR-09 | « Réviser avec l'assistant » devient le bouton principal d'un cours et d'un niveau / chapitre (le parcours et la révision d'examen restent en option) ; choix du chapitre au départ | révision | ✅ |
 | ASR-10 | IA des assistants : une IA par défaut dans Réglages pour la révision, la révision d'examen et l'assistant (discussion globale ou d'un cours), choisie parmi les IA de secours dans leur ordre, avec le fournisseur ; modifiable dans la discussion (gardée avec la séance de révision) | révision | ✅ |
 | ASR-11 | Révision avec l'assistant dans l'app mobile | plus tard | ⬜ |
+| ASR-12 | Mini cours de révision : leçon très condensée de tout le périmètre (texte, formules, graphiques, schémas, l'essentiel et les points faibles d'abord) puis un test de 6 à 10 questions qui résume tout, à relire quand on a déjà tout révisé ; meilleur score gardé, réécrit à la demande, XP une fois par séance | révision | ✅ |
 
 ## Plus tard
 
