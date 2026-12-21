@@ -90,8 +90,9 @@ load() {
   declare -gA PRESENT=() SIZE=() CREATED=() USED=() OTHER=() HDATE=() INHIST=()
   local line tag version comp
   while IFS= read -r line; do
-    tag="${line#*:}"
-    [ "$(familiar "${line%%:*}")" = "$REPO" ] || continue
+    # Dernier « : » (un registre peut avoir un port : localhost:5000/cursus:backend-1a2b3c4).
+    tag="${line##*:}"
+    [ "$(familiar "${line%:*}")" = "$REPO" ] || continue
     for comp in "${COMPONENTS[@]}"; do
       if [[ "$tag" == "$comp-"* ]]; then
         version="${tag#"$comp-"}"

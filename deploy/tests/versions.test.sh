@@ -46,21 +46,23 @@ esac
 FAKE
 chmod +x "$T/bin/docker"
 export PATH="$T/bin:$PATH" FAUX_DOCKER="$T"
+# Registre avec un port (« : » en plus dans le nom des images).
+R=localhost:5000/cursus
 
 instance() { # dossier nom version
   mkdir -p "$1/deploy"
   cp "$SRC/deploy/versions.sh" "$1/deploy/"
-  printf 'CURSUS_INSTANCE=%s\nREGISTRY_IMAGES=docker.io/moi/cursus\nCURSUS_VERSION=%s\n' \
-    "$2" "$3" >"$1/deploy/.env"
+  printf 'CURSUS_INSTANCE=%s\nREGISTRY_IMAGES=%s\nCURSUS_VERSION=%s\n' \
+    "$2" "$R" "$3" >"$1/deploy/.env"
 }
 images() { # version date
-  for c in backend frontend deploy; do echo "moi/cursus:$c-$1 $2 1000000000" >>"$T/images"; done
+  for c in backend frontend deploy; do echo "$R:$c-$1 $2 1000000000" >>"$T/images"; done
 }
 fail() {
   echo "ÉCHEC : $*" >&2
   exit 1
 }
-present() { grep -q "moi/cursus:backend-$1 " "$T/images"; }
+present() { grep -q "$R:backend-$1 " "$T/images"; }
 
 P="$T/prod" S="$T/staging"
 instance "$P" cursus v0.2.0
@@ -76,10 +78,10 @@ images eeeeeee 2026-12-20T12:00:00Z
 images c343a02 2026-12-21T05:00:00Z # staging actuelle
 echo "other:latest 2026-01-01T00:00:00Z 5" >>"$T/images"
 cat >"$T/conteneurs" <<C
-moi/cursus:backend-v0.2.0 cursus-backend-1 $P
-moi/cursus:frontend-v0.2.0 cursus-frontend-1 $P
-moi/cursus:backend-c343a02 cursus-staging-backend-1 $S
-moi/cursus:frontend-c343a02 cursus-staging-frontend-1 $S
+$R:backend-v0.2.0 cursus-backend-1 $P
+$R:frontend-v0.2.0 cursus-frontend-1 $P
+$R:backend-c343a02 cursus-staging-backend-1 $S
+$R:frontend-c343a02 cursus-staging-frontend-1 $S
 pgvector/pgvector:pg16 autre-db-1 /opt/autre
 C
 printf '2026-12-18T11:05:00Z\tv0.1.0\n2026-12-19T10:05:00Z\tv0.2.0\n' >"$P/deploy/.versions"
@@ -100,7 +102,7 @@ grep -q '^ccccccc .*to remove$' <<<"$out" || fail "trop ancienne"
 "$S/deploy/versions.sh" clean
 for v in c343a02 eeeeeee ddddddd v0.2.0 v0.1.0; do present "$v" || fail "$v supprimée"; done
 for v in ccccccc bbbbbbb aaaaaaa; do ! present "$v" || fail "$v gardée"; done
-grep -q '^moi/cursus:deploy-aaaaaaa$' "$T/rmi" || fail "image deploy supprimée aussi"
+grep -qx "$R:deploy-aaaaaaa" "$T/rmi" || fail "image deploy supprimée aussi"
 grep -q '^other:latest ' "$T/images" || fail "autre projet touché"
 
 # Nombre changé : enregistré dans deploy/.env, puis appliqué.
