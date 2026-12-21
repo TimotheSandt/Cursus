@@ -56,7 +56,7 @@ ni tableau : la mise en page s'en charge).
   qu'il faut avoir compris si on ne lit que ça.
 - `corner_right` : case en haut à droite, « Pièges » : 2 à 5 erreurs à ne pas faire, tirées
   de la séance (exercices ratés, ce qui a résisté) puis des pièges classiques.
-- `sections` : 2 à 8 parties dans l'ordre du plan de révision (l'essentiel d'abord), chacune
+- `sections` : 1 à 8 parties dans l'ordre du plan de révision (l'essentiel d'abord), chacune
   avec son `importance` (essentiel, important, moyen, secondaire), 1 à 6 `points` (définition,
   règle, méthode en étapes courtes : une idée par point, une ou deux lignes), 0 à 3
   `formulas` (LaTeX SANS $, une par case encadrée) et un `example` bref et chiffré si utile.
@@ -113,7 +113,7 @@ class SheetDoc(BaseModel):
     subtitle: str = Field(default="", max_length=200)
     corner_left: SheetCorner
     corner_right: SheetCorner
-    sections: list[SheetSection] = Field(min_length=2, max_length=8)
+    sections: list[SheetSection] = Field(min_length=1, max_length=8)
     by_heart: list[Line] = Field(default_factory=list, max_length=8)
     self_check: list[Line] = Field(default_factory=list, max_length=6)
 

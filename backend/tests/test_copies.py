@@ -5,7 +5,10 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 
+from app.models import Module
 from tests.conftest import CHAPTER_PLAN, PLAN, FakeProvider
 from tests.test_course_format import _chapter, _create_chapters
 
@@ -244,7 +247,10 @@ def test_an_added_document_can_add_a_chapter_or_retouch_the_structure(
 
 
 def test_resharing_sends_the_chapters_the_author_added(
-    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+    client: TestClient,
+    fake_provider: FakeProvider,
+    new_client: Callable[[str], TestClient],
+    session_factory: sessionmaker[Session],
 ) -> None:
     course = _cours(client, fake_provider)
     other = new_client("ami@example.com")
@@ -257,17 +263,28 @@ def test_resharing_sends_the_chapters_the_author_added(
     fake_provider.responses.extend([{**_chapter("La lumière"), "part": "approfondi"}, CHAPTER_PLAN])
     client.post(f"/api/courses/{course['id']}/chapters", json={"subject": "la lumière"})
     doc = _upload(client, "annales.md")
-    fake_provider.responses.append({"new_sections": [{"chapter": 1, "section": SECTION}]})
+    second = {**SECTION, "title": "Les analogues"}
+    fake_provider.responses.append(
+        {"new_sections": [{"chapter": 1, "section": SECTION}, {"chapter": 1, "section": second}]}
+    )
     client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": [doc]})
     # Pas de repartage : rien n'arrive.
     assert other.get("/api/offers").json() == []
     client.post(f"/api/courses/{course['id']}/sharing/reshare")
     offer = _the_offer(other)
-    assert offer["new_chapters"] == ["Le cercle chromatique › Les complémentaires", "La lumière"]
+    assert offer["new_chapters"] == [
+        "Le cercle chromatique › Les complémentaires",
+        "Le cercle chromatique › Les analogues",
+        "La lumière",
+    ]
     assert offer["added"] == ["annales.md"]
     other.post(f"/api/offers/{offer['id']}/accept")
-    now = _titles(other.get(f"/api/courses/{copy['id']}").json())
-    assert now[0] == [*received[0], "Les complémentaires"]
+    shown = other.get(f"/api/courses/{copy['id']}").json()
+    now, now_ids = _titles(shown), [lv["id"] for lv in shown["levels"]]
+    assert now[0] == [*received[0], "Les complémentaires", "Les analogues"]
+    with session_factory() as db:  # pas deux fois la même place dans le grand chapitre
+        places = db.scalars(select(Module.position).where(Module.level_id == now_ids[0])).all()
+    assert len(set(places)) == len(places)
     assert now[-1][0] == "La lumière" and len(now[-1]) > 1
     assert now[1:-1] == received[1:]
     # Un second repartage sans changement n'ajoute rien de plus.
