@@ -23,13 +23,61 @@ export type CourseStatus = "planning" | "ready" | "failed";
 export type Role = "owner" | "reader" | "visitor";
 export type Visibility = "private" | "public";
 
-export type Reader = { id: number; email: string | null; via: "account" | "link" | "public" };
-export type Sharing = { link_token: string | null; visibility: Visibility; readers: Reader[] };
+/** state : cours partagé par copie, où en est le dernier partage avec ce compte. */
+export type Reader = {
+  id: number;
+  email: string | null;
+  via: "account" | "link" | "public";
+  state: "pending" | "accepted" | "declined" | null;
+};
+/** by_copy : cours (en chapitres) partagé par copie, que le receveur doit accepter. */
+export type Sharing = {
+  link_token: string | null;
+  visibility: Visibility;
+  readers: Reader[];
+  by_copy: boolean;
+};
 
-/** parcours : de débutant à expert en niveaux ; cours : un seul niveau, en chapitres ;
- * revision : révision d'examen, en chapitres au niveau du cours révisé (choisi par l'IA),
- * chacun avec l'essentiel puis des détails facultatifs. */
-export type CourseFormat = "parcours" | "cours" | "revision";
+/** Fiche de révision en cases : texte avec **gras** et formules $...$ ; `formulas` en LaTeX. */
+export type SheetSection = {
+  title: string;
+  importance: CoachImportance;
+  points: string[];
+  formulas: string[];
+  example: string | null;
+};
+export type SheetDoc = {
+  title: string;
+  subtitle: string;
+  corner_left: { items: string[] };
+  corner_right: { items: string[] };
+  sections: SheetSection[];
+  by_heart: string[];
+  self_check: string[];
+};
+
+/** Cours partagé avec le compte, en attente de son accord : sa propre copie (copy_id null) ou
+ * la mise à jour de sa copie (documents added / removed, chapitres new_chapters). */
+export type Offer = {
+  id: number;
+  via: "account" | "link";
+  title: string;
+  description: string;
+  author_email: string | null;
+  chapters: number;
+  documents: number;
+  copy_id: number | null;
+  added: string[];
+  removed: string[];
+  /** Chapitres ajoutés par l'auteur que la copie n'a pas encore (« Grand › Petit »). */
+  new_chapters: string[];
+  created_at: string;
+};
+
+/** parcours : de débutant à expert en niveaux ; cours : un seul niveau (choisi par l'élève
+ * ou par l'IA), en chapitres, pour travailler un cours ou réviser un examen : chacun avec
+ * l'essentiel puis des détails facultatifs. */
+export type CourseFormat = "parcours" | "cours";
 
 export type CourseSummary = {
   id: number;
@@ -40,6 +88,8 @@ export type CourseSummary = {
   format: CourseFormat;
   level: Level;
   level_end: Level;
+  /** Cours en chapitres dont l'IA a choisi le niveau. */
+  level_auto?: boolean;
   description: string;
   /** Carte du savoir : domaine (voir DOMAIN_LABELS) et discipline ; null : pas classé. */
   domain: Domain | null;
@@ -63,7 +113,7 @@ export type CourseSummary = {
   levels_validated: number;
   /** Prochaine étape à faire, en sautant les niveaux validés et les résumés express. */
   next_lesson_id: number | null;
-  /** Révision d'examen : ordre imposé levé par ce compte (toutes les étapes ouvertes). */
+  /** Cours en chapitres : ordre imposé levé par ce compte (toutes les étapes ouvertes). */
   unlocked?: boolean;
 };
 
@@ -114,7 +164,7 @@ export type CourseModule = {
   branch?: string | null;
   /** Examen : difficile ; cours d'avant : moyen. */
   difficulty?: Difficulty;
-  /** Révision d'examen : détails du chapitre (facultatifs, jamais bloquants). */
+  /** Cours en chapitres : détails du chapitre (facultatifs, jamais bloquants). */
   detail?: boolean;
   title: string;
   level: Level | null;
@@ -161,6 +211,8 @@ export type CourseInput = {
   format?: CourseFormat;
   level: Level;
   levelEnd: Level;
+  /** Cours en chapitres : l'IA choisit le niveau (`level` est alors ignoré). */
+  levelAuto?: boolean;
   documentIds?: number[];
   generateAll?: boolean;
   usePapers?: boolean;
@@ -277,10 +329,14 @@ export type CoachSummary = {
   id: number;
   course_id: number;
   level_id: number | null;
-  /** Titre du niveau / chapitre révisé, ou « Tout le cours ». */
+  /** Petit chapitre (section) révisé dans ce chapitre ; null : tout le chapitre. */
+  module_id: number | null;
+  /** Titre du niveau / chapitre révisé (« Chapitre › petit chapitre »), ou « Tout le cours ». */
   scope: string;
   pace: CoachPace;
-  /** Faire le point (échange + petit test) puis réviser en suivant le plan. */
+  /** « point » : le point de départ sur tout le cours, fait une fois ; « seance » : une révision. */
+  kind: "point" | "seance";
+  /** Faire le point (échange + petit test) ; « revision » : réviser en suivant le plan. */
   phase: "diagnostic" | "revision";
   goal: string;
   status: "active" | "done";
@@ -292,19 +348,23 @@ export type CoachSummary = {
   updated_at: string;
 };
 export type CoachPriority = "essentiel" | "point_faible" | "a_consolider" | "acquis";
+export type CoachImportance = "essentiel" | "important" | "moyen" | "secondaire";
+export type CoachMastery = "a_voir" | "rate" | "fragile" | "en_cours" | "acquis" | "maitrise";
 export type CoachPlanItem = {
   lesson_id: number;
   title: string;
   priority: CoachPriority;
+  /** Poids du point dans le cours ou l'examen. */
+  importance: CoachImportance;
+  /** Niveau actuel de l'élève sur ce point, mis à jour par l'assistant. */
+  level: CoachMastery;
+  /** Où est le point : « grand chapitre › petit chapitre ». */
+  where: string;
   reason: string;
   covered: boolean;
 };
-/** Question de la course contre la montre (corrigée dans le navigateur). */
-export type RaceQuestion = Extract<Block, { type: "quiz" | "fill_blank" | "numeric" }>;
-export type CoachRace = {
-  questions: RaceQuestion[];
-  best: { correct: number; total: number; seconds: number } | null;
-};
+/** Question du test du mini cours (corrigée dans le navigateur). */
+export type MiniQuestion = Extract<Block, { type: "quiz" | "fill_blank" | "numeric" }>;
 /**
  * Mini cours de révision : leçon très condensée de tout le périmètre, puis un test qui résume
  * tout (à relire quand on a déjà tout révisé).
@@ -312,7 +372,7 @@ export type CoachRace = {
 export type CoachMini = {
   title: string;
   blocks: Block[];
-  test: RaceQuestion[];
+  test: MiniQuestion[];
   best: { correct: number; total: number } | null;
 };
 export type CoachSession = CoachSummary & {
@@ -320,8 +380,14 @@ export type CoachSession = CoachSummary & {
   /** Plan de révision de l'IA, dans l'ordre (vide pendant le diagnostic). */
   plan: CoachPlanItem[];
   /** Fiche de révision en Markdown, null tant qu'elle n'est pas écrite. */
+  /** Ancienne fiche (Markdown), jusqu'à sa réécriture. */
   sheet: string | null;
-  race: CoachRace | null;
+  /** Fiche mise en page pour le PDF (cases des coins, parties, par cœur, questions). */
+  sheet_doc: SheetDoc | null;
+  /** Bilan du point de départ (sur tout le cours), repris par chaque séance ; null avant. */
+  assessment: string | null;
+  /** Niveau actuel sur la partie révisée, mis à jour par l'assistant au fil des réponses. */
+  level_now: string | null;
   mini: CoachMini | null;
   /** IA choisie dans la discussion ; null : celle des réglages. */
   ai: AIRoleChoice | null;
@@ -1013,9 +1079,11 @@ export const api = {
     courseId: number,
     body: {
       level_id: number | null;
+      module_id?: number | null;
       pace: CoachPace;
       goal: string;
-      diagnostic: boolean;
+      /** Le point de départ sur tout le cours (sans level_id ni module_id). */
+      point?: boolean;
       ai?: AIPick | null;
     },
   ) => request<CoachReply>(`/api/courses/${courseId}/coach`, { method: "POST", body: JSON.stringify(body) }),
@@ -1041,18 +1109,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ correct, total }),
     }),
-  newRace: (id: number) => request<CoachSession>(`/api/coach/${id}/race`, { method: "POST" }),
-  raceResult: (id: number, correct: number, seconds: number) =>
-    request<{ best: boolean; session: CoachSession }>(`/api/coach/${id}/race/result`, {
-      method: "POST",
-      body: JSON.stringify({ correct, seconds }),
-    }),
   /** Crée le cours ; le plan est écrit en arrière-plan (suivre `status`). */
   createCourse: ({
     topic,
     format = "parcours",
     level,
     levelEnd,
+    levelAuto = false,
     documentIds = [],
     generateAll = false,
     usePapers = false,
@@ -1066,6 +1129,7 @@ export const api = {
         format,
         level,
         level_end: levelEnd,
+        level_auto: levelAuto,
         document_ids: documentIds,
         generate_all: generateAll,
         use_papers: usePapers,
@@ -1089,7 +1153,7 @@ export const api = {
   /** Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées. */
   reorientCourse: (
     id: number,
-    body: { brief: string; level: Level; level_end: Level; generate_all: boolean },
+    body: { brief: string; level: Level; level_end: Level; level_auto?: boolean; generate_all: boolean },
   ) => request<Course>(`/api/courses/${id}/reorient`, { method: "POST", body: JSON.stringify(body) }),
   /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
   generateCourse: (id: number) => request<Course>(`/api/courses/${id}/generate`, { method: "POST" }),
@@ -1097,7 +1161,7 @@ export const api = {
   generateLevel: (courseId: number, levelId: number) =>
     request<Course>(`/api/courses/${courseId}/levels/${levelId}/generate`, { method: "POST" }),
   getCourse: (id: number) => request<Course>(`/api/courses/${id}`),
-  /** Révision d'examen : lève (ou remet) l'ordre imposé, pour ce compte. */
+  /** Cours en chapitres : lève (ou remet) l'ordre imposé, pour ce compte. */
   setUnlocked: (id: number, unlocked: boolean) =>
     request<Course>(`/api/courses/${id}/unlock`, { method: "PUT", body: JSON.stringify({ unlocked }) }),
   /** Idées de sujets d'après les cours du compte ; `refresh` : en demander d'autres. */
@@ -1270,9 +1334,21 @@ export const api = {
     request<Sharing>(`/api/courses/${id}/sharing/readers/${readerId}`, { method: "DELETE" }),
   publish: (id: number) => request<Course>(`/api/courses/${id}/publish`, { method: "POST" }),
   unpublish: (id: number) => request<Course>(`/api/courses/${id}/publish`, { method: "DELETE" }),
-  /** Ouvre un lien de partage : le cours rejoint « Mes cours ». */
+  /** Ouvre un lien de partage : un parcours rejoint « Mes cours » ; un cours est proposé (offer). */
   openShared: (token: string) =>
-    request<Course>(`/api/shared/${encodeURIComponent(token)}`, { method: "POST" }),
+    request<{ course: Course | null; offer: Offer | null }>(`/api/shared/${encodeURIComponent(token)}`, {
+      method: "POST",
+    }),
+  listOffers: () => request<Offer[]>("/api/offers"),
+  acceptOffer: (id: number) => request<Course>(`/api/offers/${id}/accept`, { method: "POST" }),
+  declineOffer: (id: number) => request<void>(`/api/offers/${id}/decline`, { method: "POST" }),
+  reshare: (id: number) =>
+    request<{ receivers: number }>(`/api/courses/${id}/sharing/reshare`, { method: "POST" }),
+  setCourseDocuments: (id: number, documentIds: number[]) =>
+    request<Course>(`/api/courses/${id}/documents`, {
+      method: "PUT",
+      body: JSON.stringify({ document_ids: documentIds }),
+    }),
   follow: (id: number) => request<Course>(`/api/courses/${id}/follow`, { method: "POST" }),
   unfollow: (id: number) => request<void>(`/api/courses/${id}/follow`, { method: "DELETE" }),
   catalog: (q = "", level: Level | "" = "") => {

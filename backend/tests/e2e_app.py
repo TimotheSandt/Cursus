@@ -151,6 +151,81 @@ def _fake_commons(request: httpx2.Request) -> httpx2.Response:
     return httpx2.Response(200, content=b"\xff\xd8\xff\xe0e2e")
 
 
+IMPORTANCE = {"RI": "essentiel", "courant": "important", "tension": "moyen"}
+
+
+def _coach_plan(
+    lessons: list[tuple[int, str, bool]], current: int | None, shaky: int | None = None
+) -> list[dict[str, Any]]:
+    """Plan de la partie révisée : la loi d'Ohm puis le courant d'abord ; niveau de chaque
+    point d'après ce qui est déjà révisé (acquis), en cours ou raté (fragile)."""
+    ordered = sorted(lessons, key=lambda t: 0 if "RI" in t[1] else 1 if "courant" in t[1] else 2)
+    plan = []
+    weights = ("essentiel", "important", "moyen", "secondaire")
+    for i, (n, title, seen) in enumerate(ordered):
+        importance = next(
+            (v for k, v in IMPORTANCE.items() if k in title), weights[min(i, len(weights) - 1)]
+        )
+        level = (
+            "rate"
+            if n == shaky
+            else "en_cours"
+            if n == current
+            else ("maitrise" if i % 2 == 0 else "acquis")
+            if seen
+            else "fragile"
+            if i == 2
+            else "a_voir"
+        )
+        priority = (
+            "point_faible"
+            if level in ("rate", "fragile")
+            else "acquis"
+            if level in ("acquis", "maitrise")
+            else "essentiel"
+            if importance == "essentiel"
+            else "a_consolider"
+        )
+        reason = {
+            "essentiel": "Tout le calcul de l'examen part de là.",
+            "important": "Revient souvent dans les exercices.",
+            "moyen": "Utile pour comprendre le reste.",
+            "secondaire": "Tombe rarement : vérification éclair.",
+        }[importance]
+        if level == "rate":
+            reason = "Raté juste avant : on y revient."
+        plan.append(
+            {
+                "lesson_id": n,
+                "priority": priority,
+                "importance": importance,
+                "level": level,
+                "reason": reason,
+            }
+        )
+    return plan
+
+
+def _point_end(lessons: list[tuple[int, str, bool]]) -> dict[str, Any]:
+    """Fin du point de départ : bilan durable, niveau et plan de tout le cours."""
+    base: dict[str, Any] = {"remember": [], "lesson_ids": []}
+    return {
+        **base,
+        "done": True,
+        "plan": _coach_plan(lessons, None),
+        "message": "**Bilan du point de départ**\n\nTu connais les bases (unités, "
+        "générateur) ; la loi d'Ohm coince dès qu'il faut isoler $R$, et l'ampèremètre en "
+        "série t'a piégé. Ton examen est surtout fait de calculs : chaque séance commencera "
+        "par là.",
+        "blocks": [],
+        "suggestions": [],
+        "assessment": "Niveau intermédiaire. Acquis : unités, rôle du générateur. Points "
+        "faibles : isoler R dans U = RI, place de l'ampèremètre. Examen jeudi, surtout des "
+        "calculs : priorité aux exercices chiffrés.",
+        "level_now": "Intermédiaire : bases solides, calculs encore hésitants.",
+    }
+
+
 def _coach_step(prompt: str) -> dict[str, Any]:
     """Un tour de la révision avec l'assistant (ASR-*), selon le moment de la séance."""
     course_plan = prompt.split("<plan_du_cours>", 1)[-1].split("</plan_du_cours>", 1)[0]
@@ -162,24 +237,27 @@ def _coach_step(prompt: str) -> dict[str, Any]:
     ]
     todo = [(n, title) for n, title, seen in lessons if not seen]
     now = prompt.rsplit("Maintenant : ", 1)[-1]
-    diagnostic = "Phase actuelle : diagnostic" in prompt
+    point = "Phase actuelle : diagnostic" in prompt
     base: dict[str, Any] = {"done": False, "remember": [], "plan": [], "lesson_ids": []}
+    if point and ("bilan" in now or "[résultats" in now):
+        return _point_end(lessons)
     if "bilan" in now or not todo:
         return {
             **base,
             "done": True,
             "message": "**Bilan de la séance**\n\n- Solide : l'unité de la tension, le rôle du "
-            "générateur.\n- À revoir : la loi d'Ohm quand on cherche $R$ (refais la leçon "
-            "« U = RI »).\n\nConseil : écris ta fiche, puis une course contre la montre demain.",
+            "générateur.\n- À revoir : la loi d'Ohm quand on cherche $R$ (refais le point "
+            "« U = RI »).\n\nConseil : écris ta fiche, puis relis le mini cours demain.",
             "blocks": [],
             "suggestions": ["Encore un exercice sur U = RI"],
+            "level_now": "Intermédiaire : calculs justes, on hésite encore à isoler R.",
         }
-    if diagnostic and "début de la séance" in now:
+    if point and "début de la séance" in now:
         return {
             **base,
-            "message": "Salut ! Avant de réviser, on fait le point en deux minutes : je veux "
-            "savoir ce que tu sais déjà et ce qui compte pour toi, puis je te pose un petit test. "
-            "Ensuite je range la révision : l'essentiel et tes points faibles d'abord.\n\n"
+            "message": "Salut ! On fait le point de départ sur tout le cours, une fois pour "
+            "toutes : ce que tu sais déjà, ce qui compte pour toi, puis un petit test. Chaque "
+            "séance partira de ce bilan.\n\n"
             "**Où en es-tu sur ce cours ? Et ton examen, il porte sur quoi ?**",
             "blocks": [],
             "suggestions": [
@@ -188,7 +266,7 @@ def _coach_step(prompt: str) -> dict[str, Any]:
                 "Examen jeudi : surtout des calculs",
             ],
         }
-    if diagnostic and "[résultats" not in now:
+    if point and "[résultats" not in now:
         return {
             **base,
             "message": "Merci, c'est noté : des calculs à l'examen, et la loi d'Ohm qui coince. "
@@ -218,37 +296,30 @@ def _coach_step(prompt: str) -> dict[str, Any]:
                     "deep_work": None,
                 },
             ],
-            "suggestions": ["Passe directement à la révision"],
+            "suggestions": ["Fais le bilan maintenant"],
         }
-    if diagnostic:
-        ordered = sorted(todo, key=lambda t: 0 if "RI" in t[1] else 1 if "courant" in t[1] else 2)
-        reasons = {
-            0: ("essentiel", "Ton examen, c'est surtout des calculs : tout part de là."),
-            1: ("point_faible", "L'ampèremètre en série t'a piégé au test."),
-        }
-        plan = [
-            {
-                "lesson_id": n,
-                "priority": reasons.get(i, ("a_consolider", "Vu en passant au test."))[0],
-                "reason": reasons.get(i, ("a_consolider", "Vu en passant au test."))[1],
-            }
-            for i, (n, _) in enumerate(ordered)
-        ]
-        first = ordered[0]
+    if point:
+        return _point_end(lessons)
+    if "début de la séance" in now:
+        first = sorted(todo, key=lambda t: 0 if "RI" in t[1] else 1)[0]
         return {
             **base,
-            "plan": plan,
+            "plan": _coach_plan(lessons, first[0]),
             "lesson_ids": [first[0]],
-            "message": "Voilà ton plan : d'abord **la loi d'Ohm** (c'est l'essentiel pour tes "
-            "calculs), puis le courant (ton point faible du test), puis le reste à consolider."
-            "\n\nOn attaque : $U = R \\times I$. Bouge le curseur : plus $R$ est grand, plus il "
-            "faut de tension pour le même courant.",
+            "level_now": "Intermédiaire : bases solides, calculs encore hésitants.",
+            "message": "D'après ton point de départ, on commence par **la loi d'Ohm** (c'est "
+            "l'essentiel pour tes calculs), puis le courant, puis le reste. Ton plan est à "
+            "droite, il bouge avec tes réponses.\n\nOn attaque : $U = R \\times I$. Bouge le "
+            "curseur : plus $R$ est grand, plus il faut de tension pour le même courant.",
             "blocks": _ohm_blocks(),
             "suggestions": ["Plus vite", "Un autre exercice", "Passe à la suite"],
         }
+    current = todo[0][0]
     if ": faux" in now:
         return {
             **base,
+            "plan": _coach_plan(lessons, None, shaky=current),
+            "level_now": "Intermédiaire : la place des appareils de mesure reste fragile.",
             "message": "Pas grave, c'est le piège classique. Pense à un compteur d'eau : il "
             "doit être **sur** le tuyau pour compter l'eau qui passe, pas à côté. "
             "L'ampèremètre, c'est pareil : *en série*.",
@@ -265,6 +336,8 @@ def _coach_step(prompt: str) -> dict[str, Any]:
     n, title = todo[0]
     return {
         **base,
+        "plan": _coach_plan(lessons, n),
+        "level_now": "Intermédiaire, en progrès : la loi d'Ohm est acquise.",
         "lesson_ids": [n],
         "message": f"Bien joué. On passe à **{title}** : l'essentiel en une phrase, puis une "
         "question pour vérifier.",
@@ -307,35 +380,77 @@ def _ohm_blocks() -> list[dict[str, Any]]:
     ]
 
 
-SHEET = """# Fiche de révision : circuits électriques
-
-## 1. La loi d'Ohm (essentiel)
-
-- $U = R \\times I$ : tension (V) = résistance (Ω) × courant (A).
-- Pour trouver $R$ : $R = U / I$ ; pour $I$ : $I = U / R$.
-- Méthode : écrire la formule, isoler l'inconnue, vérifier les unités.
-
-| Grandeur | Symbole | Unité | Appareil |
-|---|---|---|---|
-| Tension | $U$ | volt (V) | voltmètre, en dérivation |
-| Courant | $I$ | ampère (A) | ampèremètre, en série |
-| Résistance | $R$ | ohm (Ω) | ohmmètre, hors circuit |
-
-## 2. Le courant
-
-- Des charges qui se déplacent dans un circuit **fermé**.
-- Même courant partout dans une boucle en série.
-
-## Pièges et points faibles
-
-- L'ampèremètre se branche **en série** (piège du test).
-- Ne pas oublier de convertir les mA en A avant d'appliquer $U = RI$.
-
-## À savoir par cœur
-
-- $U = RI$, $P = UI$.
-- Série : courant identique ; dérivation : tension identique.
-"""
+SHEET: dict[str, Any] = {
+    "title": "Circuits électriques",
+    "subtitle": "Loi d'Ohm, montages en série et en dérivation, puissance",
+    "corner_left": {
+        "items": [
+            "La **tension** pousse, la **résistance** freine, le **courant** circule.",
+            "$U = R \\times I$ relie les trois : isole l'inconnue.",
+            "En série le courant est le même ; en dérivation, la tension.",
+        ]
+    },
+    "corner_right": {
+        "items": [
+            "Mettre le voltmètre **en série** : il se branche en dérivation.",
+            "Oublier de convertir les mA en A avant le calcul.",
+            "Additionner les résistances d'un montage en dérivation.",
+        ]
+    },
+    "sections": [
+        {
+            "title": "La loi d'Ohm",
+            "importance": "essentiel",
+            "points": [
+                "Dans un conducteur ohmique, la tension est **proportionnelle** au courant.",
+                "Méthode : écrire la formule, isoler l'inconnue, vérifier les unités.",
+                "Pour trouver $R$ : $R = U / I$ ; pour $I$ : $I = U / R$.",
+            ],
+            "formulas": ["U = R \\times I"],
+            "example": "$R = 20$ Ω, $I = 0{,}5$ A : $U = 20 \\times 0{,}5 = 10$ V.",
+        },
+        {
+            "title": "Série et dérivation",
+            "importance": "important",
+            "points": [
+                "En **série** : même courant partout, les tensions s'additionnent.",
+                "En **dérivation** : même tension aux bornes, les courants s'additionnent.",
+                "Résistances en série : elles s'additionnent.",
+            ],
+            "formulas": [
+                "R_{eq} = R_1 + R_2",
+                "\\frac{1}{R_{eq}} = \\frac{1}{R_1} + \\frac{1}{R_2}",
+            ],
+        },
+        {
+            "title": "Puissance électrique",
+            "importance": "moyen",
+            "points": [
+                "La puissance dit l'énergie reçue chaque seconde, en **watts** (W).",
+                "Avec la loi d'Ohm, elle s'écrit aussi avec $R$.",
+            ],
+            "formulas": ["P = U \\times I = R I^2"],
+            "example": "Une lampe de 12 V traversée par 2 A reçoit 24 W.",
+        },
+        {
+            "title": "Mesurer",
+            "importance": "secondaire",
+            "points": [
+                "Voltmètre en dérivation, ampèremètre en série, ohmmètre hors circuit.",
+            ],
+        },
+    ],
+    "by_heart": [
+        "$U$ en volts (V), $I$ en ampères (A), $R$ en ohms (Ω).",
+        "1 mA = 0,001 A ; 1 kΩ = 1000 Ω.",
+        "$U = RI$ et $P = UI$.",
+    ],
+    "self_check": [
+        "Que vaut $I$ si $U = 6$ V et $R = 3$ Ω ?",
+        "Où brancher un voltmètre ?",
+        "Deux résistances de 10 Ω en série : résistance équivalente ?",
+    ],
+}
 
 
 MINI_BLOCKS: list[dict[str, Any]] = [
@@ -366,7 +481,7 @@ MINI_BLOCKS: list[dict[str, Any]] = [
 ]
 
 
-def _race() -> dict[str, Any]:
+def _mini_test() -> dict[str, Any]:
     quiz = [
         ("Unité du courant ?", ["L'ampère", "Le volt", "L'ohm"]),
         ("Le voltmètre se branche…", ["En dérivation", "En série", "Hors circuit"]),
@@ -449,17 +564,36 @@ class ScriptedProvider:
             question = ["Pourquoi veux-tu apprendre ce sujet ?", "Que sais-tu déjà ?"][asked]
             choices = [["Un projet", "Un examen"], ["Rien", "Les bases"]][asked]
             return {"reply": question, "choices": choices, "ready": False}
+        if "Tu ranges de nouveaux documents" in system:  # document ajouté à un cours (SHR-04)
+            return {
+                "new_sections": [
+                    {
+                        "chapter": 1,
+                        "section": {
+                            "title": "Exercices types des annales",
+                            "objectives": ["Refaire les exercices qui tombent souvent"],
+                            "lessons": [
+                                {"title": "Le calcul guidé", "summary": "La méthode pas à pas."}
+                            ],
+                        },
+                    }
+                ],
+                "note": "Les annales ajoutent des exercices types au premier chapitre.",
+            }
         if "fiche de révision d'un élève" in system:  # fiche de la séance (ASR-07)
-            changed = "<demande>" in prompt
-            extra = "\n## Exemple chiffré\n\n20 Ω et 0,5 A : $U = 10$ V.\n" if changed else ""
-            return {"markdown": SHEET + extra}
-        if "course contre la montre" in system:  # course de la séance (ASR-08)
-            return _race()
+            if "<demande>" not in prompt:
+                return SHEET
+            added = {
+                "title": "Exemple chiffré",
+                "importance": "moyen",
+                "points": ["20 Ω et 0,5 A : $U = 10$ V."],
+            }
+            return {**SHEET, "sections": [*SHEET["sections"], added]}
         if "mini cours de révision" in system:  # mini cours de la séance (ASR-12)
             return {
                 "title": "Circuits électriques en 5 minutes",
                 "blocks": MINI_BLOCKS,
-                **{"test": _race()["questions"]},
+                **{"test": _mini_test()["questions"]},
             }
         if "lesson_ids" in properties and "done" in properties:  # révision avec l'assistant
             return _coach_step(prompt)
@@ -541,7 +675,7 @@ class ScriptedProvider:
             return {
                 "title": "La théorie des couleurs",
                 "description": "Comprendre comment les couleurs se mélangent et s'accordent.",
-                # Révision d'examen (EXA-01) : niveau du cours révisé, choisi par l'IA.
+                # Niveau choisi par l'IA (EXA-07) ; ignoré si l'élève en a imposé un.
                 "level": "avance",
                 "domain": "arts",
                 "discipline": "Peinture",
@@ -564,7 +698,7 @@ class ScriptedProvider:
                     for t in ("La vision des couleurs", "Les couleurs à l'écran")
                 ],
             }
-        if "essentials" in properties:  # chapitre de révision d'examen (EXA-01)
+        if "essentials" in properties:  # chapitre de cours : essentiel puis détails (EXA-07)
             return {
                 "essentials": [
                     _module("Les idées clés", ["Ce qu'il faut savoir", "La méthode à connaître"])

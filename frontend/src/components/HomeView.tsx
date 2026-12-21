@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useCallback } from "react";
 import { api, type CourseSummary, levelRange } from "@/lib/api";
+import { isChapters } from "@/lib/courseFormat";
 import { homeStats, resumeCourse } from "@/lib/home";
 import { usePolling, useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 import { LastBadge, PlayerCard, TodayCard } from "./LearningCards";
+import { PendingOffers } from "./OfferCard";
 import { QuestList } from "./RewardPanel";
 
 /** Accueil (maquette M02) : reprendre où on en était, sa progression et ses cours. */
@@ -36,6 +38,8 @@ export function HomeView() {
       {loadError && <ErrorBox message={loadError} onRetry={load} />}
       {courses === null && !loadError && <p className="text-zinc-500">Chargement…</p>}
 
+      <PendingOffers onAccepted={load} />
+
       {resume && <ResumeCard course={resume} />}
 
       {courses && courses.length > 0 && learning && <TodayCard data={learning} />}
@@ -49,9 +53,15 @@ export function HomeView() {
               </h2>
               {stats && stats.courses > 0 && (
                 <p className="text-sm text-zinc-500">
-                  {stats.courses} cours · {stats.lessonsCompleted}/{stats.lessonsTotal} étapes ·{" "}
-                  {stats.levelsValidated}/{stats.levelsTotal} niveau{stats.levelsTotal > 1 ? "x" : ""} validé
-                  {stats.levelsValidated > 1 ? "s" : ""}
+                  {stats.courses} cours
+                  {stats.lessonsTotal > 0 && (
+                    <>
+                      {" "}
+                      · {stats.lessonsCompleted}/{stats.lessonsTotal} étapes · {stats.levelsValidated}/
+                      {stats.levelsTotal} niveau{stats.levelsTotal > 1 ? "x" : ""} validé
+                      {stats.levelsValidated > 1 ? "s" : ""}
+                    </>
+                  )}
                 </p>
               )}
             </div>
@@ -170,7 +180,10 @@ function CourseRow({ course: c }: { course: CourseSummary }) {
         ? "⚠️ création échouée"
         : c.generating
           ? `✨ génération ${c.lessons_generated}/${c.lessons_total}`
-          : `${c.lessons_completed}/${c.lessons_total} étapes`;
+          : isChapters(c.format)
+            ? `${c.lessons_total} points à réviser`
+            : `${c.lessons_completed}/${c.lessons_total} étapes`;
+  const chapters = isChapters(c.format);
   return (
     <li>
       <Link
@@ -179,7 +192,7 @@ function CourseRow({ course: c }: { course: CourseSummary }) {
       >
         <span className="grid min-w-48 flex-1 gap-1.5">
           <span className="flex flex-wrap items-center gap-2">
-            <span className="tag">{levelRange(c.level, c.level_end)}</span>
+            <span className="tag">{chapters ? "Cours" : levelRange(c.level, c.level_end)}</span>
             {c.visibility === "public" && <span className="tag tag-teal">public</span>}
             {c.role === "reader" && <span className="tag">partagé avec toi</span>}
           </span>
@@ -188,9 +201,11 @@ function CourseRow({ course: c }: { course: CourseSummary }) {
           </span>
         </span>
         <span className="grid w-full gap-1.5 sm:w-48">
-          <span className="bar" aria-hidden>
-            <span style={{ width: `${pct}%` }} />
-          </span>
+          {!chapters && (
+            <span className="bar" aria-hidden>
+              <span style={{ width: `${pct}%` }} />
+            </span>
+          )}
           <span className="text-sm text-zinc-500">{status}</span>
         </span>
       </Link>

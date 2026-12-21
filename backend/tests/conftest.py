@@ -131,6 +131,24 @@ RECAP = {
 LEVEL_CONTENT = [RECAP, LESSON, LESSON, TEST, LESSON, TEST, EXAM]
 
 
+def _chapter_module(title: str, lessons: int) -> dict[str, Any]:
+    return {
+        "title": title,
+        "objectives": [f"Savoir {title}"],
+        "lessons": [{"title": f"{title} {i}", "summary": "…"} for i in range(lessons)],
+    }
+
+
+# Plan d'un chapitre de cours : l'essentiel (une section de 2 leçons + test), puis une
+# section de détails ; son contenu, dans l'ordre : leçons et test de l'essentiel, examen,
+# leçon de détails.
+CHAPTER_PLAN = {
+    "essentials": [_chapter_module("Essentiel", 2)],
+    "details": [_chapter_module("Détails", 1)],
+}
+CHAPTER_CONTENT = [LESSON, LESSON, TEST, EXAM, LESSON]
+
+
 class FakeProvider:
     """Fournisseur de test : renvoie des réponses préparées, dans l'ordre."""
 

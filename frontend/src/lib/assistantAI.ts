@@ -12,7 +12,7 @@ export const ASSISTANT_USES: {
     use: "coach",
     icon: "🎓",
     label: "Révision avec l'assistant",
-    hint: "Mène la révision d'un cours ou d'une révision d'examen : faire le point, plan, exercices, fiche, course.",
+    hint: "Mène la révision d'un cours : faire le point, plan, exercices, fiche, mini cours.",
     inherit: "l'IA principale",
   },
   {
