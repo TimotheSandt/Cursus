@@ -216,7 +216,7 @@ def _check_parts(chapters: list[CoreChapter]) -> None:
 
 
 # Chapitre d'un cours : modules de l'essentiel et des détails.
-MAX_ESSENTIALS = 2
+MAX_ESSENTIALS = 4
 MAX_DETAILS = 3
 
 

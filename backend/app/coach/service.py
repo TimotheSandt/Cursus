@@ -37,7 +37,7 @@ from app.courses.blocks import (
 )
 from app.documents import service as documents
 from app.learning import service as learning
-from app.models import CoachSession, CoachTurn, Course, CourseLevel, Lesson, MemoryNote
+from app.models import CoachSession, CoachTurn, Course, CourseLevel, Lesson, MemoryNote, Module
 from app.profile import service as profile
 from app.usage import meter
 
@@ -191,13 +191,60 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def scope_lessons(course: Course, level: CourseLevel | None) -> list[Lesson]:
-    """Leçons à réviser, dans l'ordre du parcours (sans tests ni examens ni résumés)."""
+def scope_lessons(
+    course: Course, level: CourseLevel | None, module_id: int | None = None
+) -> list[Lesson]:
+    """Leçons à réviser, dans l'ordre du parcours (sans tests ni examens ni résumés) : tout le
+    cours, un chapitre (`level`) ou un petit chapitre de ce chapitre (`module_id`)."""
     return [
         le
         for le in courses.path_lessons(course)
-        if le.kind == "lesson" and (level is None or courses.lesson_level(le).id == level.id)
+        if le.kind == "lesson"
+        and (level is None or courses.lesson_level(le).id == level.id)
+        and (module_id is None or le.module_id == module_id)
     ]
+
+
+def scope_title(level: CourseLevel | None, module: Module | None) -> str:
+    if module is not None and level is not None:
+        return f"{level.title} › {module.title}"
+    return level.title if level else "Tout le cours"
+
+
+def _success(
+    session: Session, coach: CoachSession, course: Course, progress: courses.Progress
+) -> str:
+    """Réussite de l'élève dans tout le cours, chapitre par chapitre (parcours et séances
+    précédentes avec l'assistant), pour situer la partie révisée."""
+    lines = []
+    done_all = total_all = 0
+    for lv in courses.core_levels(course):
+        steps = [le for le in courses.level_lessons(lv) if le.kind != "recap"]
+        done = sum(1 for le in steps if le.id in progress)
+        tests = [le for le in steps if le.kind in ("test", "exam") and le.id in progress]
+        good = sum(1 for le in tests if courses.passed(le, progress))
+        done_all += done
+        total_all += len(steps)
+        state = "validé" if courses.validated_by(lv, progress) else "pas encore validé"
+        here = " ← révisé ici" if lv.id == coach.level_id else ""
+        lines.append(
+            f"- {lv.title} : {done}/{len(steps)} étapes faites, {good}/{len(tests)} tests "
+            f"réussis, {state}{here}"
+        )
+    others = [
+        c
+        for c in list_sessions(session, coach.user_id, course.id)
+        if c.id != coach.id and c.answered
+    ][:6]
+    for c in others:
+        level = session.get(CourseLevel, c.level_id) if c.level_id else None
+        module = session.get(Module, c.module_id) if c.module_id else None
+        lines.append(
+            f"- Séance avec l'assistant sur « {scope_title(level, module)} » : "
+            f"{c.correct}/{c.answered} exercices justes"
+        )
+    head = f"Tout le cours : {done_all}/{total_all} étapes faites dans le parcours."
+    return head + "\n" + "\n".join(lines)
 
 
 def get_session_of(session: Session, user_id: int, coach_id: int) -> CoachSession | None:
@@ -323,7 +370,7 @@ def _prompt(
     results: list[dict[str, Any]],
     finish: bool,
 ) -> tuple[str, list[Lesson]]:
-    lessons = scope_lessons(course, level)
+    lessons = scope_lessons(course, level, coach.module_id)
     progress = courses.progress_of(session, coach.user_id, course)
     covered = set(coach.covered)
     last = next((t for t in reversed(coach.turns) if t.role == "assistant"), None)
@@ -339,7 +386,11 @@ def _prompt(
         query = message or " ".join(le.title for le in focus) or course.topic
         passages = documents.search(session, [d.id for d in course.documents], query, k=4)
 
-    scope = f"le niveau / chapitre « {level.title} »" if level else "tout le cours"
+    module = session.get(Module, coach.module_id) if coach.module_id else None
+    if module is not None and level is not None:
+        scope = f"le petit chapitre « {module.title} » du chapitre « {level.title} »"
+    else:
+        scope = f"le niveau / chapitre « {level.title} »" if level else "tout le cours"
     history = "\n".join(_turn_text(t) for t in coach.turns[-HISTORY_TURNS:])
     rate = (
         f"{coach.correct}/{coach.answered} exercices justes dans cette séance"
@@ -374,6 +425,8 @@ def _prompt(
         phase,
         f"Ce que l'élève veut travailler : {coach.goal}" if coach.goal else "",
         f"<plan_du_cours>\n{_plan(lessons, progress, covered)}\n</plan_du_cours>",
+        "Réussite de l'élève dans tout le cours (pour situer cette partie, sans la quitter) :"
+        f"\n{_success(session, coach, course, progress)}",
         f"Maîtrise des notions (parcours) :\n{m}"
         if (m := _mastery(session, coach.user_id, course, levels, progress))
         else "",
@@ -425,13 +478,15 @@ def new_session(
     pace: str,
     goal: str,
     diagnostic: bool = True,
+    module: Module | None = None,
 ) -> CoachSession:
-    if not scope_lessons(course, level):
+    if not scope_lessons(course, level, module.id if module else None):
         raise CoachError("Rien à réviser ici pour l'instant : le plan n'a pas encore de leçon")
     coach = CoachSession(
         user_id=user_id,
         course_id=course.id,
         level_id=level.id if level else None,
+        module_id=module.id if module else None,
         pace=pace,
         goal=goal.strip(),
         covered=[],

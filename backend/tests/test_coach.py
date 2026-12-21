@@ -389,7 +389,7 @@ def test_nothing_to_revise_is_a_conflict_not_a_crash(
 ) -> None:
     course = _course(client, fake_provider)
     # Plan encore sans leçon (cours en cours de création, niveau pas encore planifié).
-    monkeypatch.setattr(coach_service, "scope_lessons", lambda course, level: [])
+    monkeypatch.setattr(coach_service, "scope_lessons", lambda *args: [])
     sent = client.post(f"/api/courses/{course['id']}/coach", json={})
     assert sent.status_code == 409
     assert "Rien à réviser" in sent.json()["detail"]
@@ -452,3 +452,51 @@ def test_mini_course_condenses_everything_then_tests_it(
     other = new_client("autre@exemple.fr")
     assert other.post(url).status_code == 404
     assert other.post(f"{url}/result", json={"correct": 1, "total": 6}).status_code == 404
+
+
+def test_a_small_chapter_is_revised_alone_with_the_whole_course_in_view(
+    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+) -> None:
+    from tests.test_revision import _create
+
+    course = _create(client, fake_provider)
+    chapter = course["levels"][1]
+    small = next(m for m in chapter["modules"] if m["kind"] == "module" and m["detail"])
+    fake_provider.prompts.clear()
+    fake_provider.responses.append(_step())
+
+    sent = client.post(
+        f"/api/courses/{course['id']}/coach",
+        json={"level_id": chapter["id"], "module_id": small["id"], "goal": "ligne 1\nligne 2"},
+    )
+
+    assert sent.status_code == 201, sent.text
+    out = sent.json()["session"]
+    assert out["module_id"] == small["id"] and out["total"] == len(small["lessons"])
+    assert out["scope"] == f"{chapter['title']} › {small['title']}"
+    prompt = fake_provider.prompts[0]
+    assert f"le petit chapitre « {small['title']} »" in prompt
+    # Réussite dans tout le cours, chapitre par chapitre.
+    assert "Réussite de l'élève dans tout le cours" in prompt
+    assert f"- {course['levels'][0]['title']} : 0/" in prompt and "← révisé ici" in prompt
+    assert "ligne 1\nligne 2" in prompt
+    listed = client.get(f"/api/courses/{course['id']}/coach").json()
+    assert listed[0]["module_id"] == small["id"]
+
+    # Un petit chapitre d'un autre chapitre, ou d'un autre cours : introuvable.
+    other_small = next(m for m in course["levels"][0]["modules"] if m["kind"] == "module")
+    wrong = client.post(
+        f"/api/courses/{course['id']}/coach",
+        json={"level_id": chapter["id"], "module_id": other_small["id"]},
+    )
+    assert wrong.status_code == 404
+    alone = client.post(f"/api/courses/{course['id']}/coach", json={"module_id": small["id"]})
+    assert alone.status_code == 404
+    other = new_client("autre@example.com")
+    assert (
+        other.post(
+            f"/api/courses/{course['id']}/coach",
+            json={"level_id": chapter["id"], "module_id": small["id"]},
+        ).status_code
+        == 404
+    )

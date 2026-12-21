@@ -114,7 +114,7 @@ CHAPTER_SEPARATION = (
 )
 
 
-MIN_CHAPTERS_TEXT = "3 à 12"
+MIN_CHAPTERS_TEXT = "2 à 5"
 
 
 def with_brief(prompt: str, brief: str | None) -> str:
@@ -222,10 +222,12 @@ def chapter_plan_prompt(
         f"{LEVELS[level]}\nNotions du chapitre :\n{own}\n\n"
         f"Autres chapitres (à ne pas traiter ici) :\n{others or '(aucun)'}\n\n"
         f"{COURSE_GOAL}{documents}\n\n"
-        "Le chapitre a deux parties. D'abord l'ESSENTIEL (`essentials`) : 1 à 2 modules "
-        "courts, de 2 à 4 leçons chacun, qui font revoir rapidement la grande majorité de ce "
-        "qu'il faut savoir du chapitre (définitions, idées, méthodes et résultats "
-        "clés), toutes ses notions comprises. Ensuite les DÉTAILS (`details`) : 0 à 3 modules "
+        "C'est un grand chapitre : découpe-le en petits chapitres (les modules), un par "
+        "sous-partie quand il en a plusieurs. Il a deux parties. D'abord l'ESSENTIEL "
+        "(`essentials`) : 1 à 4 petits chapitres courts, de 2 à 4 leçons chacun, qui font revoir "
+        "rapidement la grande majorité de ce qu'il faut savoir du chapitre (définitions, idées, "
+        "méthodes et résultats clés), toutes ses notions comprises ; un seul suffit si le "
+        "chapitre est simple. Ensuite les DÉTAILS (`details`) : 0 à 3 petits chapitres "
         "facultatifs, de 1 à 3 leçons chacun, pour les précisions utiles, les cas particuliers "
         "et les approfondissements ; jamais l'essentiel, et rien qui serve peu (anecdotes, "
         "digressions). Pas de détails si le chapitre n'en a pas besoin. Pour chaque module, "
@@ -290,7 +292,9 @@ def chapters_outline_prompt(
         )
     else:
         layout = (
-            f"Organise-le en {MIN_CHAPTERS_TEXT} chapitres qui couvrent tout le sujet, "
+            f"Organise-le en {MIN_CHAPTERS_TEXT} grands chapitres qui couvrent tout le sujet "
+            "(plus seulement si le cours l'exige vraiment, 12 au plus ; chacun sera ensuite "
+            "découpé en petits chapitres), "
             + (
                 "en suivant le découpage du document (ses parties, ses chapitres), dans son ordre"
                 if names

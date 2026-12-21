@@ -26,7 +26,7 @@ from app.coach.service import CoachError, Pace, Result
 from app.courses import grading
 from app.courses.service import get_course
 from app.db import get_session
-from app.models import CoachSession, CoachTurn, Course, CourseLevel, Lesson
+from app.models import CoachSession, CoachTurn, Course, CourseLevel, Lesson, Module
 from app.profile.routes import NoteOut, note_out
 from app.usage import meter
 
@@ -65,8 +65,11 @@ def _chosen(coach: CoachSession) -> RoleIn | None:
 
 class CoachStartIn(BaseModel):
     level_id: int | None = None
+    # Petit chapitre (section) du chapitre `level_id` ; None : tout le chapitre.
+    module_id: int | None = None
     pace: Pace = "normal"
-    goal: str = Field(default="", max_length=1000)
+    # Consigne de départ (plusieurs lignes possibles).
+    goal: str = Field(default="", max_length=3000)
     # Faire le point d'abord (échange + petit test) ; faux : plan tout de suite.
     diagnostic: bool = True
     # IA de la séance, une des IA de secours du compte ; None : celle des réglages.
@@ -146,6 +149,7 @@ class CoachSummaryOut(BaseModel):
     id: int
     course_id: int
     level_id: int | None
+    module_id: int | None
     scope: str
     pace: str
     phase: str
@@ -197,12 +201,14 @@ def _summary(session: Session, c: CoachSession) -> dict[str, Any]:
     course = get_course(session, c.user_id, c.course_id)
     assert course is not None
     level = session.get(CourseLevel, c.level_id) if c.level_id else None
-    total = len(service.scope_lessons(course, level))
+    module = session.get(Module, c.module_id) if c.module_id else None
+    total = len(service.scope_lessons(course, level, c.module_id))
     return {
         "id": c.id,
         "course_id": c.course_id,
         "level_id": c.level_id,
-        "scope": level.title if level else "Tout le cours",
+        "module_id": c.module_id,
+        "scope": service.scope_title(level, module),
         "pace": c.pace,
         "phase": c.phase,
         "goal": c.goal,
@@ -295,10 +301,17 @@ async def start(
         level = session.get(CourseLevel, body.level_id)
         if level is None or level.course_id != course.id:
             raise HTTPException(status_code=404, detail="Niveau introuvable")
+    module = None
+    if body.module_id is not None:
+        module = session.get(Module, body.module_id)
+        if module is None or module.kind != "module" or module.level_id is None:
+            raise HTTPException(status_code=404, detail="Petit chapitre introuvable")
+        if level is None or module.level_id != level.id:
+            raise HTTPException(status_code=404, detail="Petit chapitre introuvable")
     choice = check_use_choice(body.ai, session, settings, user) if body.ai is not None else None
     try:
         coach = service.new_session(
-            session, user.id, course, level, body.pace, body.goal, body.diagnostic
+            session, user.id, course, level, body.pace, body.goal, body.diagnostic, module
         )
     except CoachError as exc:  # rien à réviser dans ce périmètre
         raise HTTPException(status_code=409, detail=str(exc)) from exc

@@ -134,7 +134,7 @@ def _context(session: Session, coach: CoachSession) -> tuple[Course, CourseLevel
     course = session.get(Course, coach.course_id)
     assert course is not None
     level = session.get(CourseLevel, coach.level_id) if coach.level_id else None
-    lessons = ordered(scope_lessons(course, level), coach.plan)
+    lessons = ordered(scope_lessons(course, level, coach.module_id), coach.plan)
     priorities = {item["lesson_id"]: item for item in coach.plan or []}
     parts, used = [], 0
     for le in lessons:

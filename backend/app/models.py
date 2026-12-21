@@ -977,6 +977,10 @@ class CoachSession(Base):
     level_id: Mapped[int | None] = mapped_column(
         ForeignKey("course_levels.id", ondelete="CASCADE"), nullable=True
     )
+    # Petit chapitre (section) révisé, dans le chapitre `level_id` ; None : tout le chapitre.
+    module_id: Mapped[int | None] = mapped_column(
+        ForeignKey("modules.id", ondelete="CASCADE"), nullable=True
+    )
     # « rapide », « normal » ou « approfondi » ; modifiable pendant la séance.
     pace: Mapped[str] = mapped_column(String(12), default="normal")
     # Ce que l'élève veut travailler (facultatif), dit au départ.

@@ -115,6 +115,8 @@ def test_course_picks_its_level_and_splits_chapters_in_two(
     outline_prompt, plan_prompt = fake_provider.prompts[0], fake_provider.prompts[1]
     assert "COURS pour travailler un sujet" in outline_prompt
     assert "Choisis d'abord le niveau du cours" in outline_prompt
+    assert "2 à 5 grands chapitres" in outline_prompt
+    assert "petits chapitres" in plan_prompt
     assert "ESSENTIEL" in plan_prompt and "DÉTAILS" in plan_prompt
     assert "Chapitre à planifier : 1 sur 2" in plan_prompt
 
@@ -232,7 +234,7 @@ def test_lifting_the_order_is_per_account_and_only_for_a_course(
 
 def test_revision_plan_keeps_essentials_short_and_without_branches() -> None:
     with pytest.raises(ValidationError):
-        RevisionPlan.model_validate({"essentials": [_module(f"E{i}", 2) for i in range(3)]})
+        RevisionPlan.model_validate({"essentials": [_module(f"E{i}", 2) for i in range(5)]})
     with pytest.raises(ValidationError):
         RevisionPlan.model_validate({"essentials": []})
     plan = RevisionPlan.model_validate(
