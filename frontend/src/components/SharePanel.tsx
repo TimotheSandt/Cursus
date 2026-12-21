@@ -1,15 +1,23 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { api, type Course, type Sharing, shareUrl } from "@/lib/api";
+import { api, type Course, type Reader, type Sharing, shareUrl } from "@/lib/api";
+import { isChapters } from "@/lib/courseFormat";
 import { publishBlocker } from "@/lib/publish";
 import { useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
 
 const VIA_LABELS = { account: "ajouté par toi", link: "par le lien", public: "depuis le catalogue" };
+const STATE_LABELS = { pending: "attend sa réponse", accepted: "a sa copie", declined: "a refusé" };
 
-/** Partage d'un cours par son auteur : lien, comptes, publication dans le catalogue. */
+function readerNote(r: Reader): string {
+  return r.state ? `${VIA_LABELS[r.via]} · ${STATE_LABELS[r.state]}` : VIA_LABELS[r.via];
+}
+
+/** Partage d'un cours par son auteur : lien, comptes, publication dans le catalogue (parcours).
+ * Un cours ne se publie pas : il se partage par copie, que le receveur accepte ; « Repartager »
+ * lui envoie les documents ajoutés ou retirés depuis. */
 export function SharePanel({ course, onChange }: { course: Course; onChange: (c: Course) => void }) {
   const {
     data: sharing,
@@ -21,6 +29,8 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [reshared, setReshared] = useState<number | null>(null);
+  const byCopy = isChapters(course.format);
 
   const run = async (action: () => Promise<Sharing | void>) => {
     setBusy(true);
@@ -50,7 +60,9 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
         <section className="grid gap-2">
           <h3 className="font-medium">Lien de partage</h3>
           <p className="text-zinc-500">
-            Toute personne qui a le lien et un compte peut suivre le cours, avec sa propre progression.
+            {byCopy
+              ? "Toute personne qui a le lien et un compte peut accepter le cours : elle en a sa propre copie, qu'elle complète avec ses documents."
+              : "Toute personne qui a le lien et un compte peut suivre le cours, avec sa propre progression."}
           </p>
           {link ? (
             <>
@@ -133,14 +145,14 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
               {sharing.readers.map((r) => (
                 <li key={r.id} className="flex items-center gap-3">
                   <span>{r.email ?? "Un compte"}</span>
-                  <span className="text-zinc-500">{VIA_LABELS[r.via]}</span>
+                  <span className="text-zinc-500">{readerNote(r)}</span>
                   <button
                     type="button"
                     disabled={busy}
                     className="ml-auto text-red-600 hover:underline"
                     onClick={() => run(() => api.removeReader(course.id, r.id))}
                   >
-                    Retirer
+                    {r.state ? "Ne plus lui partager" : "Retirer"}
                   </button>
                 </li>
               ))}
@@ -148,46 +160,77 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
           )}
         </section>
 
-        <section className="grid gap-2">
-          <h3 className="font-medium">Catalogue public</h3>
-          {course.visibility === "public" ? (
-            <>
-              <p>🌍 Ce cours est dans le catalogue : tout le monde peut le trouver et le suivre.</p>
-              <button
-                type="button"
-                disabled={busy}
-                className="w-fit text-red-600 hover:underline"
-                onClick={() =>
-                  run(async () => {
-                    onChange(await api.unpublish(course.id));
-                    reload();
-                  })
-                }
-              >
-                Retirer du catalogue
-              </button>
-            </>
-          ) : (
-            <>
-              <p className="text-zinc-500">
-                Seul un cours généré en entier, que tu as fait toi-même jusqu&apos;au bout, sur un sujet
-                général, peut être public. Les sujets sur une personne ou avec des informations personnelles
-                sont refusés ; l&apos;IA vérifie avant de publier. Un cours publié ne peut plus être
-                réorienté.
+        {byCopy && (
+          <section className="grid gap-2">
+            <h3 className="font-medium">Repartager</h3>
+            <p className="text-zinc-500">
+              Tu as ajouté ou retiré des documents ? Repartage : chaque personne qui a ta copie doit accepter,
+              puis reçoit seulement les documents ajoutés et perd ceux retirés. Ses propres changements
+              restent.
+            </p>
+            <button
+              type="button"
+              disabled={busy || !sharing?.readers.some((r) => r.state === "accepted")}
+              className={`${buttonClass} w-fit`}
+              onClick={() =>
+                run(async () => {
+                  setReshared((await api.reshare(course.id)).receivers);
+                  return api.getSharing(course.id);
+                })
+              }
+            >
+              Repartager
+            </button>
+            {reshared !== null && (
+              <p role="status">
+                Partage envoyé à {reshared} personne{reshared > 1 ? "s" : ""} : à elles d&apos;accepter.
               </p>
-              {blocker && <p className="text-amber-700 dark:text-amber-400">{blocker}</p>}
-              <button
-                type="button"
-                disabled={busy || blocker !== null}
-                className={`${buttonClass} w-fit`}
-                title={blocker ?? undefined}
-                onClick={() => run(async () => onChange(await api.publish(course.id)))}
-              >
-                {busy ? "Vérification…" : "Publier dans le catalogue"}
-              </button>
-            </>
-          )}
-        </section>
+            )}
+          </section>
+        )}
+
+        {!byCopy && (
+          <section className="grid gap-2">
+            <h3 className="font-medium">Catalogue public</h3>
+            {course.visibility === "public" ? (
+              <>
+                <p>🌍 Ce cours est dans le catalogue : tout le monde peut le trouver et le suivre.</p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="w-fit text-red-600 hover:underline"
+                  onClick={() =>
+                    run(async () => {
+                      onChange(await api.unpublish(course.id));
+                      reload();
+                    })
+                  }
+                >
+                  Retirer du catalogue
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-zinc-500">
+                  Seul un cours généré en entier, que tu as fait toi-même jusqu&apos;au bout, sur un sujet
+                  général, peut être public. Les sujets sur une personne ou avec des informations personnelles
+                  sont refusés ; l&apos;IA vérifie avant de publier. Un cours publié ne peut plus être
+                  réorienté.
+                </p>
+                {blocker && <p className="text-amber-700 dark:text-amber-400">{blocker}</p>}
+                <button
+                  type="button"
+                  disabled={busy || blocker !== null}
+                  className={`${buttonClass} w-fit`}
+                  title={blocker ?? undefined}
+                  onClick={() => run(async () => onChange(await api.publish(course.id)))}
+                >
+                  {busy ? "Vérification…" : "Publier dans le catalogue"}
+                </button>
+              </>
+            )}
+          </section>
+        )}
       </div>
     </details>
   );

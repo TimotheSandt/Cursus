@@ -7,6 +7,7 @@ import { homeStats, resumeCourse } from "@/lib/home";
 import { usePolling, useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 import { LastBadge, PlayerCard, TodayCard } from "./LearningCards";
+import { PendingOffers } from "./OfferCard";
 import { QuestList } from "./RewardPanel";
 
 /** Accueil (maquette M02) : reprendre où on en était, sa progression et ses cours. */
@@ -35,6 +36,8 @@ export function HomeView() {
 
       {loadError && <ErrorBox message={loadError} onRetry={load} />}
       {courses === null && !loadError && <p className="text-zinc-500">Chargement…</p>}
+
+      <PendingOffers onAccepted={load} />
 
       {resume && <ResumeCard course={resume} />}
 

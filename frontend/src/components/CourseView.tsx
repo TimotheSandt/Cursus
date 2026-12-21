@@ -21,6 +21,7 @@ import { CourseSources } from "./CourseSources";
 import { ErrorBox } from "./ErrorBox";
 import { PaperCard } from "./PaperCard";
 import { CourseChapters } from "./CourseChapters";
+import { CourseDocuments } from "./CourseDocuments";
 import { type PathNode, PathView } from "./PathView";
 import { MapPlacement } from "./MapPlacement";
 import { ReorientPanel } from "./ReorientPanel";
@@ -315,10 +316,14 @@ export function CourseView() {
             </details>
           )}
           {canReorient(course) && <ReorientPanel key={course.id} course={course} onChange={setData} />}
-          {course.documents.length > 0 && (
-            <p className="text-sm text-zinc-500">
-              📚 D&apos;après : {course.documents.map((d) => d.filename).join(", ")}
-            </p>
+          {owner && chapters ? (
+            <CourseDocuments course={course} onChange={setData} />
+          ) : (
+            course.documents.length > 0 && (
+              <p className="text-sm text-zinc-500">
+                📚 D&apos;après : {course.documents.map((d) => d.filename).join(", ")}
+              </p>
+            )
           )}
           {course.papers.length > 0 && (
             <details className="text-sm">

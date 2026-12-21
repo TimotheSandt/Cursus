@@ -23,8 +23,36 @@ export type CourseStatus = "planning" | "ready" | "failed";
 export type Role = "owner" | "reader" | "visitor";
 export type Visibility = "private" | "public";
 
-export type Reader = { id: number; email: string | null; via: "account" | "link" | "public" };
-export type Sharing = { link_token: string | null; visibility: Visibility; readers: Reader[] };
+/** state : cours partagé par copie, où en est le dernier partage avec ce compte. */
+export type Reader = {
+  id: number;
+  email: string | null;
+  via: "account" | "link" | "public";
+  state: "pending" | "accepted" | "declined" | null;
+};
+/** by_copy : cours (en chapitres) partagé par copie, que le receveur doit accepter. */
+export type Sharing = {
+  link_token: string | null;
+  visibility: Visibility;
+  readers: Reader[];
+  by_copy: boolean;
+};
+
+/** Cours partagé avec le compte, en attente de son accord : sa propre copie (copy_id null) ou
+ * la mise à jour des documents de sa copie (added, removed). */
+export type Offer = {
+  id: number;
+  via: "account" | "link";
+  title: string;
+  description: string;
+  author_email: string | null;
+  chapters: number;
+  documents: number;
+  copy_id: number | null;
+  added: string[];
+  removed: string[];
+  created_at: string;
+};
 
 /** parcours : de débutant à expert en niveaux ; cours : un seul niveau (choisi par l'élève
  * ou par l'IA), en chapitres, pour travailler un cours ou réviser un examen : chacun avec
@@ -1282,9 +1310,21 @@ export const api = {
     request<Sharing>(`/api/courses/${id}/sharing/readers/${readerId}`, { method: "DELETE" }),
   publish: (id: number) => request<Course>(`/api/courses/${id}/publish`, { method: "POST" }),
   unpublish: (id: number) => request<Course>(`/api/courses/${id}/publish`, { method: "DELETE" }),
-  /** Ouvre un lien de partage : le cours rejoint « Mes cours ». */
+  /** Ouvre un lien de partage : un parcours rejoint « Mes cours » ; un cours est proposé (offer). */
   openShared: (token: string) =>
-    request<Course>(`/api/shared/${encodeURIComponent(token)}`, { method: "POST" }),
+    request<{ course: Course | null; offer: Offer | null }>(`/api/shared/${encodeURIComponent(token)}`, {
+      method: "POST",
+    }),
+  listOffers: () => request<Offer[]>("/api/offers"),
+  acceptOffer: (id: number) => request<Course>(`/api/offers/${id}/accept`, { method: "POST" }),
+  declineOffer: (id: number) => request<void>(`/api/offers/${id}/decline`, { method: "POST" }),
+  reshare: (id: number) =>
+    request<{ receivers: number }>(`/api/courses/${id}/sharing/reshare`, { method: "POST" }),
+  setCourseDocuments: (id: number, documentIds: number[]) =>
+    request<Course>(`/api/courses/${id}/documents`, {
+      method: "PUT",
+      body: JSON.stringify({ document_ids: documentIds }),
+    }),
   follow: (id: number) => request<Course>(`/api/courses/${id}/follow`, { method: "POST" }),
   unfollow: (id: number) => request<void>(`/api/courses/${id}/follow`, { method: "DELETE" }),
   catalog: (q = "", level: Level | "" = "") => {
