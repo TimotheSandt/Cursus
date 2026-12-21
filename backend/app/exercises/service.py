@@ -139,6 +139,7 @@ def create(
         title=title.strip(),
         statement=statement.strip(),
         module_id=module_id,
+        module_auto=module_id is None,
         follows_id=follows_id,
     )
     session.add(exercise)
@@ -166,6 +167,9 @@ def update(
     if "statement" in changes:
         statement = changes["statement"]
         exercise.statement = statement.strip() if isinstance(statement, str) else ""
+    if "module_id" in changes:
+        # Choisi (ou retiré) à la main : l'IA ne le change plus. Sans chapitre, elle reprend.
+        exercise.module_auto = module_id is None
     exercise.module_id = module_id
     exercise.follows_id = follows_id
     session.commit()

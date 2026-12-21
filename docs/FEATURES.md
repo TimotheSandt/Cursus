@@ -343,6 +343,7 @@ Demandée par Timothe le 2026-12-21 : un assistant pour faire des exercices, qui
 | EXE-06 | Outils préfaits de l'assistant, en processus jetable sans réseau : base SQLite bâtie avec les .sql / .csv du dossier (ATTACH refusé), outils d'image de l'atelier (infos, zoom, retouche) ; au plus 3 par réponse, montrés sous la réponse | — | ✅ |
 | EXE-07 | Outils sur instance OVH jetable (compiler et lancer du C++, scripts libres) proposés par l'assistant, avec accord de l'élève | après milestone/ovh | ⬜ |
 | EXE-08 | Exercices dans l'app mobile | plus tard | ⬜ |
+| EXE-09 | Création avec le seul nom de l'exercice (énoncé, documents ou discussion ensuite dans sa page) ; chapitre trouvé par l'IA à partir de l'énoncé, des fichiers ou de la discussion, jamais par-dessus un choix fait à la main | — | ✅ |
 
 ## Plus tard
 

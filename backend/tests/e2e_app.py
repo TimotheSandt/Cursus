@@ -25,6 +25,7 @@ from app.courses.schemas import LEVEL_ORDER
 from app.culture.routes import CultureAI, culture_ai
 from app.db import get_session_factory
 from app.documents import web
+from app.exercises.routes import detect_provider
 from app.images.commons import Commons
 from app.main import app
 from app.papers import client as papers_client
@@ -613,6 +614,8 @@ class ScriptedProvider:
             return {"reply": question, "choices": choices, "ready": False}
         if "assistant d'exercices de Cursus" in system:  # aide aux exercices (EXE-02)
             return _exercise_reply(prompt)
+        if "Tu classes un exercice de Cursus" in system:  # chapitre détecté (EXE-09)
+            return {"chapter": 1}
         if "Tu ranges de nouveaux documents" in system:  # document ajouté à un cours (SHR-04)
             return {
                 "new_sections": [
@@ -962,6 +965,7 @@ def _ai(user: UserDep, factory: FactoryDep) -> AISet:
 app.dependency_overrides[get_provider] = _provider
 app.dependency_overrides[get_ai] = _ai
 app.dependency_overrides[ideas_provider] = _provider
+app.dependency_overrides[detect_provider] = _provider
 
 
 def _culture(user: UserDep, factory: FactoryDep) -> CultureAI:

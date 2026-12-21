@@ -33,6 +33,7 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+const CHAPTER_WAIT_MS = 30_000;
 const ANY_FILE_HINT = "Tous formats : énoncé, code (.cpp, .sql, .py…), données, PDF, images · 20 Mo max";
 
 /** Un fichier du dossier : aperçu du texte, téléchargement, suppression. */
@@ -166,9 +167,12 @@ function Conversation({ messages }: { messages: ExerciseMessage[] }) {
 function ExerciseChat({
   exercise,
   onChange,
+  onSent,
 }: {
   exercise: ExerciseDetail;
   onChange: (update: (e: ExerciseDetail | null) => ExerciseDetail) => void;
+  /** Après une réponse : l'IA a peut-être trouvé le chapitre de l'exercice. */
+  onSent?: () => void;
 }) {
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<{ text: string; solve: boolean } | null>(null);
@@ -201,6 +205,7 @@ function ExerciseChat({
         };
       });
       setOffer(reply.offer_solution);
+      onSent?.();
     } catch (e) {
       setError(message(e));
       if (!solve) setDraft(content);
@@ -242,6 +247,7 @@ function ExerciseChat({
         {exercise.messages.length === 0 && !pending && (
           <div className="flex flex-wrap gap-2">
             {[
+              "Voici mon exercice :",
               "Par où commencer ?",
               "Explique-moi ce qu'on attend",
               "Relis mon travail",
@@ -444,7 +450,7 @@ export function ExerciseView() {
   } = useResource(useCallback(() => api.getExercise(exerciseId), [exerciseId]));
   const { data: course } = useResource(useCallback(() => api.getCourse(courseId), [courseId]));
   const { data: siblings } = useResource(useCallback(() => api.listExercises(courseId), [courseId]));
-  const [role, setRole] = useState<ExerciseFileRole>("travail");
+  const [roleChoice, setRole] = useState<ExerciseFileRole | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const [editing, setEditing] = useState(false);
@@ -454,6 +460,27 @@ export function ExerciseView() {
   const [follows, setFollows] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
+  // Attente du chapitre cherché par l'IA : relu toutes les 3 s, 30 s au plus, jusqu'à ce
+  // qu'il change ; une seule attente à la fois (un nouvel envoi la relance).
+  const [watch, setWatch] = useState<{ since: number; from: number | null } | null>(null);
+  useEffect(() => {
+    if (!watch) return;
+    const timer = window.setInterval(() => {
+      if (Date.now() - watch.since > CHAPTER_WAIT_MS) {
+        window.clearInterval(timer);
+        return;
+      }
+      void api
+        .getExercise(exerciseId)
+        .then((fresh) => {
+          if (fresh.module_id === watch.from && fresh.module_auto) return;
+          window.clearInterval(timer);
+          setData((e) => (e ? { ...e, module_id: fresh.module_id, module_auto: fresh.module_auto } : fresh));
+        })
+        .catch(() => undefined);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [watch, exerciseId, setData]);
 
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   if (!exercise) return <p className="text-zinc-500">Chargement…</p>;
@@ -461,6 +488,13 @@ export function ExerciseView() {
   const { subject, work } = splitFiles(exercise.files);
   const chapters = course ? chapterOptions(course) : [];
   const chapterLabel = chapters.find((c) => c.id === exercise.module_id)?.label;
+  // Premier fichier d'un exercice tout neuf : c'est en général le sujet.
+  const role: ExerciseFileRole = roleChoice ?? (exercise.mine && subject.length === 0 ? "sujet" : "travail");
+
+  /** Le chapitre est trouvé par l'IA en arrière-plan : on le relit un moment (effet plus haut). */
+  const refreshChapter = () => {
+    if (exercise.mine && exercise.module_auto) setWatch({ since: Date.now(), from: exercise.module_id });
+  };
   const previous = siblings?.find((s) => s.id === exercise.follows_id);
 
   const upload = async (files: File[]) => {
@@ -473,6 +507,7 @@ export function ExerciseView() {
     );
     setUploading(null);
     setFileErrors(errors);
+    if (uploaded.length) refreshChapter();
     if (uploaded.length)
       setData((e) => {
         const base = e ?? exercise;
@@ -508,21 +543,25 @@ export function ExerciseView() {
   const startEdit = () => {
     setTitle(exercise.title);
     setStatement(exercise.statement);
-    setChapter(exercise.module_id ? String(exercise.module_id) : "");
+    // "" : laissé à l'IA (le chapitre qu'elle a trouvé reste tant qu'on n'en choisit pas un).
+    setChapter(!exercise.module_auto && exercise.module_id ? String(exercise.module_id) : "");
     setFollows(exercise.follows_id ? String(exercise.follows_id) : "");
     setEditing(true);
   };
   const saveEdit = async (e: FormEvent) => {
     e.preventDefault();
     try {
+      const byHand = chapter ? Number(chapter) : null;
       setData(
         await api.updateExercise(exercise.id, {
           title: title.trim(),
           statement,
-          module_id: chapter ? Number(chapter) : null,
+          // Laissé à l'IA : on n'envoie rien, sauf pour revenir d'un choix fait à la main.
+          ...(byHand !== null || !exercise.module_auto ? { module_id: byHand } : {}),
           follows_id: follows ? Number(follows) : null,
         }),
       );
+      refreshChapter();
       setEditing(false);
       setActionError(null);
     } catch (err) {
@@ -562,7 +601,19 @@ export function ExerciseView() {
               </button>
             ))}
           </div>
-          {chapterLabel && <span className="text-zinc-500">· 📖 {chapterLabel}</span>}
+          {chapterLabel ? (
+            <span className="text-zinc-500" data-testid="exercise-chapter">
+              · 📖 {chapterLabel}
+              {exercise.module_auto && <span className="text-xs"> (trouvé par l&apos;IA)</span>}
+            </span>
+          ) : (
+            exercise.mine &&
+            chapters.length > 0 && (
+              <span className="text-xs text-zinc-500" data-testid="exercise-chapter">
+                · 📖 L&apos;IA trouvera le chapitre dès que l&apos;exercice dira de quoi il parle
+              </span>
+            )
+          )}
           {previous && (
             <span className="text-zinc-500">
               · suite de{" "}
@@ -615,7 +666,10 @@ export function ExerciseView() {
                       value={chapter}
                       onChange={(e) => setChapter(e.target.value)}
                     >
-                      <option value="">Chapitre : aucun</option>
+                      <option value="">
+                        Chapitre : trouvé par l&apos;IA
+                        {exercise.module_auto && chapterLabel ? ` (${chapterLabel})` : ""}
+                      </option>
                       {chapters.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.label}
@@ -657,6 +711,16 @@ export function ExerciseView() {
               </form>
             ) : exercise.statement ? (
               <Markdown gfm>{exercise.statement}</Markdown>
+            ) : exercise.mine ? (
+              <div className="grid gap-2 text-sm text-zinc-500">
+                <p>
+                  Pas encore d&apos;énoncé. Écris-le, dépose le sujet dans le dossier, ou parle directement de
+                  ton exercice à l&apos;assistant : tout est facultatif.
+                </p>
+                <button type="button" className="btn btn-ghost btn-sm w-fit" onClick={startEdit}>
+                  ✏️ Écrire l&apos;énoncé
+                </button>
+              </div>
             ) : (
               <p className="text-sm text-zinc-500">
                 Pas d&apos;énoncé écrit : il est sans doute dans les fichiers du sujet.
@@ -750,7 +814,7 @@ export function ExerciseView() {
           )}
         </div>
 
-        <ExerciseChat exercise={exercise} onChange={setData} />
+        <ExerciseChat exercise={exercise} onChange={setData} onSent={refreshChapter} />
       </div>
     </div>
   );

@@ -30,12 +30,8 @@ export function CourseExercises({ course }: { course: Course }) {
   } = useResource(useCallback(() => api.listExercises(course.id), [course.id]));
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
-  const [statement, setStatement] = useState("");
-  const [chapter, setChapter] = useState("");
-  const [follows, setFollows] = useState("");
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const chapters = chapterOptions(course);
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
@@ -43,12 +39,9 @@ export function CourseExercises({ course }: { course: Course }) {
     setBusy(true);
     setCreateError(null);
     try {
-      const made = await api.createExercise(course.id, {
-        title: title.trim(),
-        statement,
-        module_id: chapter ? Number(chapter) : null,
-        follows_id: follows ? Number(follows) : null,
-      });
+      // Juste un nom : l'énoncé, les documents et la discussion se font dans la page de
+      // l'exercice, et l'IA trouve seule son chapitre.
+      const made = await api.createExercise(course.id, { title: title.trim() });
       router.push(`/courses/${course.id}/exercices/${made.id}`);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : String(err));
@@ -71,8 +64,9 @@ export function CourseExercises({ course }: { course: Course }) {
         )}
       </div>
       <p className="text-sm text-zinc-500">
-        Dépose l&apos;énoncé et tes fichiers (code, SQL, PDF…) : l&apos;assistant te conseille et t&apos;aide
-        quand tu bloques, sans faire l&apos;exercice à ta place sauf si tu le lui demandes.
+        Donne un nom à l&apos;exercice, puis dépose l&apos;énoncé et tes fichiers (code, SQL, PDF…) ou discute
+        avec l&apos;assistant : il te conseille et t&apos;aide quand tu bloques, sans faire l&apos;exercice à
+        ta place sauf si tu le lui demandes.
       </p>
       {error && <ErrorBox message={error} onRetry={reload} />}
       {exercises && exercises.length > 0 && (
@@ -114,53 +108,14 @@ export function CourseExercises({ course }: { course: Course }) {
         <form onSubmit={create} className="grid gap-2" aria-label="Nouvel exercice">
           <input
             className="input"
-            aria-label="Titre de l'exercice"
-            placeholder="Titre (ex. TP 3 : jointures)"
+            aria-label="Nom de l'exercice"
+            placeholder="Nom de l'exercice (ex. TP 3 : jointures)"
             value={title}
             maxLength={200}
             onChange={(e) => setTitle(e.target.value)}
             autoFocus
           />
-          <textarea
-            className="input min-h-24"
-            aria-label="Énoncé"
-            placeholder="Énoncé (facultatif si tu le déposes en fichier)"
-            value={statement}
-            maxLength={20000}
-            onChange={(e) => setStatement(e.target.value)}
-          />
-          <div className="flex flex-wrap gap-2">
-            {chapters.length > 0 && (
-              <select
-                className="input py-1 text-sm"
-                aria-label="Chapitre lié"
-                value={chapter}
-                onChange={(e) => setChapter(e.target.value)}
-              >
-                <option value="">Chapitre : aucun</option>
-                {chapters.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            )}
-            {exercises && exercises.length > 0 && (
-              <select
-                className="input py-1 text-sm"
-                aria-label="Suite de l'exercice"
-                value={follows}
-                onChange={(e) => setFollows(e.target.value)}
-              >
-                <option value="">Suite de : aucun</option>
-                {exercises.map((ex) => (
-                  <option key={ex.id} value={ex.id}>
-                    {ex.title}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
+          <p className="text-xs text-zinc-500">Le chapitre de l&apos;exercice est trouvé par l&apos;IA.</p>
           {createError && <ErrorBox message={createError} />}
           <div className="flex gap-2">
             <button type="submit" className="btn btn-rust btn-sm" disabled={busy || !title.trim()}>
