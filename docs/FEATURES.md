@@ -306,7 +306,13 @@ Demandée par Timothe le 2026-12-20 : à côté du parcours normal, un assistant
 | ASR-02 | Adaptation : l'IA reçoit le plan avec l'état de chaque leçon (faite, score), la maîtrise des notions, le profil, le contenu des leçons du moment, les extraits des documents et toute la séance (résultats des exercices) ; elle accélère sur ce qui est su, reprend autrement ce qui est raté ; ce qu'elle apprend de durable va dans le profil | révision | ✅ |
 | ASR-03 | Séances gardées et reprises (liste par cours), avancement (leçons revues / à revoir, score), bilan en fin de séance (« Terminer et faire le bilan ») ; 1 XP par exercice juste | révision | ✅ |
 | ASR-04 | Accès : bouton sur la page d'un cours (en tête pour une révision d'examen, carte « Réviser avec l'assistant » pour tous) et sur la page d'un niveau / chapitre (périmètre déjà choisi) | révision | ✅ |
-| ASR-05 | Révision avec l'assistant dans l'app mobile | plus tard | ⬜ |
+| ASR-05 | Faire le point d'abord (conseillé, décochable) : court échange sur ce que l'élève sait et ce qui compte (forme de l'examen, chapitres importants), petit test de 3 à 6 questions dont une ouverte, puis plan de révision rangé (essentiel, points faibles, à consolider, acquis), suivi et mis à jour pendant la séance ; le point est borné (plan exigé après 7 tours) | révision | ✅ |
+| ASR-06 | Questions à réponse ouverte posées par l'assistant et corrigées par l'IA (même correction que les leçons : note, trouvé, manqué, méthode), sans image ni atelier | révision | ✅ |
+| ASR-07 | Fiche de révision écrite par l'IA d'après le plan, les leçons et la séance (Markdown, formules, tableaux), modifiable en discutant (demande libre ou idées toutes faites), téléchargeable en PDF (impression du navigateur, seule la fiche est imprimée) | révision | ✅ |
+| ASR-08 | Course contre la montre : 8 à 12 questions (QCM, phrase à trou, numérique) écrites par l'IA, chrono, +5 s par erreur, meilleur temps gardé, rejouer ou nouvelles questions, XP une fois par course | révision | ✅ |
+| ASR-09 | « Réviser avec l'assistant » devient le bouton principal d'un cours et d'un niveau / chapitre (le parcours et la révision d'examen restent en option) ; choix du chapitre au départ | révision | ✅ |
+| ASR-10 | IA des assistants : une IA par défaut dans Réglages pour la révision, la révision d'examen et l'assistant (discussion globale ou d'un cours), choisie parmi les IA de secours dans leur ordre, avec le fournisseur ; modifiable dans la discussion (gardée avec la séance de révision) | révision | ✅ |
+| ASR-11 | Révision avec l'assistant dans l'app mobile | plus tard | ⬜ |
 
 ## Plus tard
 
