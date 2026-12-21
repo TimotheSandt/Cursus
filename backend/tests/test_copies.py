@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.models import CoachSession, Lesson, Module
+from app.models import CoachSession, CourseLevel, Lesson, Module
 from tests.conftest import CHAPTER_PLAN, PLAN, FakeProvider
 from tests.test_course_format import _chapter, _create_chapters
 
@@ -317,6 +317,30 @@ def test_an_added_document_can_move_and_merge_chapters_without_losing_anything(
         )
         places = db.scalars(select(Module.position).where(Module.level_id == second["id"])).all()
         assert len(set(places)) == len(places)
+
+
+def test_a_chapter_without_plan_survives_an_added_document(
+    client: TestClient, fake_provider: FakeProvider, session_factory: sessionmaker[Session]
+) -> None:
+    course = _cours(client, fake_provider)
+    with session_factory() as db:
+        failed = CourseLevel(
+            course_id=course["id"], position=9, title="Sans plan", level="avance", status="failed"
+        )
+        db.add(failed)
+        db.commit()
+        failed_id = failed.id
+    first = client.get(f"/api/courses/{course['id']}").json()["levels"][0]
+    # L'IA fond un petit chapitre ailleurs : seul le chapitre vidé ici peut partir.
+    fake_provider.responses.append(
+        {"merges": [{"chapter": 1, "section": 2, "into_chapter": 2, "into_section": 1}]}
+    )
+    client.put(
+        f"/api/courses/{course['id']}/documents",
+        json={"document_ids": [_upload(client, "annales.md")]},
+    )
+    ids = [lv["id"] for lv in client.get(f"/api/courses/{course['id']}").json()["levels"]]
+    assert failed_id in ids and first["id"] in ids
 
 
 def test_a_failed_new_chapter_is_shown_on_the_course(

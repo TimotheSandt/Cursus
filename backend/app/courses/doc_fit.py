@@ -144,9 +144,14 @@ async def fit_documents(
         session.add(_new_module(level, len(level.modules), ns.section, detail=False, test=False))
     session.flush()
     gone: set[int] = set()
+    # Grands chapitres d'où part un petit chapitre : seuls eux peuvent être vidés ici (un
+    # chapitre sans plan, en échec ou en cours, n'a pas de petit chapitre et doit rester).
+    touched: set[int] = set()
     for module, level in moved:
         if module is None or level is None or module.level_id == level.id or module.id in gone:
             continue
+        if module.level_id is not None:
+            touched.add(module.level_id)
         _move_module(session, module, level)
     for source, into in merged:
         if source is None or into is None or source is into:
@@ -154,6 +159,8 @@ async def fit_documents(
         if isinstance(source, Module) and isinstance(into, Module):
             if source.id in gone or into.id in gone:
                 continue
+            if source.level_id is not None:
+                touched.add(source.level_id)
             _merge_modules(session, source, into)
             gone.add(source.id)
         elif isinstance(source, CourseLevel) and isinstance(into, CourseLevel):
@@ -172,7 +179,7 @@ async def fit_documents(
     for level in levels:
         # Grand chapitre vidé par un déplacement : retiré, ses séances valent pour tout le cours.
         left = session.scalar(select(func.count()).where(Module.level_id == level.id))
-        if level.id not in gone and not left:
+        if level.id in touched and level.id not in gone and not left:
             session.execute(
                 update(CoachSession)
                 .where(CoachSession.level_id == level.id)
