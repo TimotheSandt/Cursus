@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addEntry, fallbackOrder, fallbacksDraft, fallbacksInput, moveEntry } from "./fallbacks";
+import { addEntry, badgesOn, fallbackOrder, fallbacksDraft, fallbacksInput, moveEntry } from "./fallbacks";
 
 const RANKING = ["opus", "sonnet", "argon", "gemini-3", "gpt-oss"];
 
@@ -37,5 +37,19 @@ describe("IA de secours", () => {
       enabled: true,
       allow_up: true,
     });
+  });
+});
+
+describe("badgesOn", () => {
+  const settings = {
+    connections: [{ id: 1, model: "opus" }],
+    roles: { main: { connection_id: 1, model: null }, review: { connection_id: 1, model: "sonnet" } },
+    uses: { coach: { connection_id: 1, model: "opus" }, assistant: { connection_id: 1, model: "sonnet" } },
+  } as unknown as Parameters<typeof badgesOn>[0];
+
+  it("montre les rôles et les assistants qui utilisent la ligne", () => {
+    expect(badgesOn(settings, 1, "opus")).toEqual(["🧠 principale", "🎓 révision"]);
+    expect(badgesOn(settings, 1, "sonnet")).toEqual(["🔎 revue", "💬 assistant"]);
+    expect(badgesOn(settings, 2, "opus")).toEqual([]);
   });
 });
