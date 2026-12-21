@@ -15,6 +15,7 @@ import {
   validatedLabel,
 } from "@/lib/levels";
 import { usePolling, useResource } from "@/lib/useResource";
+import { useCourseNav } from "@/lib/navCourse";
 import { buttonClass } from "./blocks/Feedback";
 import { CourseExercises } from "./CourseExercises";
 import { CourseSources } from "./CourseSources";
@@ -42,6 +43,7 @@ export function CourseView() {
   const busy = course !== null && courseBusy(course);
   usePolling(busy, load);
   const error = loadError ?? actionError;
+  useCourseNav(course);
 
   if (!course)
     return error ? <ErrorBox message={error} onRetry={load} /> : <p className="text-zinc-500">Chargement…</p>;

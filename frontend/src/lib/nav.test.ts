@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ACCOUNT_NAV, assistantContext, inAccountMenu, isActive, pageWidth, PRIMARY_NAV } from "./nav";
+import { courseNavHref } from "./navCourse";
 
 describe("navigation", () => {
   it("garde 5 entrées principales, dont la culture G", () => {
@@ -36,13 +37,27 @@ describe("navigation", () => {
   });
 
   it("marque une page et ses sous-pages, pas une page au nom voisin", () => {
-    expect(isActive("/parcours", "/courses/3")).toBe(true);
     expect(isActive("/catalogue", "/catalogue/3")).toBe(true);
     // Les cartes de mémorisation sont rangées sous « Révisions ».
     expect(isActive("/revisions", "/cartes")).toBe(true);
     expect(isActive("/revisions", "/erreurs")).toBe(true);
     expect(isActive("/parcours", "/parcoursX")).toBe(false);
     expect(isActive("/couts", "/coutsX")).toBe(false);
+  });
+
+  it("sur un cours, allume « Révisions » pour un cours/examen et « Parcours » pour un parcours", () => {
+    const cours = { courseId: 3, href: courseNavHref("cours") };
+    const parcours = { courseId: 3, href: courseNavHref("parcours") };
+    expect(isActive("/revisions", "/courses/3", cours)).toBe(true);
+    expect(isActive("/parcours", "/courses/3", cours)).toBe(false);
+    expect(isActive("/revisions", "/courses/3/reviser", cours)).toBe(true);
+    expect(isActive("/parcours", "/courses/3/niveaux/2", parcours)).toBe(true);
+    expect(isActive("/revisions", "/courses/3", parcours)).toBe(false);
+    // Forme pas encore chargée, ou celle d'un autre cours : rien d'allumé.
+    expect(isActive("/parcours", "/courses/3")).toBe(false);
+    expect(isActive("/revisions", "/courses/4", cours)).toBe(false);
+    // Les cartes d'un cours vont avec « Révisions ».
+    expect(isActive("/revisions", "/courses/4/cartes")).toBe(true);
   });
 
   it("repère les pages du menu du compte", () => {

@@ -11,7 +11,8 @@ export type NavItem = { href: string; label: string; icon: string; also?: readon
 /** Entrées principales : apprendre, revoir, jouer (culture G), explorer. */
 export const PRIMARY_NAV: readonly NavItem[] = [
   { href: "/", label: "Accueil", icon: "🏠" },
-  { href: "/parcours", label: "Parcours", icon: "🧭", also: ["/courses"] },
+  // Les pages d'un cours (`/courses/…`) allument « Parcours » ou « Révisions » selon sa forme.
+  { href: "/parcours", label: "Parcours", icon: "🧭" },
   { href: "/revisions", label: "Révisions", icon: "🔁", also: ["/erreurs", "/cartes"] },
   { href: "/culture", label: "Culture G", icon: "🧠" },
   { href: "/catalogue", label: "Catalogue", icon: "📚" },
@@ -26,9 +27,20 @@ export const ACCOUNT_NAV: readonly NavItem[] = [
   { href: "/settings", label: "Réglages", icon: "⚙️" },
 ];
 
-/** Vrai si `href` est la page affichée (ou une de ses sous-pages ; l'accueil seulement en exact). */
-export function isActive(href: string, pathname: string): boolean {
+/** Vrai si `href` est la page affichée (ou une de ses sous-pages ; l'accueil seulement en exact).
+ * Sur la page d'un cours, `course` (sa forme, une fois chargé) dit quelle entrée allumer : rien tant
+ * qu'on ne la connaît pas, et les cartes d'un cours vont toujours avec « Révisions ». */
+export function isActive(
+  href: string,
+  pathname: string,
+  course?: { courseId: number; href: string } | null,
+): boolean {
   if (href === "/") return pathname === "/";
+  const inCourse = /^\/courses\/(\d+)(\/.*)?$/.exec(pathname);
+  if (inCourse) {
+    if (inCourse[2]?.startsWith("/cartes")) return href === "/revisions";
+    return course?.courseId === Number(inCourse[1]) && course.href === href;
+  }
   const item = [...PRIMARY_NAV, ...ACCOUNT_NAV].find((i) => i.href === href);
   return [href, ...(item?.also ?? [])].some((h) => pathname === h || pathname.startsWith(`${h}/`));
 }
