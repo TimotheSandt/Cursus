@@ -417,6 +417,53 @@ def _race() -> dict[str, Any]:
     return {"questions": questions}
 
 
+def _exercise_reply(prompt: str) -> dict[str, Any]:
+    """Assistant d'exercice : conseil, vérification avec l'outil SQL, solution sur demande."""
+    asked = prompt.rsplit("Message de l'élève", 1)[-1]
+    base = {"action": "answer", "full_solution": False, "asks_solution": False}
+    if "[SOLUTION DEMANDÉE]" in asked.split("\n", 1)[0]:
+        return {
+            **base,
+            "full_solution": True,
+            "answer": "Voici la solution, pas à pas :\n\n```sql\n"
+            "SELECT classe, AVG(note) AS moyenne\n"
+            "FROM eleves\nGROUP BY classe\nHAVING AVG(note) >= 12\nORDER BY moyenne DESC;\n```\n\n"
+            "1. `GROUP BY classe` fait un groupe par classe.\n2. `AVG(note)` calcule la moyenne "
+            "de chaque groupe.\n3. `HAVING` filtre **après** le regroupement (un `WHERE` ne voit "
+            "pas encore les moyennes).\n\n**À toi :** garde seulement les classes de plus de 2 "
+            "élèves.",
+        }
+    if "Relis" in asked and "Outils déjà lancés" not in prompt:
+        return {
+            **base,
+            "action": "sql",
+            "answer": "",
+            "sql": "SELECT classe, AVG(note) FROM eleves WHERE AVG(note) >= 12 GROUP BY classe;",
+            "files": [],
+        }
+    if "Relis" in asked:
+        return {
+            **base,
+            "answer": "J'ai lancé ta requête sur une base de test : SQLite répond **misuse of "
+            "aggregate**. Ton `GROUP BY` est juste, mais le filtre sur la moyenne est au mauvais "
+            "endroit.\n\n**Indice :** quel mot-clé filtre des *groupes* plutôt que des *lignes* ?",
+        }
+    if "solution" in asked.lower():
+        return {
+            **base,
+            "asks_solution": True,
+            "answer": "Je peux te la donner si tu confirmes. Avant ça : tu as déjà le "
+            "`GROUP BY` ; il ne manque qu'un mot-clé. Veux-tu un dernier indice ?",
+        }
+    return {
+        **base,
+        "answer": "On y va par étapes :\n\n1. Qu'est-ce qu'on regroupe ? (indice : la colonne "
+        "`classe`)\n2. Quelle fonction calcule une moyenne en SQL ?\n3. Comment ne garder "
+        "que certains groupes ?\n\nÉcris une première requête et dépose-la dans **Mon "
+        "travail** : je la relirai avec toi.",
+    }
+
+
 class ScriptedProvider:
     name = "e2e"
     vision = True
@@ -449,6 +496,8 @@ class ScriptedProvider:
             question = ["Pourquoi veux-tu apprendre ce sujet ?", "Que sais-tu déjà ?"][asked]
             choices = [["Un projet", "Un examen"], ["Rien", "Les bases"]][asked]
             return {"reply": question, "choices": choices, "ready": False}
+        if "assistant d'exercices de Cursus" in system:  # aide aux exercices (EXE-02)
+            return _exercise_reply(prompt)
         if "fiche de révision d'un élève" in system:  # fiche de la séance (ASR-07)
             changed = "<demande>" in prompt
             extra = "\n## Exemple chiffré\n\n20 Ω et 0,5 A : $U = 10$ V.\n" if changed else ""

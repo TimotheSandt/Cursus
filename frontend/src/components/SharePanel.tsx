@@ -46,6 +46,11 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
       <div className="mt-3 grid gap-5 text-sm">
         {loadError && <ErrorBox message={loadError} onRetry={reload} />}
         {error && <ErrorBox message={error} />}
+        <p className="text-zinc-500" data-testid="share-exercises-note">
+          📝 Les exercices du cours sont partagés avec lui (énoncé et fichiers du sujet), sans ta discussion
+          avec l&apos;assistant, ton travail ni ton avancement. Pour les montrer, partage l&apos;exercice
+          lui-même depuis sa page.
+        </p>
 
         <section className="grid gap-2">
           <h3 className="font-medium">Lien de partage</h3>

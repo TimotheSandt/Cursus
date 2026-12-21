@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { carriesFiles, DOCUMENT_ACCEPT, nextDragDepth } from "@/lib/fileDrop";
+import { carriesFiles, DOCUMENT_ACCEPT, DOCUMENT_HINT, nextDragDepth } from "@/lib/fileDrop";
 
 /**
  * Vrai tant que l'élève glisse des fichiers au-dessus de la page. Un fichier lâché hors
@@ -70,6 +70,9 @@ export function FileDropZone({
   disabled = false,
   compact = false,
   label = "Glisse tes fichiers ici ou clique pour choisir",
+  accept = DOCUMENT_ACCEPT,
+  hint = DOCUMENT_HINT,
+  inputLabel = "Importer des documents",
 }: {
   onFiles: (files: File[]) => void;
   /** Nom du fichier en cours d'envoi. */
@@ -77,6 +80,10 @@ export function FileDropZone({
   disabled?: boolean;
   compact?: boolean;
   label?: ReactNode;
+  /** Formats proposés par le sélecteur (vide : tout fichier). */
+  accept?: string;
+  hint?: ReactNode;
+  inputLabel?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const blocked = disabled || busy !== null;
@@ -111,14 +118,14 @@ export function FileDropZone({
               ? "Dépose tes fichiers ici"
               : label}
       </span>
-      <span className="text-sm text-zinc-500">PDF, DOCX, TXT, MD · 20 Mo max par fichier</span>
+      <span className="text-sm text-zinc-500">{hint}</span>
       <input
         ref={input}
         type="file"
         multiple
-        accept={DOCUMENT_ACCEPT}
+        accept={accept || undefined}
         className="sr-only"
-        aria-label="Importer des documents"
+        aria-label={inputLabel}
         disabled={blocked}
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
