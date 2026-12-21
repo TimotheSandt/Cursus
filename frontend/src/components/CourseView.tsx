@@ -111,6 +111,8 @@ export function CourseView() {
     }
   };
 
+  // L'assistant est l'outil principal pour travailler le cours ; le parcours est une option.
+  const coach = course.role !== "visitor" && course.levels.some((lv) => lv.status === "ready");
   const deleteLink = owner ? (
     <button type="button" onClick={remove} className="w-fit text-sm text-red-600 hover:underline">
       Supprimer ce cours
@@ -200,14 +202,17 @@ export function CourseView() {
           <h1 className="text-4xl leading-tight font-bold">{course.title}</h1>
           <p className="reading text-zinc-600 dark:text-zinc-400">{course.description}</p>
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            {course.next_lesson_id && (
-              <Link href={`/lessons/${course.next_lesson_id}`} className="btn btn-rust">
-                {course.lessons_completed ? "Reprendre" : "Commencer"}
+            {coach && (
+              <Link href={`/courses/${course.id}/reviser`} className="btn btn-rust">
+                🎓 Réviser avec l&apos;assistant
               </Link>
             )}
-            {revision && course.role !== "visitor" && course.levels.length > 0 && (
-              <Link href={`/courses/${course.id}/reviser`} className="btn btn-ghost">
-                🎓 Réviser avec l&apos;assistant
+            {course.next_lesson_id && (
+              <Link
+                href={`/lessons/${course.next_lesson_id}`}
+                className={coach ? "btn btn-ghost" : "btn btn-rust"}
+              >
+                {course.lessons_completed ? "Reprendre le parcours" : "Suivre le parcours"}
               </Link>
             )}
             {course.role === "visitor" && (
@@ -292,17 +297,6 @@ export function CourseView() {
           <div className="card grid gap-2">
             <h2 className="font-sans text-base font-bold">Notions du {unit.one}</h2>
             <NotionsMastery level={current} />
-          </div>
-        )}
-        {course.role !== "visitor" && course.levels.length > 0 && (
-          <div className="card grid gap-2">
-            <h2 className="font-sans text-base font-bold">Réviser avec l&apos;assistant</h2>
-            <p className="text-sm text-zinc-500">
-              Il mène la révision pour toi : rappels, exercices, à ton rythme et à ton niveau.
-            </p>
-            <Link href={`/courses/${course.id}/reviser`} className="btn btn-ghost btn-sm w-fit">
-              🎓 Lancer une séance
-            </Link>
           </div>
         )}
         {course.role !== "visitor" && (

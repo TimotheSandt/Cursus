@@ -1,4 +1,4 @@
-import type { CoachPace, CoachResult, CoachSession, CoachTurn } from "./api";
+import type { CoachPace, CoachPriority, CoachResult, CoachSession, CoachTurn } from "./api";
 import type { Block } from "./blocks";
 
 /** Rythmes de la révision avec l'assistant (changeables pendant la séance). */
@@ -58,4 +58,44 @@ export function userTurnText(turn: CoachTurn): string {
   const right = turn.results.filter((r) => r.correct).length;
   const results = turn.results.length ? `${right}/${turn.results.length} juste${right > 1 ? "s" : ""}` : "";
   return [results && `✔ ${results}`, turn.content].filter(Boolean).join(" · ") || "Continuer";
+}
+
+/** Libellés des priorités du plan de révision. */
+export const PRIORITIES: Record<CoachPriority, { label: string; tag: string }> = {
+  essentiel: { label: "Essentiel", tag: "tag tag-sun" },
+  point_faible: { label: "Point faible", tag: "tag tag-rust" },
+  a_consolider: { label: "À consolider", tag: "tag" },
+  acquis: { label: "Acquis", tag: "tag tag-moss" },
+};
+
+/** Secondes de pénalité par erreur dans la course contre la montre. */
+export const RACE_PENALTY = 5;
+
+/** Temps final d'une course : temps passé plus une pénalité par erreur. */
+export function raceTime(elapsed: number, wrong: number): number {
+  return Math.round((elapsed + RACE_PENALTY * wrong) * 10) / 10;
+}
+
+/** « 42,5 s » ou « 1 min 05 s ». */
+export function formatSeconds(seconds: number): string {
+  if (seconds < 60) return `${seconds.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s`;
+  const whole = Math.round(seconds);
+  return `${Math.floor(whole / 60)} min ${String(whole % 60).padStart(2, "0")} s`;
+}
+
+/** Une course vaut mieux qu'une autre : plus de bonnes réponses, puis moins de temps. */
+export function isBetter(
+  run: { correct: number; seconds: number },
+  best: { correct: number; seconds: number } | null,
+): boolean {
+  return (
+    best === null ||
+    run.correct > best.correct ||
+    (run.correct === best.correct && run.seconds < best.seconds)
+  );
+}
+
+/** Nom du fichier PDF proposé par l'impression : « Fiche de révision – <titre> ». */
+export function sheetTitle(course: string, scope: string): string {
+  return `Fiche de révision – ${scope === "Tout le cours" ? course : `${course} – ${scope}`}`;
 }

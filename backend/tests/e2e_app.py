@@ -75,6 +75,23 @@ OPEN_ANSWER = {
     "l'ombre donne le moment de la journée. On recoupe avant de conclure.",
 }
 
+COACH_GRADE = {
+    "points": [
+        {"index": 0, "status": "trouve", "comment": "Tu pars bien de la tension de la pile."},
+        {"index": 1, "status": "partiel", "comment": "Le courant augmente, mais sans U = RI."},
+        {"index": 2, "status": "manque", "comment": "La puissance reçue n'est pas citée."},
+    ],
+    "extra": [],
+    "overanalysis": [],
+    "errors": [],
+    "method": "a_ameliorer",
+    "method_comment": "Relie la tension au courant par la loi d'Ohm.",
+    "score": 55,
+    "confidence": "haute",
+    "doubts": ["« Plus d'énergie » peut vouloir dire puissance : je l'ai compté manqué."],
+    "summary": "Bonne intuition ; il manque le lien par U = RI et la puissance.",
+}
+
 OPEN_GRADE = {
     "points": [
         {"index": 0, "status": "trouve", "comment": "Tu cherches « Café Lumière » sur une carte."},
@@ -136,34 +153,46 @@ def _fake_commons(request: httpx2.Request) -> httpx2.Response:
 
 def _coach_step(prompt: str) -> dict[str, Any]:
     """Un tour de la révision avec l'assistant (ASR-*), selon le moment de la séance."""
-    todo = [
-        (int(n), title)
+    course_plan = prompt.split("<plan_du_cours>", 1)[-1].split("</plan_du_cours>", 1)[0]
+    lessons = [
+        (int(n), title, bool(seen))
         for n, title, seen in re.findall(
-            r"\[L(\d+)\] ([^:]+) :[^\n]*?( · DÉJÀ RÉVISÉE)?$", prompt, re.M
+            r"\[L(\d+)\] ([^:]+) :[^\n]*?( · DÉJÀ RÉVISÉE)?$", course_plan, re.M
         )
-        if not seen
     ]
+    todo = [(n, title) for n, title, seen in lessons if not seen]
     now = prompt.rsplit("Maintenant : ", 1)[-1]
-    base = {"done": False, "remember": [], "lesson_ids": [todo[0][0]] if todo else []}
+    diagnostic = "Phase actuelle : diagnostic" in prompt
+    base: dict[str, Any] = {"done": False, "remember": [], "plan": [], "lesson_ids": []}
     if "bilan" in now or not todo:
         return {
             **base,
             "done": True,
-            "lesson_ids": [],
             "message": "**Bilan de la séance**\n\n- Solide : l'unité de la tension, le rôle du "
             "générateur.\n- À revoir : la loi d'Ohm quand on cherche $R$ (refais la leçon "
-            "« U = RI »).\n\nConseil : une séance *rapide* demain pour vérifier que c'est resté.",
+            "« U = RI »).\n\nConseil : écris ta fiche, puis une course contre la montre demain.",
             "blocks": [],
             "suggestions": ["Encore un exercice sur U = RI"],
         }
-    title = todo[0][1]
-    if "début de la séance" in now:
+    if diagnostic and "début de la séance" in now:
         return {
             **base,
-            "message": f"Salut ! On fait le tour du cours point par point ; je vérifie à chaque "
-            f"fois avec une question, et tu me dis si je vais trop vite.\n\n**{title}** : un "
-            "courant électrique, ce sont des charges qui se déplacent dans un circuit fermé. On le "
-            "mesure en **ampères** (A) avec un ampèremètre placé *en série*.",
+            "message": "Salut ! Avant de réviser, on fait le point en deux minutes : je veux "
+            "savoir ce que tu sais déjà et ce qui compte pour toi, puis je te pose un petit test. "
+            "Ensuite je range la révision : l'essentiel et tes points faibles d'abord.\n\n"
+            "**Où en es-tu sur ce cours ? Et ton examen, il porte sur quoi ?**",
+            "blocks": [],
+            "suggestions": [
+                "Je connais les bases",
+                "Je bloque sur la loi d'Ohm",
+                "Examen jeudi : surtout des calculs",
+            ],
+        }
+    if diagnostic and "[résultats" not in now:
+        return {
+            **base,
+            "message": "Merci, c'est noté : des calculs à l'examen, et la loi d'Ohm qui coince. "
+            "Petit test maintenant, sans pression : deux questions pour voir où tu en es.",
             "blocks": [
                 {
                     "type": "quiz",
@@ -172,13 +201,54 @@ def _coach_step(prompt: str) -> dict[str, Any]:
                     "correct_index": 0,
                     "explanation": "En série : tout le courant doit le traverser.",
                 },
+                {
+                    "type": "open_answer",
+                    "prompt": "Explique avec tes mots pourquoi une ampoule brille plus quand on "
+                    "branche une pile plus forte.",
+                    "expected": [
+                        "La tension de la pile est plus grande",
+                        "Le courant augmente (U = RI, R fixe)",
+                        "Plus de puissance reçue par l'ampoule",
+                    ],
+                    "method": "Partir de la tension, relier au courant par la loi d'Ohm.",
+                    "model_answer": "Une pile plus forte a une tension plus grande ; la "
+                    "résistance de l'ampoule ne change pas, donc le courant $I = U/R$ augmente "
+                    "et l'ampoule reçoit plus de puissance.",
+                    "image": None,
+                    "deep_work": None,
+                },
             ],
-            "suggestions": ["Plus vite", "Donne un exemple", "Je connais, passe"],
+            "suggestions": ["Passe directement à la révision"],
+        }
+    if diagnostic:
+        ordered = sorted(todo, key=lambda t: 0 if "RI" in t[1] else 1 if "courant" in t[1] else 2)
+        reasons = {
+            0: ("essentiel", "Ton examen, c'est surtout des calculs : tout part de là."),
+            1: ("point_faible", "L'ampèremètre en série t'a piégé au test."),
+        }
+        plan = [
+            {
+                "lesson_id": n,
+                "priority": reasons.get(i, ("a_consolider", "Vu en passant au test."))[0],
+                "reason": reasons.get(i, ("a_consolider", "Vu en passant au test."))[1],
+            }
+            for i, (n, _) in enumerate(ordered)
+        ]
+        first = ordered[0]
+        return {
+            **base,
+            "plan": plan,
+            "lesson_ids": [first[0]],
+            "message": "Voilà ton plan : d'abord **la loi d'Ohm** (c'est l'essentiel pour tes "
+            "calculs), puis le courant (ton point faible du test), puis le reste à consolider."
+            "\n\nOn attaque : $U = R \\times I$. Bouge le curseur : plus $R$ est grand, plus il "
+            "faut de tension pour le même courant.",
+            "blocks": _ohm_blocks(),
+            "suggestions": ["Plus vite", "Un autre exercice", "Passe à la suite"],
         }
     if ": faux" in now:
         return {
             **base,
-            "lesson_ids": [],
             "message": "Pas grave, c'est le piège classique. Pense à un compteur d'eau : il "
             "doit être **sur** le tuyau pour compter l'eau qui passe, pas à côté. "
             "L'ampèremètre, c'est pareil : *en série*.",
@@ -192,36 +262,131 @@ def _coach_step(prompt: str) -> dict[str, Any]:
             ],
             "suggestions": ["Réexplique autrement", "C'est bon, continue"],
         }
+    n, title = todo[0]
     return {
         **base,
-        "message": f"Bien joué. On passe à **{title}**. La loi d'Ohm relie tension, résistance "
-        "et courant : $U = R \\times I$. Bouge le curseur : plus $R$ est grand, plus il faut de "
-        "tension pour le même courant.",
+        "lesson_ids": [n],
+        "message": f"Bien joué. On passe à **{title}** : l'essentiel en une phrase, puis une "
+        "question pour vérifier.",
         "blocks": [
             {
-                "type": "function_plot",
-                "title": "U en fonction de I",
-                "curves": [{"expr": "R*x", "label": "U = R·I"}],
-                "x_min": 0,
-                "x_max": 2,
-                "y_min": None,
-                "y_max": None,
-                "params": [
-                    {"name": "R", "label": "R (Ω)", "min": 1, "max": 100, "step": 1, "default": 10}
-                ],
-                "caption": "La pente de la droite, c'est R.",
-            },
-            {
-                "type": "numeric",
-                "prompt": "20 Ω traversée par 0,5 A : quelle tension à ses bornes ?",
-                "answer": 10,
-                "tolerance": 0,
-                "unit": "V",
-                "explanation": "$U = 20 \\times 0{,}5 = 10$ V.",
-            },
+                "type": "quiz",
+                "question": "Unité de la tension ?",
+                "choices": ["Le volt", "L'ampère", "L'ohm"],
+                "correct_index": 0,
+                "explanation": "La tension se mesure en volts (V).",
+            }
         ],
         "suggestions": ["Plus vite", "Un autre exercice", "Passe à la suite"],
     }
+
+
+def _ohm_blocks() -> list[dict[str, Any]]:
+    return [
+        {
+            "type": "function_plot",
+            "title": "U en fonction de I",
+            "curves": [{"expr": "R*x", "label": "U = R·I"}],
+            "x_min": 0,
+            "x_max": 2,
+            "y_min": None,
+            "y_max": None,
+            "params": [
+                {"name": "R", "label": "R (Ω)", "min": 1, "max": 100, "step": 1, "default": 10}
+            ],
+            "caption": "La pente de la droite, c'est R.",
+        },
+        {
+            "type": "numeric",
+            "prompt": "20 Ω traversée par 0,5 A : quelle tension à ses bornes ?",
+            "answer": 10,
+            "tolerance": 0,
+            "unit": "V",
+            "explanation": "$U = 20 \\times 0{,}5 = 10$ V.",
+        },
+    ]
+
+
+SHEET = """# Fiche de révision : circuits électriques
+
+## 1. La loi d'Ohm (essentiel)
+
+- $U = R \\times I$ : tension (V) = résistance (Ω) × courant (A).
+- Pour trouver $R$ : $R = U / I$ ; pour $I$ : $I = U / R$.
+- Méthode : écrire la formule, isoler l'inconnue, vérifier les unités.
+
+| Grandeur | Symbole | Unité | Appareil |
+|---|---|---|---|
+| Tension | $U$ | volt (V) | voltmètre, en dérivation |
+| Courant | $I$ | ampère (A) | ampèremètre, en série |
+| Résistance | $R$ | ohm (Ω) | ohmmètre, hors circuit |
+
+## 2. Le courant
+
+- Des charges qui se déplacent dans un circuit **fermé**.
+- Même courant partout dans une boucle en série.
+
+## Pièges et points faibles
+
+- L'ampèremètre se branche **en série** (piège du test).
+- Ne pas oublier de convertir les mA en A avant d'appliquer $U = RI$.
+
+## À savoir par cœur
+
+- $U = RI$, $P = UI$.
+- Série : courant identique ; dérivation : tension identique.
+"""
+
+
+def _race() -> dict[str, Any]:
+    quiz = [
+        ("Unité du courant ?", ["L'ampère", "Le volt", "L'ohm"]),
+        ("Le voltmètre se branche…", ["En dérivation", "En série", "Hors circuit"]),
+        ("Si R double à U fixe, I…", ["Diminue de moitié", "Double aussi", "Reste le même"]),
+        ("Unité de la résistance ?", ["L'ohm", "Le watt", "Le coulomb"]),
+        ("En série, le courant est…", ["Le même partout", "Plus fort au début", "Nul partout"]),
+    ]
+    questions: list[dict[str, Any]] = [
+        {
+            "type": "quiz",
+            "question": q,
+            "choices": choices,
+            "correct_index": 0,
+            "explanation": choices[0] + ".",
+        }
+        for q, choices in quiz
+    ]
+    questions.insert(
+        1,
+        {
+            "type": "numeric",
+            "prompt": "U = 12 V, R = 4 Ω : I = ?",
+            "answer": 3,
+            "tolerance": 0,
+            "unit": "A",
+            "explanation": "$I = U/R = 3$ A.",
+        },
+    )
+    questions.insert(
+        4,
+        {
+            "type": "fill_blank",
+            "prompt": "La loi d'Ohm s'écrit U = R × ___.",
+            "answers": ["I"],
+            "explanation": "$U = RI$.",
+        },
+    )
+    questions.append(
+        {
+            "type": "numeric",
+            "prompt": "R = 10 Ω, I = 0,2 A : U = ?",
+            "answer": 2,
+            "tolerance": 0,
+            "unit": "V",
+            "explanation": "$U = 10 \\times 0{,}2 = 2$ V.",
+        }
+    )
+    return {"questions": questions}
 
 
 class ScriptedProvider:
@@ -256,6 +421,12 @@ class ScriptedProvider:
             question = ["Pourquoi veux-tu apprendre ce sujet ?", "Que sais-tu déjà ?"][asked]
             choices = [["Un projet", "Un examen"], ["Rien", "Les bases"]][asked]
             return {"reply": question, "choices": choices, "ready": False}
+        if "fiche de révision d'un élève" in system:  # fiche de la séance (ASR-07)
+            changed = "<demande>" in prompt
+            extra = "\n## Exemple chiffré\n\n20 Ω et 0,5 A : $U = 10$ V.\n" if changed else ""
+            return {"markdown": SHEET + extra}
+        if "course contre la montre" in system:  # course de la séance (ASR-08)
+            return _race()
         if "lesson_ids" in properties and "done" in properties:  # révision avec l'assistant
             return _coach_step(prompt)
         if "issues" in properties:  # relecture d'une leçon
@@ -437,6 +608,8 @@ class ScriptedProvider:
             }
         if "choice" in properties:  # choix et analyse d'une vraie image (EXO-02)
             return IMAGE_PICK
+        if "overanalysis" in properties and "ampoule" in prompt:  # question de la séance
+            return COACH_GRADE
         if "overanalysis" in properties:  # correction d'une réponse ouverte (EXO-01)
             return OPEN_GRADE
         if "remember" in properties:  # assistant global
