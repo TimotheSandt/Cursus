@@ -170,6 +170,7 @@ class CoachOut(CoachSummaryOut):
     level_now: str | None
     plan: list[PlanItemOut]
     sheet: str | None
+    sheet_doc: extras.SheetDoc | None
     mini: MiniOut | None
     # IA choisie dans la discussion ; None : celle des réglages.
     ai: RoleOut | None
@@ -271,6 +272,7 @@ def _out(session: Session, c: CoachSession) -> CoachOut:
         level_now=c.level_now,
         plan=plan,
         sheet=c.sheet,
+        sheet_doc=extras.SheetDoc.model_validate(c.sheet_doc) if c.sheet_doc else None,
         mini=mini,
         ai=(
             RoleOut(connection_id=c.ai_connection_id, model=c.ai_model)

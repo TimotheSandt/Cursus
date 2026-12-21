@@ -380,35 +380,77 @@ def _ohm_blocks() -> list[dict[str, Any]]:
     ]
 
 
-SHEET = """# Fiche de révision : circuits électriques
-
-## 1. La loi d'Ohm (essentiel)
-
-- $U = R \\times I$ : tension (V) = résistance (Ω) × courant (A).
-- Pour trouver $R$ : $R = U / I$ ; pour $I$ : $I = U / R$.
-- Méthode : écrire la formule, isoler l'inconnue, vérifier les unités.
-
-| Grandeur | Symbole | Unité | Appareil |
-|---|---|---|---|
-| Tension | $U$ | volt (V) | voltmètre, en dérivation |
-| Courant | $I$ | ampère (A) | ampèremètre, en série |
-| Résistance | $R$ | ohm (Ω) | ohmmètre, hors circuit |
-
-## 2. Le courant
-
-- Des charges qui se déplacent dans un circuit **fermé**.
-- Même courant partout dans une boucle en série.
-
-## Pièges et points faibles
-
-- L'ampèremètre se branche **en série** (piège du test).
-- Ne pas oublier de convertir les mA en A avant d'appliquer $U = RI$.
-
-## À savoir par cœur
-
-- $U = RI$, $P = UI$.
-- Série : courant identique ; dérivation : tension identique.
-"""
+SHEET: dict[str, Any] = {
+    "title": "Circuits électriques",
+    "subtitle": "Loi d'Ohm, montages en série et en dérivation, puissance",
+    "corner_left": {
+        "items": [
+            "La **tension** pousse, la **résistance** freine, le **courant** circule.",
+            "$U = R \\times I$ relie les trois : isole l'inconnue.",
+            "En série le courant est le même ; en dérivation, la tension.",
+        ]
+    },
+    "corner_right": {
+        "items": [
+            "Mettre le voltmètre **en série** : il se branche en dérivation.",
+            "Oublier de convertir les mA en A avant le calcul.",
+            "Additionner les résistances d'un montage en dérivation.",
+        ]
+    },
+    "sections": [
+        {
+            "title": "La loi d'Ohm",
+            "importance": "essentiel",
+            "points": [
+                "Dans un conducteur ohmique, la tension est **proportionnelle** au courant.",
+                "Méthode : écrire la formule, isoler l'inconnue, vérifier les unités.",
+                "Pour trouver $R$ : $R = U / I$ ; pour $I$ : $I = U / R$.",
+            ],
+            "formulas": ["U = R \\times I"],
+            "example": "$R = 20$ Ω, $I = 0{,}5$ A : $U = 20 \\times 0{,}5 = 10$ V.",
+        },
+        {
+            "title": "Série et dérivation",
+            "importance": "important",
+            "points": [
+                "En **série** : même courant partout, les tensions s'additionnent.",
+                "En **dérivation** : même tension aux bornes, les courants s'additionnent.",
+                "Résistances en série : elles s'additionnent.",
+            ],
+            "formulas": [
+                "R_{eq} = R_1 + R_2",
+                "\\frac{1}{R_{eq}} = \\frac{1}{R_1} + \\frac{1}{R_2}",
+            ],
+        },
+        {
+            "title": "Puissance électrique",
+            "importance": "moyen",
+            "points": [
+                "La puissance dit l'énergie reçue chaque seconde, en **watts** (W).",
+                "Avec la loi d'Ohm, elle s'écrit aussi avec $R$.",
+            ],
+            "formulas": ["P = U \\times I = R I^2"],
+            "example": "Une lampe de 12 V traversée par 2 A reçoit 24 W.",
+        },
+        {
+            "title": "Mesurer",
+            "importance": "secondaire",
+            "points": [
+                "Voltmètre en dérivation, ampèremètre en série, ohmmètre hors circuit.",
+            ],
+        },
+    ],
+    "by_heart": [
+        "$U$ en volts (V), $I$ en ampères (A), $R$ en ohms (Ω).",
+        "1 mA = 0,001 A ; 1 kΩ = 1000 Ω.",
+        "$U = RI$ et $P = UI$.",
+    ],
+    "self_check": [
+        "Que vaut $I$ si $U = 6$ V et $R = 3$ Ω ?",
+        "Où brancher un voltmètre ?",
+        "Deux résistances de 10 Ω en série : résistance équivalente ?",
+    ],
+}
 
 
 MINI_BLOCKS: list[dict[str, Any]] = [
@@ -523,9 +565,14 @@ class ScriptedProvider:
             choices = [["Un projet", "Un examen"], ["Rien", "Les bases"]][asked]
             return {"reply": question, "choices": choices, "ready": False}
         if "fiche de révision d'un élève" in system:  # fiche de la séance (ASR-07)
-            changed = "<demande>" in prompt
-            extra = "\n## Exemple chiffré\n\n20 Ω et 0,5 A : $U = 10$ V.\n" if changed else ""
-            return {"markdown": SHEET + extra}
+            if "<demande>" not in prompt:
+                return SHEET
+            added = {
+                "title": "Exemple chiffré",
+                "importance": "moyen",
+                "points": ["20 Ω et 0,5 A : $U = 10$ V."],
+            }
+            return {**SHEET, "sections": [*SHEET["sections"], added]}
         if "mini cours de révision" in system:  # mini cours de la séance (ASR-12)
             return {
                 "title": "Circuits électriques en 5 minutes",

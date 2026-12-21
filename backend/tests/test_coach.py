@@ -384,7 +384,22 @@ def test_open_answers_with_an_image_are_refused(
     assert sent.status_code == 424
 
 
-SHEET = "# Fiche : circuits\n\n## La loi d'Ohm\n\n$U = RI$ : la tension est proportionnelle."
+SHEET: dict[str, Any] = {
+    "title": "Circuits",
+    "subtitle": "La loi d'Ohm",
+    "corner_left": {"items": ["$U = RI$ relie tension, résistance et courant."]},
+    "corner_right": {"items": ["Oublier de convertir les mA en A."]},
+    "sections": [
+        {
+            "title": "La loi d'Ohm",
+            "importance": "essentiel",
+            "points": ["Tension ∝ courant."],
+            "formulas": ["U = R I"],
+        },
+        {"title": "Unités", "points": ["U en V, I en A, R en Ω."]},
+    ],
+    "self_check": ["Unité de la résistance ?"],
+}
 
 
 def test_revision_sheet_is_written_then_changed_on_request(
@@ -395,22 +410,27 @@ def test_revision_sheet_is_written_then_changed_on_request(
     coach = client.post(f"/api/courses/{course['id']}/coach", json={}).json()["session"]
     url = f"/api/coach/{coach['id']}/sheet"
 
-    fake_provider.responses.append({"markdown": SHEET})
+    fake_provider.responses.append(SHEET)
     written = client.post(url, json={})
     assert written.status_code == 200, written.text
-    assert written.json()["sheet"] == SHEET
+    doc = written.json()["sheet_doc"]
+    assert doc["corner_left"]["items"] == SHEET["corner_left"]["items"]
+    assert doc["sections"][1]["importance"] == "important"  # par défaut
     assert "Unité de la tension ?" in fake_provider.prompts[-1]  # la séance sert à la fiche
 
-    fake_provider.responses.append({"markdown": SHEET + "\n\n## Exemple\n\n20 Ω, 0,5 A : 10 V."})
+    example = {"title": "Exemple", "points": ["20 Ω, 0,5 A : 10 V."]}
+    fake_provider.responses.append({**SHEET, "sections": [*SHEET["sections"], example]})
     changed = client.post(url, json={"request": "Ajoute un exemple chiffré"}).json()
-    assert changed["sheet"].endswith("10 V.")
+    assert changed["sheet_doc"]["sections"][-1]["title"] == "Exemple"
     prompt = fake_provider.prompts[-1]
-    assert f"<fiche_actuelle>\n{SHEET}\n</fiche_actuelle>" in prompt
+    assert "<fiche_actuelle>" in prompt and '"title": "Circuits"' in prompt
     assert "<demande>\nAjoute un exemple chiffré\n</demande>" in prompt
 
-    fake_provider.responses.extend([{"markdown": "trop court"}] * 2)
+    # Une fiche sans parties est refusée deux fois : l'ancienne reste.
+    fake_provider.responses.extend([{**SHEET, "sections": []}] * 2)
     assert client.post(url, json={}).status_code == 424
-    assert client.get(f"/api/coach/{coach['id']}").json()["sheet"].endswith("10 V.")
+    kept = client.get(f"/api/coach/{coach['id']}").json()["sheet_doc"]
+    assert kept["sections"][-1]["title"] == "Exemple"
     assert new_client("autre@exemple.fr").post(url, json={}).status_code == 404
 
 

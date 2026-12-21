@@ -38,6 +38,24 @@ export type Sharing = {
   by_copy: boolean;
 };
 
+/** Fiche de révision en cases : texte avec **gras** et formules $...$ ; `formulas` en LaTeX. */
+export type SheetSection = {
+  title: string;
+  importance: CoachImportance;
+  points: string[];
+  formulas: string[];
+  example: string | null;
+};
+export type SheetDoc = {
+  title: string;
+  subtitle: string;
+  corner_left: { items: string[] };
+  corner_right: { items: string[] };
+  sections: SheetSection[];
+  by_heart: string[];
+  self_check: string[];
+};
+
 /** Cours partagé avec le compte, en attente de son accord : sa propre copie (copy_id null) ou
  * la mise à jour des documents de sa copie (added, removed). */
 export type Offer = {
@@ -360,7 +378,10 @@ export type CoachSession = CoachSummary & {
   /** Plan de révision de l'IA, dans l'ordre (vide pendant le diagnostic). */
   plan: CoachPlanItem[];
   /** Fiche de révision en Markdown, null tant qu'elle n'est pas écrite. */
+  /** Ancienne fiche (Markdown), jusqu'à sa réécriture. */
   sheet: string | null;
+  /** Fiche mise en page pour le PDF (cases des coins, parties, par cœur, questions). */
+  sheet_doc: SheetDoc | null;
   /** Bilan du point de départ (sur tout le cours), repris par chaque séance ; null avant. */
   assessment: string | null;
   /** Niveau actuel sur la partie révisée, mis à jour par l'assistant au fil des réponses. */

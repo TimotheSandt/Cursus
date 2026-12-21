@@ -1025,8 +1025,11 @@ class CoachSession(Base):
     phase: Mapped[str] = mapped_column(String(12), default="revision", server_default="revision")
     # Plan de révision de l'IA : [{lesson_id, priority, reason}] dans l'ordre ; None avant.
     plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
-    # Fiche de révision (Markdown) écrite par l'IA, modifiable en discutant ; None avant.
+    # Ancienne fiche de révision (Markdown), gardée telle quelle jusqu'à sa réécriture.
     sheet: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Fiche de révision mise en page pour le PDF (voir coach.extras.SheetDoc), écrite par l'IA
+    # et modifiable en discutant ; None avant.
+    sheet_doc: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # « seance » : révision d'une partie ; « point » : le point de départ sur tout le cours
     # (échange + petit test), fait une fois et repris par chaque séance.
     kind: Mapped[str] = mapped_column(String(10), default="seance", server_default="seance")
