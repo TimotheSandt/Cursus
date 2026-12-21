@@ -34,6 +34,7 @@
 | CRS-07 | Idées de sujets de la page de création tirées des cours faits / en cours : 2 proches, 1 un peu à côté, 1 très à côté (« D'autres idées ») ; liste de départ sans cours ni IA | — | ✅ |
 | CRS-11 | Les modules se connaissent : le plan d'un niveau voit les modules et leçons déjà prévus ailleurs, et chaque leçon reçoit la carte du cours (autres modules de son niveau et des autres, essentiel des leçons déjà écrites) pour ne pas réexpliquer ; un rappel bref reste permis quand il aide à apprendre, sans en abuser | — | ✅ |
 | CRS-12 | Garder une idée de cours pour plus tard (« Intéressant »), sans rien générer : étoile sur les idées de la page de création et sur le sujet tapé, bouton « ☆ Cours pour plus tard » (un par sujet proposé) après une question de Culture G ; liste des idées gardées sur la page de création (clic = sujet choisi, ✕ = retirer), l'idée quitte la liste quand le cours est créé | — | ✅ |
+| CRS-13 | Depuis la carte du savoir, « Créer un cours ici » (domaine, ou discipline d'un domaine) ouvre la création avec des idées de ce domaine / cette discipline, qui ne dépendent pas des cours ni du profil de l'élève (seuls les sujets qu'il a déjà sont écartés) ; « D'autres idées » ; liste de départ par domaine sans IA | — | ✅ |
 
 ## BLK : blocs interactifs
 | ID | Bloc | Jalon | État |

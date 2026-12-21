@@ -59,6 +59,7 @@ export const IDEA_LABELS: Record<CourseIdea["kind"], string | null> = {
   proche: "dans la lignée",
   a_cote: "un pas de côté",
   loin: "pour changer",
+  domaine: null,
 };
 
 /** Mini-niveaux d'un cours en chapitres, et la partie facultative. */

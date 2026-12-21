@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -23,6 +23,7 @@ from app.auth.routes import UserDep
 from app.config import Settings
 from app.courses import framing, grading, ideas, jobs, saved_ideas, service, sources
 from app.courses.blocks import OpenAnswerBlock, exercise_count
+from app.courses.classify import Domain, clean_discipline
 from app.courses.schemas import (
     CourseCreate,
     CourseOut,
@@ -352,8 +353,16 @@ async def course_ideas(
     factory: FactoryDep,
     provider: Annotated[Provider | None, Depends(ideas_provider)],
     refresh: bool = False,
+    domain: Domain | None = None,
+    discipline: Annotated[str | None, Query(max_length=100)] = None,
 ) -> ideas.IdeasOut:
-    """Idées de sujets d'après les cours du compte : 2 proches, 1 un peu à côté, 1 très à côté."""
+    """Idées de sujets d'après les cours du compte : 2 proches, 1 un peu à côté, 1 très à côté.
+    Avec `domain` (venu de la carte du savoir) : idées de ce domaine, et de `discipline` si
+    elle est donnée, qui ne dépendent pas des cours du compte."""
+    if domain is not None:
+        return await ideas.domain_ideas_for(
+            factory, provider, user.id, domain, clean_discipline(discipline), refresh
+        )
     return await ideas.ideas_for(factory, provider, user.id, refresh)
 
 

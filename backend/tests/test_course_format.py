@@ -402,3 +402,92 @@ def test_chapter_course_reorientation_keeps_a_chapter_part(
     # Gardé dans le chapitre de même rang (le 2e), en tête (pas de résumé express).
     assert after["levels"][1]["modules"][0]["id"] == kept["id"]
     assert all(kept["id"] not in [m["id"] for m in lv["modules"]] for lv in after["levels"][::2])
+
+
+# --- Idées d'un domaine de la carte (CRS-13) ----------------------------------------------
+
+DOMAIN_IDEAS = {
+    "domain_ideas": [
+        {"topic": "Les fractales", "reason": "Des formes infinies."},
+        {"topic": "La relativité restreinte", "reason": "Temps et vitesse."},
+        {"topic": "Électricité", "reason": "Déjà suivi : écarté."},
+        {"topic": "Les volcans", "reason": "La Terre qui bouge."},
+    ]
+}
+
+
+def test_domain_ideas_ignore_the_courses_of_the_account(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    fake_provider.responses.extend(PLAN)
+    client.post("/api/courses", json={"topic": "électricité"})
+    _with_ideas_ai(fake_provider)
+    fake_provider.prompts.clear()
+    fake_provider.responses.append(DOMAIN_IDEAS)
+
+    out = client.get("/api/courses/ideas?domain=sciences").json()
+
+    assert out["domain"] == "sciences" and out["personalized"] is True
+    assert [i["kind"] for i in out["ideas"]] == ["domaine"] * 3
+    # Un sujet déjà suivi est écarté, mais l'état des cours n'entre pas dans la consigne.
+    assert [i["topic"] for i in out["ideas"]] == [
+        "Les fractales", "La relativité restreinte", "Les volcans",
+    ]  # fmt: skip
+    prompt = fake_provider.prompts[0]
+    assert "Domaine : Sciences" in prompt and "pas commencé" not in prompt
+    # Gardées : pas de nouvel appel ; les idées d'après les cours restent à part.
+    assert client.get("/api/courses/ideas?domain=sciences").json() == out
+    assert len(fake_provider.prompts) == 1
+
+    # « D'autres idées » : sans reproposer les mêmes.
+    fake_provider.responses.append(DOMAIN_IDEAS)
+    client.get("/api/courses/ideas?domain=sciences&refresh=true")
+    assert "Les fractales" in fake_provider.prompts[1]
+
+
+def test_domain_ideas_of_a_discipline_keep_it_as_data(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    _with_ideas_ai(fake_provider)
+    fake_provider.responses.append(DOMAIN_IDEAS)
+    out = client.get(
+        "/api/courses/ideas", params={"domain": "sciences", "discipline": "physique <b>"}
+    ).json()
+    assert out["discipline"] == "Physique <b>"
+    assert "<discipline>Physique ‹b›</discipline>" in fake_provider.prompts[0]
+
+
+def test_domain_ideas_without_ai_or_on_failure_are_the_domain_list(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    app.dependency_overrides[ideas_provider] = lambda: None
+    out = client.get("/api/courses/ideas?domain=programmation").json()
+    assert out["personalized"] is False and out["error"] is None
+    assert out["ideas"][0]["topic"] == "Les bases de Python"
+    assert out["ideas"][0]["kind"] == "domaine"
+
+    _with_ideas_ai(fake_provider)  # aucune réponse préparée : l'IA échoue
+    failed = client.get("/api/courses/ideas?domain=arts").json()
+    assert failed["domain"] == "arts" and failed["error"].startswith("Idées de ce domaine")
+    assert failed["ideas"][0]["topic"] == "La théorie des couleurs"
+
+
+def test_domain_ideas_refuse_an_unknown_domain(client: TestClient) -> None:
+    assert client.get("/api/courses/ideas?domain=cuisine").status_code == 422
+
+
+def test_domain_ideas_only_set_aside_the_subjects_of_this_account(
+    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+) -> None:
+    fake_provider.responses.extend(PLAN)
+    client.post("/api/courses", json={"topic": "électricité"})
+    app.dependency_overrides[ideas_provider] = lambda: None
+    other = new_client("autre@exemple.fr")
+    # Le cours du premier compte n'écarte rien pour l'autre.
+    mine = client.get("/api/courses/ideas?domain=sciences").json()
+    theirs = other.get("/api/courses/ideas?domain=sciences").json()
+    assert mine == theirs  # « électricité » n'est pas dans la liste de départ des sciences
+    fake_provider.responses.append(DOMAIN_IDEAS)
+    _with_ideas_ai(fake_provider)
+    topics = [i["topic"] for i in other.get("/api/courses/ideas?domain=sciences").json()["ideas"]]
+    assert "Électricité" in topics
