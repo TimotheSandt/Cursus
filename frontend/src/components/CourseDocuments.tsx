@@ -67,7 +67,7 @@ export function CourseDocuments({ course, onChange }: { course: Course; onChange
               value={choice}
               onChange={(e) => setChoice(e.target.value)}
             >
-              <option value="">Ajouter un de mes documents…</option>
+              <option value="">Mes documents…</option>
               {others.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.filename}

@@ -62,3 +62,11 @@ describe("homeStats", () => {
     });
   });
 });
+
+describe("cours (en chapitres) sur l'accueil", () => {
+  it("ne propose pas de reprendre un cours ni ne compte ses étapes", () => {
+    const cours = course(9, { format: "cours", next_lesson_id: 3, lessons_total: 16, levels_total: 4 });
+    expect(resumeCourse([cours])).toBeNull();
+    expect(homeStats([cours])).toMatchObject({ courses: 1, lessonsTotal: 0, levelsTotal: 0 });
+  });
+});

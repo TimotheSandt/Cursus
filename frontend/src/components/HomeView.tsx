@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback } from "react";
 import { api, type CourseSummary, levelRange } from "@/lib/api";
+import { isChapters } from "@/lib/courseFormat";
 import { homeStats, resumeCourse } from "@/lib/home";
 import { usePolling, useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
@@ -173,7 +174,10 @@ function CourseRow({ course: c }: { course: CourseSummary }) {
         ? "⚠️ création échouée"
         : c.generating
           ? `✨ génération ${c.lessons_generated}/${c.lessons_total}`
-          : `${c.lessons_completed}/${c.lessons_total} étapes`;
+          : isChapters(c.format)
+            ? `${c.lessons_total} points à réviser`
+            : `${c.lessons_completed}/${c.lessons_total} étapes`;
+  const chapters = isChapters(c.format);
   return (
     <li>
       <Link
@@ -182,7 +186,7 @@ function CourseRow({ course: c }: { course: CourseSummary }) {
       >
         <span className="grid min-w-48 flex-1 gap-1.5">
           <span className="flex flex-wrap items-center gap-2">
-            <span className="tag">{levelRange(c.level, c.level_end)}</span>
+            <span className="tag">{chapters ? "Cours" : levelRange(c.level, c.level_end)}</span>
             {c.visibility === "public" && <span className="tag tag-teal">public</span>}
             {c.role === "reader" && <span className="tag">partagé avec toi</span>}
           </span>
@@ -191,9 +195,11 @@ function CourseRow({ course: c }: { course: CourseSummary }) {
           </span>
         </span>
         <span className="grid w-full gap-1.5 sm:w-48">
-          <span className="bar" aria-hidden>
-            <span style={{ width: `${pct}%` }} />
-          </span>
+          {!chapters && (
+            <span className="bar" aria-hidden>
+              <span style={{ width: `${pct}%` }} />
+            </span>
+          )}
           <span className="text-sm text-zinc-500">{status}</span>
         </span>
       </Link>

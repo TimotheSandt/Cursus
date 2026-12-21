@@ -143,13 +143,15 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
           {sharing && sharing.readers.length > 0 && (
             <ul className="grid gap-1">
               {sharing.readers.map((r) => (
-                <li key={r.id} className="flex items-center gap-3">
-                  <span>{r.email ?? "Un compte"}</span>
-                  <span className="text-zinc-500">{readerNote(r)}</span>
+                <li key={r.id} className="flex items-start gap-3">
+                  <span className="grid min-w-0">
+                    <span className="truncate">{r.email ?? "Un compte"}</span>
+                    <span className="text-zinc-500">{readerNote(r)}</span>
+                  </span>
                   <button
                     type="button"
                     disabled={busy}
-                    className="ml-auto text-red-600 hover:underline"
+                    className="ml-auto shrink-0 text-red-600 hover:underline"
                     onClick={() => run(() => api.removeReader(course.id, r.id))}
                   >
                     {r.state ? "Ne plus lui partager" : "Retirer"}
