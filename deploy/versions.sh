@@ -10,6 +10,8 @@
 #   ./deploy/versions.sh clean 0             # idem avec N donné ici (0 : l'actuelle seule)
 #   ./deploy/versions.sh keep 3              # enregistre N (ou « all » : rien n'est supprimé)
 #                                            # puis nettoie
+#   ./deploy/versions.sh data                # taille des données de cette instance (volume de la
+#                                            # base, base, 15 plus grosses tables)
 # Sorties en anglais.
 #
 # Historique : deploy/.versions (date et version de chaque mise en service réussie), écrit par
@@ -259,6 +261,31 @@ set_keep() {
   echo "Versions kept besides the current one: $n (deploy/.env)"
 }
 
+# Taille des données de l'instance de ce dossier (prod ou staging selon le dossier).
+data() {
+  [ -f "$DEPLOY_ENV" ] || {
+    echo "Not installed here yet: run ./deploy/install.sh first" >&2
+    exit 1
+  }
+  local dc=(docker compose --env-file "$DEPLOY_ENV" -f "$ROOT/compose.prod.yaml") instance
+  instance="$(get_kv "$DEPLOY_ENV" CURSUS_INSTANCE)"
+  echo "Instance ${instance:-cursus} ($ROOT)"
+  echo
+  echo "Database volume (${instance:-cursus}_db-data):"
+  "${dc[@]}" exec -T db du -sh /var/lib/postgresql/data | awk '{ print "  " $1 }' || {
+    echo "Database container not running: ${dc[*]} up -d db" >&2
+    exit 1
+  }
+  echo
+  "${dc[@]}" exec -T db psql -U cursus -d cursus -q -P footer=off -c \
+    "select pg_size_pretty(pg_database_size('cursus')) as \"database size\";" -c \
+    "select relname as \"table\", pg_size_pretty(pg_total_relation_size(relid)) as size,
+       n_live_tup as \"rows (approx.)\"
+     from pg_stat_user_tables order by pg_total_relation_size(relid) desc limit 15;"
+  echo "Uploaded files are not kept as files: their text is stored in the database."
+  echo "Docker images of this instance: ./deploy/versions.sh list"
+}
+
 main() {
   local cmd="${1:-list}" n
   [ "$#" -eq 0 ] || shift
@@ -288,6 +315,9 @@ main() {
       load
       set_keep "$1"
       clean "$1"
+      ;;
+    data)
+      data
       ;;
     remove)
       [ "$#" -gt 0 ] || {

@@ -349,6 +349,10 @@ jobs:
           grep -q 'Old versions:' /tmp/branche.log
           (cd "$S" && ./deploy/versions.sh list | tee /tmp/versions.log)
           grep -q '^ci .*current$' /tmp/versions.log
+          # Taille des données de l'instance.
+          (cd "$S" && ./deploy/versions.sh data | tee /tmp/data.log)
+          grep -q 'database size' /tmp/data.log
+          grep -q 'rows (approx.)' /tmp/data.log
           docker image inspect localhost:5000/cursus:backend-ci >/dev/null
           curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
           # Sans registre ni code source : refus clair.

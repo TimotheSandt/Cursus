@@ -125,6 +125,7 @@ restent, pour pouvoir revenir en arrière avec `./deploy/update.sh <version>`.
 ./deploy/versions.sh remove 1a2b3c4  # supprime les images de cette version
 ./deploy/versions.sh clean           # applique le nombre gardé (ou : clean 0)
 ./deploy/versions.sh keep 3          # garde 3 versions en plus de l'actuelle (« all » : aucune suppression)
+./deploy/versions.sh data            # taille des données : volume de la base, base, plus grosses tables
 ```
 
 Jamais supprimées : la version actuelle, une image utilisée par un conteneur (même arrêté) et
