@@ -650,6 +650,10 @@ class AIUsage(Base):
     # Type de fournisseur (registry.KINDS), nom de la connexion et modèle utilisé.
     provider_kind: Mapped[str] = mapped_column(String(30))
     connection: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    # Connexion utilisée (sans clé étrangère, comme le cours : le coût reste après sa
+    # suppression). Les coûts sont regroupés par connexion, pas par nom : la renommer ne crée
+    # pas un nouveau fournisseur. None : appel enregistré avant ce suivi, regroupé par nom.
+    connection_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     model: Mapped[str] = mapped_column(String(200))
     # Usage : plan, lesson, test, exam, recap, review, framing, tutor, assistant…
     purpose: Mapped[str] = mapped_column(String(30), default="other", server_default="other")

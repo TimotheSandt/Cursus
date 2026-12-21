@@ -62,6 +62,8 @@ class ModelOut(BaseModel):
 class ProviderOut(BaseModel):
     kind: str
     connection: str
+    # Connexion du compte (None : appels anciens, regroupés par nom).
+    connection_id: int | None = None
     # Abonnement : coût affiché à titre indicatif (équivalent API), déjà payé.
     subscription: bool
     totals: TotalsOut
@@ -140,6 +142,7 @@ def read_summary(
             ProviderOut(
                 kind=p.kind,
                 connection=p.connection,
+                connection_id=p.connection_id,
                 subscription=p.kind in SUBSCRIPTION_KINDS,
                 totals=_totals(p.totals),
                 models=[

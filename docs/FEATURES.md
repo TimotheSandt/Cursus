@@ -204,6 +204,7 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 | CST-03 | Estimation du coût d'un cours avant sa création (plans tout de suite, cours complet), par IA du compte (principale, économique, revue), d'après l'historique du compte ou des valeurs par défaut | coûts | ✅ |
 | CST-04 | Tarifs intégrés des principaux modèles et tarifs saisis par le compte (modèle inconnu, prix changé), pris en compte dans l'historique | coûts | ✅ |
 | CST-05 | Estimation de l'impact carbone (énergie et g CO2e) de chaque appel, sur la page Coûts (total, fournisseur, modèle, cours, niveau, usage) et dans l'estimation avant création, avec la méthode et ses sources affichées | coûts | ✅ |
+| CST-06 | Coûts regroupés par connexion d'IA, pas par nom : renommer une connexion garde ses coûts sur la même ligne, sous son nom actuel (le dernier nom si elle a été supprimée) ; l'historique déjà enregistré est rattaché à sa connexion | coûts | ✅ |
 
 ## Refonte de l'interface (style « Carnet lumineux »)
 
