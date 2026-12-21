@@ -140,7 +140,7 @@ export function RolesForm({
   const [draft, setDraft] = useState<RolesDraft>(saved);
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState<Partial<Record<AIRoleName, ConnectionTest>>>({});
-  const [testing, setTesting] = useState<AIRoleName | null>(null);
+  const [testing, setTesting] = useState<AIRoleName[]>([]);
   const testRun = useRef<Record<AIRoleName, number>>({ main: 0, light: 0, review: 0 });
   const changed = JSON.stringify(rolesInput(draft)) !== JSON.stringify(rolesInput(saved));
   const levels = Object.keys(LEVEL_LABELS) as Level[];
@@ -157,16 +157,23 @@ export function RolesForm({
     if (!connection) return;
     const run = ++testRun.current[name];
     setTest((t) => ({ ...t, [name]: { ok: true, message: "Test en cours…" } }));
-    setTesting(name);
+    setTesting((t) => [...t, name]);
     let result: ConnectionTest;
     try {
       result = await api.testConnection(Number(connection), model.trim() || undefined);
     } catch (e) {
       result = { ok: false, message: e instanceof Error ? e.message : String(e) };
     }
-    setTesting(null);
+    setTesting((t) => t.filter((n) => n !== name));
     // Ignoré si la connexion ou le modèle a changé pendant le test.
     if (run === testRun.current[name]) setTest((t) => ({ ...t, [name]: result }));
+  };
+
+  /** Revient aux choix enregistrés ; les tests en cours ou passés ne valent plus. */
+  const cancel = () => {
+    for (const name of ROLE_NAMES) testRun.current[name] += 1;
+    setTest({});
+    setDraft(saved);
   };
 
   const options = (name: AIRoleName) => {
@@ -341,7 +348,7 @@ export function RolesForm({
                     actions={
                       <button
                         type="button"
-                        disabled={testing === name}
+                        disabled={testing.includes(name)}
                         onClick={() => runTest(name)}
                         className={secondaryButton}
                       >
@@ -401,7 +408,7 @@ export function RolesForm({
           {changed ? "Tu as des changements pas encore enregistrés." : "Choix des IA enregistrés."}
         </span>
         {changed && (
-          <button type="button" disabled={busy} onClick={() => setDraft(saved)} className={secondaryButton}>
+          <button type="button" disabled={busy} onClick={cancel} className={secondaryButton}>
             Annuler
           </button>
         )}
