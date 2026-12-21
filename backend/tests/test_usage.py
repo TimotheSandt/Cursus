@@ -267,6 +267,7 @@ def test_estimate_uses_history_and_roles(
         review=review,
         light_levels=frozenset({"debutant"}),
         review_auto=True,
+        review_scope="lecon",
     )
     data = client.post(
         "/api/usage/estimate", json={"level": "debutant", "level_end": "intermediaire"}
@@ -284,6 +285,48 @@ def test_estimate_uses_history_and_roles(
     assert data["full"]["unpriced_models"] == ["mon-relecteur"]
     # Leçons : moyenne de l'historique (1000 jetons d'entrée par appel, 3 appels relevés).
     assert lines["light"]["input_tokens"] == 3 * 1000 + 2 * 3500 + 1 * 3500
+
+
+def test_estimate_counts_whole_level_and_course_reviews(
+    client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    from app.ai.roles import AISet
+
+    main = metered(session_factory, CountingProvider([]))
+    review = metered(session_factory, CountingProvider([]), model="gemini-3.1-flash-lite")
+
+    def review_line(scope: str, iterations: int) -> dict[str, Any]:
+        app.dependency_overrides[get_ai] = lambda: AISet(
+            main=main,
+            review=review,
+            review_auto=True,
+            review_scope=scope,
+            review_iterations=iterations,
+        )
+        data = client.post(
+            "/api/usage/estimate", json={"level": "debutant", "level_end": "intermediaire"}
+        ).json()
+        line: dict[str, Any] = next(li for li in data["full"]["lines"] if li["role"] == "review")
+        return line
+
+    # Sans historique : 14 étapes par niveau, 65 000 jetons écrits par niveau (contenu relu).
+    by_lesson = review_line("lecon", 1)
+    assert by_lesson["calls"] == 28 and by_lesson["input_tokens"] == 28 * 6_000
+    # Niveau entier : 2 appels par niveau (8 étapes jugées au plus par appel), chacun lit tout
+    # le niveau, plus une relecture après les réécritures (une étape sur quatre).
+    level = review_line("niveau", 1)
+    assert level["calls"] == 2 * (2 + 1)
+    assert level["input_tokens"] == 6 * (65_000 + 1_500)
+    assert level["output_tokens"] == 2 * (14 + 3.5) * 1_500
+    assert level["input_tokens"] > by_lesson["input_tokens"]
+    # Sans aller-retour : pas de relecture après réécriture.
+    assert review_line("niveau", 0)["calls"] == 4
+    # Cours entier : chaque appel lit le cours, plafonné à 75 000 jetons.
+    course = review_line("cours", 1)
+    assert course["calls"] == 4 + 1 and course["input_tokens"] == 5 * (75_000 + 1_500)
+    # Sections : une par test de module, plus le résumé et l'examen (5 par niveau).
+    section = review_line("section", 0)
+    assert section["calls"] == 10 and section["input_tokens"] == 10 * (13_000 + 1_500)
 
 
 def test_gemini_reports_thoughts_as_output(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,8 +1,11 @@
 """Interface commune aux fournisseurs d'IA."""
 
+import base64
 import json
 import logging
-from typing import Any, Protocol
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, Protocol, cast
 
 from pydantic import BaseModel, ValidationError
 
@@ -19,6 +22,33 @@ class Provider(Protocol):
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         """Renvoie un objet JSON (déjà décodé) qui doit respecter `schema`."""
         ...
+
+
+@dataclass(frozen=True)
+class Image:
+    """Image jointe à une demande (vue par une IA qui sait lire les images)."""
+
+    data: bytes
+    media_type: str  # image/jpeg, image/png, image/webp ou image/gif
+
+    def b64(self) -> str:
+        return base64.b64encode(self.data).decode()
+
+
+class VisionProvider(Provider, Protocol):
+    """Fournisseur qui accepte des images avec la consigne (Claude, Gemini, OpenAI…).
+
+    Le modèle choisi peut quand même les refuser : l'appel lève alors AIError."""
+
+    vision: bool
+
+    async def complete_json_images(
+        self, system: str, prompt: str, schema: dict[str, Any], images: Sequence[Image]
+    ) -> Any: ...
+
+
+def sees_images(provider: Provider) -> bool:
+    return bool(getattr(provider, "vision", False)) and hasattr(provider, "complete_json_images")
 
 
 _DROP_KEYS = {"discriminator", "default", "title"}
@@ -57,14 +87,25 @@ def to_json_schema(model: type[BaseModel]) -> dict[str, Any]:
 
 
 async def generate[T: BaseModel](
-    provider: Provider, system: str, prompt: str, model: type[T], attempts: int = 2
+    provider: Provider,
+    system: str,
+    prompt: str,
+    model: type[T],
+    attempts: int = 2,
+    images: Sequence[Image] = (),
 ) -> T:
-    """Demande au fournisseur un objet `model` ; renvoie l'erreur de validation à l'IA si besoin."""
+    """Demande au fournisseur un objet `model` ; renvoie l'erreur de validation à l'IA si besoin.
+
+    `images` : jointes seulement si le fournisseur sait les lire (sinon ignorées)."""
     schema = to_json_schema(model)
     current = prompt
     last_error = ""
+    seeing = cast(VisionProvider, provider) if images and sees_images(provider) else None
     for attempt in range(1, attempts + 1):
-        data = await provider.complete_json(system, current, schema)
+        if seeing is not None:
+            data = await seeing.complete_json_images(system, current, schema, images)
+        else:
+            data = await provider.complete_json(system, current, schema)
         try:
             return model.model_validate(data)
         except ValidationError as exc:

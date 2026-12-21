@@ -184,6 +184,98 @@
       0 5px 0 var(--rust-d);
   }
 }
+@keyframes confetti-fall {
+  0% {
+    transform: translate(0, -20px) rotate(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--drift, 0), 420px) rotate(var(--spin, 180deg));
+    opacity: 0;
+  }
+}
+@keyframes grow {
+  from {
+    width: var(--from);
+  }
+  to {
+    width: var(--to);
+  }
+}
+@keyframes star-in {
+  0% {
+    transform: scale(0) rotate(-40deg);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.35) rotate(10deg);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes rise-in {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes flame {
+  0%,
+  100% {
+    transform: scale(1) rotate(0);
+  }
+  25% {
+    transform: scale(1.25) rotate(-6deg);
+  }
+  50% {
+    transform: scale(1.1) rotate(5deg);
+  }
+  75% {
+    transform: scale(1.3) rotate(-3deg);
+  }
+}
+@keyframes chest {
+  0%,
+  100% {
+    transform: none;
+  }
+  20% {
+    transform: rotate(-12deg) scale(1.1);
+  }
+  40% {
+    transform: rotate(12deg) scale(1.2);
+  }
+  60% {
+    transform: rotate(-8deg) scale(1.15);
+  }
+}
+@keyframes combo {
+  0% {
+    transform: translate(-50%, 20px) scale(0.7);
+    opacity: 0;
+  }
+  15% {
+    transform: translate(-50%, 0) scale(1.1);
+    opacity: 1;
+  }
+  25% {
+    transform: translate(-50%, 0) scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -10px);
+    opacity: 0;
+  }
+}
 @keyframes pop {
   from {
     transform: scale(0.88);
@@ -557,6 +649,57 @@
     animation: pop 0.25s ease-out;
   }
 
+  /* Fin d'étape vivante (MEC-13) et série d'exercices justes (MEC-14). */
+  .confetti {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .confetti > i {
+    position: absolute;
+    top: 0;
+    width: 8px;
+    height: 12px;
+    border-radius: 2px;
+    opacity: 0;
+    animation: confetti-fall 1.8s ease-in forwards;
+  }
+  .celebrate-title {
+    animation: pop 0.4s cubic-bezier(0.2, 1.4, 0.5, 1);
+  }
+  .star-in {
+    display: inline-block;
+    opacity: 0;
+    animation: star-in 0.45s cubic-bezier(0.2, 1.4, 0.5, 1) forwards;
+  }
+  .rise-in,
+  .badge-in {
+    opacity: 0;
+    animation: rise-in 0.4s ease-out forwards;
+  }
+  .badge-in {
+    animation-name: pop;
+    animation-timing-function: cubic-bezier(0.2, 1.4, 0.5, 1);
+  }
+  .grow-bar {
+    animation: grow 0.9s ease-out backwards;
+  }
+  .flame {
+    animation: flame 0.9s ease-in-out 3;
+  }
+  .chest {
+    display: inline-block;
+    animation: chest 0.8s ease-in-out 2;
+  }
+  .combo-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 6rem;
+    z-index: 40;
+    pointer-events: none;
+    animation: combo 1.8s ease-out forwards;
+  }
+
   .panel-ok {
     border-radius: 16px;
     background: var(--moss-l);
@@ -611,8 +754,19 @@
 @media (prefers-reduced-motion: reduce) {
   .node-now,
   .pop,
-  .stamp-in {
+  .stamp-in,
+  .celebrate-title,
+  .star-in,
+  .rise-in,
+  .badge-in,
+  .grow-bar,
+  .flame,
+  .chest {
     animation: none;
+    opacity: 1;
+  }
+  .confetti {
+    display: none;
   }
   .flip-inner {
     transition: none;

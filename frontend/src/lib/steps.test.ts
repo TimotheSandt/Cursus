@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LessonSummary } from "./api";
-import { moduleProgress, stepGlyph, stepNodeState, stepStatus } from "./steps";
+import { moduleProgress, nextStepLabel, stepGlyph, stepNodeState, stepStatus } from "./steps";
 
 const base: LessonSummary = {
   id: 1,
@@ -36,11 +36,11 @@ describe("stepStatus", () => {
     expect(stepStatus({ ...base, kind: "exam", locked: true }).icon).toBe("🔒");
   });
 
-  it("donne une icône propre au résumé express, et son score une fois fait", () => {
+  it("donne une icône propre au résumé express, fait comme une leçon (sans réussite)", () => {
     expect(stepStatus({ ...base, kind: "recap" })).toEqual({ icon: "⚡", note: null });
     expect(
-      stepStatus({ ...base, kind: "recap", completed: true, passed: true, score_correct: 4, score_total: 5 }),
-    ).toEqual({ icon: "✅", note: "réussi (4/5)" });
+      stepStatus({ ...base, kind: "recap", completed: true, passed: null, score_correct: 2, score_total: 4 }),
+    ).toEqual({ icon: "✅", note: null });
   });
 
   it("donne le score d'un test, réussi ou à retenter", () => {
@@ -117,5 +117,23 @@ describe("moduleProgress", () => {
 
   it("ne place rien si la leçon n'est pas dans la liste", () => {
     expect(moduleProgress([], 9)).toEqual({ states: [], position: 0, done: 0 });
+  });
+});
+
+describe("nextStepLabel", () => {
+  const steps: LessonSummary[] = [
+    { ...base, id: 1 },
+    { ...base, id: 2 },
+  ];
+
+  it("nomme l'étape suivante du module, puis le module suivant après sa dernière étape", () => {
+    expect(nextStepLabel({ kind: "lesson", next_lesson_id: 2, module_steps: steps })).toBe("Étape suivante");
+    expect(nextStepLabel({ kind: "test", next_lesson_id: 7, module_steps: steps })).toBe("Module suivant");
+  });
+
+  it("mène au niveau suivant après un résumé express ou l'examen, à rien en fin de cours", () => {
+    expect(nextStepLabel({ kind: "recap", next_lesson_id: 7, module_steps: [] })).toBe("Niveau suivant");
+    expect(nextStepLabel({ kind: "exam", next_lesson_id: 7, module_steps: steps })).toBe("Niveau suivant");
+    expect(nextStepLabel({ kind: "lesson", next_lesson_id: null, module_steps: steps })).toBeNull();
   });
 });

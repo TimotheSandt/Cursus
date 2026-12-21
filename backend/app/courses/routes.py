@@ -1,9 +1,11 @@
 """Routes HTTP des cours, leçons et réglages."""
 
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
+from pydantic import BaseModel, StringConstraints
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
@@ -19,8 +21,8 @@ from app.ai.routes import (
 )
 from app.auth.routes import UserDep
 from app.config import Settings
-from app.courses import framing, ideas, jobs, service, sources
-from app.courses.blocks import exercise_count
+from app.courses import framing, grading, ideas, jobs, saved_ideas, service, sources
+from app.courses.blocks import OpenAnswerBlock, exercise_count
 from app.courses.schemas import (
     ChapterCreate,
     CourseCreate,
@@ -29,6 +31,7 @@ from app.courses.schemas import (
     CourseSourceOut,
     CourseSourcesOut,
     CourseSummary,
+    CourseUnlockIn,
     DocumentRef,
     LessonOut,
     LessonPaperOut,
@@ -42,7 +45,7 @@ from app.courses.schemas import (
 from app.db import get_session, get_session_factory
 from app.learning import service as learning
 from app.learning.schemas import NotionState
-from app.models import Course, CourseLevel, Lesson, Paper, User
+from app.models import Course, CourseLevel, Lesson, Mistake, Paper, User
 from app.papers import service as papers
 from app.papers.client import PaperSearchError
 from app.profile import service as profile
@@ -104,6 +107,7 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
         levels_total=len(core),
         levels_validated=sum(1 for lv in core if service.validated_by(lv, progress) is not None),
         next_lesson_id=next_lesson.id if next_lesson else None,
+        unlocked=progress.unlocked,
     )
 
 
@@ -200,6 +204,7 @@ def _level_out(
                 id=m.id,
                 kind=m.kind,
                 branch=m.branch,
+                detail=m.detail,
                 difficulty=learning.module_difficulty(m),
                 title=m.title,
                 level=m.level,
@@ -223,12 +228,9 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
     step = service.lesson_level(lesson)
     lessons = service.path_lessons(course)
     if lesson.kind == "recap":
-        # Résumé express : à part du parcours ; ensuite, on passe au niveau suivant.
-        later = course.levels[course.levels.index(step) + 1 :]
-        following = next(
-            (le for lv in later for le in service.level_lessons(lv) if le.kind != "recap"), None
-        )
-        previous_id, next_id = None, following.id if following else None
+        # Résumé express : à part du parcours ; ensuite, l'examen du niveau, directement.
+        exam = next((le for le in service.level_lessons(step) if le.kind == "exam"), None)
+        previous_id, next_id = None, exam.id if exam else None
     else:
         index = [le.id for le in lessons].index(lesson.id)
         previous_id = lessons[index - 1].id if index > 0 else None
@@ -273,6 +275,12 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         passed=service.passed(lesson, progress),
         previous_lesson_id=previous_id,
         next_lesson_id=next_id,
+        # Test raté : on peut refaire la section depuis sa première leçon, ou retenter.
+        section_first_lesson_id=next(
+            (le.id for le in lesson.module.lessons if le.kind == "lesson"), None
+        )
+        if lesson.kind == "test"
+        else None,
         adaptation=None
         if locked
         else adaptation_out(user.id, profile.adaptation_of(session, user.id, lesson.id)),
@@ -493,6 +501,9 @@ def create_course(
         )
     except LookupError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # L'idée gardée sur ce sujet est devenue un cours.
+    saved_ideas.forget_topic(session, user.id, course.topic)
+    session.commit()
     jobs.jobs.courses.add(course.id)
     background.add_task(jobs.run_plan, factory, ai, course.id, user.id)
     return course_out(session, course, user)
@@ -601,6 +612,21 @@ def add_chapter(
     return course_out(session, course, user)
 
 
+@router.put("/courses/{course_id}/unlock", response_model=CourseOut)
+def set_unlock(
+    course_id: int, body: CourseUnlockIn, user: UserDep, session: SessionDep
+) -> CourseOut:
+    """Révision d'examen : lève (ou remet) l'ordre imposé, pour ce compte seulement (auteur ou
+    lecteur) ; utile quand on connaît déjà certaines parties."""
+    course = get_course_or_404(session, user, course_id)
+    if not service.is_revision(course):
+        raise HTTPException(
+            status_code=409, detail="Seule une révision d'examen peut lever l'ordre imposé."
+        )
+    service.set_unlocked(session, user.id, course, body.unlocked)
+    return course_out(session, course, user)
+
+
 @router.get("/courses/{course_id}", response_model=CourseOut)
 def get_course(course_id: int, user: UserDep, session: SessionDep) -> CourseOut:
     return course_out(session, get_course_or_404(session, user, course_id), user)
@@ -671,12 +697,20 @@ def delete_course(course_id: int, user: UserDep, session: SessionDep) -> Respons
 
 @router.get("/lessons/{lesson_id}", response_model=LessonOut)
 def get_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> LessonOut:
+    return _lesson_out(session, _get_lesson_or_404(session, user, lesson_id), user)
+
+
+@router.post("/lessons/{lesson_id}/seen", status_code=204)
+def mark_lesson_seen(lesson_id: int, user: UserDep, session: SessionDep) -> None:
+    """Le front l'appelle quand un résumé express s'affiche avec son contenu : l'examen du
+    niveau s'ouvre (on a vu l'essentiel). Pas dans le GET : un préchargement ne compte pas."""
     lesson = _get_lesson_or_404(session, user, lesson_id)
-    out = _lesson_out(session, lesson, user)
-    if lesson.kind == "recap" and out.blocks is not None:
-        # Résumé express affiché : l'examen du niveau s'ouvre (on a vu l'essentiel).
-        service.mark_seen(session, user.id, lesson)
-    return out
+    if lesson.kind != "recap":
+        raise HTTPException(status_code=422, detail="Seul un résumé express se marque comme vu")
+    progress = service.progress_of(session, user.id, lesson.module.course)
+    if lesson.blocks is None or service.is_locked(lesson, progress):
+        raise HTTPException(status_code=409, detail="Ce résumé express n'est pas encore lisible")
+    service.mark_seen(session, user.id, lesson)
 
 
 def _writable_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> Lesson:
@@ -792,6 +826,44 @@ async def suggest_papers(
     ai = _ai_of(ai, course, session, settings, user, factory)
     background.add_task(jobs.run_source_rank, factory, ai.light or ai.main, course.id)
     return _lesson_out(session, lesson, user)
+
+
+class OpenAnswerIn(BaseModel):
+    block: OpenAnswerBlock
+    answer: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=grading.MAX_ANSWER_CHARS),
+    ]
+
+
+def _blocks_of(session: Session, user: User, lesson: Lesson) -> list[Any]:
+    """Blocs que ce compte peut voir pour cette leçon : la leçon, sa version adaptée, les
+    copies gardées dans son carnet d'erreurs (la leçon a pu être réécrite depuis)."""
+    found: list[Any] = list(lesson.blocks or [])
+    adapted = profile.adaptation_of(session, user.id, lesson.id)
+    if adapted is not None and adapted.blocks is not None:
+        found.extend(adapted.blocks)
+    found.extend(
+        session.scalars(
+            select(Mistake.block).where(Mistake.user_id == user.id, Mistake.lesson_id == lesson.id)
+        )
+    )
+    return found
+
+
+@router.post("/lessons/{lesson_id}/open-answer", response_model=grading.GradeOut)
+async def grade_open_answer(
+    lesson_id: int, body: OpenAnswerIn, user: UserDep, session: SessionDep, provider: ProviderDep
+) -> grading.GradeOut:
+    """Correction par l'IA (principale) du compte d'une question à réponse ouverte."""
+    lesson = _get_lesson_or_404(session, user, lesson_id)
+    if not any(grading.same_block(b, body.block) for b in _blocks_of(session, user, lesson)):
+        raise HTTPException(status_code=404, detail="Question introuvable dans cette leçon")
+    try:
+        with meter.context(purpose="grading", **meter.of(lesson.module.course)):
+            return await grading.grade(provider, body.block, body.answer.strip())
+    except AIError as exc:
+        raise ai_failure(exc, provider, user, "correction d'une réponse ouverte") from exc
 
 
 @router.post("/lessons/{lesson_id}/progress", response_model=LessonOut)

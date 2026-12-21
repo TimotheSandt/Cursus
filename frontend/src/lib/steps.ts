@@ -14,7 +14,7 @@ export function stepStatus(l: LessonSummary, role: Role = "owner"): { icon: stri
   if (l.locked) return { icon: "🔒", note: l.lock_reason ?? "pas encore ouverte" };
   if (l.completed && l.updated)
     return { icon: "🆕", note: "mise à jour depuis ton passage, à refaire si tu veux" };
-  if (l.kind !== "lesson" && l.completed) {
+  if ((l.kind === "test" || l.kind === "exam") && l.completed) {
     const score = `${l.score_correct}/${l.score_total}`;
     return l.passed
       ? { icon: "✅", note: `réussi (${score})` }
@@ -72,4 +72,20 @@ export function moduleProgress(
   });
   const done = steps.filter((s) => stepNodeState(s, null) === "done").length;
   return { states, position: steps.findIndex((s) => s.id === currentId) + 1, done };
+}
+
+/**
+ * Libellé du lien vers l'étape qui suit une leçon : dans le même module, au module suivant,
+ * ou au niveau suivant (après un résumé express ou l'examen du niveau). null s'il n'y a pas d'étape suivante.
+ */
+export function nextStepLabel(lesson: {
+  kind: LessonSummary["kind"];
+  next_lesson_id: number | null;
+  module_steps: LessonSummary[];
+}): string | null {
+  if (lesson.next_lesson_id === null) return null;
+  if (lesson.kind === "recap" || lesson.kind === "exam") return "Niveau suivant";
+  return lesson.module_steps.some((s) => s.id === lesson.next_lesson_id)
+    ? "Étape suivante"
+    : "Module suivant";
 }

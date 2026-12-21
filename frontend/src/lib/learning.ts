@@ -25,6 +25,7 @@ export function exercisePrompt(block: Block): string {
     case "numeric":
     case "fill_blank":
     case "ordering":
+    case "open_answer":
       return block.prompt;
     case "sandbox":
       return block.instructions || block.title;
@@ -44,6 +45,8 @@ export function expectedAnswer(block: Block): string | null {
       return block.answers[0] ?? null;
     case "ordering":
       return block.items.join(" → ");
+    case "open_answer":
+      return block.expected.join(" ; ");
     default:
       return null;
   }

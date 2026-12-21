@@ -63,7 +63,7 @@ def test_json_schema_has_no_refs_and_closed_objects() -> None:
     dumped = json.dumps(schema)
     assert "$ref" not in dumped and "oneOf" not in dumped and "discriminator" not in dumped
     variants = schema["properties"]["blocks"]["items"]["anyOf"]
-    assert len(variants) == 11
+    assert len(variants) == 13
     assert all(v["additionalProperties"] is False for v in variants)
 
 
@@ -201,7 +201,7 @@ def test_schema_keeps_fields_named_like_dropped_keywords() -> None:
     assert "title" in plan["properties"]["modules"]["items"]["properties"]
 
 
-def test_recap_needs_a_sheet_and_four_questions() -> None:
+def test_recap_is_a_condensed_lesson_ending_with_a_sheet() -> None:
     from app.courses.blocks import RecapContent
 
     quiz = {
@@ -212,11 +212,12 @@ def test_recap_needs_a_sheet_and_four_questions() -> None:
         "explanation": ".",
     }
     sheet = {"type": "text", "markdown": "- À retenir"}
-    RecapContent.model_validate({"blocks": [sheet, quiz, quiz, quiz, quiz]})
+    intro = {"type": "text", "markdown": "En accéléré."}
+    RecapContent.model_validate({"blocks": [intro, quiz, sheet]})  # plus de test obligatoire
     with pytest.raises(ValidationError, match="fiche de rappel"):
-        RecapContent.model_validate({"blocks": [quiz, quiz, quiz, quiz]})
-    with pytest.raises(ValidationError, match="au moins 4"):
-        RecapContent.model_validate({"blocks": [sheet, quiz, quiz, quiz]})
+        RecapContent.model_validate({"blocks": [sheet, quiz, quiz, quiz, quiz]})  # à la fin
+    with pytest.raises(ValidationError, match="interactif"):
+        RecapContent.model_validate({"blocks": [intro, intro, sheet]})  # comme une leçon
 
 
 def test_outline_must_cover_the_requested_levels_in_order() -> None:

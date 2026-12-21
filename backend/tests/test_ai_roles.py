@@ -349,7 +349,7 @@ def test_lessons_are_reviewed_after_generation_and_review_is_private(
 ) -> None:
     main = Named("Principale · m", [*PLAN, LESSON])
     reviewer = Named("Revue · r", [REVIEW])
-    ai_override(AISet(main=main, review=reviewer, review_auto=True))
+    ai_override(AISet(main=main, review=reviewer, review_auto=True, review_scope="lecon"))
     lesson_id = _lessons(_create(client))[0]["id"]
     client.post(f"/api/lessons/{lesson_id}/generate")
     got = client.get(f"/api/lessons/{lesson_id}").json()
@@ -406,7 +406,7 @@ def test_review_failure_does_not_fail_generation(
     client: TestClient, ai_override: Callable[[AISet], None]
 ) -> None:
     main = Named("Principale · m", [*PLAN, LESSON])
-    ai_override(AISet(main=main, review=FakeProvider([]), review_auto=True))
+    ai_override(AISet(main=main, review=FakeProvider([]), review_auto=True, review_scope="lecon"))
     lesson_id = _lessons(_create(client))[0]["id"]
     client.post(f"/api/lessons/{lesson_id}/generate")
     got = client.get(f"/api/lessons/{lesson_id}").json()
@@ -584,7 +584,11 @@ def test_review_report_goes_back_to_the_writer_until_satisfied(
     good = {**REVIEW, "verdict": "bon", "issues": []}
     main = Named("Principale · m", [*PLAN, LESSON, LESSON, LESSON])
     reviewer = Named("Revue · r", [REVIEW, REVIEW, good])
-    ai_override(AISet(main=main, review=reviewer, review_auto=True, review_iterations=3))
+    ai_override(
+        AISet(
+            main=main, review=reviewer, review_auto=True, review_iterations=3, review_scope="lecon"
+        )
+    )
     lesson_id = _lessons(_create(client))[0]["id"]
     client.post(f"/api/lessons/{lesson_id}/generate")
     got = client.get(f"/api/lessons/{lesson_id}").json()
@@ -601,7 +605,11 @@ def test_review_iterations_limit_and_zero_means_review_only(
 ) -> None:
     main = Named("Principale · m", [*PLAN, LESSON, LESSON])
     reviewer = Named("Revue · r", [REVIEW, REVIEW])
-    ai_override(AISet(main=main, review=reviewer, review_auto=True, review_iterations=1))
+    ai_override(
+        AISet(
+            main=main, review=reviewer, review_auto=True, review_iterations=1, review_scope="lecon"
+        )
+    )
     lesson_id = _lessons(_create(client))[0]["id"]
     client.post(f"/api/lessons/{lesson_id}/generate")
     got = client.get(f"/api/lessons/{lesson_id}").json()
@@ -620,7 +628,11 @@ def test_failed_rewrite_keeps_reviewed_lesson(
 ) -> None:
     main = Named("Principale · m", [*PLAN, LESSON])  # plus de réponse pour la réécriture
     reviewer = Named("Revue · r", [REVIEW])
-    ai_override(AISet(main=main, review=reviewer, review_auto=True, review_iterations=2))
+    ai_override(
+        AISet(
+            main=main, review=reviewer, review_auto=True, review_iterations=2, review_scope="lecon"
+        )
+    )
     lesson_id = _lessons(_create(client))[0]["id"]
     client.post(f"/api/lessons/{lesson_id}/generate")
     got = client.get(f"/api/lessons/{lesson_id}").json()

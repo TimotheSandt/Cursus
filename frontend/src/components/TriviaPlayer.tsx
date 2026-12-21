@@ -4,13 +4,17 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
+import { choiceOrder } from "@/lib/answers";
 import {
   courseLink,
+  courseTopics,
   DIFFICULTY_LABELS,
   firstUnanswered,
   levelChange,
   type Quiz,
   type QuizResult,
+  type Rating,
+  RATINGS,
   rankingText,
   rateText,
   replayRequest,
@@ -18,10 +22,12 @@ import {
   THEME_INFO,
   type TriviaQuestion,
 } from "@/lib/culture";
+import { cultureReason } from "@/lib/ideas";
 import { notifyLearning } from "@/lib/learning";
 import { useResetOnHide, useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 import { RewardPanel } from "./RewardPanel";
+import { KeepIdeaButtons } from "./SavedIdeas";
 
 /** Une partie de culture G : une question à la fois, l'explication après chaque réponse. */
 export function TriviaPlayer() {
@@ -99,6 +105,7 @@ export function TriviaPlayer() {
           }
           last={current + 1 >= quiz.questions.length}
           onReported={() => setAnswered((a) => ({ ...a, [question.id]: { ...question, reported: true } }))}
+          onRated={(rating) => setAnswered((a) => ({ ...a, [question.id]: { ...question, rating } }))}
         />
       ) : null}
     </>
@@ -139,6 +146,7 @@ function QuestionCard({
   next,
   last,
   onReported,
+  onRated,
 }: {
   question: TriviaQuestion;
   number: number;
@@ -149,6 +157,7 @@ function QuestionCard({
   next: (() => void) | null;
   last: boolean;
   onReported: () => void;
+  onRated: (rating: Rating | null) => void;
 }) {
   const theme = THEME_INFO[q.theme];
   const done = q.choice !== null;
@@ -169,7 +178,8 @@ function QuestionCard({
         </div>
         <p className="font-display text-2xl leading-snug font-bold sm:text-3xl">{q.question}</p>
         <div className={`grid gap-3 ${q.kind === "vrai_faux" ? "grid-cols-2" : "sm:grid-cols-2"}`}>
-          {q.choices.map((choice, i) => {
+          {choiceOrder(q.choices, q.question).map((i) => {
+            const choice = q.choices[i];
             let style = "border-zinc-300 hover:border-indigo-500 dark:border-zinc-700";
             if (done) {
               if (i === q.correct_index) style = "border-emerald-500 bg-emerald-50 dark:bg-emerald-950";
@@ -206,23 +216,79 @@ function QuestionCard({
             </p>
           )}
           <p className="text-sm">{rateText(q.stats)}</p>
-          {!q.correct && <p className="text-sm">Elle reviendra demain dans « À revoir ».</p>}
+          {!q.correct && q.rating !== "pas_interessant" && (
+            <p className="text-sm">Elle reviendra demain dans « À revoir ».</p>
+          )}
+          <RatingButtons question={q} onRated={onRated} />
           <div className="flex flex-wrap items-center gap-3">
             {next && (
               <button type="button" className="btn" onClick={next}>
                 {last ? "Voir le résultat" : "Suivante →"}
               </button>
             )}
-            {q.topic && (
-              <Link href={courseLink(q.topic)} className="btn btn-ghost btn-sm">
-                📚 En faire un cours : {q.topic}
+            {courseTopics(q).map((topic, i) => (
+              <Link key={topic} href={courseLink(topic)} className="btn btn-ghost btn-sm">
+                {i === 0 ? "📚 En faire un cours : " : "📚 Ou : "}
+                {topic}
               </Link>
-            )}
+            ))}
             <ReportButton question={q} onReported={onReported} />
+            <KeepIdeaButtons
+              key={q.id}
+              topics={courseTopics(q)}
+              reason={cultureReason(q.question)}
+              source="culture"
+            />
           </div>
         </div>
       )}
     </section>
+  );
+}
+
+/** Note d'intérêt (CUL-13) : oriente « À revoir » et les prochaines parties. */
+function RatingButtons({
+  question,
+  onRated,
+}: {
+  question: TriviaQuestion;
+  onRated: (rating: Rating | null) => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const current = question.rating ?? null;
+  const choose = (rating: Rating) => {
+    const next = current === rating ? null : rating;
+    setError(null);
+    api.rateQuestion(question.id, next).then(
+      () => onRated(next),
+      (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
+    );
+  };
+  return (
+    <div
+      className="flex flex-wrap items-center gap-2 text-sm"
+      role="group"
+      aria-label="Cette question t'a plu ?"
+    >
+      <span className="text-zinc-600 dark:text-zinc-300">Cette question t&apos;a plu ?</span>
+      {RATINGS.map((r) => (
+        <button
+          key={r.value}
+          type="button"
+          aria-pressed={current === r.value}
+          className={`btn btn-sm ${current === r.value ? "" : "btn-ghost"}`}
+          onClick={() => choose(r.value)}
+        >
+          <span aria-hidden>{r.icon}</span> {r.label}
+        </button>
+      ))}
+      {current === "pas_interessant" && (
+        <span className="text-zinc-500">
+          Noté : moins de questions de ce genre, et elle ne reviendra pas.
+        </span>
+      )}
+      {error && <span className="text-red-600">{error}</span>}
+    </div>
   );
 }
 

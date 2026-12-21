@@ -63,6 +63,7 @@ function level(id: number, extra: Partial<CourseLevel> = {}): CourseLevel {
 describe("validatedLabel", () => {
   it("dit comment le niveau a été validé", () => {
     expect(validatedLabel({ validated: true, validated_by: "exam" })).toBe("✓ Validé (examen)");
+    expect(validatedLabel({ validated: true, validated_by: "essentiel" })).toBe("✓ Essentiel revu");
     expect(validatedLabel({ validated: true, validated_by: "recap" })).toBe("✓ Validé (résumé express)");
     expect(validatedLabel({ validated: true, validated_by: null })).toBe("✓ Validé");
     expect(validatedLabel({ validated: false, validated_by: null })).toBeNull();

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  tasteLabel,
   courseLink,
+  courseTopics,
   firstUnanswered,
   levelChange,
   type Quiz,
@@ -106,5 +108,24 @@ describe("rejouer", () => {
     );
     expect(replayRequest({ ...quiz([0]), kind: "daily", theme: null })).toBeNull();
     expect(replayRequest({ ...quiz([0]), kind: "mix", theme: null })).toEqual({ kind: "mix" });
+  });
+});
+
+describe("tasteLabel", () => {
+  it("dit le goût pour un thème d'après ses notes", () => {
+    expect(tasteLabel(null)).toBeNull();
+    expect(tasteLabel(undefined)).toBeNull();
+    expect(tasteLabel(100)).toBe("Tu aimes");
+    expect(tasteLabel(0)).toBeNull();
+    expect(tasteLabel(-50)).toBe("Peu pour toi");
+  });
+});
+
+describe("courseTopics", () => {
+  it("prend les sujets proposés, sinon le sujet seul, sinon rien", () => {
+    expect(courseTopics({ topic: "A", topics: ["A", "B"] })).toEqual(["A", "B"]);
+    expect(courseTopics({ topic: "A", topics: [] })).toEqual(["A"]);
+    expect(courseTopics({ topic: "A" })).toEqual(["A"]);
+    expect(courseTopics({ topic: null })).toEqual([]);
   });
 });

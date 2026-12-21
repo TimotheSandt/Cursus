@@ -15,7 +15,19 @@ export type UnitWords = {
 const WORDS: Record<CourseFormat, UnitWords> = {
   parcours: { one: "niveau", many: "niveaux", One: "Niveau", this: "ce niveau" },
   cours: { one: "chapitre", many: "chapitres", One: "Chapitre", this: "ce chapitre" },
+  revision: { one: "chapitre", many: "chapitres", One: "Chapitre", this: "ce chapitre" },
 };
+
+/** Cours en chapitres (cours classique ou révision d'examen), et non parcours en niveaux. */
+export function isChapters(format: CourseFormat | undefined): boolean {
+  return format === "cours" || format === "revision";
+}
+
+/** Parties d'un chapitre de révision : l'essentiel, puis les détails facultatifs. */
+export const REVISION_SECTIONS = {
+  essentiel: "L'essentiel",
+  details: "Pour aller dans le détail (facultatif)",
+} as const;
 
 /** Mots du format (un ancien cours sans format est un parcours). */
 export function unitWords(format: CourseFormat | undefined): UnitWords {
@@ -36,6 +48,12 @@ export const FORMAT_LABELS: Record<CourseFormat, { title: string; help: string }
   cours: {
     title: "Cours",
     help: "Un seul niveau, en chapitres comme un vrai cours ; tu ajoutes des chapitres quand tu veux.",
+  },
+  revision: {
+    title: "Révision d'examen",
+    help:
+      "Pour réviser un cours : le niveau suit celui du cours, l'essentiel de chaque chapitre d'abord " +
+      "(tout le cours vite), puis les détails si tu veux. Tu peux lever l'ordre imposé.",
   },
 };
 

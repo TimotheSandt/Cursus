@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countUnits, IDEA_LABELS, partHeading, unitWords } from "./courseFormat";
+import { countUnits, IDEA_LABELS, isChapters, partHeading, unitWords } from "./courseFormat";
 
 describe("unitWords", () => {
   it("parle de niveaux pour un parcours et de chapitres pour un cours", () => {
@@ -46,5 +46,14 @@ describe("partHeading", () => {
 
   it("ne titre rien pour un parcours", () => {
     expect(partHeading([{ part: null }], 0)).toBeUndefined();
+  });
+});
+
+describe("révision d'examen", () => {
+  it("se découpe en chapitres, comme un cours", () => {
+    expect(isChapters("revision")).toBe(true);
+    expect(isChapters("cours")).toBe(true);
+    expect(isChapters("parcours")).toBe(false);
+    expect(unitWords("revision").many).toBe("chapitres");
   });
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { isChapters } from "@/lib/courseFormat";
 import { api, type Course, type FramingTurn, LEVEL_LABELS, type Level, levelRange } from "@/lib/api";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
@@ -22,7 +23,9 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Un cours en chapitres n'a qu'un niveau.
-  const chapters = course.format === "cours";
+  const chapters = isChapters(course.format);
+  // Révision d'examen : le niveau reste celui du cours révisé, choisi par l'IA.
+  const revision = course.format === "revision";
 
   if (!open) {
     return (
@@ -102,7 +105,7 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
               className="input"
             />
           </label>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className={revision ? "hidden" : "flex flex-wrap items-center gap-2"}>
             <label className="flex items-center gap-2">
               {chapters ? "Niveau" : "De"}
               <select
@@ -140,7 +143,7 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
               </select>
             </label>
           </div>
-          {(level !== course.level || (!chapters && levelEnd !== course.level_end)) && (
+          {!revision && (level !== course.level || (!chapters && levelEnd !== course.level_end)) && (
             <p className="text-zinc-500">
               Avant : {levelRange(course.level, course.level_end)} · après :{" "}
               {levelRange(level, chapters ? level : levelEnd)}

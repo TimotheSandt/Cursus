@@ -12,12 +12,13 @@ import ipaddress
 import json
 import re
 import socket
+from collections.abc import Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx2
 
-from app.ai.base import AIError
+from app.ai.base import AIError, Image
 from app.usage import meter
 
 # La génération d'une leçon peut prendre plusieurs minutes (modèle local, notamment).
@@ -155,6 +156,8 @@ class OpenAICompatibleProvider(_HttpProvider):
     """POST {base}/chat/completions avec une sortie au format d'un schéma JSON."""
 
     name = "openai_compatible"
+    # Selon le modèle : un modèle sans vision refuse l'appel (AIError), l'appelant s'en passe.
+    vision = True
 
     async def list_models(self) -> list[str]:
         """Modèles proposés par le service (GET {base}/models)."""
@@ -163,6 +166,18 @@ class OpenAICompatibleProvider(_HttpProvider):
         return model_names(items, "id")
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        return await self._complete(system, prompt, schema)
+
+    async def complete_json_images(
+        self, system: str, prompt: str, schema: dict[str, Any], images: Sequence[Image]
+    ) -> Any:
+        content: list[dict[str, Any]] = [
+            {"type": "image_url", "image_url": {"url": f"data:{i.media_type};base64,{i.b64()}"}}
+            for i in images
+        ]
+        return await self._complete(system, [*content, {"type": "text", "text": prompt}], schema)
+
+    async def _complete(self, system: str, prompt: Any, schema: dict[str, Any]) -> Any:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
         payload: dict[str, Any] = {
             "model": self._model,
@@ -236,6 +251,7 @@ class OllamaProvider(_HttpProvider):
     """API native d'Ollama : POST {base}/api/chat avec « format » = schéma JSON."""
 
     name = "ollama"
+    vision = True
 
     def __init__(self, base_url: str, model: str, token: str | None, *, public_only: bool) -> None:
         # Adresse donnée avec /v1 (API compatible OpenAI) : on revient à la racine.
@@ -249,12 +265,18 @@ class OllamaProvider(_HttpProvider):
         return model_names(items, "name")
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        return await self._complete(system, {"role": "user", "content": prompt}, schema)
+
+    async def complete_json_images(
+        self, system: str, prompt: str, schema: dict[str, Any], images: Sequence[Image]
+    ) -> Any:
+        user = {"role": "user", "content": prompt, "images": [i.b64() for i in images]}
+        return await self._complete(system, user, schema)
+
+    async def _complete(self, system: str, user: dict[str, Any], schema: dict[str, Any]) -> Any:
         payload = {
             "model": self._model,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": prompt},
-            ],
+            "messages": [{"role": "system", "content": system}, user],
             "format": schema,
             "stream": False,
         }

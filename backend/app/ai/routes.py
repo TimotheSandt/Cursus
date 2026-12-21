@@ -8,6 +8,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
+from app.ai.fallback import FallbackProvider, fallback_order
 from app.ai.http import check_url_format
 from app.ai.options import CourseAIOptions, RoleIn, check_levels
 from app.ai.registry import (
@@ -27,25 +29,33 @@ from app.ai.registry import (
     list_models,
 )
 from app.ai.roles import (
+    DEFAULT_GENERATION_UNIT,
+    DEFAULT_REVIEW_SCOPE,
+    GENERATION_UNITS,
     LEVELS,
     MAX_REVIEW_ITERATIONS,
+    REVIEW_SCOPES,
     ROLES,
     AISet,
+    GenerationUnit,
     LabeledProvider,
     LevelName,
+    ReviewScope,
     level_range,
 )
 from app.auth import crypto
 from app.auth.routes import UserDep
 from app.config import Settings, get_settings
 from app.db import get_session, get_session_factory
-from app.models import AIConnection, AIRole, User, UserSettings
+from app.models import AIConnection, AIFallback, AIRole, User, UserSettings
 from app.usage.meter import Meter
 
 router = APIRouter(prefix="/api/settings")
 
 # Connexions par compte : de quoi couvrir plusieurs clés et tunnels, sans table sans fin.
 MAX_CONNECTIONS = 20
+# IA de secours classées par compte (plusieurs modèles par connexion).
+MAX_FALLBACKS = 40
 logger = logging.getLogger("cursus.ai")
 
 # Échec d'un fournisseur d'IA. Pas 502/504 : derrière Cloudflare, ces réponses de l'origine
@@ -81,6 +91,10 @@ def _user_settings(session: Session, user: User) -> UserSettings:
             light_auto=True,
             review_auto=True,
             review_iterations=1,
+            review_scope=DEFAULT_REVIEW_SCOPE,
+            generation_unit=DEFAULT_GENERATION_UNIT,
+            fallback_enabled=True,
+            fallback_up=False,
         )
         session.add(found)
     return found
@@ -163,18 +177,26 @@ def _resolve(
     return out
 
 
+def _name(
+    connection_id: int, connections: dict[int, Connection], labels: dict[int, str], user: User
+) -> str:
+    """Nom affiché d'une connexion : son nom, sinon celui du fournisseur."""
+    conn = connections[connection_id]
+    kind = get_kind(conn.kind, user.is_admin)
+    return labels.get(connection_id) or (kind.label if kind else conn.kind)
+
+
 def _build(
     choice: _Choice,
     connections: dict[int, Connection],
     labels: dict[int, str],
     user: User,
     factory: Callable[[], Session] | None = None,
-) -> Provider:
+) -> LabeledProvider:
     conn = connections[choice.connection_id]
     if conn.kind != "ovh_gpu":  # une session GPU ne sert que son modèle
         conn = replace(conn, model=choice.model)
-    kind = get_kind(conn.kind, user.is_admin)
-    name = labels.get(choice.connection_id) or (kind.label if kind else conn.kind)
+    name = _name(choice.connection_id, connections, labels, user)
     usage = Meter(factory, user.id, conn.kind, name, conn.model) if factory else None
     inner: Provider
     if conn.kind == "ovh_gpu" and not conn.base_url and user.is_admin:
@@ -191,12 +213,81 @@ def _build(
     return LabeledProvider(inner, f"{name} · {conn.model}", usage)
 
 
+@dataclass(frozen=True)
+class _Fallbacks:
+    """IA de secours d'un compte : liste classée (de la plus forte à la plus faible) et
+    droit de remonter dans la liste quand aucune IA plus bas ne répond."""
+
+    ranking: list[_Choice]
+    allow_up: bool
+
+
+def _stored_ranking(session: Session, user: User) -> list[AIFallback]:
+    stmt = (
+        select(AIFallback)
+        .where(AIFallback.user_id == user.id)
+        .order_by(AIFallback.position, AIFallback.id)
+    )
+    return list(session.scalars(stmt))
+
+
+def _ranking(session: Session, user: User, connections: dict[int, Connection]) -> list[_Choice]:
+    """Liste classée du compte ; sans liste enregistrée, le modèle par défaut de chaque
+    connexion complète, dans l'ordre des connexions."""
+    out: list[_Choice] = []
+    for row in _stored_ranking(session, user):
+        choice = _Choice(row.connection_id, row.model)
+        if row.connection_id in connections and choice not in out:
+            out.append(choice)
+    if out:
+        return out
+    return [
+        _Choice(conn_id, conn.model)
+        for conn_id, conn in connections.items()
+        if conn.is_complete(user.is_admin)
+    ]
+
+
+def _fallbacks(
+    session: Session, user: User, connections: dict[int, Connection]
+) -> _Fallbacks | None:
+    stored = _user_settings(session, user)
+    if not stored.fallback_enabled:
+        return None
+    return _Fallbacks(_ranking(session, user, connections), stored.fallback_up)
+
+
+def _build_role(
+    choice: _Choice,
+    connections: dict[int, Connection],
+    labels: dict[int, str],
+    user: User,
+    factory: Callable[[], Session] | None = None,
+    fallbacks: _Fallbacks | None = None,
+) -> LabeledProvider:
+    """IA d'un rôle, avec ses IA de secours (construites seulement si besoin)."""
+    primary = _build(choice, connections, labels, user, factory)
+    if fallbacks is None:
+        return primary
+    order = fallback_order(fallbacks.ranking, choice, fallbacks.allow_up)
+    backups = [
+        (
+            f"{_name(c.connection_id, connections, labels, user)} · {c.model}",
+            partial(_build, c, connections, labels, user, factory),
+        )
+        for c in order
+        if c.connection_id in connections
+    ]
+    return FallbackProvider(primary, backups) if backups else primary
+
+
 def _build_roles(
     chosen: dict[str, _Choice],
     connections: dict[int, Connection],
     labels: dict[int, str],
     user: User,
     factory: Callable[[], Session] | None = None,
+    fallbacks: _Fallbacks | None = None,
 ) -> tuple[dict[str, Provider], dict[str, str]]:
     """IA construites par rôle, et erreur des rôles inutilisables. Une IA secondaire
     inutilisable est ignorée : elle ne bloque pas l'IA principale (tuteur, publication…)."""
@@ -204,7 +295,7 @@ def _build_roles(
     errors: dict[str, str] = {}
     for role, choice in chosen.items():
         try:
-            built[role] = _build(choice, connections, labels, user, factory)
+            built[role] = _build_role(choice, connections, labels, user, factory, fallbacks)
         except AIError as exc:
             errors[role] = str(exc)
             logger.warning("IA « %s » inutilisable (compte %s) : %s", role, user.id, exc)
@@ -222,7 +313,14 @@ def _ai_set(
     if "main" not in chosen:
         return None
     stored = _user_settings(session, user)
-    built, errors = _build_roles(chosen, connections, _labels(session, user), user, factory)
+    built, errors = _build_roles(
+        chosen,
+        connections,
+        _labels(session, user),
+        user,
+        factory,
+        _fallbacks(session, user, connections),
+    )
     if "main" in errors:
         raise AIError(errors["main"])
     return AISet(
@@ -233,7 +331,14 @@ def _ai_set(
         light_auto=stored.light_auto,
         review_auto=stored.review_auto,
         review_iterations=stored.review_iterations,
+        review_scope=_choice(stored.review_scope, REVIEW_SCOPES, DEFAULT_REVIEW_SCOPE),
+        generation_unit=_choice(stored.generation_unit, GENERATION_UNITS, DEFAULT_GENERATION_UNIT),
     )
+
+
+def _choice(value: str | None, allowed: tuple[str, ...], default: str) -> str:
+    """Valeur enregistrée ; une valeur inconnue (base modifiée à la main) vaut le défaut."""
+    return value if value in allowed else default
 
 
 def _levels(start: str | None, end: str | None) -> frozenset[str]:
@@ -308,6 +413,13 @@ class RoleOut(BaseModel):
     model: str | None
 
 
+class FallbackOut(BaseModel):
+    connection_id: int
+    model: str
+    # « Connexion · modèle ».
+    label: str
+
+
 class SettingsOut(BaseModel):
     kinds: list[KindOut]
     connections: list[ConnectionOut]
@@ -322,7 +434,24 @@ class SettingsOut(BaseModel):
     light_auto: bool
     review_auto: bool
     review_iterations: int
+    review_scope: str
+    generation_unit: str
+    # IA de secours classées (de la plus forte à la plus faible), essayées quand l'IA d'un
+    # rôle échoue : d'abord plus bas dans la liste, puis plus haut si `fallback_up`.
+    fallbacks: list[FallbackOut]
+    # False : liste par défaut (modèle par défaut de chaque connexion), pas encore classée.
+    fallback_custom: bool
+    fallback_enabled: bool
+    fallback_up: bool
     can_store_keys: bool
+
+
+class FallbacksIn(BaseModel):
+    """Liste classée des IA de secours ; vide : retour à la liste par défaut."""
+
+    entries: list[RoleIn] = Field(default_factory=list, max_length=MAX_FALLBACKS)
+    enabled: bool = True
+    allow_up: bool = False
 
 
 class RolesIn(BaseModel):
@@ -339,6 +468,10 @@ class RolesIn(BaseModel):
     review_auto: bool = True
     # Tours « relecture → corrections par l'IA qui a écrit » ; 0 : relecture seule.
     review_iterations: int = Field(default=1, ge=0, le=MAX_REVIEW_ITERATIONS)
+    # Ce que la revue lit d'un coup (et attend d'avoir en entier) : niveau par défaut.
+    review_scope: ReviewScope = "niveau"
+    # Ce qu'une demande d'écriture génère : la leçon seule par défaut.
+    generation_unit: GenerationUnit = "lecon"
 
     @model_validator(mode="after")
     def _check_range(self) -> "RolesIn":
@@ -420,6 +553,21 @@ def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
         light_auto=stored.light_auto,
         review_auto=stored.review_auto,
         review_iterations=stored.review_iterations,
+        review_scope=_choice(stored.review_scope, REVIEW_SCOPES, DEFAULT_REVIEW_SCOPE),
+        generation_unit=_choice(stored.generation_unit, GENERATION_UNITS, DEFAULT_GENERATION_UNIT),
+        fallbacks=[
+            FallbackOut(
+                connection_id=c.connection_id,
+                model=c.model,
+                label=f"{_name(c.connection_id, connections, labels, user)} · {c.model}",
+            )
+            for c in _ranking(session, user, connections)
+        ],
+        fallback_custom=any(
+            row.connection_id in connections for row in _stored_ranking(session, user)
+        ),
+        fallback_enabled=stored.fallback_enabled,
+        fallback_up=stored.fallback_up,
         can_store_keys=bool(settings.secret_key),
     )
 
@@ -472,6 +620,7 @@ def course_ai(
     if any(getattr(options, name) is not None for name in ROLES):
         connections = _connections(session, settings, user)
         labels = _labels(session, user)
+        fallbacks = _fallbacks(session, user, connections)
         for name in ROLES:
             choice: RoleIn | None = getattr(options, name)
             conn = connections.get(choice.connection_id) if choice is not None else None
@@ -479,7 +628,7 @@ def course_ai(
                 continue
             pick = _Choice(choice.connection_id, choice.model or conn.model)
             try:
-                built[name] = _build(pick, connections, labels, user, factory)
+                built[name] = _build_role(pick, connections, labels, user, factory, fallbacks)
             except AIError as exc:
                 if name == "main":
                     raise
@@ -508,6 +657,8 @@ def course_ai(
         review_iterations=(
             ai.review_iterations if options.review_iterations is None else options.review_iterations
         ),
+        review_scope=options.review_scope or ai.review_scope,
+        generation_unit=options.generation_unit or ai.generation_unit,
     )
 
 
@@ -542,6 +693,41 @@ def update_roles(
     stored.light_auto = body.light_auto
     stored.review_auto = body.review_auto
     stored.review_iterations = body.review_iterations
+    stored.review_scope = body.review_scope
+    stored.generation_unit = body.generation_unit
+    session.commit()
+    return _out(session, settings, user)
+
+
+@router.put("/fallbacks", response_model=SettingsOut)
+def update_fallbacks(
+    body: FallbacksIn, user: UserDep, session: SessionDep, settings: SettingsDep
+) -> SettingsOut:
+    """Enregistre la liste classée des IA de secours (doublons retirés)."""
+    connections = _connections(session, settings, user)
+    entries: list[_Choice] = []
+    for entry in body.entries:
+        conn = connections.get(entry.connection_id)
+        if conn is None:
+            raise HTTPException(status_code=422, detail="Configure d'abord cette connexion.")
+        choice = _Choice(entry.connection_id, entry.model or conn.model)
+        if choice not in entries:
+            entries.append(choice)
+    for row in _stored_ranking(session, user):
+        session.delete(row)
+    session.flush()
+    for position, choice in enumerate(entries):
+        session.add(
+            AIFallback(
+                user_id=user.id,
+                position=position,
+                connection_id=choice.connection_id,
+                model=choice.model,
+            )
+        )
+    stored = _user_settings(session, user)
+    stored.fallback_enabled = body.enabled
+    stored.fallback_up = body.allow_up
     session.commit()
     return _out(session, settings, user)
 
@@ -607,6 +793,14 @@ def create_connection(
     row = AIConnection(user_id=user.id, kind=kind.name)
     _apply(row, kind, body, user, settings)
     session.add(row)
+    ranking = _stored_ranking(session, user)
+    if ranking and len(ranking) < MAX_FALLBACKS:
+        # Liste déjà classée : la nouvelle connexion (son modèle par défaut) va en bas.
+        session.flush()
+        position = max(r.position for r in ranking) + 1
+        session.add(
+            AIFallback(user_id=user.id, position=position, connection_id=row.id, model=row.model)
+        )
     session.commit()
     return _out(session, settings, user)
 
@@ -630,10 +824,13 @@ def delete_connection(
     connection_id: int, user: UserDep, session: SessionDep, settings: SettingsDep
 ) -> SettingsOut:
     row = _row_or_404(session, user, connection_id)
-    # Les rôles qui visaient cette connexion disparaissent avec elle.
+    # Les rôles et IA de secours qui visaient cette connexion disparaissent avec elle.
     for role in _roles(session, user).values():
         if role.connection_id == row.id:
             session.delete(role)
+    for fallback in _stored_ranking(session, user):
+        if fallback.connection_id == row.id:
+            session.delete(fallback)
     session.flush()  # rôles d'abord : l'ordre des DELETE n'est pas garanti sinon
     session.delete(row)
     session.commit()

@@ -25,6 +25,7 @@ from app.courses.schemas import LEVEL_ORDER
 from app.culture.routes import CultureAI, culture_ai
 from app.db import get_session_factory
 from app.documents import web
+from app.images.commons import Commons
 from app.main import app
 from app.papers import client as papers_client
 from app.usage import meter
@@ -56,8 +57,181 @@ BRANCHED_PLAN = {
 }
 
 
+E2E_IMAGE_URL = "https://upload.wikimedia.org/e2e/1024px-rue-tram.jpg"
+
+OPEN_ANSWER = {
+    "type": "open_answer",
+    "image": {"query": "tram street cafe", "alt": "Une rue avec un tram et un café"},
+    "prompt": "Une photo montre une rue avec un tramway rouge, un « Café Lumière » et des "
+    "ombres longues. **Que peux-tu en déduire, et comment ?**",
+    "expected": [
+        "Le nom du café, à chercher sur une carte",
+        "Le tramway : la ville a un réseau de tram",
+        "Les ombres longues : début ou fin de journée",
+        "Recouper avant de conclure",
+    ],
+    "method": "Lister les indices, les vérifier un par un, recouper, conclure avec prudence.",
+    "model_answer": "Le café se cherche sur une carte ; le tram réduit la liste des villes ; "
+    "l'ombre donne le moment de la journée. On recoupe avant de conclure.",
+}
+
+OPEN_GRADE = {
+    "points": [
+        {"index": 0, "status": "trouve", "comment": "Tu cherches « Café Lumière » sur une carte."},
+        {"index": 1, "status": "partiel", "comment": "Tram vu, sans en tirer de liste de villes."},
+        {"index": 2, "status": "manque", "comment": "Les ombres ne sont pas exploitées."},
+        {"index": 3, "status": "trouve", "comment": "Tu dis vouloir vérifier avant de conclure."},
+    ],
+    "extra": ["La langue de l'enseigne situe le pays."],
+    "overanalysis": ["« C'est à Lyon » : plusieurs villes ont un tram rouge."],
+    "errors": [],
+    "method": "a_ameliorer",
+    "method_comment": "Bon réflexe de vérification, mais les indices ne sont pas recoupés.",
+    "score": 65,
+    "confidence": "moyenne",
+    "doubts": ["Je ne vois pas la photo : je me fie à la description de la consigne."],
+    "summary": "Bonne observation des enseignes ; exploite aussi les ombres et recoupe.",
+}
+
+
+IMAGE_PICK = {
+    "choice": 0,
+    "reason": "Seule image nette de la rue.",
+    "seen": "Un tramway rouge à gauche, l'enseigne « Café Lumière » à droite, un panneau bleu "
+    "et des ombres très allongées sur la chaussée.",
+    "expected": [
+        "Le nom du café, à chercher sur une carte",
+        "Le tramway : la ville a un réseau de tram",
+        "Les ombres longues : début ou fin de journée",
+        "Recouper avant de conclure",
+    ],
+    "method": "Lister les indices, les vérifier un par un, recouper, conclure avec prudence.",
+    "model_answer": "Le café se cherche sur une carte ; le tram réduit la liste des villes ; "
+    "l'ombre donne le moment de la journée. On recoupe avant de conclure.",
+}
+
+
+def _fake_commons(request: httpx2.Request) -> httpx2.Response:
+    """Commons simulé : une rue avec un tram (l'image elle-même est servie par le test)."""
+    if request.url.host == "commons.wikimedia.org":
+        page = {
+            "title": "File:Rue avec tram.jpg",
+            "index": 1,
+            "imageinfo": [
+                {
+                    "thumburl": E2E_IMAGE_URL,
+                    "thumbwidth": 1024,
+                    "thumbheight": 683,
+                    "descriptionurl": "https://commons.wikimedia.org/wiki/File:Rue_avec_tram.jpg",
+                    "extmetadata": {
+                        "Artist": {"value": "Image de test"},
+                        "LicenseShortName": {"value": "CC0"},
+                    },
+                }
+            ],
+        }
+        return httpx2.Response(200, json={"query": {"pages": [page]}})
+    return httpx2.Response(200, content=b"\xff\xd8\xff\xe0e2e")
+
+
+def _coach_step(prompt: str) -> dict[str, Any]:
+    """Un tour de la révision avec l'assistant (ASR-*), selon le moment de la séance."""
+    todo = [
+        (int(n), title)
+        for n, title, seen in re.findall(
+            r"\[L(\d+)\] ([^:]+) :[^\n]*?( · DÉJÀ RÉVISÉE)?$", prompt, re.M
+        )
+        if not seen
+    ]
+    now = prompt.rsplit("Maintenant : ", 1)[-1]
+    base = {"done": False, "remember": [], "lesson_ids": [todo[0][0]] if todo else []}
+    if "bilan" in now or not todo:
+        return {
+            **base,
+            "done": True,
+            "lesson_ids": [],
+            "message": "**Bilan de la séance**\n\n- Solide : l'unité de la tension, le rôle du "
+            "générateur.\n- À revoir : la loi d'Ohm quand on cherche $R$ (refais la leçon "
+            "« U = RI »).\n\nConseil : une séance *rapide* demain pour vérifier que c'est resté.",
+            "blocks": [],
+            "suggestions": ["Encore un exercice sur U = RI"],
+        }
+    title = todo[0][1]
+    if "début de la séance" in now:
+        return {
+            **base,
+            "message": f"Salut ! On fait le tour du cours point par point ; je vérifie à chaque "
+            f"fois avec une question, et tu me dis si je vais trop vite.\n\n**{title}** : un "
+            "courant électrique, ce sont des charges qui se déplacent dans un circuit fermé. On le "
+            "mesure en **ampères** (A) avec un ampèremètre placé *en série*.",
+            "blocks": [
+                {
+                    "type": "quiz",
+                    "question": "Où place-t-on l'ampèremètre pour mesurer le courant ?",
+                    "choices": ["En série", "En dérivation", "N'importe où"],
+                    "correct_index": 0,
+                    "explanation": "En série : tout le courant doit le traverser.",
+                },
+            ],
+            "suggestions": ["Plus vite", "Donne un exemple", "Je connais, passe"],
+        }
+    if ": faux" in now:
+        return {
+            **base,
+            "lesson_ids": [],
+            "message": "Pas grave, c'est le piège classique. Pense à un compteur d'eau : il "
+            "doit être **sur** le tuyau pour compter l'eau qui passe, pas à côté. "
+            "L'ampèremètre, c'est pareil : *en série*.",
+            "blocks": [
+                {
+                    "type": "fill_blank",
+                    "prompt": "Pour mesurer une tension, le voltmètre se branche en ___.",
+                    "answers": ["dérivation", "derivation", "parallèle"],
+                    "explanation": "La tension se mesure entre deux points : en dérivation.",
+                }
+            ],
+            "suggestions": ["Réexplique autrement", "C'est bon, continue"],
+        }
+    return {
+        **base,
+        "message": f"Bien joué. On passe à **{title}**. La loi d'Ohm relie tension, résistance "
+        "et courant : $U = R \\times I$. Bouge le curseur : plus $R$ est grand, plus il faut de "
+        "tension pour le même courant.",
+        "blocks": [
+            {
+                "type": "function_plot",
+                "title": "U en fonction de I",
+                "curves": [{"expr": "R*x", "label": "U = R·I"}],
+                "x_min": 0,
+                "x_max": 2,
+                "y_min": None,
+                "y_max": None,
+                "params": [
+                    {"name": "R", "label": "R (Ω)", "min": 1, "max": 100, "step": 1, "default": 10}
+                ],
+                "caption": "La pente de la droite, c'est R.",
+            },
+            {
+                "type": "numeric",
+                "prompt": "20 Ω traversée par 0,5 A : quelle tension à ses bornes ?",
+                "answer": 10,
+                "tolerance": 0,
+                "unit": "V",
+                "explanation": "$U = 20 \\times 0{,}5 = 10$ V.",
+            },
+        ],
+        "suggestions": ["Plus vite", "Un autre exercice", "Passe à la suite"],
+    }
+
+
 class ScriptedProvider:
     name = "e2e"
+    vision = True
+
+    async def complete_json_images(
+        self, system: str, prompt: str, schema: dict[str, Any], images: Any
+    ) -> Any:
+        return await self.complete_json(system, prompt, schema)
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         result = await self._answer(system, prompt, schema)
@@ -82,6 +256,8 @@ class ScriptedProvider:
             question = ["Pourquoi veux-tu apprendre ce sujet ?", "Que sais-tu déjà ?"][asked]
             choices = [["Un projet", "Un examen"], ["Rien", "Les bases"]][asked]
             return {"reply": question, "choices": choices, "ready": False}
+        if "lesson_ids" in properties and "done" in properties:  # révision avec l'assistant
+            return _coach_step(prompt)
         if "issues" in properties:  # relecture d'une leçon
             return {
                 "verdict": "a_ameliorer",
@@ -160,6 +336,8 @@ class ScriptedProvider:
             return {
                 "title": "La théorie des couleurs",
                 "description": "Comprendre comment les couleurs se mélangent et s'accordent.",
+                # Révision d'examen (EXA-01) : niveau du cours révisé, choisi par l'IA.
+                "level": "avance",
                 "domain": "arts",
                 "discipline": "Peinture",
                 "chapters": [
@@ -179,6 +357,16 @@ class ScriptedProvider:
                 "further": [
                     {"title": t, "description": f"{t}, hors du cours.", "notions": [t, f"{t} 2"]}
                     for t in ("La vision des couleurs", "Les couleurs à l'écran")
+                ],
+            }
+        if "essentials" in properties:  # chapitre de révision d'examen (EXA-01)
+            return {
+                "essentials": [
+                    _module("Les idées clés", ["Ce qu'il faut savoir", "La méthode à connaître"])
+                ],
+                "details": [
+                    _module("Les cas particuliers", ["Les exceptions utiles"]),
+                    _module("Pour bien nuancer", ["Les pièges de l'examen"]),
                 ],
             }
         if "notions" in properties and "<souhait>" in prompt:  # nouveau chapitre
@@ -247,6 +435,10 @@ class ScriptedProvider:
                 "note": "" if wrong else "Préciser le symbole Ω de l'ohm.",
                 "general": True,
             }
+        if "choice" in properties:  # choix et analyse d'une vraie image (EXO-02)
+            return IMAGE_PICK
+        if "overanalysis" in properties:  # correction d'une réponse ouverte (EXO-01)
+            return OPEN_GRADE
         if "remember" in properties:  # assistant global
             return {
                 "answer": "**Bilan** : tu as commencé les circuits électriques. Continue !",
@@ -270,6 +462,13 @@ class ScriptedProvider:
                         {"type": "text", "markdown": "D'après [P1], le courant…"},
                     ]
                 }
+            if "« La tension »" in prompt:  # leçon avec une question ouverte (EXO-01)
+                photo = {
+                    "type": "image",
+                    "image": {"query": "tram street", "alt": "Une rue avec un tram"},
+                    "caption": "Regarde les enseignes, les véhicules et les ombres.",
+                }
+                return {"blocks": [*LESSON["blocks"], photo, OPEN_ANSWER]}
             return LESSON
         cited = [1] if "[S1]" in prompt else []
         wants_papers = "papier" in prompt.lower().rsplit("question :", 1)[-1]
@@ -372,3 +571,6 @@ def _culture(user: UserDep, factory: FactoryDep) -> CultureAI:
 
 app.dependency_overrides[culture_ai] = _culture
 app.dependency_overrides[cards_provider] = _provider
+# E2E_REAL_COMMONS=1 : vraie recherche sur Wikimedia Commons (réseau requis).
+if not os.environ.get("E2E_REAL_COMMONS"):
+    Commons.transport = httpx2.MockTransport(_fake_commons)
