@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { ExerciseFile } from "./api";
-import { codeLanguage, fileIcon, fileSize, progressOf, splitFiles, statusInfo, toolTitle } from "./exercises";
+import {
+  codeLanguage,
+  fileIcon,
+  fileSize,
+  plainPreview,
+  progressOf,
+  splitFiles,
+  statusInfo,
+  toolTitle,
+} from "./exercises";
 
 const file = (over: Partial<ExerciseFile>): ExerciseFile => ({
   id: 1,
@@ -44,5 +53,11 @@ describe("exercises", () => {
   it("résume un outil lancé", () => {
     expect(toolTitle({ tool: "sql", args: {} })).toContain("SQL");
     expect(toolTitle({ tool: "image", args: { file: "a.png", tool: "zoom" } })).toBe("🔍 Image a.png : zoom");
+  });
+  it("résume un énoncé sans Markdown", () => {
+    expect(plainPreview("1. Donne la **moyenne** de `note`\n\n```sql\nSELECT 1;\n```\nFin")).toBe(
+      "1. Donne la moyenne de note Fin",
+    );
+    expect(plainPreview("a".repeat(200), 10)).toBe("aaaaaaaaa…");
   });
 });

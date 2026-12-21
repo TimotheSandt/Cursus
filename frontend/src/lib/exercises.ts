@@ -97,3 +97,13 @@ export function toolTitle(run: { tool: string; args: Record<string, unknown> }):
 /** Texte de la confirmation avant de demander la solution complète. */
 export const SOLUTION_CONFIRM =
   "L'assistant va te donner la solution complète de l'exercice, expliquée. Tu es sûr ? Essayer encore un peu avec des indices fait souvent mieux retenir.";
+
+/** Début d'un énoncé en texte simple (sans les marques Markdown), pour une liste. */
+export function plainPreview(markdown: string, length = 160): string {
+  const text = markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[`*_#>]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.length > length ? `${text.slice(0, length - 1)}…` : text;
+}

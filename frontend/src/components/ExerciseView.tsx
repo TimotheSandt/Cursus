@@ -227,7 +227,7 @@ function ExerciseChat({
   };
 
   return (
-    <section className="card grid content-start gap-3" aria-labelledby="assistant-exo">
+    <section className="card grid min-w-0 content-start gap-3" aria-labelledby="assistant-exo">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="assistant-exo" className="font-sans text-lg font-bold">
           💬 Assistant
@@ -578,8 +578,8 @@ export function ExerciseView() {
         {actionError && <ErrorBox message={actionError} />}
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <div className="grid content-start gap-4">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="grid min-w-0 grid-cols-1 content-start gap-4">
           <section className="card grid gap-2" aria-labelledby="enonce">
             <div className="flex items-center justify-between gap-2">
               <h2 id="enonce" className="font-sans text-lg font-bold">

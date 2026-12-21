@@ -7,7 +7,10 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import PLAN, FakeProvider
 
-SCHEMA = b"CREATE TABLE eleves (nom TEXT, note INT);\nINSERT INTO eleves VALUES ('Ali', 12), ('Bo', 15);\n"
+SCHEMA = (
+    b"CREATE TABLE eleves (nom TEXT, note INT);\n"
+    b"INSERT INTO eleves VALUES ('Ali', 12), ('Bo', 15);\n"
+)
 CPP = b"#include <iostream>\nint main() {\n    std::cout << 42;\n}\n"
 
 

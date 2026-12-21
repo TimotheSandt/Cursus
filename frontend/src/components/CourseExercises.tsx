@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState, type FormEvent } from "react";
 import { api, type Course } from "@/lib/api";
-import { progressOf, statusInfo } from "@/lib/exercises";
+import { plainPreview, progressOf, statusInfo } from "@/lib/exercises";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 
@@ -58,7 +58,7 @@ export function CourseExercises({ course }: { course: Course }) {
 
   const counts = progressOf(exercises ?? []);
   return (
-    <section className="card grid gap-3" aria-labelledby="exercices" data-testid="course-exercises">
+    <section className="card grid min-w-0 gap-3" aria-labelledby="exercices" data-testid="course-exercises">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="exercices" className="font-sans text-lg font-bold">
           📝 Exercices
@@ -89,9 +89,11 @@ export function CourseExercises({ course }: { course: Course }) {
                     {s.icon} {s.label}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{ex.title}</span>
+                    <span className="line-clamp-1 font-medium break-words">{ex.title}</span>
                     {ex.statement && (
-                      <span className="block truncate text-sm text-zinc-500">{ex.statement}</span>
+                      <span className="line-clamp-1 text-sm break-words text-zinc-500">
+                        {plainPreview(ex.statement)}
+                      </span>
                     )}
                   </span>
                   <span className="shrink-0 text-xs text-zinc-500">

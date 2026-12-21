@@ -316,6 +316,21 @@ Demandée par Timothe le 2026-12-20 : à côté du parcours normal, un assistant
 | ASR-11 | Révision avec l'assistant dans l'app mobile | plus tard | ⬜ |
 | ASR-12 | Mini cours de révision : leçon très condensée de tout le périmètre (texte, formules, graphiques, schémas, l'essentiel et les points faibles d'abord) puis un test de 6 à 10 questions qui résume tout, à relire quand on a déjà tout révisé ; meilleur score gardé, réécrit à la demande, XP une fois par séance | révision | ✅ |
 
+## EXE : aide aux exercices (assistant de discussion)
+
+Demandée par Timothe le 2026-12-21 : un assistant pour faire des exercices, qui conseille et aide en cas de difficulté, sans jamais faire l'exercice seul sans demande explicite ; un dossier de fichiers propre à chaque exercice, que le reste du cours et les autres exercices peuvent consulter sans en dépendre ; de vrais échanges (pas des questions et des tests) ; plus de formats de fichiers ; partage du cours = les exercices sans la discussion ni les résultats, partage de l'exercice à part possible pour qui a déjà le cours ; outils préfaits et OVH.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| EXE-01 | Exercices d'un cours : titre, énoncé (Markdown), chapitre lié, « suite de » un autre exercice ; dossier de fichiers (sujet / mon travail), fichier gardé tel quel et téléchargeable, avancement à faire / en cours / fait ; section « Exercices » sur la page du cours | — | ✅ |
+| EXE-02 | Assistant de discussion de l'exercice : conseille d'abord, relit le travail, indices gradués ; solution complète seulement après le bouton « Voir la solution » confirmé (sinon l'IA est priée de réécrire, puis la réponse est retenue par le serveur) ; IA choisie dans la discussion ; discussion gardée, effaçable | — | ✅ (vraie IA non vérifiée) |
+| EXE-03 | Plus de formats : code et données lus comme du texte (.sql, .c/.cpp/.h, .py, .java, .js/.ts, .rs, .go, .csv, .json, .ipynb, Makefile…, indentation gardée), PDF, DOCX ; tout autre fichier (image, archive) gardé tel quel ; aussi pour les documents d'un cours | — | ✅ |
+| EXE-04 | Contexte croisé : l'assistant voit l'exercice précédent (suite) avec ses fichiers et les autres exercices du cours ; le tuteur et la révision avec l'assistant voient les exercices comme contexte facultatif (ce que le prof attend, niveau), jamais indispensable | — | ✅ |
+| EXE-05 | Partage : partager le cours donne les exercices de l'auteur (énoncé, fichiers du sujet), jamais sa discussion, son travail ni son avancement ; partage à part d'un exercice (discussion, travail, avancement, en lecture seule) à une personne qui a déjà le cours ; un lecteur ajoute ses propres exercices, à lui seul | — | ✅ |
+| EXE-06 | Outils préfaits de l'assistant, en processus jetable sans réseau : base SQLite bâtie avec les .sql / .csv du dossier (ATTACH refusé), outils d'image de l'atelier (infos, zoom, retouche) ; au plus 3 par réponse, montrés sous la réponse | — | ✅ |
+| EXE-07 | Outils sur instance OVH jetable (compiler et lancer du C++, scripts libres) proposés par l'assistant, avec accord de l'élève | après milestone/ovh | ⬜ |
+| EXE-08 | Exercices dans l'app mobile | plus tard | ⬜ |
+
 ## Plus tard
 
 | ID | Fonctionnalité | Jalon | État |
