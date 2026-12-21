@@ -660,7 +660,15 @@ else
   "${COMPOSE[@]}" exec -T nginx nginx -s reload >/dev/null 2>&1 || true
   "${COMPOSE[@]}" exec -T nginx nginx -t -q || fail "configuration nginx refusée."
 fi
+# Anciens cours (chapitres avec leçons, tests et examens) passés à la nouvelle forme : petits
+# chapitres regroupés en grands chapitres, séances de l'assistant gardées. Sans effet ensuite.
+convert_courses() {
+  say "Conversion des anciens cours"
+  "${COMPOSE[@]}" exec -T backend .venv/bin/python -m app.courses.convert ||
+    echo "Conversion non terminée : relancer ./deploy/update.sh (les cours déjà convertis restent)." >&2
+}
 done_msg() {
+  convert_courses
   echo
   say "Cursus tourne : https://$CURSUS_DOMAIN"
   echo "Côté Cloudflare : enregistrement DNS A vers ce serveur (nuage orange, proxifié)"
