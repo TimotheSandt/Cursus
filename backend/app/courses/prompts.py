@@ -55,6 +55,8 @@ Règles :
   lointain, vérifier un détail, des métadonnées), remplis `deep_work` d'une phrase : l'auteur
   pourra lancer une préparation approfondie (plus longue et plus chère). Sinon, null.
 - `diagram` (Mermaid) pour un processus, une structure ou une carte mentale.
+  Mets entre guillemets les textes qui ont des parenthèses ou des symboles ; dans ces textes,
+  pas de `\\"` : écris `#quot;` pour un guillemet.
 - `math` pour une formule importante ; dans le Markdown, les formules vont entre $...$.
 - `scene3d` dès que le sujet est spatial (géométrie, molécules, mécanique, modélisation 3D,
   astronomie…) : formes simples (box, sphere, cylinder, cone, torus, plane, arrow) dont
