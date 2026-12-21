@@ -36,6 +36,7 @@ import { useAuth } from "./AuthProvider";
 import { LearnerSettingsSection } from "./LearnerSettingsForm";
 import { WorkshopSettingsSection } from "./WorkshopSettingsSection";
 import { ErrorBox } from "./ErrorBox";
+import { AssistantAISettings } from "./AssistantAISettings";
 import { FallbacksForm } from "./FallbacksForm";
 import { ModelPicker } from "./ModelPicker";
 
@@ -177,6 +178,8 @@ export function SettingsView() {
           />
         </section>
       )}
+
+      {settings && <AssistantAISettings settings={settings} onSave={(v) => run(() => api.updateUses(v))} />}
 
       <LearnerSettingsSection />
 

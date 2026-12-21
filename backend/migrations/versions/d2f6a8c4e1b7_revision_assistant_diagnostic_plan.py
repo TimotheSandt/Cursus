@@ -1,4 +1,4 @@
-"""révision avec l'assistant : phase, plan de révision, fiche et course contre la montre
+"""révision avec l'assistant : phase, plan de révision, fiche, course contre la montre et IA choisie
 
 Revision ID: d2f6a8c4e1b7
 Revises: c8d4e2a7b9f3
@@ -29,10 +29,23 @@ def upgrade() -> None:
     op.add_column("coach_sessions", sa.Column("plan", sa.JSON(), nullable=True))
     op.add_column("coach_sessions", sa.Column("sheet", sa.Text(), nullable=True))
     op.add_column("coach_sessions", sa.Column("race", sa.JSON(), nullable=True))
+    # IA choisie dans la discussion (None : celle des réglages).
+    op.add_column(
+        "coach_sessions",
+        sa.Column(
+            "ai_connection_id",
+            sa.Integer(),
+            sa.ForeignKey("ai_connections.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
+    )
+    op.add_column("coach_sessions", sa.Column("ai_model", sa.String(length=200), nullable=True))
 
 
 def downgrade() -> None:
     """Downgrade schema."""
+    op.drop_column("coach_sessions", "ai_model")
+    op.drop_column("coach_sessions", "ai_connection_id")
     op.drop_column("coach_sessions", "race")
     op.drop_column("coach_sessions", "sheet")
     op.drop_column("coach_sessions", "plan")

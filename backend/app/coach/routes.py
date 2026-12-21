@@ -1,5 +1,6 @@
 """Routes de la révision menée par l'assistant (ASR-*)."""
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -9,7 +10,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
-from app.ai.routes import ai_failure, get_provider
+from app.ai.options import RoleIn
+from app.ai.routes import (
+    FactoryDep,
+    RoleOut,
+    SettingsDep,
+    ai_failure,
+    check_use_choice,
+    get_provider,
+    use_provider,
+)
 from app.auth.routes import UserDep
 from app.coach import extras, service
 from app.coach.service import CoachError, Pace, Result
@@ -23,7 +33,34 @@ from app.usage import meter
 router = APIRouter(prefix="/api")
 
 SessionDep = Annotated[Session, Depends(get_session)]
-ProviderDep = Annotated[Provider, Depends(get_provider)]
+CoachAI = Callable[[Course, CoachSession | None], Provider]
+
+
+def _coach_ai(
+    user: UserDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    factory: FactoryDep,
+    main: Annotated[Provider, Depends(get_provider)],
+) -> CoachAI:
+    """IA d'une séance : celle choisie dans la discussion, sinon celle des réglages pour la
+    révision (d'examen pour un cours « Révision d'examen »), sinon l'IA principale."""
+
+    def pick(course: Course, coach: CoachSession | None) -> Provider:
+        uses = ("coach_exam", "coach") if course.format == "revision" else ("coach",)
+        chosen = _chosen(coach) if coach is not None else None
+        return use_provider(main, uses, chosen, session, settings, user, factory)
+
+    return pick
+
+
+CoachAIDep = Annotated[CoachAI, Depends(_coach_ai)]
+
+
+def _chosen(coach: CoachSession) -> RoleIn | None:
+    if coach.ai_connection_id is None:
+        return None
+    return RoleIn(connection_id=coach.ai_connection_id, model=coach.ai_model)
 
 
 class CoachStartIn(BaseModel):
@@ -32,6 +69,13 @@ class CoachStartIn(BaseModel):
     goal: str = Field(default="", max_length=1000)
     # Faire le point d'abord (échange + petit test) ; faux : plan tout de suite.
     diagnostic: bool = True
+    # IA de la séance, une des IA de secours du compte ; None : celle des réglages.
+    ai: RoleIn | None = None
+
+
+class CoachAIIn(BaseModel):
+    # None : revenir à l'IA des réglages.
+    ai: RoleIn | None = None
 
 
 class CoachTurnIn(BaseModel):
@@ -104,6 +148,8 @@ class CoachOut(CoachSummaryOut):
     plan: list[PlanItemOut]
     sheet: str | None
     race: RaceOut | None
+    # IA choisie dans la discussion ; None : celle des réglages.
+    ai: RoleOut | None
     turns: list[CoachTurnOut]
 
 
@@ -172,6 +218,11 @@ def _out(session: Session, c: CoachSession) -> CoachOut:
         plan=plan,
         sheet=c.sheet,
         race=race,
+        ai=(
+            RoleOut(connection_id=c.ai_connection_id, model=c.ai_model)
+            if c.ai_connection_id is not None
+            else None
+        ),
         turns=[_turn(t) for t in c.turns],
     )
 
@@ -181,6 +232,12 @@ def _owned(session: Session, user_id: int, coach_id: int) -> CoachSession:
     if found is None:
         raise HTTPException(status_code=404, detail="Séance introuvable")
     return found
+
+
+def _provider(session: Session, ai: CoachAI, coach: CoachSession) -> Provider:
+    course = session.get(Course, coach.course_id)
+    assert course is not None
+    return ai(course, coach)
 
 
 @router.get("/courses/{course_id}/coach", response_model=list[CoachSummaryOut])
@@ -195,7 +252,12 @@ def list_sessions(course_id: int, user: UserDep, session: SessionDep) -> list[Co
 
 @router.post("/courses/{course_id}/coach", response_model=CoachReply, status_code=201)
 async def start(
-    course_id: int, body: CoachStartIn, user: UserDep, session: SessionDep, provider: ProviderDep
+    course_id: int,
+    body: CoachStartIn,
+    user: UserDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    ai: CoachAIDep,
 ) -> CoachReply:
     course = get_course(session, user.id, course_id)
     if course is None:
@@ -205,10 +267,15 @@ async def start(
         level = session.get(CourseLevel, body.level_id)
         if level is None or level.course_id != course.id:
             raise HTTPException(status_code=404, detail="Niveau introuvable")
+    choice = check_use_choice(body.ai, session, settings, user) if body.ai is not None else None
+    coach = service.new_session(
+        session, user.id, course, level, body.pace, body.goal, body.diagnostic
+    )
+    if choice is not None:
+        coach.ai_connection_id = choice.connection_id
+        coach.ai_model = choice.model
+    provider = ai(course, coach)
     try:
-        coach = service.new_session(
-            session, user.id, course, level, body.pace, body.goal, body.diagnostic
-        )
         _, remembered = await service.step(session, provider, coach)
     except CoachError as exc:
         session.rollback()
@@ -226,9 +293,10 @@ def get_one(coach_id: int, user: UserDep, session: SessionDep) -> CoachOut:
 
 @router.post("/coach/{coach_id}/turns", response_model=CoachReply)
 async def play(
-    coach_id: int, body: CoachTurnIn, user: UserDep, session: SessionDep, provider: ProviderDep
+    coach_id: int, body: CoachTurnIn, user: UserDep, session: SessionDep, ai: CoachAIDep
 ) -> CoachReply:
     coach = _owned(session, user.id, coach_id)
+    provider = _provider(session, ai, coach)
     message = body.message.strip()
     if not (message or body.results or body.finish):
         raise HTTPException(status_code=422, detail="Message ou résultats attendus")
@@ -253,10 +321,11 @@ async def play(
 
 @router.post("/coach/{coach_id}/open-answer", response_model=grading.GradeOut)
 async def grade_open_answer(
-    coach_id: int, body: OpenAnswerIn, user: UserDep, session: SessionDep, provider: ProviderDep
+    coach_id: int, body: OpenAnswerIn, user: UserDep, session: SessionDep, ai: CoachAIDep
 ) -> grading.GradeOut:
     """Correction par l'IA d'une question ouverte posée au dernier tour de la séance."""
     coach = _owned(session, user.id, coach_id)
+    provider = _provider(session, ai, coach)
     try:
         block = service.open_question(coach, body.index)
     except CoachError as exc:
@@ -271,10 +340,11 @@ async def grade_open_answer(
 
 @router.post("/coach/{coach_id}/sheet", response_model=CoachOut)
 async def write_sheet(
-    coach_id: int, body: SheetIn, user: UserDep, session: SessionDep, provider: ProviderDep
+    coach_id: int, body: SheetIn, user: UserDep, session: SessionDep, ai: CoachAIDep
 ) -> CoachOut:
     """Écrit la fiche de révision, ou la modifie selon la demande de l'élève."""
     coach = _owned(session, user.id, coach_id)
+    provider = _provider(session, ai, coach)
     try:
         await extras.write_sheet(session, provider, coach, body.request.strip())
     except AIError as exc:
@@ -284,11 +354,10 @@ async def write_sheet(
 
 
 @router.post("/coach/{coach_id}/race", response_model=CoachOut)
-async def new_race(
-    coach_id: int, user: UserDep, session: SessionDep, provider: ProviderDep
-) -> CoachOut:
+async def new_race(coach_id: int, user: UserDep, session: SessionDep, ai: CoachAIDep) -> CoachOut:
     """Prépare une course contre la montre sur la séance."""
     coach = _owned(session, user.id, coach_id)
+    provider = _provider(session, ai, coach)
     try:
         await extras.new_race(session, provider, coach)
     except AIError as exc:
@@ -307,6 +376,20 @@ def race_result(
     except CoachError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return RaceResultOut(best=best, session=_out(session, coach))
+
+
+@router.put("/coach/{coach_id}/ai", response_model=CoachOut)
+def set_ai(
+    coach_id: int, body: CoachAIIn, user: UserDep, session: SessionDep, settings: SettingsDep
+) -> CoachOut:
+    """Change l'IA de la séance (une des IA de secours du compte) ; None : celle des
+    réglages."""
+    coach = _owned(session, user.id, coach_id)
+    choice = check_use_choice(body.ai, session, settings, user) if body.ai is not None else None
+    coach.ai_connection_id = choice.connection_id if choice is not None else None
+    coach.ai_model = choice.model if choice is not None else None
+    session.commit()
+    return _out(session, coach)
 
 
 @router.delete("/coach/{coach_id}", status_code=204)

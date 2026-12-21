@@ -280,6 +280,8 @@ export type CoachSummary = {
   /** Titre du niveau / chapitre révisé, ou « Tout le cours ». */
   scope: string;
   pace: CoachPace;
+  /** Faire le point (échange + petit test) puis réviser en suivant le plan. */
+  phase: "diagnostic" | "revision";
   goal: string;
   status: "active" | "done";
   covered: number;
@@ -289,7 +291,31 @@ export type CoachSummary = {
   created_at: string;
   updated_at: string;
 };
-export type CoachSession = CoachSummary & { covered_ids: number[]; turns: CoachTurn[] };
+export type CoachPriority = "essentiel" | "point_faible" | "a_consolider" | "acquis";
+export type CoachPlanItem = {
+  lesson_id: number;
+  title: string;
+  priority: CoachPriority;
+  reason: string;
+  covered: boolean;
+};
+/** Question de la course contre la montre (corrigée dans le navigateur). */
+export type RaceQuestion = Extract<Block, { type: "quiz" | "fill_blank" | "numeric" }>;
+export type CoachRace = {
+  questions: RaceQuestion[];
+  best: { correct: number; total: number; seconds: number } | null;
+};
+export type CoachSession = CoachSummary & {
+  covered_ids: number[];
+  /** Plan de révision de l'IA, dans l'ordre (vide pendant le diagnostic). */
+  plan: CoachPlanItem[];
+  /** Fiche de révision en Markdown, null tant qu'elle n'est pas écrite. */
+  sheet: string | null;
+  race: CoachRace | null;
+  /** IA choisie dans la discussion ; null : celle des réglages. */
+  ai: AIRoleChoice | null;
+  turns: CoachTurn[];
+};
 export type CoachReply = { session: CoachSession; remembered: MemoryNote[] };
 export type CoachTurnInput = {
   message?: string;
@@ -721,10 +747,21 @@ export type AppSettings = {
   fallback_custom: boolean;
   fallback_enabled: boolean;
   fallback_up: boolean;
+  /** IA par défaut des assistants, prises dans `fallbacks` (absente : celle d'avant dans la chaîne). */
+  uses: Partial<Record<AssistantUse, AIRoleChoice>>;
   can_store_keys: boolean;
 };
-/** Une IA de la liste de secours ; `label` : « Connexion · modèle ». */
-export type AIFallback = { connection_id: number; model: string; label: string };
+/**
+ * Assistants qui ont leur IA par défaut : l'assistant (discussion), la révision avec l'assistant,
+ * et la révision d'un cours « Révision d'examen » (sans choix : celle de la révision, puis l'IA
+ * principale).
+ */
+export type AssistantUse = "assistant" | "coach" | "coach_exam";
+export type UsesInput = Record<AssistantUse, { connection_id: number; model: string } | null>;
+/** Une IA de la liste de secours ; `label` : « Connexion · modèle » ; `provider` : fournisseur. */
+export type AIFallback = { connection_id: number; model: string; label: string; provider: string };
+/** IA choisie dans une discussion (une des IA de secours). */
+export type AIPick = { connection_id: number; model: string };
 export type FallbacksInput = {
   entries: { connection_id: number; model: string }[];
   enabled: boolean;
@@ -960,12 +997,38 @@ async function request<T>(
 export const api = {
   listCourses: () => request<CourseSummary[]>("/api/courses"),
   listCoach: (courseId: number) => request<CoachSummary[]>(`/api/courses/${courseId}/coach`),
-  startCoach: (courseId: number, body: { level_id: number | null; pace: CoachPace; goal: string }) =>
-    request<CoachReply>(`/api/courses/${courseId}/coach`, { method: "POST", body: JSON.stringify(body) }),
+  startCoach: (
+    courseId: number,
+    body: {
+      level_id: number | null;
+      pace: CoachPace;
+      goal: string;
+      diagnostic: boolean;
+      ai?: AIPick | null;
+    },
+  ) => request<CoachReply>(`/api/courses/${courseId}/coach`, { method: "POST", body: JSON.stringify(body) }),
   getCoach: (id: number) => request<CoachSession>(`/api/coach/${id}`),
   playCoach: (id: number, body: CoachTurnInput) =>
     request<CoachReply>(`/api/coach/${id}/turns`, { method: "POST", body: JSON.stringify(body) }),
   deleteCoach: (id: number) => request<void>(`/api/coach/${id}`, { method: "DELETE" }),
+  setCoachAI: (id: number, ai: AIPick | null) =>
+    request<CoachSession>(`/api/coach/${id}/ai`, { method: "PUT", body: JSON.stringify({ ai }) }),
+  gradeCoachAnswer: (id: number, index: number, answer: string) =>
+    request<OpenAnswerGrade>(`/api/coach/${id}/open-answer`, {
+      method: "POST",
+      body: JSON.stringify({ index, answer }),
+    }),
+  writeSheet: (id: number, ask = "") =>
+    request<CoachSession>(`/api/coach/${id}/sheet`, {
+      method: "POST",
+      body: JSON.stringify({ request: ask }),
+    }),
+  newRace: (id: number) => request<CoachSession>(`/api/coach/${id}/race`, { method: "POST" }),
+  raceResult: (id: number, correct: number, seconds: number) =>
+    request<{ best: boolean; session: CoachSession }>(`/api/coach/${id}/race/result`, {
+      method: "POST",
+      body: JSON.stringify({ correct, seconds }),
+    }),
   /** Crée le cours ; le plan est écrit en arrière-plan (suivre `status`). */
   createCourse: ({
     topic,
@@ -1142,14 +1205,20 @@ export const api = {
   importUrl: (url: string) =>
     request<DocumentInfo>("/api/documents/url", { method: "POST", body: JSON.stringify({ url }) }),
   deleteDocument: (id: number) => request<void>(`/api/documents/${id}`, { method: "DELETE" }),
-  chat: (messages: ChatMessage[], context: { lessonId?: number; courseId?: number }) =>
+  chat: (
+    messages: ChatMessage[],
+    context: { lessonId?: number; courseId?: number },
+    ai: AIPick | null = null,
+  ) =>
     request<ChatReply>("/api/chat", {
       method: "POST",
-      body: JSON.stringify({ messages, lesson_id: context.lessonId, course_id: context.courseId }),
+      body: JSON.stringify({ messages, lesson_id: context.lessonId, course_id: context.courseId, ai }),
     }),
   getSettings: () => request<AppSettings>("/api/settings"),
   updateRoles: (roles: RolesInput) =>
     request<AppSettings>("/api/settings/roles", { method: "PUT", body: JSON.stringify(roles) }),
+  updateUses: (input: UsesInput) =>
+    request<AppSettings>("/api/settings/uses", { method: "PUT", body: JSON.stringify(input) }),
   updateFallbacks: (input: FallbacksInput) =>
     request<AppSettings>("/api/settings/fallbacks", { method: "PUT", body: JSON.stringify(input) }),
   createConnection: (kind: string, input: ConnectionInput) =>
@@ -1228,8 +1297,8 @@ export const api = {
   /** Discussion globale, ou celle d'un cours (séparée) avec `courseId`. */
   assistantHistory: (courseId?: number) =>
     request<AssistantMessage[]>(`/api/assistant${courseId ? `?course_id=${courseId}` : ""}`),
-  askAssistant: (content: string) =>
-    request<AssistantReply>("/api/assistant", { method: "POST", body: JSON.stringify({ content }) }),
+  askAssistant: (content: string, ai: AIPick | null = null) =>
+    request<AssistantReply>("/api/assistant", { method: "POST", body: JSON.stringify({ content, ai }) }),
   clearAssistant: (courseId?: number) =>
     request<void>(`/api/assistant${courseId ? `?course_id=${courseId}` : ""}`, { method: "DELETE" }),
   /** Coûts des IA du compte, sur les `days` derniers jours (tout l'historique sans). */
