@@ -12,8 +12,9 @@ function firstDomain(map: KnowledgeMap): string | null {
   return (map.domains.find((d) => d.courses > 0) ?? map.domains[0])?.key ?? null;
 }
 
-/** Carte du savoir (maquette M03) : domaine › discipline › cours › notions. */
-export function KnowledgeMapView() {
+/** Carte du savoir (maquette M03) : domaine › discipline › cours › notions. `compact` (accueil) :
+ * domaines et disciplines seulement, le détail s'ouvre sur la page de la carte. */
+export function KnowledgeMapView({ compact = false }: { compact?: boolean }) {
   const { data, error, reload } = useResource(useCallback(() => api.getMap(), []));
   const [domainKey, setDomainKey] = useState<string | null>(null);
   const [disciplineName, setDisciplineName] = useState<string | null>(null);
@@ -27,13 +28,22 @@ export function KnowledgeMapView() {
 
   return (
     <>
-      <header className="grid gap-1">
-        <p className="eyebrow">Ce que tu explores</p>
-        <h1 className="text-4xl font-bold">Carte du savoir</h1>
-        <p className="text-zinc-600 dark:text-zinc-400">
-          Tes cours rangés par domaine et discipline, avec la maîtrise de chaque notion.
-        </p>
-      </header>
+      {compact ? (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 className="text-2xl font-bold">🗺️ Carte du savoir</h2>
+          <Link href="/carte" className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">
+            Cours et notions de chaque discipline →
+          </Link>
+        </div>
+      ) : (
+        <header className="grid gap-1">
+          <p className="eyebrow">Ce que tu explores</p>
+          <h1 className="text-4xl font-bold">Carte du savoir</h1>
+          <p className="text-zinc-600 dark:text-zinc-400">
+            Tes cours rangés par domaine et discipline, avec la maîtrise de chaque notion.
+          </p>
+        </header>
+      )}
 
       <section className="grid gap-3" aria-labelledby="domaines">
         <h2 id="domaines" className="eyebrow">
@@ -69,26 +79,32 @@ export function KnowledgeMapView() {
             </p>
           ) : (
             <div className="flex flex-wrap gap-2">
-              {domain.disciplines.map((d) => (
-                <button
-                  key={d.name}
-                  type="button"
-                  className="chip"
-                  aria-pressed={d.name === discipline?.name}
-                  onClick={() => setDisciplineName(d.name)}
-                >
-                  {d.name} ·{" "}
-                  {d.courses.length
-                    ? `${d.courses.length} cours`
-                    : `${d.public_courses} public${d.public_courses > 1 ? "s" : ""}`}
-                </button>
-              ))}
+              {domain.disciplines.map((d) =>
+                compact ? (
+                  <Link key={d.name} href="/carte" className="chip">
+                    {d.name} · {d.courses.length ? `${d.courses.length} cours` : "à explorer"}
+                  </Link>
+                ) : (
+                  <button
+                    key={d.name}
+                    type="button"
+                    className="chip"
+                    aria-pressed={d.name === discipline?.name}
+                    onClick={() => setDisciplineName(d.name)}
+                  >
+                    {d.name} ·{" "}
+                    {d.courses.length
+                      ? `${d.courses.length} cours`
+                      : `${d.public_courses} public${d.public_courses > 1 ? "s" : ""}`}
+                  </button>
+                ),
+              )}
             </div>
           )}
         </section>
       )}
 
-      {domain && discipline && <DisciplinePanel domain={domain} discipline={discipline} />}
+      {!compact && domain && discipline && <DisciplinePanel domain={domain} discipline={discipline} />}
     </>
   );
 }
