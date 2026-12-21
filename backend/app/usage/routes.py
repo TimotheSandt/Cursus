@@ -286,6 +286,10 @@ def estimate(body: EstimateIn, user: UserDep, session: SessionDep, ai: AIDep) ->
         use_papers=body.use_papers,
     )
     plan, full = _estimate_out(result.plan), _estimate_out(result.full)
+    if body.format == "cours":
+        # Rien ne s'écrit à l'avance dans un cours : il se révise avec l'assistant, séance
+        # après séance (coût des séances à part, selon l'usage).
+        full = plan
     return EstimateResultOut(
         prices_date=PRICES_DATE,
         plan=plan,

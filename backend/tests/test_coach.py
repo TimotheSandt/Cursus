@@ -269,9 +269,15 @@ def test_the_plan_follows_the_answers_and_shows_the_current_level(
     course = _course(client, fake_provider)
     first, second, third = _lesson_ids(course)
     plan = [
-        {"lesson_id": third, "priority": "essentiel", "reason": "Tombe à chaque examen."},
+        {
+            "lesson_id": third,
+            "priority": "essentiel",
+            "importance": "essentiel",
+            "level": "a_voir",
+            "reason": "Tombe à chaque examen.",
+        },
         {"lesson_id": 9999, "priority": "essentiel", "reason": "Pas dans le cours."},
-        {"lesson_id": first, "priority": "point_faible", "reason": "Raté au test."},
+        {"lesson_id": first, "priority": "point_faible", "level": "fragile", "reason": "Raté."},
         {"lesson_id": third, "priority": "acquis", "reason": "Doublon."},
     ]
     fake_provider.responses.append(
@@ -284,6 +290,11 @@ def test_the_plan_follows_the_answers_and_shows_the_current_level(
         (first, "point_faible", False),
     ]
     assert coach["plan"][0]["title"] == "U = RI"
+    assert coach["plan"][0]["where"] == "Premiers circuits › La loi d'Ohm"
+    assert [(p["importance"], p["level"]) for p in coach["plan"]] == [
+        ("essentiel", "a_voir"),
+        ("important", "fragile"),
+    ]
     url = f"/api/coach/{coach['id']}/turns"
 
     # Le tour suivant suit le plan : il est dans la consigne, et la leçon suivante du plan
@@ -292,20 +303,23 @@ def test_the_plan_follows_the_answers_and_shows_the_current_level(
     client.post(url, json={"message": "Continue"})
     prompt = fake_provider.prompts[-1]
     assert "Phase actuelle : révision. Plan de révision suivi" in prompt
-    assert f"1. [L{third}] U = RI (essentiel) : Tombe à chaque examen. · déjà révisée" in prompt
-    assert f"2. [L{first}] Le courant (point_faible)" in prompt
+    assert (
+        f"1. [L{third}] U = RI (essentiel, importance essentiel, level a_voir) : "
+        "Tombe à chaque examen. · déjà révisée"
+    ) in prompt
+    assert f"2. [L{first}] Le courant (point_faible, importance important, level fragile)" in prompt
     assert prompt.index(f"[L{first}] Le courant\n") < prompt.index(f"[L{second}] La tension\n")
     assert "Niveau actuel estimé sur cette partie : Débutant." in prompt
 
     # Les réponses changent les priorités : le plan et le niveau se mettent à jour.
     fake_provider.responses.append(
         _step(
-            plan=[{"lesson_id": first, "priority": "acquis", "reason": "Réussi."}],
+            plan=[{"lesson_id": first, "priority": "acquis", "level": "acquis", "reason": "Ok."}],
             level_now="Progresse vite.",
         )
     )
     body = client.post(url, json={"message": "Facile"}).json()["session"]
-    assert [p["priority"] for p in body["plan"]] == ["acquis"]
+    assert [(p["priority"], p["level"]) for p in body["plan"]] == [("acquis", "acquis")]
     assert body["level_now"] == "Progresse vite."
 
 

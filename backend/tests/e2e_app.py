@@ -151,6 +151,74 @@ def _fake_commons(request: httpx2.Request) -> httpx2.Response:
     return httpx2.Response(200, content=b"\xff\xd8\xff\xe0e2e")
 
 
+IMPORTANCE = {"RI": "essentiel", "courant": "essentiel"}
+
+
+def _coach_plan(
+    lessons: list[tuple[int, str, bool]], current: int | None, shaky: int | None = None
+) -> list[dict[str, Any]]:
+    """Plan de la partie révisée : la loi d'Ohm puis le courant d'abord ; niveau de chaque
+    point d'après ce qui est déjà révisé (acquis), en cours ou raté (fragile)."""
+    ordered = sorted(lessons, key=lambda t: 0 if "RI" in t[1] else 1 if "courant" in t[1] else 2)
+    plan = []
+    for n, title, seen in ordered:
+        importance = next((v for k, v in IMPORTANCE.items() if k in title), "important")
+        level = (
+            "fragile"
+            if n == shaky
+            else "en_cours"
+            if n == current
+            else "acquis"
+            if seen
+            else "a_voir"
+        )
+        priority = (
+            "point_faible"
+            if level == "fragile"
+            else "acquis"
+            if level == "acquis"
+            else "essentiel"
+            if importance == "essentiel"
+            else "a_consolider"
+        )
+        reason = {
+            "essentiel": "Tout le calcul de l'examen part de là.",
+            "important": "Revient souvent dans les exercices.",
+        }[importance]
+        if level == "fragile":
+            reason = "Raté juste avant : on y revient."
+        plan.append(
+            {
+                "lesson_id": n,
+                "priority": priority,
+                "importance": importance,
+                "level": level,
+                "reason": reason,
+            }
+        )
+    return plan
+
+
+def _point_end(lessons: list[tuple[int, str, bool]]) -> dict[str, Any]:
+    """Fin du point de départ : bilan durable, niveau et plan de tout le cours."""
+    base: dict[str, Any] = {"remember": [], "lesson_ids": []}
+    return {
+        **base,
+        "done": True,
+        "plan": _coach_plan(lessons, None),
+        "message": "**Bilan du point de départ**\n\nTu connais les bases (unités, "
+        "générateur) ; la loi d'Ohm coince dès qu'il faut isoler $R$, et l'ampèremètre en "
+        "série t'a piégé. Ton examen est surtout fait de calculs : chaque séance commencera "
+        "par là.",
+        "blocks": [],
+        "suggestions": [],
+        "assessment": "Niveau intermédiaire. Acquis : unités, rôle du générateur. Points "
+        "faibles : isoler R dans U = RI, place de l'ampèremètre. Examen jeudi, surtout des "
+        "calculs : priorité aux exercices chiffrés.",
+        "level_now": "Intermédiaire : bases solides, calculs encore hésitants.",
+    }
+
+
 def _coach_step(prompt: str) -> dict[str, Any]:
     """Un tour de la révision avec l'assistant (ASR-*), selon le moment de la séance."""
     course_plan = prompt.split("<plan_du_cours>", 1)[-1].split("</plan_du_cours>", 1)[0]
@@ -162,24 +230,27 @@ def _coach_step(prompt: str) -> dict[str, Any]:
     ]
     todo = [(n, title) for n, title, seen in lessons if not seen]
     now = prompt.rsplit("Maintenant : ", 1)[-1]
-    diagnostic = "Phase actuelle : diagnostic" in prompt
+    point = "Phase actuelle : diagnostic" in prompt
     base: dict[str, Any] = {"done": False, "remember": [], "plan": [], "lesson_ids": []}
+    if point and ("bilan" in now or "[résultats" in now):
+        return _point_end(lessons)
     if "bilan" in now or not todo:
         return {
             **base,
             "done": True,
             "message": "**Bilan de la séance**\n\n- Solide : l'unité de la tension, le rôle du "
-            "générateur.\n- À revoir : la loi d'Ohm quand on cherche $R$ (refais la leçon "
-            "« U = RI »).\n\nConseil : écris ta fiche, puis une course contre la montre demain.",
+            "générateur.\n- À revoir : la loi d'Ohm quand on cherche $R$ (refais le point "
+            "« U = RI »).\n\nConseil : écris ta fiche, puis relis le mini cours demain.",
             "blocks": [],
             "suggestions": ["Encore un exercice sur U = RI"],
+            "level_now": "Intermédiaire : calculs justes, on hésite encore à isoler R.",
         }
-    if diagnostic and "début de la séance" in now:
+    if point and "début de la séance" in now:
         return {
             **base,
-            "message": "Salut ! Avant de réviser, on fait le point en deux minutes : je veux "
-            "savoir ce que tu sais déjà et ce qui compte pour toi, puis je te pose un petit test. "
-            "Ensuite je range la révision : l'essentiel et tes points faibles d'abord.\n\n"
+            "message": "Salut ! On fait le point de départ sur tout le cours, une fois pour "
+            "toutes : ce que tu sais déjà, ce qui compte pour toi, puis un petit test. Chaque "
+            "séance partira de ce bilan.\n\n"
             "**Où en es-tu sur ce cours ? Et ton examen, il porte sur quoi ?**",
             "blocks": [],
             "suggestions": [
@@ -188,7 +259,7 @@ def _coach_step(prompt: str) -> dict[str, Any]:
                 "Examen jeudi : surtout des calculs",
             ],
         }
-    if diagnostic and "[résultats" not in now:
+    if point and "[résultats" not in now:
         return {
             **base,
             "message": "Merci, c'est noté : des calculs à l'examen, et la loi d'Ohm qui coince. "
@@ -218,37 +289,30 @@ def _coach_step(prompt: str) -> dict[str, Any]:
                     "deep_work": None,
                 },
             ],
-            "suggestions": ["Passe directement à la révision"],
+            "suggestions": ["Fais le bilan maintenant"],
         }
-    if diagnostic:
-        ordered = sorted(todo, key=lambda t: 0 if "RI" in t[1] else 1 if "courant" in t[1] else 2)
-        reasons = {
-            0: ("essentiel", "Ton examen, c'est surtout des calculs : tout part de là."),
-            1: ("point_faible", "L'ampèremètre en série t'a piégé au test."),
-        }
-        plan = [
-            {
-                "lesson_id": n,
-                "priority": reasons.get(i, ("a_consolider", "Vu en passant au test."))[0],
-                "reason": reasons.get(i, ("a_consolider", "Vu en passant au test."))[1],
-            }
-            for i, (n, _) in enumerate(ordered)
-        ]
-        first = ordered[0]
+    if point:
+        return _point_end(lessons)
+    if "début de la séance" in now:
+        first = sorted(todo, key=lambda t: 0 if "RI" in t[1] else 1)[0]
         return {
             **base,
-            "plan": plan,
+            "plan": _coach_plan(lessons, first[0]),
             "lesson_ids": [first[0]],
-            "message": "Voilà ton plan : d'abord **la loi d'Ohm** (c'est l'essentiel pour tes "
-            "calculs), puis le courant (ton point faible du test), puis le reste à consolider."
-            "\n\nOn attaque : $U = R \\times I$. Bouge le curseur : plus $R$ est grand, plus il "
-            "faut de tension pour le même courant.",
+            "level_now": "Intermédiaire : bases solides, calculs encore hésitants.",
+            "message": "D'après ton point de départ, on commence par **la loi d'Ohm** (c'est "
+            "l'essentiel pour tes calculs), puis le courant, puis le reste. Ton plan est à "
+            "droite, il bouge avec tes réponses.\n\nOn attaque : $U = R \\times I$. Bouge le "
+            "curseur : plus $R$ est grand, plus il faut de tension pour le même courant.",
             "blocks": _ohm_blocks(),
             "suggestions": ["Plus vite", "Un autre exercice", "Passe à la suite"],
         }
+    current = todo[0][0]
     if ": faux" in now:
         return {
             **base,
+            "plan": _coach_plan(lessons, None, shaky=current),
+            "level_now": "Intermédiaire : la place des appareils de mesure reste fragile.",
             "message": "Pas grave, c'est le piège classique. Pense à un compteur d'eau : il "
             "doit être **sur** le tuyau pour compter l'eau qui passe, pas à côté. "
             "L'ampèremètre, c'est pareil : *en série*.",
@@ -265,6 +329,8 @@ def _coach_step(prompt: str) -> dict[str, Any]:
     n, title = todo[0]
     return {
         **base,
+        "plan": _coach_plan(lessons, n),
+        "level_now": "Intermédiaire, en progrès : la loi d'Ohm est acquise.",
         "lesson_ids": [n],
         "message": f"Bien joué. On passe à **{title}** : l'essentiel en une phrase, puis une "
         "question pour vérifier.",
@@ -366,7 +432,7 @@ MINI_BLOCKS: list[dict[str, Any]] = [
 ]
 
 
-def _race() -> dict[str, Any]:
+def _mini_test() -> dict[str, Any]:
     quiz = [
         ("Unité du courant ?", ["L'ampère", "Le volt", "L'ohm"]),
         ("Le voltmètre se branche…", ["En dérivation", "En série", "Hors circuit"]),
@@ -453,13 +519,11 @@ class ScriptedProvider:
             changed = "<demande>" in prompt
             extra = "\n## Exemple chiffré\n\n20 Ω et 0,5 A : $U = 10$ V.\n" if changed else ""
             return {"markdown": SHEET + extra}
-        if "course contre la montre" in system:  # course de la séance (ASR-08)
-            return _race()
         if "mini cours de révision" in system:  # mini cours de la séance (ASR-12)
             return {
                 "title": "Circuits électriques en 5 minutes",
                 "blocks": MINI_BLOCKS,
-                **{"test": _race()["questions"]},
+                **{"test": _mini_test()["questions"]},
             }
         if "lesson_ids" in properties and "done" in properties:  # révision avec l'assistant
             return _coach_step(prompt)

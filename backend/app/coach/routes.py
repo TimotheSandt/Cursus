@@ -111,6 +111,12 @@ class PlanItemOut(BaseModel):
     lesson_id: int
     title: str
     priority: str
+    # Poids du point et niveau actuel de l'élève dessus (« important » / « a_voir » pour un
+    # plan d'avant ces champs).
+    importance: str = "important"
+    level: str = "a_voir"
+    # Où se trouve le point : « grand chapitre › petit chapitre ».
+    where: str = ""
     reason: str
     covered: bool
 
@@ -219,17 +225,30 @@ def _summary(session: Session, c: CoachSession) -> dict[str, Any]:
     }
 
 
+def _where(lesson: Lesson) -> str:
+    """« Chapitre › petit chapitre » d'un point du plan (deux points peuvent avoir le même
+    titre dans deux chapitres)."""
+    module = lesson.module
+    level = module.course_level
+    return f"{level.title} › {module.title}" if level is not None else module.title
+
+
 def _out(session: Session, c: CoachSession) -> CoachOut:
-    titles = {
-        le.id: le.title
+    found = {
+        le.id: le
         for le in session.scalars(
             select(Lesson).where(Lesson.id.in_([i["lesson_id"] for i in c.plan or []]))
         )
     }
     plan = [
-        PlanItemOut(**item, title=titles[item["lesson_id"]], covered=item["lesson_id"] in c.covered)
+        PlanItemOut(
+            **item,
+            title=found[item["lesson_id"]].title,
+            where=_where(found[item["lesson_id"]]),
+            covered=item["lesson_id"] in c.covered,
+        )
         for item in c.plan or []
-        if item["lesson_id"] in titles
+        if item["lesson_id"] in found
     ]
     mini = (
         MiniOut(

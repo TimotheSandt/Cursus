@@ -81,7 +81,10 @@ sur TOUT le cours, fait une fois ; chaque séance suivante s'appuie sur son bila
   D'abord l'essentiel à connaître (ce qui tombe à l'examen, ce sur quoi tout repose), puis
   ce où l'élève a le plus de mal, puis ce qui est à consolider ; ce qui est acquis va à la
   fin (simple vérification éclair). `priority` : « essentiel », « point_faible »,
-  « a_consolider » ou « acquis » ; `reason` en une courte phrase ;
+  « a_consolider » ou « acquis » ; `importance` : « essentiel », « important » ou
+  « secondaire » (poids du point dans le cours ou l'examen) ; `level` : le niveau actuel de
+  l'élève sur ce point, « a_voir » (pas encore vu ou inconnu), « fragile », « en_cours » ou
+  « acquis » ; `reason` en une courte phrase ;
 - en même temps, écris `assessment` : le bilan durable de l'élève sur tout le cours
   (niveau estimé, ce qui est acquis, les points faibles, ce qui compte pour lui : examen,
   date, attentes), 4 à 8 phrases ; `done` = vrai. Annonce le bilan et le plan dans `message`.
@@ -105,8 +108,10 @@ l'ordre, sauf demande de l'élève.
   proche avant d'avancer ;
 - adapte-toi au niveau de l'élève (son profil, ses résultats, cette séance) : ce qu'il
   réussit va vite, ce qui résiste prend plus de place ;
-- si les réponses changent les priorités (un point réussi devient « acquis », un point raté
-  devient « point_faible »), renvoie un `plan` complet mis à jour ; sinon laisse `plan` vide.
+- le plan est affiché à l'élève en permanence, avec le niveau et l'importance de chaque
+  point : dès que ses réponses font bouger un niveau (un point réussi passe « en_cours » ou
+  « acquis », un point raté devient « fragile » et « point_faible ») ou les priorités,
+  renvoie un `plan` complet mis à jour ; sinon laisse `plan` vide.
 
 `level_now` : le niveau actuel de l'élève sur la partie révisée, en une ou deux phrases
 courtes (ex. « Intermédiaire : bases solides, jointures encore fragiles ») ; mets-le à jour
@@ -154,12 +159,16 @@ CoachBlock = Annotated[
 
 
 Priority = Literal["essentiel", "point_faible", "a_consolider", "acquis"]
+Importance = Literal["essentiel", "important", "secondaire"]
+Mastery = Literal["a_voir", "fragile", "en_cours", "acquis"]
 PHASES = ("diagnostic", "revision")
 
 
 class PlanItem(BaseModel):
     lesson_id: int
     priority: Priority
+    importance: Importance = Field(default="important", description="Poids du point.")
+    level: Mastery = Field(default="a_voir", description="Niveau actuel de l'élève sur ce point.")
     reason: str = Field(max_length=300)
 
 
@@ -361,7 +370,10 @@ def _plan_text(lessons: list[Lesson], plan: list[dict[str, Any]] | None, covered
         if le is None:
             continue
         done = " · déjà révisée" if le.id in covered else ""
-        lines.append(f"{n}. [L{le.id}] {le.title} ({item['priority']}) : {item['reason']}{done}")
+        tags = ", ".join(
+            [item["priority"]] + [f"{k} {item[k]}" for k in ("importance", "level") if item.get(k)]
+        )
+        lines.append(f"{n}. [L{le.id}] {le.title} ({tags}) : {item['reason']}{done}")
     return "\n".join(lines)
 
 
