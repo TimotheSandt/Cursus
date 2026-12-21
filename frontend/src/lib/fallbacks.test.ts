@@ -28,7 +28,7 @@ describe("IA de secours", () => {
 
   it("aller-retour réglages → formulaire → envoi", () => {
     const draft = fallbacksDraft({
-      fallbacks: [{ connection_id: 3, model: "m", label: "X · m" }],
+      fallbacks: [{ connection_id: 3, model: "m", label: "X · m", provider: "OpenAI" }],
       fallback_enabled: true,
       fallback_up: false,
     });

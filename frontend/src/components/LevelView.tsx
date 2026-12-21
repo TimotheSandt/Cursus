@@ -121,14 +121,19 @@ export function LevelView() {
           </div>
         )}
         <div className="mt-2 flex flex-wrap items-center gap-3">
-          {level.next_lesson_id && !level.validated && (
-            <Link href={`/lessons/${level.next_lesson_id}`} className="btn btn-rust">
-              {level.lessons_completed ? `Reprendre ${unit.this}` : `Commencer ${unit.this}`}
+          {course.role !== "visitor" && level.status === "ready" && (
+            <Link href={`/courses/${course.id}/reviser?niveau=${level.id}`} className="btn btn-rust">
+              🎓 Réviser {unit.this} avec l&apos;assistant
             </Link>
           )}
-          {course.role !== "visitor" && level.status === "ready" && (
-            <Link href={`/courses/${course.id}/reviser?niveau=${level.id}`} className="btn btn-ghost">
-              🎓 Réviser {unit.this} avec l&apos;assistant
+          {level.next_lesson_id && !level.validated && (
+            <Link
+              href={`/lessons/${level.next_lesson_id}`}
+              className={
+                course.role !== "visitor" && level.status === "ready" ? "btn btn-ghost" : "btn btn-rust"
+              }
+            >
+              {level.lessons_completed ? "Reprendre le parcours" : "Suivre le parcours"}
             </Link>
           )}
           {owner && level.status === "ready" && missing > 0 && (

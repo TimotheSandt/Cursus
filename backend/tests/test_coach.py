@@ -6,6 +6,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from tests.conftest import LESSON, PLAN, FakeProvider
+from tests.test_open_answer import OPEN, _grade
 
 
 def _step(message: str = "On révise.", **extra: Any) -> dict[str, Any]:
@@ -15,6 +16,7 @@ def _step(message: str = "On révise.", **extra: Any) -> dict[str, Any]:
         "lesson_ids": [],
         "suggestions": ["Plus vite", "Réexplique"],
         "done": False,
+        "plan": [],
         "remember": [],
         **extra,
     }
@@ -76,6 +78,8 @@ def test_start_gives_the_plan_profile_and_pace_to_the_ai(
     assert "QCM : Unité de la résistance ? (réponse : Ohm)" in prompt  # contenu de la leçon
     assert "<profil>" in prompt
     assert "début de la séance" in prompt
+    assert "Phase actuelle : diagnostic" in prompt
+    assert "ce qu'il sait déjà" in prompt
 
 
 def test_results_are_checked_counted_and_shown_to_the_ai(
@@ -215,3 +219,164 @@ def test_a_turn_played_twice_counts_once(client: TestClient, fake_provider: Fake
     assert late.status_code == 409, late.text
     body = client.get(f"/api/coach/{coach['id']}").json()
     assert (body["correct"], body["answered"], len(body["turns"])) == (1, 1, 3)
+
+
+def test_diagnostic_ends_with_a_plan_that_orders_the_revision(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _course(client, fake_provider)
+    first, second, third = _lesson_ids(course)
+    fake_provider.responses.append(_step("Que sais-tu déjà ?", blocks=[QUIZ]))
+    coach = client.post(f"/api/courses/{course['id']}/coach", json={}).json()["session"]
+    assert (coach["phase"], coach["plan"]) == ("diagnostic", [])
+    url = f"/api/coach/{coach['id']}/turns"
+
+    plan = [
+        {"lesson_id": third, "priority": "essentiel", "reason": "Tombe à chaque examen."},
+        {"lesson_id": 9999, "priority": "essentiel", "reason": "Pas dans le cours."},
+        {"lesson_id": first, "priority": "point_faible", "reason": "Raté au test."},
+        {"lesson_id": third, "priority": "acquis", "reason": "Doublon."},
+    ]
+    fake_provider.responses.append(_step("Voici ton plan.", plan=plan, lesson_ids=[third]))
+    body = client.post(url, json={"results": [{"index": 0, "correct": False}]}).json()["session"]
+    assert body["phase"] == "revision"
+    assert [(p["lesson_id"], p["priority"], p["covered"]) for p in body["plan"]] == [
+        (third, "essentiel", True),
+        (first, "point_faible", False),
+    ]
+    assert body["plan"][0]["title"] == "U = RI"
+
+    # Le tour suivant suit le plan : il est dans la consigne, et la leçon suivante du plan
+    # (avant celles qu'il ne cite pas) est dans le contenu donné à l'IA.
+    fake_provider.responses.append(_step())
+    client.post(url, json={"message": "Continue"})
+    prompt = fake_provider.prompts[-1]
+    assert "Phase actuelle : révision. Plan de révision suivi" in prompt
+    assert f"1. [L{third}] U = RI (essentiel) : Tombe à chaque examen. · déjà révisée" in prompt
+    assert f"2. [L{first}] Le courant (point_faible)" in prompt
+    assert prompt.index(f"[L{first}] Le courant\n") < prompt.index(f"[L{second}] La tension\n")
+
+
+def test_diagnostic_is_kept_short_and_can_be_skipped(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _course(client, fake_provider)
+    fake_provider.responses.append(_step())
+    coach = client.post(f"/api/courses/{course['id']}/coach", json={}).json()["session"]
+    for _ in range(3):
+        fake_provider.responses.append(_step())
+        client.post(f"/api/coach/{coach['id']}/turns", json={"message": "Je ne sais pas"})
+    assert "assez duré" not in fake_provider.prompts[-1]
+    fake_provider.responses.append(_step())  # 7 tours déjà joués : il faut le plan
+    client.post(f"/api/coach/{coach['id']}/turns", json={"message": "Je ne sais pas"})
+    assert "assez duré" in fake_provider.prompts[-1]
+
+    fake_provider.responses.append(_step())
+    skipped = client.post(f"/api/courses/{course['id']}/coach", json={"diagnostic": False})
+    assert skipped.json()["session"]["phase"] == "revision"
+    assert "réviser tout de suite : fais le plan" in fake_provider.prompts[-1]
+
+
+def test_open_answers_are_graded_by_the_ai(
+    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+) -> None:
+    course = _course(client, fake_provider)
+    fake_provider.responses.append(_step(blocks=[QUIZ, OPEN]))
+    coach = client.post(f"/api/courses/{course['id']}/coach", json={}).json()["session"]
+    url = f"/api/coach/{coach['id']}/open-answer"
+
+    fake_provider.responses.append(_grade(80))
+    graded = client.post(url, json={"index": 1, "answer": "Le café Lumière et le tram."})
+    assert graded.status_code == 200, graded.text
+    assert graded.json()["correct"] is True
+    assert "Le café Lumière et le tram." in fake_provider.prompts[-1]
+
+    assert client.post(url, json={"index": 0, "answer": "x"}).status_code == 404  # un QCM
+    assert client.post(url, json={"index": 5, "answer": "x"}).status_code == 404
+    other = new_client("autre@exemple.fr")
+    assert other.post(url, json={"index": 1, "answer": "x"}).status_code == 404
+
+    # Le résultat compte comme les autres exercices.
+    fake_provider.responses.append(_step())
+    sent = client.post(
+        f"/api/coach/{coach['id']}/turns",
+        json={"results": [{"index": 1, "correct": True, "given": "Le café et le tram."}]},
+    )
+    assert sent.json()["session"]["correct"] == 1
+
+
+def test_open_answers_with_an_image_are_refused(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _course(client, fake_provider)
+    image = {**OPEN, "image": {"query": "rue", "alt": "Une rue"}}
+    fake_provider.responses.extend([_step(blocks=[image]), _step(blocks=[image])])
+    sent = client.post(f"/api/courses/{course['id']}/coach", json={})
+    assert sent.status_code == 424
+
+
+SHEET = "# Fiche : circuits\n\n## La loi d'Ohm\n\n$U = RI$ : la tension est proportionnelle."
+
+
+def test_revision_sheet_is_written_then_changed_on_request(
+    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+) -> None:
+    course = _course(client, fake_provider)
+    fake_provider.responses.append(_step(blocks=[QUIZ]))
+    coach = client.post(f"/api/courses/{course['id']}/coach", json={}).json()["session"]
+    url = f"/api/coach/{coach['id']}/sheet"
+
+    fake_provider.responses.append({"markdown": SHEET})
+    written = client.post(url, json={})
+    assert written.status_code == 200, written.text
+    assert written.json()["sheet"] == SHEET
+    assert "Unité de la tension ?" in fake_provider.prompts[-1]  # la séance sert à la fiche
+
+    fake_provider.responses.append({"markdown": SHEET + "\n\n## Exemple\n\n20 Ω, 0,5 A : 10 V."})
+    changed = client.post(url, json={"request": "Ajoute un exemple chiffré"}).json()
+    assert changed["sheet"].endswith("10 V.")
+    prompt = fake_provider.prompts[-1]
+    assert f"<fiche_actuelle>\n{SHEET}\n</fiche_actuelle>" in prompt
+    assert "<demande>\nAjoute un exemple chiffré\n</demande>" in prompt
+
+    fake_provider.responses.extend([{"markdown": "trop court"}] * 2)
+    assert client.post(url, json={}).status_code == 424
+    assert client.get(f"/api/coach/{coach['id']}").json()["sheet"].endswith("10 V.")
+    assert new_client("autre@exemple.fr").post(url, json={}).status_code == 404
+
+
+def test_race_keeps_the_best_result_and_gives_xp_once(
+    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+) -> None:
+    course = _course(client, fake_provider)
+    fake_provider.responses.append(_step())
+    coach = client.post(f"/api/courses/{course['id']}/coach", json={}).json()["session"]
+    url = f"/api/coach/{coach['id']}/race"
+    assert client.post(f"{url}/result", json={"correct": 1, "seconds": 9}).status_code == 409
+
+    fake_provider.responses.extend([{"questions": [QUIZ] * 5}] * 2)  # trop peu de questions
+    assert client.post(url).status_code == 424
+    fake_provider.responses.append({"questions": [QUIZ] * 8})
+    race = client.post(url).json()["race"]
+    assert (len(race["questions"]), race["best"]) == (8, None)
+
+    first = client.post(f"{url}/result", json={"correct": 6, "seconds": 40}).json()
+    assert first["best"] is True
+    assert first["session"]["race"]["best"] == {"correct": 6, "total": 8, "seconds": 40}
+    slower = client.post(f"{url}/result", json={"correct": 6, "seconds": 55}).json()
+    assert slower["best"] is False
+    faster = client.post(f"{url}/result", json={"correct": 6, "seconds": 31.25}).json()
+    assert faster["session"]["race"]["best"]["seconds"] == 31.2
+    assert client.post(f"{url}/result", json={"correct": 9, "seconds": 9}).status_code == 409
+    assert client.get("/api/learning").json()["total_xp"] == 6  # une fois
+    # Temps impossible (moins d'une demi-seconde par question) : refusé.
+    assert client.post(f"{url}/result", json={"correct": 8, "seconds": 3}).status_code == 409
+    # Nouvelle course : le meilleur résultat reste, l'XP n'est pas redonnée dans la séance.
+    fake_provider.responses.append({"questions": [QUIZ] * 8})
+    again = client.post(url).json()["race"]
+    assert again["best"]["seconds"] == 31.2
+    perfect = client.post(f"{url}/result", json={"correct": 8, "seconds": 20}).json()
+    assert perfect["best"] and perfect["session"]["race"]["best"]["correct"] == 8
+    assert client.get("/api/learning").json()["total_xp"] == 6
+
+    assert new_client("autre@exemple.fr").post(url).status_code == 404

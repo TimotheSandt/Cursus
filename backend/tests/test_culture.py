@@ -243,10 +243,12 @@ def test_answer_reveals_explanation_and_players_rate(
 def test_finishing_a_theme_quiz_raises_the_level_and_gives_xp(
     client: TestClient, writer: CultureFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Quêtes du jour fixées sans celle de culture G : elle change selon la date et
-    # ajouterait ses XP certains jours seulement.
-    quests = [learning_rules.QUEST_BY_CODE["etapes"]]
-    monkeypatch.setattr(learning_rules, "daily_quests", lambda day: quests)
+    # Quêtes du jour sans « culture » : sinon, un jour sur trois, la quête finie ajoute ses XP.
+    monkeypatch.setattr(
+        learning_rules,
+        "daily_quests",
+        lambda day: [q for q in learning_rules.QUESTS if q.code != "culture"],
+    )
     writer.responses = [batch("sciences")]
     quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "sciences"}).json()
     last = _play(client, quiz)

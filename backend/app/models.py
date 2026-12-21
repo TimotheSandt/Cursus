@@ -112,7 +112,8 @@ class AIConnection(Base):
 
 class AIRole(Base):
     """IA choisie par un compte pour un rôle : « main » (plan, leçons, tuteur…), « light »
-    (leçons simples, facultative), « review » (relecture, facultative)."""
+    (leçons simples, facultative), « review » (relecture, facultative) ; et IA par défaut
+    des assistants (roles.USES : « assistant », « coach », « coach_exam »)."""
 
     __tablename__ = "ai_roles"
 
@@ -980,6 +981,21 @@ class CoachSession(Base):
     goal: Mapped[str] = mapped_column(Text, default="", server_default="")
     # « active » ou « done » (bilan fait, ou séance close par l'élève).
     status: Mapped[str] = mapped_column(String(10), default="active", server_default="active")
+    # « diagnostic » (faire le point : échange, petit test) puis « revision » (suivre le plan) ;
+    # new_session la donne toujours (les séances d'avant la migration sont en « revision »).
+    phase: Mapped[str] = mapped_column(String(12), default="revision", server_default="revision")
+    # Plan de révision de l'IA : [{lesson_id, priority, reason}] dans l'ordre ; None avant.
+    plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    # Fiche de révision (Markdown) écrite par l'IA, modifiable en discutant ; None avant.
+    sheet: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Course contre la montre : {questions, best: {correct, total, seconds} | None, awarded}.
+    race: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # IA choisie dans la discussion (une des IA de secours du compte) ; None : celle des
+    # réglages (voir app/ai/routes.py, use_provider).
+    ai_connection_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ai_connections.id", ondelete="SET NULL"), nullable=True
+    )
+    ai_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
     # Leçons déjà passées en revue pendant la séance (ids).
     covered: Mapped[list[int]] = mapped_column(JSON, default=list)
     correct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

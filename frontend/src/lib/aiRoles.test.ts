@@ -52,6 +52,7 @@ const settings: AppSettings = {
   fallback_custom: false,
   fallback_enabled: true,
   fallback_up: false,
+  uses: {},
   can_store_keys: true,
 };
 
