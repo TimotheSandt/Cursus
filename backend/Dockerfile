@@ -1,8 +1,14 @@
-FROM python:3.12-slim
+FROM python:3.12-slim AS build
 RUN pip install --no-cache-dir uv
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-dev --no-install-project
+# Sans cache uv : il doublerait les paquets dans l'image.
+RUN uv sync --frozen --no-dev --no-install-project --no-cache
+
+# Image finale : l'environnement Python seul, sans uv ni cache de téléchargement.
+FROM python:3.12-slim
+WORKDIR /app
+COPY --from=build /app/.venv ./.venv
 COPY app ./app
 COPY alembic.ini ./
 COPY migrations ./migrations
