@@ -207,6 +207,13 @@ class Course(Base):
     format: Mapped[str] = mapped_column(String(10), default="parcours", server_default="parcours")
     # Cours en chapitres dont l'IA choisit le niveau (d'après le sujet et les documents).
     level_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Copie d'un cours partagé (cours en chapitres), acceptée par son nouveau propriétaire :
+    # cours d'origine, et documents d'origine reçus au dernier partage accepté (une mise à jour
+    # n'ajoute ou ne retire que l'écart avec cette liste). None : cours qui n'est pas une copie.
+    copied_from_id: Mapped[int | None] = mapped_column(
+        ForeignKey("courses.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    received_docs: Mapped[list[int] | None] = mapped_column(JSON, nullable=True)
 
     documents: Mapped[list["Document"]] = relationship(secondary=course_documents)
     papers: Mapped[list["CoursePaper"]] = relationship(
@@ -351,6 +358,28 @@ class CourseReader(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class CourseOffer(Base):
+    """Partage d'un cours en chapitres, en attente de l'accord du receveur.
+
+    Accepté, il donne au receveur sa propre copie du cours (la première fois) ou met à jour
+    les documents de sa copie (les fois suivantes). Chaque partage doit être accepté.
+    """
+
+    __tablename__ = "course_offers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # « account » (partagé avec son compte) ou « link » (lien ouvert par le receveur).
+    via: Mapped[str] = mapped_column(String(10))
+    # Documents du cours d'origine au moment du partage.
+    document_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    # « pending », « accepted » ou « declined ».
+    status: Mapped[str] = mapped_column(String(10), default="pending", server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class LessonProgress(Base):
     """Progression d'un compte sur une leçon (chaque lecteur a la sienne)."""
 
@@ -419,6 +448,10 @@ class Document(Base):
     # Adresse de la page web d'origine (document créé depuis une URL), sinon None.
     source_url: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # Copie reçue avec un cours partagé : document d'origine (None : importé par le compte).
+    copied_from_id: Mapped[int | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL"), nullable=True
+    )
 
     chunks: Mapped[list["Chunk"]] = relationship(
         back_populates="document",

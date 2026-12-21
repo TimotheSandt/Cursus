@@ -10,17 +10,15 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.ai.base import Provider, generate
-from app.courses import prompts
+from app.courses import copies, prompts
 from app.courses.schemas import LEVEL_ORDER
 from app.courses.service import (
     COURSE_LOAD,
-    TODO,
     Progress,
     add_reader,
     author_steps_left,
     core_levels,
     is_chapters,
-    is_further,
     level_lessons,
     ordered_lessons,
     outline_text,
@@ -51,6 +49,7 @@ def disable_link(session: Session, course: Course) -> None:
         delete(CourseReader).where(CourseReader.course_id == course.id, CourseReader.via == "link")
     )
     session.commit()
+    copies.drop_link_offers(session, course)
 
 
 def add_account(session: Session, course: Course, email: str) -> User:
@@ -59,11 +58,17 @@ def add_account(session: Session, course: Course, email: str) -> User:
         raise LookupError("Aucun compte avec cet e-mail : la personne doit d'abord s'inscrire.")
     if user.id == course.user_id:
         raise ValueError("C'est ton propre compte.")
+    if is_chapters(course):
+        copies.offer(session, course, user.id, "account")  # il aura sa copie s'il accepte
+        return user
     add_reader(session, course, user.id, "account")  # explicite : survit à la coupure du lien
     return user
 
 
 def remove_reader(session: Session, course: Course, user_id: int) -> None:
+    """Retire l'accès du compte ; pour un cours partagé par copie, plus d'offre ni de repartage
+    (sa copie reste à lui)."""
+    copies.withdraw(session, course, user_id)
     session.execute(
         delete(CourseReader).where(
             CourseReader.course_id == course.id, CourseReader.user_id == user_id
@@ -120,31 +125,19 @@ def _texts(value: object) -> str:
 
 async def publish(session: Session, provider: Provider, course: Course) -> None:
     """Publie le cours s'il est complet et porte sur un sujet général (sinon PublishRefused)."""
-
-    # La partie « pour aller plus loin » est facultative : un chapitre pas encore préparé ne
-    # bloque pas (il ne pourra plus l'être tant que le cours est public) ; un chapitre commencé
-    # doit être terminé, car les lecteurs le verraient.
-    # Un cours (en chapitres) n'a rien d'écrit à l'avance : il se révise avec l'assistant.
-    def complete(lv: CourseLevel) -> bool:
-        return lv.status == "ready" and (
-            is_chapters(course) or all(le.blocks is not None for le in level_lessons(lv))
+    if is_chapters(course):
+        raise PublishRefused(
+            "Un cours ne se publie pas dans le catalogue : partage-le par lien ou avec un "
+            "compte, la personne en aura sa propre copie."
         )
+
+    def complete(lv: CourseLevel) -> bool:
+        return lv.status == "ready" and all(le.blocks is not None for le in level_lessons(lv))
 
     core = core_levels(course)
     if course.status != "ready" or not core or not all(complete(lv) for lv in core):
         raise PublishRefused(
             "Seul un cours généré en entier peut être public : génère d'abord tout le cours."
-        )
-    unfinished = [
-        lv.title
-        for lv in course.levels
-        if is_further(lv) and lv.status != TODO and not complete(lv)
-    ]
-    if unfinished:
-        raise PublishRefused(
-            "Termine ou relance d'abord le chapitre facultatif « "
-            + " », « ".join(unfinished)
-            + " » : les lecteurs le verraient à moitié écrit."
         )
     if course.documents:
         raise PublishRefused(

@@ -159,14 +159,12 @@ def test_course_points_are_never_written_in_advance(
     assert fake_provider.prompts == []
 
 
-def test_a_course_is_published_without_anything_written(
+def test_a_course_has_nothing_to_do_before_sharing_and_is_never_published(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
     course = _create(client, fake_provider)
     assert course["author_steps_left"] == 0
-    fake_provider.responses.append({"allowed": True, "reason": "Sujet général."})
-    published = client.post(f"/api/courses/{course['id']}/publish")
-    assert published.status_code == 200, published.text
+    assert client.post(f"/api/courses/{course['id']}/publish").status_code == 422
 
 
 def test_lifting_the_order_is_per_account_and_only_for_a_course(

@@ -369,12 +369,49 @@ class ReaderOut(BaseModel):
     # E-mail seulement pour les comptes ajoutés par l'auteur (il le connaît déjà).
     email: str | None
     via: Literal["account", "link", "public"]
+    # Cours en chapitres (partagé par copie) : où en est le dernier partage avec ce compte.
+    state: Literal["pending", "accepted", "declined"] | None = None
 
 
 class SharingOut(BaseModel):
     link_token: str | None
     visibility: Visibility
     readers: list[ReaderOut]
+    # Cours en chapitres : partagé par copie (le receveur accepte, puis a la sienne).
+    by_copy: bool = False
+
+
+class OfferOut(BaseModel):
+    """Cours en chapitres partagé avec le compte, en attente de son accord."""
+
+    id: int
+    via: Literal["account", "link"]
+    title: str
+    description: str
+    # E-mail de l'auteur seulement s'il a partagé avec ce compte (pas pour un lien transmis).
+    author_email: str | None
+    chapters: int
+    documents: int
+    # Le compte a déjà sa copie : accepter met à jour ses documents (added, removed).
+    copy_id: int | None
+    added: list[str]
+    removed: list[str]
+    created_at: datetime
+
+
+class SharedOut(BaseModel):
+    """Lien de partage ouvert : le cours suivi (parcours) ou l'offre à accepter (cours)."""
+
+    course: CourseOut | None = None
+    offer: OfferOut | None = None
+
+
+class ReshareOut(BaseModel):
+    receivers: int
+
+
+class CourseDocumentsIn(BaseModel):
+    document_ids: list[int] = Field(max_length=50)
 
 
 class ShareAccountIn(BaseModel):

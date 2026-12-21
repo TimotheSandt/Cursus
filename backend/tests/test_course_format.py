@@ -235,29 +235,6 @@ def test_further_chapters_wait_and_do_not_count(
     assert course["author_steps_left"] == steps  # pas exigé avant de publier
 
 
-def test_an_unfinished_further_chapter_is_named_when_publishing(
-    client: TestClient, fake_provider: FakeProvider
-) -> None:
-    fake_provider.responses.extend(
-        [
-            _chapters("Un", "Deux", further=["La lumière", "Les pigments"]),
-            CHAPTER_PLAN,
-            CHAPTER_PLAN,
-        ]
-    )
-    course = client.post("/api/courses", json={"topic": "couleurs", "format": "cours"}).json()
-    # Commencé, mais sa préparation échoue : la publication nomme ce chapitre.
-    further = client.get(f"/api/courses/{course['id']}").json()["levels"][2]
-    fake_provider.responses.append({"essentials": []})
-    client.post(f"/api/courses/{course['id']}/levels/{further['id']}/generate")
-
-    refused = client.post(f"/api/courses/{course['id']}/publish")
-
-    assert refused.status_code == 422, refused.text
-    assert "« La lumière »" in refused.json()["detail"]
-    assert "Les pigments" not in refused.json()["detail"]  # pas préparé : ne bloque pas
-
-
 def test_a_further_chapter_is_added_after_everything_and_a_core_one_before_it(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
