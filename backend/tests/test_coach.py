@@ -3,8 +3,10 @@
 from collections.abc import Callable
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
+from app.coach import service as coach_service
 from tests.conftest import LESSON, PLAN, FakeProvider
 from tests.test_open_answer import OPEN, _grade
 
@@ -380,3 +382,15 @@ def test_race_keeps_the_best_result_and_gives_xp_once(
     assert client.get("/api/learning").json()["total_xp"] == 6
 
     assert new_client("autre@exemple.fr").post(url).status_code == 404
+
+
+def test_nothing_to_revise_is_a_conflict_not_a_crash(
+    client: TestClient, fake_provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    course = _course(client, fake_provider)
+    # Plan encore sans leçon (cours en cours de création, niveau pas encore planifié).
+    monkeypatch.setattr(coach_service, "scope_lessons", lambda course, level: [])
+    sent = client.post(f"/api/courses/{course['id']}/coach", json={})
+    assert sent.status_code == 409
+    assert "Rien à réviser" in sent.json()["detail"]
+    assert client.get(f"/api/courses/{course['id']}/coach").json() == []
