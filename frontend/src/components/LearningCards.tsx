@@ -13,14 +13,15 @@ import { percentOf } from "@/lib/motivation";
 export function TodayCard({ data }: { data: LearningStats }) {
   const percent = goalPercent(data.today);
   // Sur téléphone aussi les trois chiffres restent côte à côte : les phrases d'explication
-  // s'y cachent (`max-sm:hidden`) pour ne pas allonger la page.
+  // s'y cachent (`max-sm:hidden`), les unités rapetissent et un grand nombre passe à la ligne
+  // dans sa colonne plutôt que de déborder sur la voisine.
   return (
     <section
       aria-label="Aujourd'hui"
       className="card grid grid-cols-3 divide-x divide-zinc-200 p-0 dark:divide-zinc-800"
     >
       <TodayCell label="Objectif du jour" short="Objectif">
-        <p className="font-display text-xl font-bold whitespace-nowrap text-amber-600 sm:text-3xl">
+        <p className="font-display text-xl font-bold break-words text-amber-600 sm:text-3xl">
           {data.today.xp} <span className="text-sm text-zinc-400 sm:text-xl">/ {data.today.goal} XP</span>
         </p>
         <div className="bar" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
@@ -31,8 +32,9 @@ export function TodayCard({ data }: { data: LearningStats }) {
         </p>
       </TodayCell>
       <TodayCell label="Série">
-        <p className="font-display text-xl font-bold whitespace-nowrap text-red-600 sm:text-3xl">
-          🔥 {data.streak.current} jour{data.streak.current > 1 ? "s" : ""}
+        <p className="font-display text-xl font-bold break-words text-red-600 sm:text-3xl">
+          🔥 {data.streak.current}{" "}
+          <span className="text-sm sm:text-3xl">jour{data.streak.current > 1 ? "s" : ""}</span>
         </p>
         <p className="text-sm text-zinc-500 max-sm:hidden">
           {data.streak.freezes > 0
@@ -42,8 +44,9 @@ export function TodayCard({ data }: { data: LearningStats }) {
         </p>
       </TodayCell>
       <TodayCell label="À revoir aujourd'hui" short="À revoir">
-        <p className="font-display text-xl font-bold whitespace-nowrap text-indigo-600 sm:text-3xl dark:text-indigo-300">
-          {data.mistakes_due} erreur{data.mistakes_due > 1 ? "s" : ""}
+        <p className="font-display text-xl font-bold break-words text-indigo-600 sm:text-3xl dark:text-indigo-300">
+          {data.mistakes_due}{" "}
+          <span className="text-sm sm:text-3xl">erreur{data.mistakes_due > 1 ? "s" : ""}</span>
         </p>
         <p className="text-sm text-zinc-500 max-sm:hidden">{data.mistakes_open} dans le carnet en tout</p>
         {data.cards_due > 0 && (
