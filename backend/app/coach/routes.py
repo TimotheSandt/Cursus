@@ -268,9 +268,12 @@ async def start(
         if level is None or level.course_id != course.id:
             raise HTTPException(status_code=404, detail="Niveau introuvable")
     choice = check_use_choice(body.ai, session, settings, user) if body.ai is not None else None
-    coach = service.new_session(
-        session, user.id, course, level, body.pace, body.goal, body.diagnostic
-    )
+    try:
+        coach = service.new_session(
+            session, user.id, course, level, body.pace, body.goal, body.diagnostic
+        )
+    except CoachError as exc:  # rien à réviser dans ce périmètre
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if choice is not None:
         coach.ai_connection_id = choice.connection_id
         coach.ai_model = choice.model
