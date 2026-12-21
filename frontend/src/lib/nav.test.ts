@@ -3,15 +3,21 @@ import { ACCOUNT_NAV, assistantContext, inAccountMenu, isActive, pageWidth, PRIM
 
 describe("navigation", () => {
   it("garde 5 entrées principales, dont la culture G", () => {
-    expect(PRIMARY_NAV.map((i) => i.href)).toEqual(["/", "/carte", "/erreurs", "/culture", "/catalogue"]);
+    expect(PRIMARY_NAV.map((i) => i.href)).toEqual([
+      "/",
+      "/parcours",
+      "/revisions",
+      "/culture",
+      "/catalogue",
+    ]);
   });
 
   it("n'oublie aucune page : chaque page du menu d'avant reste accessible", () => {
     const all = [...PRIMARY_NAV, ...ACCOUNT_NAV].map((i) => i.href);
     for (const page of [
       "/",
-      "/carte",
-      "/erreurs",
+      "/parcours",
+      "/revisions",
       "/catalogue",
       "/documents",
       "/assistant",
@@ -26,15 +32,16 @@ describe("navigation", () => {
 
   it("marque l'accueil seulement sur /", () => {
     expect(isActive("/", "/")).toBe(true);
-    expect(isActive("/", "/carte")).toBe(false);
+    expect(isActive("/", "/parcours")).toBe(false);
   });
 
   it("marque une page et ses sous-pages, pas une page au nom voisin", () => {
-    expect(isActive("/carte", "/carte")).toBe(true);
+    expect(isActive("/parcours", "/courses/3")).toBe(true);
     expect(isActive("/catalogue", "/catalogue/3")).toBe(true);
     // Les cartes de mémorisation sont rangées sous « Révisions ».
-    expect(isActive("/erreurs", "/cartes")).toBe(true);
-    expect(isActive("/carte", "/cartes")).toBe(false);
+    expect(isActive("/revisions", "/cartes")).toBe(true);
+    expect(isActive("/revisions", "/erreurs")).toBe(true);
+    expect(isActive("/parcours", "/parcoursX")).toBe(false);
     expect(isActive("/couts", "/coutsX")).toBe(false);
   });
 
@@ -49,6 +56,7 @@ describe("navigation", () => {
     expect(pageWidth("/courses/1")).toBe("max-w-6xl");
     expect(pageWidth("/carte")).toBe("max-w-6xl");
     expect(pageWidth("/erreurs")).toBe("max-w-5xl");
+    expect(pageWidth("/revisions")).toBe("max-w-5xl");
     expect(pageWidth("/settings")).toBe("max-w-5xl");
   });
 });

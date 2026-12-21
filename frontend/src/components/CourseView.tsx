@@ -22,6 +22,7 @@ import { ErrorBox } from "./ErrorBox";
 import { PaperCard } from "./PaperCard";
 import { CourseChapters } from "./CourseChapters";
 import { CourseDocuments } from "./CourseDocuments";
+import { CourseMistakes } from "./CourseMistakes";
 import { type PathNode, PathView } from "./PathView";
 import { MapPlacement } from "./MapPlacement";
 import { ReorientPanel } from "./ReorientPanel";
@@ -253,6 +254,7 @@ export function CourseView() {
             </div>
           )}
         </section>
+        <CourseMistakes courseId={course.id} />
         <CourseSources courseId={course.id} owner={owner} version={course.lessons_generated} />
         {deleteLink}
       </div>

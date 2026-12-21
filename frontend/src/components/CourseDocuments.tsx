@@ -59,8 +59,39 @@ export function CourseDocuments({ course, onChange }: { course: Course; onChange
           ))}
         </ul>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <label className={`btn btn-sm ${busy ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
+      <div className="flex flex-col gap-2">
+        {mine && (
+          <form
+            className="flex min-w-0 flex-1 flex-wrap gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (choice) save([...ids, Number(choice)]);
+            }}
+          >
+            <select
+              aria-label="Document à ajouter"
+              className="input min-w-0 flex-1"
+              value={choice}
+              disabled={busy || others.length === 0}
+              onChange={(e) => setChoice(e.target.value)}
+            >
+              <option value="">
+                {others.length
+                  ? `Mes documents déjà importés (${others.length})…`
+                  : "Aucun autre document importé"}
+              </option>
+              {others.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.filename}
+                </option>
+              ))}
+            </select>
+            <button type="submit" className="btn btn-ghost btn-sm" disabled={busy || !choice}>
+              Ajouter
+            </button>
+          </form>
+        )}
+        <label className={`btn btn-sm w-fit ${busy ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
           {busy ? "L'IA range le document…" : "Importer un document"}
           <input
             type="file"
@@ -74,32 +105,6 @@ export function CourseDocuments({ course, onChange }: { course: Course; onChange
             }}
           />
         </label>
-        {others.length > 0 && (
-          <form
-            className="flex min-w-0 flex-1 flex-wrap gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (choice) save([...ids, Number(choice)]);
-            }}
-          >
-            <select
-              aria-label="Document à ajouter"
-              className="input min-w-0 flex-1"
-              value={choice}
-              onChange={(e) => setChoice(e.target.value)}
-            >
-              <option value="">ou un de mes documents…</option>
-              {others.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.filename}
-                </option>
-              ))}
-            </select>
-            <button type="submit" className="btn btn-ghost btn-sm" disabled={busy || !choice}>
-              Ajouter
-            </button>
-          </form>
-        )}
       </div>
       {error && <ErrorBox message={error} />}
     </section>

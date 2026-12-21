@@ -27,3 +27,23 @@ export function homeStats(courses: CourseSummary[]) {
     levelsTotal: sum((c) => c.levels_total),
   };
 }
+
+/** Part faite d'un parcours (0 à 1) ; un cours (en chapitres) ne se « finit » pas : 0. */
+function doneRatio(c: CourseSummary): number {
+  return !isChapters(c.format) && c.lessons_total ? c.lessons_completed / c.lessons_total : 0;
+}
+
+/**
+ * Quelques cours pour l'accueil (`max`, 4 par défaut) : d'abord les parcours commencés les plus
+ * proches de la fin, puis les plus récents ; la liste complète est dans « Parcours ».
+ */
+export function homeCourses(courses: CourseSummary[], max = 4): CourseSummary[] {
+  const almost = courses
+    .filter((c) => doneRatio(c) > 0 && doneRatio(c) < 1)
+    .sort((a, b) => doneRatio(b) - doneRatio(a))
+    .slice(0, Math.ceil(max / 2));
+  const recent = [...courses].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const picked = [...almost];
+  for (const c of recent) if (picked.length < max && !picked.includes(c)) picked.push(c);
+  return picked;
+}

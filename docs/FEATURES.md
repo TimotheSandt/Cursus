@@ -254,6 +254,8 @@ Demandées par Timothe le 2026-12-17 (oui : retour vivant, série, XP, chemin vi
 | MEC-07 | Récompenses de fin d'étape (M12) : XP détaillés, série, objectif, notions, nouveaux badges, erreurs ajoutées ; barre du haut (série, XP, objectif, erreurs à revoir) et cartes de l'accueil (M02) | mecaniques | ✅ |
 | MEC-08 | Carte du savoir `/carte` domaine › discipline › cours › notions (M03) : domaine et discipline choisis par l'IA au découpage du cours, corrigeables par l'auteur ; cours publics de la discipline comptés | mecaniques | ✅ |
 | MEC-09 | Branches du chemin (M05) : l'IA peut finir un niveau par 2 ou 3 spécialisations après le tronc commun ; on en suit une seule, puis l'examen s'ouvre ; une colonne par branche sur la page du niveau | mecaniques | ✅ |
+| MEC-15 | Entrée « Révisions » du menu = `/revisions` : chaque cours ou parcours avec « n à réviser » (ses erreurs du jour) et « plus tard », « Réviser » par cours, « Tout réviser » (tous cours confondus), lien « Avec l'assistant » pour un cours ; les erreurs d'un cours listées sur sa page (« Mes erreurs dans ce cours », « Revoir les n ») ; demande de Timothe du 2026-12-21 | mecaniques | ✅ |
+| UI-23 | Menu : « Parcours » (`/parcours`, tous les cours et parcours, « 🔁 n à réviser » sur chacun) remplace « Carte » ; l'accueil montre la carte du savoir (domaines, disciplines) et seulement 4 cours : les parcours commencés les plus proches de la fin puis les plus récents (« Voir tous mes parcours ») ; demande de Timothe du 2026-12-21 | ui | ✅ |
 
 ## Culture générale
 

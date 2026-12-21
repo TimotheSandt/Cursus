@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useCallback } from "react";
 import { api, type CourseSummary, levelRange } from "@/lib/api";
-import { isChapters } from "@/lib/courseFormat";
-import { homeStats, resumeCourse } from "@/lib/home";
+import { homeCourses, homeStats, resumeCourse } from "@/lib/home";
 import { usePolling, useResource } from "@/lib/useResource";
+import { CourseRow } from "./CourseRow";
 import { ErrorBox } from "./ErrorBox";
+import { KnowledgeMapView } from "./KnowledgeMapView";
 import { LastBadge, PlayerCard, TodayCard } from "./LearningCards";
 import { PendingOffers } from "./OfferCard";
 import { QuestList } from "./RewardPanel";
@@ -76,9 +77,19 @@ export function HomeView() {
               </div>
             ) : (
               <ul className="grid gap-3">
-                {courses.map((c) => (
+                {homeCourses(courses).map((c) => (
                   <CourseRow key={c.id} course={c} />
                 ))}
+                {courses.length > homeCourses(courses).length && (
+                  <li>
+                    <Link
+                      href="/parcours"
+                      className="text-sm font-semibold text-indigo-600 dark:text-indigo-300"
+                    >
+                      Voir tous mes parcours ({courses.length}) →
+                    </Link>
+                  </li>
+                )}
                 <li>
                   <Link
                     href="/nouveau"
@@ -119,9 +130,6 @@ export function HomeView() {
               <Link href="/catalogue" className="btn btn-ghost btn-sm w-fit">
                 Ouvrir le catalogue
               </Link>
-              <Link href="/carte" className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">
-                Ouvrir la carte du savoir →
-              </Link>
               <p className="note-hand mt-2">Une question en passant ? L&apos;assistant connaît tes cours.</p>
               <Link href="/assistant" className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">
                 Parler à l&apos;assistant →
@@ -129,6 +137,12 @@ export function HomeView() {
             </div>
           </aside>
         </div>
+      )}
+
+      {courses && courses.length > 0 && (
+        <section className="grid gap-4" aria-label="Carte du savoir">
+          <KnowledgeMapView compact />
+        </section>
       )}
     </>
   );
@@ -168,47 +182,5 @@ function ResumeCard({ course }: { course: CourseSummary }) {
         Continuer →
       </Link>
     </div>
-  );
-}
-
-function CourseRow({ course: c }: { course: CourseSummary }) {
-  const pct = c.lessons_total ? Math.round((c.lessons_completed / c.lessons_total) * 100) : 0;
-  const status =
-    c.status === "planning"
-      ? "✨ l'IA prépare le plan…"
-      : c.status === "failed"
-        ? "⚠️ création échouée"
-        : c.generating
-          ? `✨ génération ${c.lessons_generated}/${c.lessons_total}`
-          : isChapters(c.format)
-            ? `${c.lessons_total} points à réviser`
-            : `${c.lessons_completed}/${c.lessons_total} étapes`;
-  const chapters = isChapters(c.format);
-  return (
-    <li>
-      <Link
-        href={`/courses/${c.id}`}
-        className="card flex flex-wrap items-center gap-x-6 gap-y-3 transition-colors hover:border-zinc-400"
-      >
-        <span className="grid min-w-48 flex-1 gap-1.5">
-          <span className="flex flex-wrap items-center gap-2">
-            <span className="tag">{chapters ? "Cours" : levelRange(c.level, c.level_end)}</span>
-            {c.visibility === "public" && <span className="tag tag-teal">public</span>}
-            {c.role === "reader" && <span className="tag">partagé avec toi</span>}
-          </span>
-          <span className="font-display text-xl font-bold text-indigo-600 dark:text-indigo-300">
-            {c.title}
-          </span>
-        </span>
-        <span className="grid w-full gap-1.5 sm:w-48">
-          {!chapters && (
-            <span className="bar" aria-hidden>
-              <span style={{ width: `${pct}%` }} />
-            </span>
-          )}
-          <span className="text-sm text-zinc-500">{status}</span>
-        </span>
-      </Link>
-    </li>
   );
 }
