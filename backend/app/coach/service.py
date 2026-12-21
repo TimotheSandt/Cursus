@@ -20,7 +20,6 @@ from pydantic import (
     Field,
     TypeAdapter,
     ValidationError,
-    field_validator,
     model_validator,
 )
 from sqlalchemy import select
@@ -193,6 +192,8 @@ class CoachStep(BaseModel):
 
 
 _COACH_BLOCK: TypeAdapter[Any] = TypeAdapter(CoachBlock)
+DROPPED_NOTE = "_Un exercice prévu ici était mal formé : il a été retiré._"
+ANOTHER_EXERCISE = "Un autre exercice"
 
 
 def valid_only(items: Any, adapter: TypeAdapter[Any], what: str) -> Any:
@@ -217,10 +218,22 @@ class LenientCoachStep(CoachStep):
 
     CUE_HABITS: ClassVar[bool] = False
 
-    @field_validator("blocks", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def _drop_invalid(cls, value: Any) -> Any:
-        return valid_only(value, _COACH_BLOCK, "Bloc de la séance")
+    def _drop_invalid(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or not isinstance(data.get("blocks"), list):
+            return data
+        kept = valid_only(data["blocks"], _COACH_BLOCK, "Bloc de la séance")
+        if len(kept) == len(data["blocks"]):
+            return data
+        # Le message peut annoncer l'exercice retiré : l'élève le sait et peut en redemander.
+        suggestions = [s for s in data.get("suggestions") or [] if isinstance(s, str)]
+        return {
+            **data,
+            "blocks": kept,
+            "message": f"{data.get('message') or ''}\n\n{DROPPED_NOTE}",
+            "suggestions": [ANOTHER_EXERCISE, *suggestions][:MAX_SUGGESTIONS],
+        }
 
 
 class Result(BaseModel):

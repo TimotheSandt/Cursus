@@ -202,7 +202,11 @@ def test_a_long_right_answer_is_allowed_and_a_broken_block_dropped_alone(
     fake_provider.responses.extend([_step(blocks=[BROKEN_QUIZ, QUIZ])] * 2)
     third = client.post(url, json={"message": "Suite"})
     assert third.status_code == 200, third.text
-    assert third.json()["session"]["turns"][-1]["blocks"] == [QUIZ]
+    last = third.json()["session"]["turns"][-1]
+    assert last["blocks"] == [QUIZ]
+    # L'élève sait qu'un exercice a été retiré et peut en redemander un.
+    assert last["content"].endswith(coach_service.DROPPED_NOTE)
+    assert last["suggestions"][0] == coach_service.ANOTHER_EXERCISE
 
 
 def test_scope_can_be_one_level(client: TestClient, fake_provider: FakeProvider) -> None:
@@ -355,7 +359,9 @@ def test_open_answers_with_an_image_are_refused(
     sent = client.post(f"/api/courses/{course['id']}/coach", json={})
     # Refusée aux deux essais : la question est retirée, le reste du tour est gardé.
     assert sent.status_code == 201, sent.text
+    # Tous les blocs retirés : le tour reste, avec la note et la relance.
     assert sent.json()["session"]["turns"][0]["blocks"] == []
+    assert "Un autre exercice" in sent.json()["session"]["turns"][0]["suggestions"]
     assert "image et deep_work à null" in fake_provider.prompts[-1]
 
 
