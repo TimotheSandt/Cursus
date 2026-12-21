@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import type { CourseSummary, Mistake, MistakeBook } from "./api";
+import { dueMistakes, dueText, revisionRows } from "./revisions";
+
+const course = (id: number, title: string) => ({ id, title }) as CourseSummary;
+const mistake = (id: number, course_id: number) => ({ id, course_id }) as Mistake;
+const book = {
+  due: [mistake(1, 2), mistake(2, 2), mistake(3, 1)],
+  later: [mistake(4, 3)],
+  fixed: [],
+  fixed_total: 0,
+  by_notion: [],
+} as MistakeBook;
+
+describe("revisions", () => {
+  it("liste chaque cours, le plus à revoir d'abord", () => {
+    const rows = revisionRows(
+      [course(1, "Bases"), course(3, "Ondes"), course(2, "Circuits"), course(4, "Art")],
+      book,
+    );
+    expect(rows.map((r) => [r.course.id, r.due, r.later])).toEqual([
+      [2, 2, 0],
+      [1, 1, 0],
+      [3, 0, 1],
+      [4, 0, 0],
+    ]);
+  });
+
+  it("donne les erreurs du jour d'un cours ou de tous", () => {
+    expect(dueMistakes(book).map((m) => m.id)).toEqual([1, 2, 3]);
+    expect(dueMistakes(book, 2).map((m) => m.id)).toEqual([1, 2]);
+  });
+
+  it("dit combien il reste à réviser", () => {
+    expect(dueText(0)).toBe("Rien à réviser aujourd'hui");
+    expect(dueText(3)).toBe("3 à réviser");
+  });
+});
