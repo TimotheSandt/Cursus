@@ -54,16 +54,23 @@ export function RevisionsView() {
         aria-label="Tout réviser"
       >
         <div className="grid flex-1 gap-0.5">
-          <p className="font-semibold">🔁 Tout réviser</p>
+          <p className="font-semibold">{all.length ? "🔁 Tout réviser" : "✅ À jour"}</p>
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             {all.length
               ? `${dueText(all.length)}, tous cours confondus.`
               : "Rien à réviser aujourd'hui, dans aucun cours."}
           </p>
         </div>
-        <button type="button" className="btn btn-rust" disabled={!all.length} onClick={() => setSession(all)}>
-          {all.length ? `Tout réviser (${all.length})` : "Tout réviser"}
-        </button>
+        {all.length > 0 ? (
+          <button type="button" className="btn btn-rust" onClick={() => setSession(all)}>
+            Tout réviser ({all.length})
+          </button>
+        ) : (
+          // Rien à faire : pas de gros bouton éteint, mais les cartes de mémorisation à proposer.
+          <Link href="/cartes" className="btn btn-ghost btn-sm">
+            🃏 Mes cartes de mémorisation
+          </Link>
+        )}
       </section>
 
       {rows.length === 0 ? (

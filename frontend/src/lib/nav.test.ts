@@ -58,6 +58,7 @@ describe("navigation", () => {
     expect(pageWidth("/erreurs")).toBe("max-w-5xl");
     expect(pageWidth("/revisions")).toBe("max-w-5xl");
     expect(pageWidth("/settings")).toBe("max-w-5xl");
+    expect(pageWidth("/profil")).toBe("max-w-5xl");
   });
 });
 

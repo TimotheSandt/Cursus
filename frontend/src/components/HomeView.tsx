@@ -22,7 +22,6 @@ export function HomeView() {
   const { data: learning } = useResource(useCallback(() => api.getBadges(), []));
   usePolling(Boolean(courses?.some((c) => c.status === "planning" || c.generating)), load, 4000);
   const resume = courses ? resumeCourse(courses) : null;
-  const stats = courses ? homeStats(courses) : null;
   const today = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" }).format(
     new Date(),
   );
@@ -41,110 +40,140 @@ export function HomeView() {
 
       <PendingOffers onAccepted={load} />
 
-      {resume && <ResumeCard course={resume} />}
-
-      {courses && courses.length > 0 && learning && <TodayCard data={learning} />}
-
       {courses && (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <section className="grid content-start gap-5" aria-labelledby="mes-cours">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <h2 id="mes-cours" className="text-2xl font-bold">
-                Mes cours
-              </h2>
-              {stats && stats.courses > 0 && (
-                <p className="text-sm text-zinc-500">
-                  {stats.courses} cours
-                  {stats.lessonsTotal > 0 && (
-                    <>
-                      {" "}
-                      · {stats.lessonsCompleted}/{stats.lessonsTotal} étapes · {stats.levelsValidated}/
-                      {stats.levelsTotal} niveau{stats.levelsTotal > 1 ? "x" : ""} validé
-                      {stats.levelsValidated > 1 ? "s" : ""}
-                    </>
-                  )}
-                </p>
-              )}
-            </div>
-            {courses.length === 0 ? (
-              <div className="card grid justify-items-start gap-4">
-                <p className="reading">
-                  Ton carnet est encore vierge. Choisis un sujet : l&apos;IA trace le chemin.
-                </p>
-                <Link href="/nouveau" className="btn">
-                  Créer mon premier cours
-                </Link>
+        // Deux colonnes sur grand écran : le travail du jour et les cours à gauche, le niveau du
+        // compte et les raccourcis à droite, collés en haut si l'écran est assez haut pour les voir
+        // en entier. Sur téléphone, les colonnes s'effacent (`contents`) et `order` remet tout
+        // dans l'ordre de lecture.
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+          <div className="grid min-w-0 content-start gap-8 max-lg:contents">
+            {resume && (
+              <div className="max-lg:order-1">
+                <ResumeCard course={resume} />
               </div>
-            ) : (
-              <ul className="grid gap-3">
-                {homeCourses(courses).map((c) => (
-                  <CourseRow key={c.id} course={c} />
-                ))}
-                {courses.length > homeCourses(courses).length && (
-                  <li>
-                    <Link
-                      href="/parcours"
-                      className="text-sm font-semibold text-indigo-600 dark:text-indigo-300"
-                    >
-                      Voir tous mes parcours ({courses.length}) →
-                    </Link>
-                  </li>
-                )}
-                <li>
-                  <Link
-                    href="/nouveau"
-                    className="flex items-center justify-center gap-2 rounded-[18px] border-2 border-dashed border-zinc-300 px-6 py-5 font-bold text-zinc-500 hover:border-red-400 dark:border-zinc-700"
-                  >
-                    + Nouveau cours
-                  </Link>
-                </li>
-              </ul>
             )}
-          </section>
-          <aside className="grid content-start gap-6" aria-label="Explorer">
+            {courses.length > 0 && learning && (
+              <div className="max-lg:order-2">
+                <TodayCard data={learning} />
+              </div>
+            )}
+            <MyCourses courses={courses} skip={resume} />
+            {courses.length > 0 && (
+              <section className="grid gap-4 max-lg:order-5" aria-label="Carte du savoir">
+                <KnowledgeMapView compact />
+              </section>
+            )}
+          </div>
+          <aside
+            className="grid content-start gap-6 max-lg:contents lg:[@media(min-height:56rem)]:sticky lg:top-6"
+            aria-label="Mon avancée"
+          >
             {learning && courses.length > 0 && (
-              <div className="card grid gap-5">
+              <div className="card grid gap-5 max-lg:order-3">
                 <PlayerCard data={learning} />
                 <QuestList quests={learning.quests} />
+                <div className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
+                  <LastBadge data={learning} />
+                </div>
               </div>
             )}
-            {learning && courses.length > 0 && (
-              <div className="card">
-                <LastBadge data={learning} />
-              </div>
-            )}
-            <div className="card grid content-start gap-3">
-              <h2 className="text-xl font-bold">🧠 Culture G</h2>
-              <p className="text-sm text-zinc-500">
-                Le défi du jour : 10 questions, une explication après chaque réponse.
-              </p>
-              <Link href="/culture" className="btn btn-ghost btn-sm w-fit">
-                Jouer
-              </Link>
-            </div>
-            <div className="card grid content-start gap-3">
-              <h2 className="text-xl font-bold">Explorer</h2>
-              <p className="text-sm text-zinc-500">
-                Les cours publics des autres explorateurs : suis-en un, ou inspire-toi pour créer le tien.
-              </p>
-              <Link href="/catalogue" className="btn btn-ghost btn-sm w-fit">
-                Ouvrir le catalogue
-              </Link>
-              <p className="note-hand mt-2">Une question en passant ? L&apos;assistant connaît tes cours.</p>
-              <Link href="/assistant" className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">
-                Parler à l&apos;assistant →
-              </Link>
-            </div>
+            <Shortcuts />
           </aside>
         </div>
       )}
-
-      {courses && courses.length > 0 && (
-        <section className="grid gap-4" aria-label="Carte du savoir">
-          <KnowledgeMapView compact />
-        </section>
-      )}
     </>
+  );
+}
+
+/** « Mes cours » : quelques cours (pas celui de « Reprendre », déjà en haut), lien vers tous. */
+function MyCourses({ courses, skip }: { courses: CourseSummary[]; skip: CourseSummary | null }) {
+  const stats = homeStats(courses);
+  const shown = homeCourses(courses, 4, skip?.id);
+  return (
+    <section className="grid content-start gap-4 max-lg:order-4" aria-labelledby="mes-cours">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="mes-cours" className="text-2xl font-bold">
+          Mes cours
+        </h2>
+        {stats.courses > 0 && (
+          <p className="text-sm text-zinc-500">
+            {stats.courses} cours
+            {stats.lessonsTotal > 0 && (
+              <>
+                {" "}
+                · {stats.lessonsCompleted}/{stats.lessonsTotal} étapes · {stats.levelsValidated}/
+                {stats.levelsTotal} niveau{stats.levelsTotal > 1 ? "x" : ""} validé
+                {stats.levelsValidated > 1 ? "s" : ""}
+              </>
+            )}
+          </p>
+        )}
+      </div>
+      {courses.length === 0 ? (
+        <div className="card grid justify-items-start gap-4">
+          <p className="reading">
+            Ton carnet est encore vierge. Choisis un sujet : l&apos;IA trace le chemin.
+          </p>
+          <Link href="/nouveau" className="btn">
+            Créer mon premier cours
+          </Link>
+        </div>
+      ) : (
+        <>
+          {shown.length === 0 && (
+            <p className="text-sm text-zinc-500">
+              Ton seul cours est juste au-dessus, dans « Reprendre ». Un autre sujet te tente ?
+            </p>
+          )}
+          {shown.length > 0 && (
+            <ul className="grid gap-3 md:grid-cols-2">
+              {shown.map((c) => (
+                <CourseRow key={c.id} course={c} compact />
+              ))}
+            </ul>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Link href="/parcours" className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">
+              Voir tous mes parcours ({courses.length}) →
+            </Link>
+            <Link href="/nouveau" className="btn btn-ghost btn-sm">
+              + Nouveau cours
+            </Link>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Raccourcis vers le reste du site : un lien par ligne plutôt qu'une carte par sujet. */
+function Shortcuts() {
+  const links = [
+    { href: "/culture", icon: "🧠", title: "Culture G", text: "Le défi du jour : 10 questions" },
+    { href: "/catalogue", icon: "🧭", title: "Catalogue", text: "Les cours publics des autres" },
+    { href: "/assistant", icon: "💬", title: "Assistant", text: "Une question ? Il connaît tes cours" },
+  ];
+  return (
+    <nav className="card grid gap-1 p-3 max-lg:order-6" aria-label="Raccourcis">
+      {links.map((l) => (
+        <Link
+          key={l.href}
+          href={l.href}
+          className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+        >
+          <span className="text-2xl" aria-hidden>
+            {l.icon}
+          </span>
+          <span className="grid flex-1">
+            <span className="font-semibold">{l.title}</span>
+            <span className="text-sm text-zinc-500">{l.text}</span>
+          </span>
+          <span className="text-zinc-400" aria-hidden>
+            →
+          </span>
+        </Link>
+      ))}
+    </nav>
   );
 }
 

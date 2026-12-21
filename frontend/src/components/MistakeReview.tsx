@@ -9,14 +9,25 @@ import { LessonIdProvider } from "./blocks/LessonContext";
 import { Markdown } from "./blocks/Markdown";
 import { ErrorBox } from "./ErrorBox";
 
-/** Une erreur du carnet : l'exercice raté, la réponse donnée, quand elle revient. */
-export function MistakeCard({ mistake: m, today }: { mistake: Mistake; today: string }) {
+/**
+ * Une erreur du carnet : l'exercice raté, la réponse donnée, quand elle revient.
+ * `inCourse` : sur la page du cours, le titre du cours n'est pas répété.
+ */
+export function MistakeCard({
+  mistake: m,
+  today,
+  inCourse = false,
+}: {
+  mistake: Mistake;
+  today: string;
+  inCourse?: boolean;
+}) {
   const expected = expectedAnswer(m.block);
   return (
     <article className="card grid gap-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Link href={`/lessons/${m.lesson_id}`} className="font-semibold text-indigo-600">
-          {m.course_title} · {m.lesson_title}
+        <Link href={`/lessons/${m.lesson_id}`} className="font-semibold text-indigo-600 dark:text-indigo-300">
+          {inCourse ? m.lesson_title : `${m.course_title} · ${m.lesson_title}`}
         </Link>
         {m.notions.map((n) => (
           <span key={n} className="tag">
@@ -39,7 +50,7 @@ export function MistakeCard({ mistake: m, today }: { mistake: Mistake; today: st
       {expected && (
         <details className="text-sm">
           <summary className="cursor-pointer text-zinc-500">Voir la bonne réponse</summary>
-          <p className="text-emerald-700">Juste : {expected}</p>
+          <p className="text-emerald-700 dark:text-emerald-400">Juste : {expected}</p>
         </details>
       )}
     </article>

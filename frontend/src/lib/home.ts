@@ -36,8 +36,10 @@ function doneRatio(c: CourseSummary): number {
 /**
  * Quelques cours pour l'accueil (`max`, 4 par défaut) : d'abord les parcours commencés les plus
  * proches de la fin, puis les plus récents ; la liste complète est dans « Parcours ».
+ * `skipId` : un cours déjà montré ailleurs sur l'accueil (la carte « Reprendre »).
  */
-export function homeCourses(courses: CourseSummary[], max = 4): CourseSummary[] {
+export function homeCourses(courses: CourseSummary[], max = 4, skipId?: number): CourseSummary[] {
+  courses = courses.filter((c) => c.id !== skipId);
   const almost = courses
     .filter((c) => doneRatio(c) > 0 && doneRatio(c) < 1)
     .sort((a, b) => doneRatio(b) - doneRatio(a))

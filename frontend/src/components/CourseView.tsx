@@ -259,9 +259,9 @@ export function CourseView() {
         {deleteLink}
       </div>
 
+      {/* Du plus utile au moins utile : où j'en suis, ce que je travaille, puis les outils. */}
       <aside className="grid content-start gap-4" aria-label="À propos de ce cours">
         {owner && chapters && <CourseDocuments course={course} onChange={setData} />}
-        <CourseExercises course={course} />
         {current && current.status === "ready" && !chapters && (
           <div className="card grid gap-2">
             <p className="eyebrow">
@@ -271,23 +271,6 @@ export function CourseView() {
             {current.description && <p className="text-sm text-zinc-500">{current.description}</p>}
             <Link href={`/courses/${course.id}/niveaux/${current.id}`} className="btn btn-rust btn-sm w-fit">
               Ouvrir {unit.this}
-            </Link>
-          </div>
-        )}
-        {current && current.notions.length > 0 && !chapters && (
-          <div className="card grid gap-2">
-            <h2 className="font-sans text-base font-bold">Notions du {unit.one}</h2>
-            <NotionsMastery level={current} />
-          </div>
-        )}
-        {course.role !== "visitor" && (
-          <div className="card grid gap-2">
-            <h2 className="font-sans text-base font-bold">Cartes de mémorisation</h2>
-            <p className="text-sm text-zinc-500">
-              Question au recto, réponse au verso : quelques minutes par jour pour retenir l&apos;essentiel.
-            </p>
-            <Link href={`/courses/${course.id}/cartes`} className="btn btn-ghost btn-sm w-fit">
-              🃏 Ouvrir le paquet
             </Link>
           </div>
         )}
@@ -336,6 +319,24 @@ export function CourseView() {
             </details>
           )}
         </div>
+        {current && current.notions.length > 0 && !chapters && (
+          <div className="card grid gap-2">
+            <h2 className="font-sans text-base font-bold">Notions du {unit.one}</h2>
+            <NotionsMastery level={current} />
+          </div>
+        )}
+        {course.role !== "visitor" && (
+          <div className="card grid gap-2">
+            <h2 className="font-sans text-base font-bold">Cartes de mémorisation</h2>
+            <p className="text-sm text-zinc-500">
+              Question au recto, réponse au verso : quelques minutes par jour pour retenir l&apos;essentiel.
+            </p>
+            <Link href={`/courses/${course.id}/cartes`} className="btn btn-ghost btn-sm w-fit">
+              🃏 Ouvrir le paquet
+            </Link>
+          </div>
+        )}
+        <CourseExercises course={course} />
         <MapPlacement course={course} onChange={setData} />
         {owner && <SharePanel course={course} onChange={setData} />}
       </aside>

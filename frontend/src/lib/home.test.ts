@@ -87,4 +87,11 @@ describe("homeCourses", () => {
   it("montre tout quand il y a peu de cours", () => {
     expect(homeCourses([course(1), course(2)]).map((c) => c.id)).toHaveLength(2);
   });
+  it("laisse de côté le cours déjà montré dans « Reprendre »", () => {
+    const list = [course(1), course(2), course(3)];
+    expect(homeCourses(list, 4, 2).map((c) => c.id)).not.toContain(2);
+    expect(homeCourses(list, 4, 2)).toHaveLength(2);
+    // Un seul cours, déjà dans « Reprendre » : rien à lister (l'accueil le dit en une phrase).
+    expect(homeCourses([course(1)], 4, 1)).toEqual([]);
+  });
 });

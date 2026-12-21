@@ -24,7 +24,8 @@ export function CatalogView() {
   return (
     <>
       <header className="grid gap-3">
-        <h1 className="text-3xl font-bold tracking-tight">Catalogue</h1>
+        <p className="eyebrow">Les cours des autres explorateurs</p>
+        <h1 className="text-4xl font-bold">Catalogue</h1>
         <p className="text-zinc-600 dark:text-zinc-400">
           Des cours complets publiés par d&apos;autres élèves. Suis-en un : ta progression reste la tienne.
         </p>
@@ -53,11 +54,26 @@ export function CatalogView() {
       </header>
       {error && <ErrorBox message={error} onRetry={reload} />}
       {courses === null && !error && <p className="text-zinc-500">Chargement…</p>}
-      {courses?.length === 0 && <p className="text-zinc-500">Aucun cours public ne correspond.</p>}
-      <ul className="grid gap-3">
+      {courses?.length === 0 && (
+        <div className="card grid justify-items-start gap-3">
+          <p className="text-zinc-500">
+            {search || level ? "Aucun cours public ne correspond." : "Aucun cours public pour l'instant."}
+          </p>
+          <Link
+            href={search ? `/nouveau?sujet=${encodeURIComponent(search)}` : "/nouveau"}
+            className="btn btn-sm"
+          >
+            {search ? `Créer un cours sur « ${search} »` : "Créer un cours"}
+          </Link>
+        </div>
+      )}
+      <ul className="grid gap-3 md:grid-cols-2">
         {courses?.map((c) => (
-          <li key={c.id} className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
-            <Link href={`/courses/${c.id}`} className="text-lg font-semibold hover:text-indigo-600">
+          <li key={c.id} className="card grid content-start gap-1">
+            <Link
+              href={`/courses/${c.id}`}
+              className="font-display text-xl font-bold text-indigo-600 hover:underline dark:text-indigo-300"
+            >
               {c.title}
             </Link>
             <p className="text-sm text-zinc-500">
