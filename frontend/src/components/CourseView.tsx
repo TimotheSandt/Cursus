@@ -253,13 +253,13 @@ export function CourseView() {
             </div>
           )}
         </section>
-        {owner && chapters && <CourseDocuments course={course} onChange={setData} />}
-        <CourseExercises course={course} />
         <CourseSources courseId={course.id} owner={owner} version={course.lessons_generated} />
         {deleteLink}
       </div>
 
       <aside className="grid content-start gap-4" aria-label="À propos de ce cours">
+        {owner && chapters && <CourseDocuments course={course} onChange={setData} />}
+        <CourseExercises course={course} />
         {current && current.status === "ready" && !chapters && (
           <div className="card grid gap-2">
             <p className="eyebrow">
