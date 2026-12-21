@@ -2,21 +2,9 @@
 
 import { useCallback, useState } from "react";
 import { api, type Course } from "@/lib/api";
+import { docsOpenAtFirst, rememberDocsOpen } from "@/lib/docsFold";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
-
-const DOCS_SHOWN = 3;
-const OPEN_KEY = "cursus.courseDocuments.open";
-
-function savedOpen(): boolean | null {
-  if (typeof window === "undefined") return null;
-  const v = window.localStorage.getItem(OPEN_KEY);
-  return v === null ? null : v === "1";
-}
-
-function rememberOpen(open: boolean) {
-  window.localStorage.setItem(OPEN_KEY, open ? "1" : "0");
-}
 
 /** Documents d'un cours (son auteur) : en importer un, en ajouter parmi les siens ou en retirer.
  * C'est la seule façon de compléter un cours : l'IA range chaque document ajouté (nouveau grand
@@ -27,9 +15,8 @@ export function CourseDocuments({ course, onChange }: { course: Course; onChange
   const [choice, setChoice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Liste repliable pour prendre moins de place : le dernier choix est gardé (tous cours confondus) ;
-  // sans choix, elle est ouverte s'il y a peu de documents.
-  const [open, setOpen] = useState(() => savedOpen() ?? course.documents.length <= DOCS_SHOWN);
+  // Liste repliable pour prendre moins de place (voir `lib/docsFold.ts`).
+  const [open, setOpen] = useState(() => docsOpenAtFirst(course.documents.length));
   const ids = course.documents.map((d) => d.id);
   const others = (mine ?? []).filter((d) => !ids.includes(d.id));
 
@@ -54,8 +41,8 @@ export function CourseDocuments({ course, onChange }: { course: Course; onChange
         open={open}
         onToggle={(e) => {
           const now = e.currentTarget.open;
+          rememberDocsOpen(now, open);
           setOpen(now);
-          rememberOpen(now);
         }}
       >
         <summary className="flex cursor-pointer list-none items-baseline justify-between gap-2 [&::-webkit-details-marker]:hidden">
