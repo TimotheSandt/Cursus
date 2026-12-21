@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api, type OpenAnswerGrade } from "@/lib/api";
 import type { OpenAnswerBlock } from "@/lib/blocks";
 import { buttonClass, type ExerciseProps } from "./Feedback";
-import { useLessonId } from "./LessonContext";
+import { useGrader, useLessonId } from "./LessonContext";
 import { Markdown } from "./Markdown";
 import { RealImage } from "./RealImage";
 
@@ -100,6 +100,9 @@ export function GradeReport({ block, grade }: { block: OpenAnswerBlock; grade: O
  */
 export function OpenAnswerBlockView({ block, onAnswered }: ExerciseProps<OpenAnswerBlock>) {
   const lessonId = useLessonId();
+  const grader = useGrader();
+  // Sans leçon ni correcteur (aperçu), pas de correction par l'IA : on se corrige soi-même.
+  const cannotGrade = grader === null && lessonId === null;
   const [value, setValue] = useState("");
   const [grading, setGrading] = useState(false);
   const [grade, setGrade] = useState<OpenAnswerGrade | null>(null);
@@ -110,11 +113,13 @@ export function OpenAnswerBlockView({ block, onAnswered }: ExerciseProps<OpenAns
   const answer = value.trim();
 
   const submit = async () => {
-    if (!answer || grading || done || lessonId === null) return;
+    if (!answer || grading || done || cannotGrade) return;
     setGrading(true);
     setError(null);
     try {
-      const out = await api.gradeOpenAnswer(lessonId, block, answer);
+      const out = grader
+        ? await grader(block, answer)
+        : await api.gradeOpenAnswer(lessonId as number, block, answer);
       setGrade(out);
       onAnswered(out.correct, answer);
     } catch (e) {
@@ -155,10 +160,10 @@ export function OpenAnswerBlockView({ block, onAnswered }: ExerciseProps<OpenAns
         />
         {!done && (
           <div className="flex flex-wrap items-center gap-2">
-            <button type="submit" className={buttonClass} disabled={!answer || grading || lessonId === null}>
+            <button type="submit" className={buttonClass} disabled={!answer || grading || cannotGrade}>
               {grading ? "Correction en cours…" : "Faire corriger par l'IA"}
             </button>
-            {(error || lessonId === null) && !showModel && (
+            {(error || cannotGrade) && !showModel && (
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"

@@ -8,7 +8,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
-from app.ai.routes import ai_failure, get_provider
+from app.ai.options import RoleIn
+from app.ai.routes import (
+    FactoryDep,
+    SettingsDep,
+    ai_failure,
+    check_use_choice,
+    get_provider,
+    use_provider,
+)
 from app.assistant import service
 from app.auth.routes import UserDep
 from app.courses.service import get_course
@@ -23,6 +31,9 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 class AssistantIn(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
+    # IA choisie dans la discussion (une des IA de secours du compte) ; None : celle des
+    # réglages pour l'assistant, sinon l'IA principale.
+    ai: RoleIn | None = None
 
 
 class AssistantMessageOut(BaseModel):
@@ -62,8 +73,12 @@ async def ask(
     body: AssistantIn,
     user: UserDep,
     session: SessionDep,
-    provider: Annotated[Provider, Depends(get_provider)],
+    settings: SettingsDep,
+    factory: FactoryDep,
+    main: Annotated[Provider, Depends(get_provider)],
 ) -> AssistantReply:
+    choice = check_use_choice(body.ai, session, settings, user) if body.ai is not None else None
+    provider = use_provider(main, ("assistant",), choice, session, settings, user, factory)
     try:
         reply, remembered = await service.ask(session, provider, user.id, body.content.strip())
     except AIError as exc:
