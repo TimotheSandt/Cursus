@@ -541,7 +541,7 @@ class ScriptedProvider:
             return {
                 "title": "La théorie des couleurs",
                 "description": "Comprendre comment les couleurs se mélangent et s'accordent.",
-                # Révision d'examen (EXA-01) : niveau du cours révisé, choisi par l'IA.
+                # Niveau choisi par l'IA (EXA-07) ; ignoré si l'élève en a imposé un.
                 "level": "avance",
                 "domain": "arts",
                 "discipline": "Peinture",
@@ -564,7 +564,7 @@ class ScriptedProvider:
                     for t in ("La vision des couleurs", "Les couleurs à l'écran")
                 ],
             }
-        if "essentials" in properties:  # chapitre de révision d'examen (EXA-01)
+        if "essentials" in properties:  # chapitre de cours : essentiel puis détails (EXA-07)
             return {
                 "essentials": [
                     _module("Les idées clés", ["Ce qu'il faut savoir", "La méthode à connaître"])

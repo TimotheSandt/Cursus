@@ -60,7 +60,9 @@ export function NewCourseView() {
   const [format, setFormat] = useState<CourseFormat>("parcours");
   const [level, setLevel] = useState<Level>("debutant");
   const [chosenEnd, setLevelEnd] = useState<Level>("expert");
-  // Un cours en chapitres a un seul niveau (révision : celui du cours révisé, choisi par l'IA).
+  // Un cours en chapitres a un seul niveau ; par défaut l'IA le choisit (celui du cours suivi).
+  const [chosenAuto, setLevelAuto] = useState(true);
+  const levelAuto = isChapters(format) && chosenAuto;
   const levelEnd = isChapters(format) ? level : chosenEnd;
   const [generateAll, setGenerateAll] = useState(false);
   const [aiDraft, setAIDraft] = useState<CourseAIDraft>(EMPTY_COURSE_AI);
@@ -121,6 +123,7 @@ export function NewCourseView() {
         format,
         level,
         levelEnd,
+        levelAuto,
         documentIds: selected,
         generateAll,
         usePapers,
@@ -245,24 +248,23 @@ export function NewCourseView() {
               />
             </label>
           )}
-          {format !== "revision" &&
-            suggested &&
-            (suggested.level !== level || suggested.levelEnd !== levelEnd) && (
-              <p className="text-sm">
-                Niveaux conseillés : {levelRange(suggested.level, suggested.levelEnd)}.{" "}
-                <button
-                  type="button"
-                  disabled={creating}
-                  className="text-indigo-600 hover:underline"
-                  onClick={() => {
-                    setLevel(suggested.level);
-                    setLevelEnd(suggested.levelEnd);
-                  }}
-                >
-                  Appliquer
-                </button>
-              </p>
-            )}
+          {suggested && (levelAuto || suggested.level !== level || suggested.levelEnd !== levelEnd) && (
+            <p className="text-sm">
+              Niveaux conseillés : {levelRange(suggested.level, suggested.levelEnd)}.{" "}
+              <button
+                type="button"
+                disabled={creating}
+                className="text-indigo-600 hover:underline"
+                onClick={() => {
+                  setLevel(suggested.level);
+                  setLevelEnd(suggested.levelEnd);
+                  setLevelAuto(false);
+                }}
+              >
+                Appliquer
+              </button>
+            </p>
+          )}
           <fieldset className="grid gap-1 text-sm">
             <legend className="mb-1 font-bold text-zinc-600 dark:text-zinc-400">Forme</legend>
             <div className="flex flex-wrap gap-2">
@@ -287,60 +289,64 @@ export function NewCourseView() {
             </div>
             <p className="text-zinc-500">{FORMAT_LABELS[format].help}</p>
           </fieldset>
-          {format === "revision" ? (
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              <span className="font-bold">Niveau</span> : celui du cours que tu révises, déduit du sujet et de
-              tes documents. Ajoute ton cours dans les options pour que la révision le suive.
-            </p>
-          ) : (
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="text-sm font-bold text-zinc-600 dark:text-zinc-400">
-                {format === "cours" ? "Niveau" : "Niveaux"}
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm font-bold text-zinc-600 dark:text-zinc-400">
+              {format === "cours" ? "Niveau" : "Niveaux"}
+            </span>
+            <label className="flex items-center gap-2 text-sm">
+              {format === "cours" ? "" : "De"}
+              <select
+                aria-label="Niveau de départ"
+                value={levelAuto ? "auto" : level}
+                onChange={(e) => {
+                  if (e.target.value === "auto") {
+                    setLevelAuto(true);
+                    return;
+                  }
+                  const start = e.target.value as Level;
+                  setLevelAuto(false);
+                  setLevel(start);
+                  if (levels.indexOf(chosenEnd) < levels.indexOf(start)) setLevelEnd(start);
+                }}
+                disabled={creating}
+                className="input"
+              >
+                {format === "cours" && <option value="auto">Choisi par l&apos;IA</option>}
+                {levels.map((value) => (
+                  <option key={value} value={value}>
+                    {LEVEL_LABELS[value]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {levelAuto && (
+              <span className="text-sm text-zinc-500">
+                celui du cours que tu travailles, déduit du sujet et de tes documents
               </span>
+            )}
+            {format === "parcours" && (
               <label className="flex items-center gap-2 text-sm">
-                {format === "cours" ? "" : "De"}
+                à
                 <select
-                  aria-label="Niveau de départ"
-                  value={level}
-                  onChange={(e) => {
-                    const start = e.target.value as Level;
-                    setLevel(start);
-                    if (levels.indexOf(chosenEnd) < levels.indexOf(start)) setLevelEnd(start);
-                  }}
+                  aria-label="Niveau d'arrivée"
+                  value={levelEnd}
+                  onChange={(e) => setLevelEnd(e.target.value as Level)}
                   disabled={creating}
                   className="input"
                 >
                   {levels.map((value) => (
-                    <option key={value} value={value}>
+                    <option
+                      key={value}
+                      value={value}
+                      disabled={levels.indexOf(value) < levels.indexOf(level)}
+                    >
                       {LEVEL_LABELS[value]}
                     </option>
                   ))}
                 </select>
               </label>
-              {format === "parcours" && (
-                <label className="flex items-center gap-2 text-sm">
-                  à
-                  <select
-                    aria-label="Niveau d'arrivée"
-                    value={levelEnd}
-                    onChange={(e) => setLevelEnd(e.target.value as Level)}
-                    disabled={creating}
-                    className="input"
-                  >
-                    {levels.map((value) => (
-                      <option
-                        key={value}
-                        value={value}
-                        disabled={levels.indexOf(value) < levels.indexOf(level)}
-                      >
-                        {LEVEL_LABELS[value]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </div>
-          )}
+            )}
+          </div>
           <details
             open={optionsOpen}
             onToggle={(e) => setOptionsOpen(e.currentTarget.open)}
@@ -449,8 +455,8 @@ export function NewCourseView() {
             </button>
             <CostEstimateBox
               format={format}
-              level={level}
-              levelEnd={levelEnd}
+              level={levelAuto ? "intermediaire" : level}
+              levelEnd={levelAuto ? "intermediaire" : levelEnd}
               generateAll={generateAll}
               usePapers={usePapers}
             />

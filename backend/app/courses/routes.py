@@ -91,6 +91,7 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
         topic=course.topic,
         format=course.format,
         level=course.level,
+        level_auto=course.level_auto,
         level_end=service.level_end(course),
         description=course.description,
         domain=course.domain,
@@ -458,6 +459,7 @@ def reorient_course(
             body.level,
             body.level_end or body.level,
             body.generate_all,
+            body.level_auto,
         )
     except service.ReorientRefused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -498,6 +500,7 @@ def create_course(
             body.brief,
             options,
             body.format,
+            body.level_auto,
         )
     except LookupError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -616,12 +619,12 @@ def add_chapter(
 def set_unlock(
     course_id: int, body: CourseUnlockIn, user: UserDep, session: SessionDep
 ) -> CourseOut:
-    """Révision d'examen : lève (ou remet) l'ordre imposé, pour ce compte seulement (auteur ou
+    """Cours en chapitres : lève (ou remet) l'ordre imposé, pour ce compte seulement (auteur ou
     lecteur) ; utile quand on connaît déjà certaines parties."""
     course = get_course_or_404(session, user, course_id)
-    if not service.is_revision(course):
+    if not service.is_chapters(course):
         raise HTTPException(
-            status_code=409, detail="Seule une révision d'examen peut lever l'ordre imposé."
+            status_code=409, detail="Seul un cours en chapitres peut lever l'ordre imposé."
         )
     service.set_unlocked(session, user.id, course, body.unlocked)
     return course_out(session, course, user)

@@ -27,7 +27,7 @@
 | CRS-03 | Leçon générée en blocs | 1 | ✅ |
 | CRS-04 | Liste des cours, reprise où on s'est arrêté | 1 | ✅ |
 | CRS-05 | Progression par leçon et par cours | 1 | ✅ |
-| CRS-06 | Forme « cours » à la création : un seul niveau, en chapitres comme un cours classique (au lieu du parcours débutant → expert), complétable par de nouveaux chapitres (« Ajouter un chapitre ») | — | ✅ |
+| CRS-06 | Forme « cours » à la création : un seul niveau, en chapitres comme un cours classique (au lieu du parcours débutant → expert), complétable par de nouveaux chapitres (« Ajouter un chapitre ») ; depuis EXA-07, c'est aussi la forme pour réviser un examen (essentiel puis détails) | — | ✅ |
 | CRS-08 | Mini-niveaux d'un cours en chapitres : chaque chapitre est rangé en « Bases », « Cœur du cours » ou « Approfondi » (titres sur le chemin) | — | ✅ |
 | CRS-09 | Partie « Pour aller plus loin » d'un cours en chapitres : 1 à 3 sujets hors du cours proposés au découpage, facultatifs (ne comptent pas pour finir le cours), préparés quand l'élève les ouvre ; « Ajouter un chapitre » peut aussi en ajouter un | — | ✅ |
 | CRS-10 | Cours en chapitres tiré de plusieurs documents : chaque document garde ses propres chapitres, dans l'ordre des documents | — | ✅ |
@@ -296,6 +296,7 @@ Demandée par Timothe le 2026-12-20 : réviser un cours pour un examen, pas deve
 | EXA-04 | Lever l'ordre imposé (par compte, sur la page du cours) : tout s'ouvre, pour ce qu'on connaît déjà ; réversible | révision | ✅ |
 | EXA-05 | Leçons de révision courtes et droites au but, un peu de pratique si le sujet s'y prête, fiche « à retenir » en fin de leçon ; tests courts (4 à 6 questions). Toutes les leçons (aussi hors révision) évitent les détails qui servent peu | révision | ✅ |
 | EXA-06 | Révision d'examen dans l'app mobile | plus tard | ⬜ |
+| EXA-07 | « Cours » et « Révision d'examen » ne font plus qu'une forme, « Cours » (demande du 2026-12-21) : à la création, seulement « Parcours » ou « Cours » ; un cours a le fonctionnement de la révision (EXA-02 à 05 : essentiel puis détails, tour de l'essentiel, ordre levable) avec les mini-niveaux et un document = ses chapitres (CRS-08, CRS-10) ; niveau « Choisi par l'IA » par défaut (celui du cours suivi), ou choisi par l'élève ; les révisions existantes deviennent des cours, « revision » reste accepté en entrée (anciens clients) | révision | ✅ |
 
 ## Révision avec l'assistant
 

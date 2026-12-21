@@ -79,14 +79,11 @@ export function CourseView() {
   const owner = course.role === "owner";
   const unit = unitWords(course.format);
   const chapters = isChapters(course.format);
-  const revision = course.format === "revision";
   // Un cours en chapitres : un seul niveau ; un parcours : la plage de niveaux.
-  const levelsText = revision
-    ? `Révision d'examen · ${LEVEL_LABELS[course.level]}`
-    : chapters
-      ? `Cours · ${LEVEL_LABELS[course.level]}`
-      : levelRange(course.level, course.level_end);
-  // Révision : l'élève peut lever l'ordre imposé (il connaît déjà certaines parties).
+  const levelsText = chapters
+    ? `Cours · ${LEVEL_LABELS[course.level]}`
+    : levelRange(course.level, course.level_end);
+  // Cours en chapitres : l'élève peut lever l'ordre imposé (il connaît déjà certaines parties).
   const toggleUnlock = async (unlocked: boolean) => {
     try {
       setData(await api.setUnlocked(course.id, unlocked));
@@ -226,7 +223,7 @@ export function CourseView() {
               </button>
             )}
           </div>
-          {revision && course.role !== "visitor" && (
+          {chapters && course.role !== "visitor" && (
             <label className="flex w-fit items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -264,11 +261,9 @@ export function CourseView() {
             <div className="relative xl:min-h-56">
               <PathView nodes={nodes} label={chapters ? "Chapitres du cours" : "Niveaux du parcours"} />
               <p className="note-hand absolute top-24 right-0 hidden w-56 rotate-[-3deg] xl:block">
-                {revision
+                {chapters
                   ? "L'essentiel de chaque chapitre d'abord, pour faire vite le tour du cours ; les détails ensuite, si tu veux."
-                  : chapters
-                    ? "Chaque chapitre se valide par son résumé express ou son examen. Ajoute-en quand tu veux."
-                    : "Chaque niveau est un cours complet : son résumé express ou son examen le valide."}
+                  : "Chaque niveau est un cours complet : son résumé express ou son examen le valide."}
               </p>
             </div>
           )}

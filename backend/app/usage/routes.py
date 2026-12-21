@@ -12,7 +12,7 @@ from app.ai.base import Provider
 from app.ai.roles import AISet, LabeledProvider, label_of
 from app.ai.routes import get_ai
 from app.auth.routes import UserDep
-from app.courses.schemas import LEVEL_ORDER, CourseFormat, Level
+from app.courses.schemas import LEVEL_ORDER, CourseFormatIn, Level
 from app.db import get_session
 from app.models import AIPrice
 from app.usage import carbon, service
@@ -180,7 +180,7 @@ CHAPTERS_ESTIMATE = 5
 
 
 class EstimateIn(BaseModel):
-    format: CourseFormat = "parcours"
+    format: CourseFormatIn = "parcours"
     level: Level = "debutant"
     level_end: Level | None = None
     generate_all: bool = False
@@ -269,7 +269,7 @@ def estimate(body: EstimateIn, user: UserDep, session: SessionDep, ai: AIDep) ->
     """Coût probable d'un cours avant sa création, avec les IA du compte."""
     end = body.level_end or body.level
     levels = LEVEL_ORDER[LEVEL_ORDER.index(body.level) : LEVEL_ORDER.index(end) + 1]
-    if body.format in ("cours", "revision"):
+    if body.format == "cours":
         # Un seul niveau, en chapitres : chaque chapitre compte comme une étape de ce niveau.
         levels = [body.level] * CHAPTERS_ESTIMATE
     result = service.estimate(

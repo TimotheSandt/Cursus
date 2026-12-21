@@ -23,7 +23,7 @@ import {
 import { stepGlyph, stepNodeState, stepStatus } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
-import { PART_LABELS, REVISION_SECTIONS, unitWords } from "@/lib/courseFormat";
+import { isChapters, PART_LABELS, REVISION_SECTIONS, unitWords } from "@/lib/courseFormat";
 import { ErrorBox } from "./ErrorBox";
 import { type PathNode, PathView } from "./PathView";
 import { NotionsMastery } from "./NotionsMastery";
@@ -45,8 +45,6 @@ export function LevelView() {
     return error ? <ErrorBox message={error} onRetry={load} /> : <p className="text-zinc-500">Chargement…</p>;
 
   const unit = unitWords(course.format);
-  // Révision d'examen : l'essentiel fait avancer, les détails sont facultatifs.
-  const revision = course.format === "revision";
   const back = (
     <Link href={`/courses/${course.id}`} className="text-sm text-indigo-600 hover:underline">
       ← {course.title || course.topic}
@@ -72,6 +70,9 @@ export function LevelView() {
   const validated = validatedLabel(level);
   const { recap, modules, exam } = splitModules(level);
   const recapLesson = recap?.lessons.find((l) => l.id === level.recap_lesson_id) ?? recap?.lessons[0] ?? null;
+  // Cours en chapitres : l'essentiel fait avancer, les détails sont facultatifs. Un chapitre
+  // écrit avant la fusion des formes (avec un résumé express) garde son chemin habituel.
+  const revision = isChapters(course.format) && !recapLesson;
   const recapNote = recapLesson ? stepStatus(recapLesson, course.role).note : null;
   const examLesson = exam?.lessons[0] ?? null;
   const pct = level.lessons_total ? Math.round((level.lessons_generated / level.lessons_total) * 100) : 0;
@@ -227,7 +228,7 @@ export function LevelView() {
           <aside className="grid content-start gap-4" aria-label={`Valider ${unit.this}`}>
             {revision ? (
               <section aria-labelledby="revision-chapitre" className="card grid gap-2">
-                <p className="eyebrow">🎯 Révision</p>
+                <p className="eyebrow">🎯 Chapitre</p>
                 <h2 id="revision-chapitre" className="text-xl font-bold">
                   L&apos;essentiel d&apos;abord
                 </h2>

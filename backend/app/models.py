@@ -199,12 +199,14 @@ class Course(Base):
     domain: Mapped[str | None] = mapped_column(String(30), nullable=True)
     discipline: Mapped[str | None] = mapped_column(String(100), nullable=True)
     # « parcours » : de débutant à expert, découpé en niveaux ; « cours » : un seul niveau,
-    # découpé en chapitres comme un cours classique, et complétable par de nouveaux chapitres.
-    # Les chapitres sont des CourseLevel (même modèle : résumé express, modules, examen).
-    # « revision » : révision d'examen, en chapitres au niveau du cours révisé (choisi par
-    # l'IA) ; chaque chapitre a l'essentiel (rapide, qui fait avancer) puis les détails
-    # (facultatifs, jamais bloquants). Pas de résumé express : l'essentiel en tient lieu.
+    # découpé en chapitres comme un cours classique, pour travailler un cours ou réviser un
+    # examen, et complétable par de nouveaux chapitres. Les chapitres sont des CourseLevel ;
+    # chacun a l'essentiel (rapide, qui fait avancer) puis les détails (facultatifs, jamais
+    # bloquants). Pas de résumé express : l'essentiel en tient lieu. (L'ancienne forme
+    # « revision » est devenue « cours ».)
     format: Mapped[str] = mapped_column(String(10), default="parcours", server_default="parcours")
+    # Cours en chapitres dont l'IA choisit le niveau (d'après le sujet et les documents).
+    level_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     documents: Mapped[list["Document"]] = relationship(secondary=course_documents)
     papers: Mapped[list["CoursePaper"]] = relationship(
@@ -277,7 +279,7 @@ class Module(Base):
     difficulty: Mapped[str | None] = mapped_column(String(10), nullable=True)
     # Branche du chemin : None pour le tronc commun, sinon le nom de la spécialisation.
     branch: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    # Révision d'examen : module « détails » d'un chapitre (facultatif, après l'essentiel ;
+    # Cours en chapitres : module « détails » d'un chapitre (facultatif, après l'essentiel ;
     # il ne bloque jamais la suite). False : l'essentiel, ou un module d'un autre format.
     detail: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
@@ -369,7 +371,7 @@ class LessonProgress(Base):
 
 
 class CourseUnlock(Base):
-    """Révision d'examen : le compte a levé l'ordre imposé de ce cours (il connaît déjà
+    """Cours en chapitres : le compte a levé l'ordre imposé de ce cours (il connaît déjà
     certaines parties) ; toutes les étapes lui sont ouvertes."""
 
     __tablename__ = "course_unlocks"

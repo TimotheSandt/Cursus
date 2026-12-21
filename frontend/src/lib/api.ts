@@ -26,10 +26,10 @@ export type Visibility = "private" | "public";
 export type Reader = { id: number; email: string | null; via: "account" | "link" | "public" };
 export type Sharing = { link_token: string | null; visibility: Visibility; readers: Reader[] };
 
-/** parcours : de débutant à expert en niveaux ; cours : un seul niveau, en chapitres ;
- * revision : révision d'examen, en chapitres au niveau du cours révisé (choisi par l'IA),
- * chacun avec l'essentiel puis des détails facultatifs. */
-export type CourseFormat = "parcours" | "cours" | "revision";
+/** parcours : de débutant à expert en niveaux ; cours : un seul niveau (choisi par l'élève
+ * ou par l'IA), en chapitres, pour travailler un cours ou réviser un examen : chacun avec
+ * l'essentiel puis des détails facultatifs. */
+export type CourseFormat = "parcours" | "cours";
 
 export type CourseSummary = {
   id: number;
@@ -40,6 +40,8 @@ export type CourseSummary = {
   format: CourseFormat;
   level: Level;
   level_end: Level;
+  /** Cours en chapitres dont l'IA a choisi le niveau. */
+  level_auto?: boolean;
   description: string;
   /** Carte du savoir : domaine (voir DOMAIN_LABELS) et discipline ; null : pas classé. */
   domain: Domain | null;
@@ -63,7 +65,7 @@ export type CourseSummary = {
   levels_validated: number;
   /** Prochaine étape à faire, en sautant les niveaux validés et les résumés express. */
   next_lesson_id: number | null;
-  /** Révision d'examen : ordre imposé levé par ce compte (toutes les étapes ouvertes). */
+  /** Cours en chapitres : ordre imposé levé par ce compte (toutes les étapes ouvertes). */
   unlocked?: boolean;
 };
 
@@ -114,7 +116,7 @@ export type CourseModule = {
   branch?: string | null;
   /** Examen : difficile ; cours d'avant : moyen. */
   difficulty?: Difficulty;
-  /** Révision d'examen : détails du chapitre (facultatifs, jamais bloquants). */
+  /** Cours en chapitres : détails du chapitre (facultatifs, jamais bloquants). */
   detail?: boolean;
   title: string;
   level: Level | null;
@@ -161,6 +163,8 @@ export type CourseInput = {
   format?: CourseFormat;
   level: Level;
   levelEnd: Level;
+  /** Cours en chapitres : l'IA choisit le niveau (`level` est alors ignoré). */
+  levelAuto?: boolean;
   documentIds?: number[];
   generateAll?: boolean;
   usePapers?: boolean;
@@ -1052,6 +1056,7 @@ export const api = {
     format = "parcours",
     level,
     levelEnd,
+    levelAuto = false,
     documentIds = [],
     generateAll = false,
     usePapers = false,
@@ -1065,6 +1070,7 @@ export const api = {
         format,
         level,
         level_end: levelEnd,
+        level_auto: levelAuto,
         document_ids: documentIds,
         generate_all: generateAll,
         use_papers: usePapers,
@@ -1088,7 +1094,7 @@ export const api = {
   /** Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées. */
   reorientCourse: (
     id: number,
-    body: { brief: string; level: Level; level_end: Level; generate_all: boolean },
+    body: { brief: string; level: Level; level_end: Level; level_auto?: boolean; generate_all: boolean },
   ) => request<Course>(`/api/courses/${id}/reorient`, { method: "POST", body: JSON.stringify(body) }),
   /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
   generateCourse: (id: number) => request<Course>(`/api/courses/${id}/generate`, { method: "POST" }),
@@ -1096,7 +1102,7 @@ export const api = {
   generateLevel: (courseId: number, levelId: number) =>
     request<Course>(`/api/courses/${courseId}/levels/${levelId}/generate`, { method: "POST" }),
   getCourse: (id: number) => request<Course>(`/api/courses/${id}`),
-  /** Révision d'examen : lève (ou remet) l'ordre imposé, pour ce compte. */
+  /** Cours en chapitres : lève (ou remet) l'ordre imposé, pour ce compte. */
   setUnlocked: (id: number, unlocked: boolean) =>
     request<Course>(`/api/courses/${id}/unlock`, { method: "PUT", body: JSON.stringify({ unlocked }) }),
   /** Idées de sujets d'après les cours du compte ; `refresh` : en demander d'autres. */

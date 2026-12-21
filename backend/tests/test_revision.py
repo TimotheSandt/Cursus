@@ -1,6 +1,7 @@
-"""Révision d'examen (EXA-*) : niveau du cours révisé choisi par l'IA, chapitres en deux
-parties (l'essentiel qui fait avancer, puis des détails jamais bloquants), tour de l'essentiel
-de tout le cours d'abord, et ordre imposé qu'on peut lever."""
+"""Cours en chapitres, pour travailler un cours ou réviser un examen (EXA-*, fondu dans
+CRS-06) : niveau choisi par l'IA (ou par l'élève), chapitres en deux parties (l'essentiel qui
+fait avancer, puis des détails jamais bloquants), tour de l'essentiel de tout le cours
+d'abord, et ordre imposé qu'on peut lever."""
 
 from collections.abc import Callable
 from typing import Any
@@ -12,12 +13,17 @@ from pydantic import ValidationError
 from app.courses.blocks import exercise_count
 from app.courses.plan import RevisionPlan
 from app.courses.prompts import LESSON_SYSTEM
-from tests.conftest import EXAM, LESSON, PLAN, TEST, FakeProvider
+from tests.conftest import CHAPTER_PLAN, LESSON, PLAN, TEST, FakeProvider
 
 
 def _outline(*titles: str, further: tuple[str, ...] = ()) -> dict[str, Any]:
     def chapter(title: str) -> dict[str, Any]:
-        return {"title": title, "description": "…", "notions": [f"{title} 1", f"{title} 2"]}
+        return {
+            "title": title,
+            "description": "…",
+            "notions": [f"{title} 1", f"{title} 2"],
+            "part": "coeur",
+        }
 
     return {
         "title": "Thermodynamique (révision)",
@@ -38,19 +44,23 @@ def _module(title: str, lessons: int) -> dict[str, Any]:
     }
 
 
-# Un chapitre : l'essentiel (une section de 2 leçons + test), puis une section de détails.
-CHAPTER_PLAN = {"essentials": [_module("Essentiel", 2)], "details": [_module("Détails", 1)]}
-# Son contenu, dans l'ordre : leçons et test de l'essentiel, examen, leçon de détails.
-CHAPTER_CONTENT = [LESSON, LESSON, TEST, EXAM, LESSON]
-
-
-def _create(client: TestClient, fake: FakeProvider, chapters: int = 2) -> Any:
+def _create(client: TestClient, fake: FakeProvider, chapters: int = 2, **body: Any) -> Any:
     titles = [f"Chapitre {i + 1}" for i in range(chapters)]
     fake.responses.extend([_outline(*titles), *[CHAPTER_PLAN] * chapters])
     response = client.post(
         "/api/courses",
-        # Le niveau envoyé est ignoré : l'IA prend celui du cours révisé.
-        json={"topic": "thermodynamique", "format": "revision", "level": "expert"},
+        # Le niveau envoyé est ignoré : l'IA choisit celui du cours.
+        json={
+            k: v
+            for k, v in {
+                "topic": "thermodynamique",
+                "format": "cours",
+                "level": "expert",
+                "level_auto": True,
+                **body,
+            }.items()
+            if v is not None
+        },
     )
     assert response.status_code == 201, response.text
     course = client.get(f"/api/courses/{response.json()['id']}").json()
@@ -86,16 +96,16 @@ def _course(client: TestClient, course: dict[str, Any]) -> Any:
     return client.get(f"/api/courses/{course['id']}").json()
 
 
-def test_revision_course_picks_its_level_and_splits_chapters_in_two(
+def test_course_picks_its_level_and_splits_chapters_in_two(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
     course = _create(client, fake_provider)
 
-    assert course["format"] == "revision"
+    assert course["format"] == "cours" and course["level_auto"] is True
     assert (course["level"], course["level_end"]) == ("avance", "avance")
     assert [lv["title"] for lv in course["levels"]] == ["Chapitre 1", "Chapitre 2"]
     first = course["levels"][0]
-    assert first["part"] is None and first["recap_lesson_id"] is None
+    assert first["part"] == "coeur" and first["recap_lesson_id"] is None
     kinds = [(m["kind"], m["detail"]) for m in first["modules"]]
     assert kinds == [("module", False), ("exam", False), ("module", True)]
     essential, exam, details = first["modules"]
@@ -103,13 +113,37 @@ def test_revision_course_picks_its_level_and_splits_chapters_in_two(
     # Les détails n'ont pas de test : ils se lisent, ils ne se valident pas.
     assert [le["kind"] for le in details["lessons"]] == ["lesson"]
     outline_prompt, plan_prompt = fake_provider.prompts[0], fake_provider.prompts[1]
-    assert "RÉVISION D'EXAMEN" in outline_prompt
-    assert "Choisis d'abord le niveau du cours révisé" in outline_prompt
+    assert "COURS pour travailler un sujet" in outline_prompt
+    assert "Choisis d'abord le niveau du cours" in outline_prompt
     assert "ESSENTIEL" in plan_prompt and "DÉTAILS" in plan_prompt
     assert "Chapitre à planifier : 1 sur 2" in plan_prompt
 
 
-def test_revision_lessons_are_written_short_essentials_then_details(
+def test_a_level_chosen_by_the_learner_is_kept(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    # L'IA propose « avance » ; l'élève a choisi « debutant » : son choix l'emporte.
+    course = _create(client, fake_provider, level="debutant", level_auto=False)
+
+    assert course["level_auto"] is False
+    assert (course["level"], course["level_end"]) == ("debutant", "debutant")
+    assert {lv["level"] for lv in course["levels"]} == {"debutant"}
+    assert "Mets `level` à « debutant »" in fake_provider.prompts[0]
+
+
+def test_an_old_exam_revision_request_becomes_a_course(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    # Ancien client (app mobile) : « revision » devient un cours dont l'IA choisit le niveau.
+    course = _create(client, fake_provider, format="revision", level_auto=None)
+
+    assert course["format"] == "cours" and course["level_auto"] is True
+    assert course["level"] == "avance"
+    estimate = client.post("/api/usage/estimate", json={"format": "revision"})
+    assert estimate.status_code == 200, estimate.text
+
+
+def test_course_lessons_are_written_short_essentials_then_details(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
     course = _create(client, fake_provider)
@@ -179,7 +213,7 @@ def test_the_learner_can_lift_the_imposed_order(
     assert _lesson(client, later)["locked"]
 
 
-def test_lifting_the_order_is_per_account_and_only_for_a_revision(
+def test_lifting_the_order_is_per_account_and_only_for_a_course(
     client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
 ) -> None:
     course = _create(client, fake_provider)

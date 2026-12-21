@@ -1,6 +1,6 @@
 """Consignes données à l'IA pour générer plans et leçons."""
 
-from app.courses.plan import MAX_REVISION_CHAPTERS, MIN_CHAPTERS, document_label
+from app.courses.plan import document_label
 from app.mcq import RULES as MCQ_RULES
 
 LEVELS = {
@@ -114,7 +114,7 @@ CHAPTER_SEPARATION = (
 )
 
 
-MIN_CHAPTERS_TEXT = "3 à 8"
+MIN_CHAPTERS_TEXT = "3 à 12"
 
 
 def with_brief(prompt: str, brief: str | None) -> str:
@@ -182,54 +182,24 @@ PARTS_RULES = (
 )
 
 FURTHER_RULES = (
-    "Propose enfin 1 à 3 sujets « pour aller plus loin » (`further`) : des notions qui sortent "
-    "du cours (sujet voisin, prolongement, application avancée), chacune avec un titre, une "
-    "description et 2 à 6 notions. Ils forment une partie facultative, à part."
+    "Propose enfin 0 à 3 sujets « pour aller plus loin » (`further`) : des notions qui sortent "
+    "du cours ou des connaissances plus pointues, un peu de niche (sujet voisin, "
+    "prolongement, application avancée), utiles seulement à qui veut en savoir plus ; "
+    "chacun avec un titre, une description et 2 à 6 notions. Ils forment une partie "
+    "facultative, à part."
 )
 
 
-REVISION_GOAL = (
-    "C'est une RÉVISION D'EXAMEN : l'élève a déjà suivi ce cours et veut le réviser. Le but "
-    "n'est pas d'en faire un expert ni de tout savoir, mais de comprendre et retenir "
-    "l'essentiel, de s'exercer un peu quand le sujet s'y prête, puis, s'il le veut, d'aller "
-    "plus loin dans les détails."
+# Un « cours » (CRS-06, EXA-*) sert à travailler un cours ou à réviser un examen.
+COURSE_GOAL = (
+    "C'est un COURS pour travailler un sujet, que l'élève le découvre ou le révise pour un "
+    "examen. Le but n'est pas d'en faire un expert ni de tout savoir, mais de comprendre et "
+    "retenir l'essentiel, de s'exercer un peu quand le sujet s'y prête, puis, s'il le veut, "
+    "d'aller plus loin dans les détails."
 )
 
 
-def revision_outline_prompt(
-    topic: str, extracts: str = "", papers: str = "", documents: list[str] | None = None
-) -> str:
-    """Révision d'examen : niveau du cours révisé (déduit par l'IA) et chapitres dans l'ordre
-    du cours ; `documents` : noms des documents fournis (souvent le cours lui-même)."""
-    names = list(dict.fromkeys(document_label(d) for d in documents or []))
-    sources = (
-        f"\n\n{DOCUMENTS_RULES}\nLa révision couvre tout le contenu de ces documents, sans en "
-        f"sortir.\n\nExtraits :\n{extracts}"
-        if extracts
-        else ""
-    )
-    layout = (
-        "Suis le découpage des documents (leurs parties, leurs chapitres), dans leur ordre"
-        if names
-        else "Découpe-le comme le ferait un bon professeur pour un examen"
-    )
-    return (
-        f"Sujet à réviser : {topic}{sources}\n\n{REVISION_GOAL}\n\n"
-        "Choisis d'abord le niveau du cours révisé (`level`), d'après le sujet et les "
-        "documents : l'élève ne le donne pas. "
-        f"{layout}, en {MIN_CHAPTERS} à {MAX_REVISION_CHAPTERS} chapitres qui couvrent tout "
-        "le cours, rien de plus. "
-        "Pour chaque chapitre : un titre court et parlant, une description de 1 à 2 phrases "
-        "(ce qu'il faut savoir à la fin) et 2 à 6 notions clés, celles qui comptent pour "
-        f"l'examen. {CHAPTER_SEPARATION} Propose enfin 0 à 3 sujets « pour aller plus loin » "
-        "(`further`) : des connaissances plus pointues ou un peu de niche, utiles seulement "
-        "à qui veut en savoir plus. Place aussi le cours sur la carte du savoir : son grand "
-        "domaine (`domain`) et sa discipline en un ou deux mots (`discipline`)."
-        + _papers_part(papers)
-    )
-
-
-def revision_plan_prompt(
+def chapter_plan_prompt(
     topic: str,
     course_title: str,
     steps: list[tuple[str, str, list[str]]],
@@ -237,7 +207,7 @@ def revision_plan_prompt(
     extracts: str = "",
     papers: str = "",
 ) -> str:
-    """Plan d'un chapitre de révision : l'essentiel, puis les détails facultatifs."""
+    """Plan d'un chapitre de cours : l'essentiel, puis les détails facultatifs."""
     level, title, notions = steps[index]
     others = "\n".join(
         f"- Chapitre {i + 1} « {t} » : " + "; ".join(n)
@@ -251,10 +221,10 @@ def revision_plan_prompt(
         f"Chapitre à planifier : {index + 1} sur {len(steps)}, « {title} », niveau : "
         f"{LEVELS[level]}\nNotions du chapitre :\n{own}\n\n"
         f"Autres chapitres (à ne pas traiter ici) :\n{others or '(aucun)'}\n\n"
-        f"{REVISION_GOAL}{documents}\n\n"
+        f"{COURSE_GOAL}{documents}\n\n"
         "Le chapitre a deux parties. D'abord l'ESSENTIEL (`essentials`) : 1 à 2 modules "
         "courts, de 2 à 4 leçons chacun, qui font revoir rapidement la grande majorité de ce "
-        "qu'il faut savoir du chapitre pour l'examen (définitions, idées, méthodes et résultats "
+        "qu'il faut savoir du chapitre (définitions, idées, méthodes et résultats "
         "clés), toutes ses notions comprises. Ensuite les DÉTAILS (`details`) : 0 à 3 modules "
         "facultatifs, de 1 à 3 leçons chacun, pour les précisions utiles, les cas particuliers "
         "et les approfondissements ; jamais l'essentiel, et rien qui serve peu (anecdotes, "
@@ -268,16 +238,16 @@ def revision_plan_prompt(
     )
 
 
-def revision_lesson_part(detail: bool) -> str:
-    """Consigne ajoutée à une leçon ou un test de révision d'examen."""
+def chapter_lesson_part(detail: bool) -> str:
+    """Consigne ajoutée à une leçon d'un cours en chapitres (essentiel ou détails)."""
     if detail:
         return (
-            f"\n\n{REVISION_GOAL} Cette leçon fait partie des DÉTAILS facultatifs du chapitre "
+            f"\n\n{COURSE_GOAL} Cette leçon fait partie des DÉTAILS facultatifs du chapitre "
             "(l'essentiel est déjà revu) : précise, nuance, donne les cas particuliers utiles, "
             "sans refaire l'essentiel. Reste court : 6 à 10 blocs."
         )
     return (
-        f"\n\n{REVISION_GOAL} Cette leçon fait partie de l'ESSENTIEL du chapitre : va droit "
+        f"\n\n{COURSE_GOAL} Cette leçon fait partie de l'ESSENTIEL du chapitre : va droit "
         "aux idées, définitions, méthodes et résultats à connaître, avec des textes très "
         "courts ; pas de longue mise en situation. Un ou deux exercices rapides seulement si "
         "le sujet s'y prête (calcul, méthode, vocabulaire) ; pas de mini-jeu. 6 à 10 blocs, "
@@ -285,25 +255,26 @@ def revision_lesson_part(detail: bool) -> str:
     )
 
 
-REVISION_TEST_PART = (
-    f"\n\n{REVISION_GOAL} Test court : 4 à 6 questions sur ce qui compte pour l'examen, "
+CHAPTER_TEST_PART = (
+    f"\n\n{COURSE_GOAL} Test court : 4 à 6 questions sur ce qui compte vraiment, "
     "sans piège sur un détail secondaire."
 )
 
 
 def chapters_outline_prompt(
     topic: str,
-    level: str,
+    level: str | None,
     extracts: str = "",
     papers: str = "",
     documents: list[str] | None = None,
 ) -> str:
-    """Découpage d'un cours « classique » (un seul niveau) en chapitres ; `documents` : noms
+    """Découpage d'un cours (un seul niveau) en chapitres ; `level` : niveau imposé par
+    l'élève (None : l'IA le choisit d'après le sujet et les documents) ; `documents` : noms
     des documents du cours, dans l'ordre (à partir de deux, chacun garde ses chapitres)."""
     names = list(dict.fromkeys(document_label(d) for d in documents or []))
     sources = (
-        f"\n\n{DOCUMENTS_RULES}\nLe cours doit couvrir le contenu de ces documents.\n\n"
-        f"Extraits :\n{extracts}"
+        f"\n\n{DOCUMENTS_RULES}\nLe cours couvre tout le contenu de ces documents, sans en "
+        f"sortir.\n\nExtraits :\n{extracts}"
         if extracts
         else ""
     )
@@ -319,22 +290,34 @@ def chapters_outline_prompt(
         )
     else:
         layout = (
-            f"Organise-le en {MIN_CHAPTERS_TEXT} chapitres dans l'ordre où un bon professeur "
-            "les enseignerait (par exemple : les fondamentaux, puis les notions qui en "
-            "découlent, puis les applications, et une synthèse si elle a du sens)"
-            + (", en suivant le découpage du document s'il en a un" if names else "")
+            f"Organise-le en {MIN_CHAPTERS_TEXT} chapitres qui couvrent tout le sujet, "
+            + (
+                "en suivant le découpage du document (ses parties, ses chapitres), dans son ordre"
+                if names
+                else "dans l'ordre où un bon professeur les enseignerait (par exemple : les "
+                "fondamentaux, puis les notions qui en découlent, puis les applications)"
+            )
             + ". "
         )
+    if level:
+        heading = f"Niveau du cours : {LEVELS[level]} (choisi par l'élève)"
+        level_rule = f"Mets `level` à « {level} »."
+    else:
+        heading = "Niveau du cours : à choisir"
+        level_rule = (
+            "Choisis d'abord le niveau du cours (`level`), d'après le sujet et les documents "
+            "(le niveau du cours suivi par l'élève, s'il en donne un) : l'élève ne le donne pas."
+        )
     return (
-        f"Sujet : {topic}\nNiveau du cours : {LEVELS[level]}{sources}\n\n"
+        f"Sujet : {topic}\n{heading}{sources}\n\n{COURSE_GOAL}\n\n{level_rule} "
         "Organise ce sujet comme un vrai cours, à ce seul niveau (pas de progression de "
         f"débutant à expert). {layout}{PARTS_RULES} {CHAPTER_SEPARATION} Pour chaque "
-        "chapitre : un titre court et parlant, une description de 1 à 2 phrases (ce qu'on "
-        "sait faire à la fin), et 2 à 6 notions clés propres à ce chapitre. Le cours pourra "
-        "être complété plus tard par de nouveaux chapitres : reste centré sur l'essentiel du "
-        f"sujet. {FURTHER_RULES} Place aussi le cours sur la carte du savoir : son grand "
-        "domaine (`domain`) et sa discipline en un ou deux mots (`discipline`)."
-        + _papers_part(papers)
+        "chapitre : un titre court et parlant, une description de 1 à 2 phrases (ce qu'il "
+        "faut savoir à la fin), et 2 à 6 notions clés propres à ce chapitre, celles qui "
+        "comptent. Le cours pourra être complété plus tard par de nouveaux chapitres : reste "
+        f"centré sur l'essentiel du sujet. {FURTHER_RULES} Place aussi le cours sur la carte "
+        "du savoir : son grand domaine (`domain`) et sa discipline en un ou deux mots "
+        "(`discipline`)." + _papers_part(papers)
     )
 
 

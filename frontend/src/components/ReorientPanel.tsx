@@ -22,10 +22,10 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
   const [generateAll, setGenerateAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Un cours en chapitres n'a qu'un niveau.
+  // Un cours en chapitres n'a qu'un niveau, que l'IA peut choisir.
   const chapters = isChapters(course.format);
-  // Révision d'examen : le niveau reste celui du cours révisé, choisi par l'IA.
-  const revision = course.format === "revision";
+  const [chosenAuto, setLevelAuto] = useState(course.level_auto ?? false);
+  const levelAuto = chapters && chosenAuto;
 
   if (!open) {
     return (
@@ -65,6 +65,7 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
           brief,
           level,
           level_end: chapters ? level : levelEnd,
+          level_auto: levelAuto,
           generate_all: generateAll,
         }),
       );
@@ -105,20 +106,26 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
               className="input"
             />
           </label>
-          <div className={revision ? "hidden" : "flex flex-wrap items-center gap-2"}>
+          <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2">
               {chapters ? "Niveau" : "De"}
               <select
                 aria-label="Niveau de départ"
-                value={level}
+                value={levelAuto ? "auto" : level}
                 disabled={busy}
                 onChange={(e) => {
+                  if (e.target.value === "auto") {
+                    setLevelAuto(true);
+                    return;
+                  }
                   const start = e.target.value as Level;
+                  setLevelAuto(false);
                   setLevel(start);
                   if (LEVELS.indexOf(levelEnd) < LEVELS.indexOf(start)) setLevelEnd(start);
                 }}
                 className="input"
               >
+                {chapters && <option value="auto">Choisi par l&apos;IA</option>}
                 {LEVELS.map((value) => (
                   <option key={value} value={value}>
                     {LEVEL_LABELS[value]}
@@ -143,7 +150,7 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
               </select>
             </label>
           </div>
-          {!revision && (level !== course.level || (!chapters && levelEnd !== course.level_end)) && (
+          {!levelAuto && (level !== course.level || (!chapters && levelEnd !== course.level_end)) && (
             <p className="text-zinc-500">
               Avant : {levelRange(course.level, course.level_end)} · après :{" "}
               {levelRange(level, chapters ? level : levelEnd)}
