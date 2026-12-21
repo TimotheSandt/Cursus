@@ -22,10 +22,9 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
   const [generateAll, setGenerateAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Un cours en chapitres n'a qu'un niveau, que l'IA peut choisir.
+  // Un cours n'a pas de niveau à choisir (l'assistant le voit en révisant) ni rien à écrire.
   const chapters = isChapters(course.format);
-  const [chosenAuto, setLevelAuto] = useState(course.level_auto ?? false);
-  const levelAuto = chapters && chosenAuto;
+  const levelAuto = chapters;
 
   if (!open) {
     return (
@@ -106,65 +105,67 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
               className="input"
             />
           </label>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2">
-              {chapters ? "Niveau" : "De"}
-              <select
-                aria-label="Niveau de départ"
-                value={levelAuto ? "auto" : level}
-                disabled={busy}
-                onChange={(e) => {
-                  if (e.target.value === "auto") {
-                    setLevelAuto(true);
-                    return;
-                  }
-                  const start = e.target.value as Level;
-                  setLevelAuto(false);
-                  setLevel(start);
-                  if (LEVELS.indexOf(levelEnd) < LEVELS.indexOf(start)) setLevelEnd(start);
-                }}
-                className="input"
-              >
-                {chapters && <option value="auto">Choisi par l&apos;IA</option>}
-                {LEVELS.map((value) => (
-                  <option key={value} value={value}>
-                    {LEVEL_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={chapters ? "hidden" : "flex items-center gap-2"}>
-              à
-              <select
-                aria-label="Niveau d'arrivée"
-                value={levelEnd}
-                disabled={busy}
-                onChange={(e) => setLevelEnd(e.target.value as Level)}
-                className="input"
-              >
-                {LEVELS.map((value) => (
-                  <option key={value} value={value} disabled={LEVELS.indexOf(value) < LEVELS.indexOf(level)}>
-                    {LEVEL_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          {!chapters && (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2">
+                De
+                <select
+                  aria-label="Niveau de départ"
+                  value={level}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const start = e.target.value as Level;
+                    setLevel(start);
+                    if (LEVELS.indexOf(levelEnd) < LEVELS.indexOf(start)) setLevelEnd(start);
+                  }}
+                  className="input"
+                >
+                  {LEVELS.map((value) => (
+                    <option key={value} value={value}>
+                      {LEVEL_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-2">
+                à
+                <select
+                  aria-label="Niveau d'arrivée"
+                  value={levelEnd}
+                  disabled={busy}
+                  onChange={(e) => setLevelEnd(e.target.value as Level)}
+                  className="input"
+                >
+                  {LEVELS.map((value) => (
+                    <option
+                      key={value}
+                      value={value}
+                      disabled={LEVELS.indexOf(value) < LEVELS.indexOf(level)}
+                    >
+                      {LEVEL_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
           {!levelAuto && (level !== course.level || (!chapters && levelEnd !== course.level_end)) && (
             <p className="text-zinc-500">
               Avant : {levelRange(course.level, course.level_end)} · après :{" "}
               {levelRange(level, chapters ? level : levelEnd)}
             </p>
           )}
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={generateAll}
-              disabled={busy}
-              onChange={(e) => setGenerateAll(e.target.checked)}
-            />
-            Générer tout le nouveau cours tout de suite
-          </label>
+          {!chapters && (
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={generateAll}
+                disabled={busy}
+                onChange={(e) => setGenerateAll(e.target.checked)}
+              />
+              Générer tout le nouveau cours tout de suite
+            </label>
+          )}
           <p className="text-zinc-500">
             Le plan et les leçons sont refaits dans cette direction. L&apos;IA garde les parties qui la
             servent encore (avec ta progression) et les replace dans le niveau qui leur correspond. Si le

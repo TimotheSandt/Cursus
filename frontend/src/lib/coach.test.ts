@@ -4,9 +4,7 @@ import type { Block } from "./blocks";
 import {
   exerciseIndexes,
   exercisePrompt,
-  formatSeconds,
-  isBetter,
-  raceTime,
+  MASTERY,
   resultsAfter,
   scoreText,
   sheetTitle,
@@ -71,27 +69,11 @@ describe("révision avec l'assistant", () => {
   });
 });
 
-describe("course contre la montre et fiche", () => {
-  it("compte une pénalité par erreur", () => {
-    expect(raceTime(30.04, 0)).toBe(30);
-    expect(raceTime(30, 2)).toBe(40);
-  });
-
-  it("affiche les durées", () => {
-    expect(formatSeconds(42.5)).toBe("42,5 s");
-    expect(formatSeconds(65)).toBe("1 min 05 s");
-  });
-
-  it("garde le meilleur résultat", () => {
-    const best = { correct: 6, total: 8, seconds: 40 };
-    expect(isBetter({ correct: 6, total: 8, seconds: 40 }, null)).toBe(true);
-    expect(isBetter({ correct: 7, total: 8, seconds: 90 }, best)).toBe(true);
-    expect(isBetter({ correct: 6, total: 8, seconds: 41 }, best)).toBe(false);
-    expect(isBetter({ correct: 6, total: 8, seconds: 39 }, best)).toBe(true);
-    // 8/8 vaut mieux que 9/12.
-    expect(isBetter({ correct: 8, total: 8, seconds: 60 }, { correct: 9, total: 12, seconds: 30 })).toBe(
-      true,
-    );
+describe("plan et fiche", () => {
+  it("classe les niveaux du moins au plus sûr", () => {
+    expect([MASTERY.a_voir, MASTERY.fragile, MASTERY.en_cours, MASTERY.acquis].map((m) => m.filled)).toEqual([
+      0, 1, 2, 3,
+    ]);
   });
 
   it("nomme la fiche", () => {

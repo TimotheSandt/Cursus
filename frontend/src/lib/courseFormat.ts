@@ -47,9 +47,9 @@ export const FORMAT_LABELS: Record<CourseFormat, { title: string; help: string }
   cours: {
     title: "Cours",
     help:
-      "Pour travailler un cours ou réviser un examen : en chapitres comme le vrai cours, l'essentiel de " +
-      "chaque chapitre d'abord (tout le cours vite), puis les détails si tu veux. Tu peux lever l'ordre " +
-      "imposé et ajouter des chapitres quand tu veux.",
+      "Pour travailler un cours ou réviser un examen, avec l'assistant : quelques grands chapitres, " +
+      "chacun en petits chapitres. Tu fais le point une fois, puis tu révises tout le cours, un grand " +
+      "ou un petit chapitre ; l'assistant s'adapte à ton niveau. Tu peux ajouter des chapitres.",
   },
 };
 

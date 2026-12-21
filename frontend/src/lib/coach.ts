@@ -1,4 +1,12 @@
-import type { CoachPace, CoachPriority, CoachResult, CoachSession, CoachTurn } from "./api";
+import type {
+  CoachImportance,
+  CoachMastery,
+  CoachPace,
+  CoachPriority,
+  CoachResult,
+  CoachSession,
+  CoachTurn,
+} from "./api";
 import type { Block } from "./blocks";
 
 /** Rythmes de la révision avec l'assistant (changeables pendant la séance). */
@@ -68,32 +76,20 @@ export const PRIORITIES: Record<CoachPriority, { label: string; tag: string }> =
   acquis: { label: "Acquis", tag: "tag tag-moss" },
 };
 
-/** Secondes de pénalité par erreur dans la course contre la montre. */
-export const RACE_PENALTY = 5;
+/** Poids d'un point du plan dans le cours ou l'examen. */
+export const IMPORTANCES: Record<CoachImportance, { label: string; tag: string; rank: number }> = {
+  essentiel: { label: "Essentiel", tag: "tag tag-sun", rank: 3 },
+  important: { label: "Important", tag: "tag", rank: 2 },
+  secondaire: { label: "Secondaire", tag: "tag opacity-70", rank: 1 },
+};
 
-/** Temps final d'une course : temps passé plus une pénalité par erreur. */
-export function raceTime(elapsed: number, wrong: number): number {
-  return Math.round((elapsed + RACE_PENALTY * wrong) * 10) / 10;
-}
-
-/** « 42,5 s » ou « 1 min 05 s ». */
-export function formatSeconds(seconds: number): string {
-  if (seconds < 60) return `${seconds.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s`;
-  const whole = Math.round(seconds);
-  return `${Math.floor(whole / 60)} min ${String(whole % 60).padStart(2, "0")} s`;
-}
-
-/** Une course vaut mieux qu'une autre : plus de bonnes réponses, puis moins de temps. */
-export function isBetter(
-  run: { correct: number; total: number; seconds: number },
-  best: { correct: number; total: number; seconds: number } | null,
-): boolean {
-  if (best === null) return true;
-  // Part de bonnes réponses (les courses n'ont pas toutes le même nombre de questions), puis temps.
-  const mine = run.correct / run.total;
-  const theirs = best.correct / best.total;
-  return mine > theirs || (mine === theirs && run.seconds < best.seconds);
-}
+/** Niveau actuel de l'élève sur un point du plan, mis à jour au fil de ses réponses. */
+export const MASTERY: Record<CoachMastery, { label: string; tag: string; filled: number }> = {
+  a_voir: { label: "À voir", tag: "tag", filled: 0 },
+  fragile: { label: "Fragile", tag: "tag tag-rust", filled: 1 },
+  en_cours: { label: "En cours", tag: "tag tag-sun", filled: 2 },
+  acquis: { label: "Acquis", tag: "tag tag-moss", filled: 3 },
+};
 
 /** Nom du fichier PDF proposé par l'impression : « Fiche de révision – <titre> ». */
 export function sheetTitle(course: string, scope: string): string {

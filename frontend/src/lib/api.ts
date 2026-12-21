@@ -286,7 +286,9 @@ export type CoachSummary = {
   /** Titre du niveau / chapitre révisé (« Chapitre › petit chapitre »), ou « Tout le cours ». */
   scope: string;
   pace: CoachPace;
-  /** Faire le point (échange + petit test) puis réviser en suivant le plan. */
+  /** « point » : le point de départ sur tout le cours, fait une fois ; « seance » : une révision. */
+  kind: "point" | "seance";
+  /** Faire le point (échange + petit test) ; « revision » : réviser en suivant le plan. */
   phase: "diagnostic" | "revision";
   goal: string;
   status: "active" | "done";
@@ -298,19 +300,23 @@ export type CoachSummary = {
   updated_at: string;
 };
 export type CoachPriority = "essentiel" | "point_faible" | "a_consolider" | "acquis";
+export type CoachImportance = "essentiel" | "important" | "secondaire";
+export type CoachMastery = "a_voir" | "fragile" | "en_cours" | "acquis";
 export type CoachPlanItem = {
   lesson_id: number;
   title: string;
   priority: CoachPriority;
+  /** Poids du point dans le cours ou l'examen. */
+  importance: CoachImportance;
+  /** Niveau actuel de l'élève sur ce point, mis à jour par l'assistant. */
+  level: CoachMastery;
+  /** Où est le point : « grand chapitre › petit chapitre ». */
+  where: string;
   reason: string;
   covered: boolean;
 };
-/** Question de la course contre la montre (corrigée dans le navigateur). */
-export type RaceQuestion = Extract<Block, { type: "quiz" | "fill_blank" | "numeric" }>;
-export type CoachRace = {
-  questions: RaceQuestion[];
-  best: { correct: number; total: number; seconds: number } | null;
-};
+/** Question du test du mini cours (corrigée dans le navigateur). */
+export type MiniQuestion = Extract<Block, { type: "quiz" | "fill_blank" | "numeric" }>;
 /**
  * Mini cours de révision : leçon très condensée de tout le périmètre, puis un test qui résume
  * tout (à relire quand on a déjà tout révisé).
@@ -318,7 +324,7 @@ export type CoachRace = {
 export type CoachMini = {
   title: string;
   blocks: Block[];
-  test: RaceQuestion[];
+  test: MiniQuestion[];
   best: { correct: number; total: number } | null;
 };
 export type CoachSession = CoachSummary & {
@@ -327,7 +333,10 @@ export type CoachSession = CoachSummary & {
   plan: CoachPlanItem[];
   /** Fiche de révision en Markdown, null tant qu'elle n'est pas écrite. */
   sheet: string | null;
-  race: CoachRace | null;
+  /** Bilan du point de départ (sur tout le cours), repris par chaque séance ; null avant. */
+  assessment: string | null;
+  /** Niveau actuel sur la partie révisée, mis à jour par l'assistant au fil des réponses. */
+  level_now: string | null;
   mini: CoachMini | null;
   /** IA choisie dans la discussion ; null : celle des réglages. */
   ai: AIRoleChoice | null;
@@ -1021,7 +1030,8 @@ export const api = {
       module_id?: number | null;
       pace: CoachPace;
       goal: string;
-      diagnostic: boolean;
+      /** Le point de départ sur tout le cours (sans level_id ni module_id). */
+      point?: boolean;
       ai?: AIPick | null;
     },
   ) => request<CoachReply>(`/api/courses/${courseId}/coach`, { method: "POST", body: JSON.stringify(body) }),
@@ -1046,12 +1056,6 @@ export const api = {
     request<{ best: boolean; session: CoachSession }>(`/api/coach/${id}/mini/result`, {
       method: "POST",
       body: JSON.stringify({ correct, total }),
-    }),
-  newRace: (id: number) => request<CoachSession>(`/api/coach/${id}/race`, { method: "POST" }),
-  raceResult: (id: number, correct: number, seconds: number) =>
-    request<{ best: boolean; session: CoachSession }>(`/api/coach/${id}/race/result`, {
-      method: "POST",
-      body: JSON.stringify({ correct, seconds }),
     }),
   /** Crée le cours ; le plan est écrit en arrière-plan (suivre `status`). */
   createCourse: ({

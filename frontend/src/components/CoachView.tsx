@@ -2,11 +2,10 @@
 
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   api,
   type AIPick,
-  type AssistantUse,
   type CoachPace,
   type CoachPlanItem,
   type CoachResult,
@@ -19,13 +18,15 @@ import {
   exerciseIndexes,
   exercisePrompt,
   isExercise,
+  IMPORTANCES,
+  MASTERY,
   PACES,
-  PRIORITIES,
   resultsAfter,
   scoreText,
   userTurnText,
   waitingTurn,
 } from "@/lib/coach";
+import { isChapters } from "@/lib/courseFormat";
 import { NOTE_LABELS } from "@/lib/profile";
 import { useResource } from "@/lib/useResource";
 import { AIPicker } from "./AIPicker";
@@ -33,7 +34,6 @@ import { BlockView } from "./blocks/BlockView";
 import { GraderProvider } from "./blocks/LessonContext";
 import { Markdown } from "./blocks/Markdown";
 import { CoachMini } from "./CoachMini";
-import { CoachRace } from "./CoachRace";
 import { CoachSheet } from "./CoachSheet";
 import { ErrorBox } from "./ErrorBox";
 
@@ -62,16 +62,24 @@ function PacePicker({ value, onChange }: { value: CoachPace; onChange: (pace: Co
 }
 
 /** Partie révisée, d'après l'adresse (`niveau`, `partie`) : tout le cours, un chapitre ou un
- * petit chapitre de ce chapitre. */
-export type CoachScope = { levelId: number | null; moduleId: number | null; title: string };
+ * petit chapitre de ce chapitre ; `point=1` : le point de départ sur tout le cours. */
+export type CoachScope = { levelId: number | null; moduleId: number | null; title: string; point: boolean };
 
-function scopeOf(course: Course, levelParam: string | null, partParam: string | null): CoachScope {
+const POINT_TITLE = "Point de départ";
+
+function scopeOf(
+  course: Course,
+  levelParam: string | null,
+  partParam: string | null,
+  pointParam: string | null,
+): CoachScope {
+  if (pointParam) return { levelId: null, moduleId: null, title: POINT_TITLE, point: true };
   const level = course.levels.find((lv) => lv.id === Number(levelParam) && lv.status === "ready");
-  if (!level) return { levelId: null, moduleId: null, title: "Tout le cours" };
+  if (!level) return { levelId: null, moduleId: null, title: "Tout le cours", point: false };
   const part = level.modules.find((m) => m.id === Number(partParam) && m.kind === "module");
   return part
-    ? { levelId: level.id, moduleId: part.id, title: `${level.title} › ${part.title}` }
-    : { levelId: level.id, moduleId: null, title: level.title };
+    ? { levelId: level.id, moduleId: part.id, title: `${level.title} › ${part.title}`, point: false }
+    : { levelId: level.id, moduleId: null, title: level.title, point: false };
 }
 
 /** Révision d'une partie : reprendre une séance de cette partie ou en commencer une nouvelle
@@ -89,13 +97,15 @@ function StartPanel({
   onOpen: (session: CoachSession) => void;
   onDeleted: () => void;
 }) {
-  const mine = sessions.filter(
-    (s) => s.level_id === scope.levelId && (s.module_id ?? null) === scope.moduleId,
+  const mine = sessions.filter((s) =>
+    scope.point
+      ? s.kind === "point"
+      : s.kind !== "point" && s.level_id === scope.levelId && (s.module_id ?? null) === scope.moduleId,
   );
+  const pointDone = sessions.some((s) => s.kind === "point" && s.status === "done");
   const [fresh, setFresh] = useState(mine.length === 0);
   const [pace, setPace] = useState<CoachPace>("normal");
   const [goal, setGoal] = useState("");
-  const [diagnostic, setDiagnostic] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -109,7 +119,7 @@ function StartPanel({
         module_id: scope.moduleId,
         pace,
         goal,
-        diagnostic,
+        point: scope.point,
       });
       onOpen(reply.session);
     } catch (err) {
@@ -140,10 +150,24 @@ function StartPanel({
 
   return (
     <div className="grid gap-6">
+      {!scope.point && !pointDone && (
+        <div className="card grid gap-2 border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40">
+          <p className="font-semibold">
+            🧭 Fais d&apos;abord le point de départ (une fois pour tout le cours)
+          </p>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            Un petit échange et un court test : l&apos;assistant voit ton niveau et ce qui compte pour toi, et
+            chaque séance part de ce bilan. Tu peux aussi réviser tout de suite.
+          </p>
+          <Link href={`/courses/${course.id}/reviser?point=1`} className="btn btn-sm w-fit">
+            Faire le point de départ
+          </Link>
+        </div>
+      )}
       {mine.length > 0 && (
         <section className="grid gap-2" aria-labelledby="seances">
           <h2 id="seances" className="text-xl font-bold">
-            Reprendre une séance
+            {scope.point ? "Ton point de départ" : "Reprendre une séance"}
           </h2>
           <ul className="grid gap-2">
             {mine.map((s) => (
@@ -174,7 +198,7 @@ function StartPanel({
           </ul>
           {!fresh && (
             <button type="button" className="btn btn-ghost w-fit" onClick={() => setFresh(true)}>
-              + Nouvelle séance
+              {scope.point ? "Refaire le point" : "+ Nouvelle séance"}
             </button>
           )}
         </section>
@@ -182,7 +206,16 @@ function StartPanel({
 
       {(fresh || mine.length === 0) && (
         <form onSubmit={start} className="card grid gap-4">
-          <h2 className="text-xl font-bold">Nouvelle séance</h2>
+          <h2 className="text-xl font-bold">
+            {scope.point ? "Faire le point de départ" : "Nouvelle séance"}
+          </h2>
+          {scope.point && (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              Un petit échange sur ce que tu sais et ce qui compte pour toi (examen, date, attentes), puis un
+              court test sur tout le cours. L&apos;assistant en tire ton bilan et ton niveau ; chaque séance
+              part de là.
+            </p>
+          )}
           <div className="grid gap-1 text-sm">
             <span className="font-semibold">Rythme</span>
             <PacePicker value={pace} onChange={setPace} />
@@ -207,25 +240,12 @@ function StartPanel({
               L&apos;IA est celle des Réglages (ou une IA de secours) ; tu peux en changer dans la discussion.
             </span>
           </label>
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="mt-1 accent-indigo-600"
-              checked={diagnostic}
-              onChange={(e) => setDiagnostic(e.target.checked)}
-            />
-            <span>
-              <span className="font-semibold">Faire le point d&apos;abord (conseillé)</span>
-              <br />
-              <span className="text-zinc-500">
-                Un petit échange sur ce que tu sais et ce qui compte pour toi, puis un court test :
-                l&apos;assistant range ensuite la révision, l&apos;essentiel et tes points faibles
-                d&apos;abord.
-              </span>
-            </span>
-          </label>
           <button type="submit" className="btn btn-rust w-fit" disabled={busy}>
-            {busy ? "L'assistant prépare la séance…" : "Commencer la révision"}
+            {busy
+              ? "L'assistant prépare la séance…"
+              : scope.point
+                ? "Faire le point"
+                : "Commencer la révision"}
           </button>
         </form>
       )}
@@ -234,54 +254,126 @@ function StartPanel({
   );
 }
 
-/** Plan de révision rangé par l'assistant : l'essentiel, puis les points faibles. */
-function PlanList({ plan }: { plan: CoachPlanItem[] }) {
-  const done = plan.filter((p) => p.covered).length;
+/** Niveau sur un point : trois cases, remplies selon ce que l'élève maîtrise. */
+function MasteryMeter({ level }: { level: CoachPlanItem["level"] }) {
+  const m = MASTERY[level] ?? MASTERY.a_voir;
   return (
-    <details className="card !p-3" open>
-      <summary className="cursor-pointer font-semibold">
-        Ton plan de révision · {done}/{plan.length}
-      </summary>
-      <ol className="mt-2 grid gap-1.5 text-sm">
-        {plan.map((item, n) => (
-          <li
-            key={item.lesson_id}
-            className={`flex flex-wrap items-baseline gap-2 ${item.covered ? "opacity-60" : ""}`}
-          >
-            <span className="w-5 text-right font-semibold">{item.covered ? "✓" : `${n + 1}.`}</span>
-            <span className="font-semibold">{item.title}</span>
-            <span className={PRIORITIES[item.priority].tag}>{PRIORITIES[item.priority].label}</span>
-            <span className="basis-full pl-7 text-zinc-500">{item.reason}</span>
-          </li>
+    <span className="inline-flex items-center gap-1" title={`Ton niveau : ${m.label}`}>
+      <span className="inline-flex gap-0.5" aria-hidden>
+        {[1, 2, 3].map((i) => (
+          <span
+            key={i}
+            className={`h-2 w-3 rounded-sm ${
+              i <= m.filled
+                ? level === "fragile"
+                  ? "bg-orange-500"
+                  : level === "acquis"
+                    ? "bg-emerald-500"
+                    : "bg-amber-400"
+                : "bg-zinc-300 dark:bg-zinc-700"
+            }`}
+          />
         ))}
-      </ol>
-    </details>
+      </span>
+      <span className="text-xs text-zinc-600 dark:text-zinc-400">{m.label}</span>
+    </span>
   );
 }
 
-type Tab = "seance" | "mini" | "fiche" | "course";
+/** Plan de révision de la partie révisée, toujours visible sur le côté : chaque point avec son
+ * importance et ton niveau, et ton niveau actuel ; l'assistant le met à jour avec tes réponses. */
+function PlanAside({ session }: { session: CoachSession }) {
+  const plan = session.plan;
+  const done = plan.filter((p) => p.covered).length;
+  const pct = session.total ? Math.round((100 * session.covered) / session.total) : 0;
+  return (
+    <aside
+      aria-label="Plan de révision"
+      className="card grid content-start gap-3 !p-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto print:hidden"
+    >
+      <div className="grid gap-0.5">
+        <p className="eyebrow">Plan de révision</p>
+        <p className="font-semibold">{session.scope}</p>
+      </div>
+      <div className="grid gap-1 rounded-md bg-indigo-50 p-2.5 text-sm dark:bg-indigo-950/50">
+        <span className="text-xs font-semibold tracking-wide text-indigo-700 uppercase dark:text-indigo-300">
+          Ton niveau actuel
+        </span>
+        <span data-testid="coach-level-now">
+          {session.level_now ?? "L'assistant l'estime dès tes premières réponses."}
+        </span>
+      </div>
+      <div className="grid gap-1 text-xs text-zinc-500">
+        <span>
+          {session.covered}/{session.total} points revus · {scoreText(session.correct, session.answered)}
+        </span>
+        <div className="bar" aria-hidden>
+          <span style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+      {plan.length === 0 ? (
+        <p className="text-sm text-zinc-500">
+          {session.kind === "point"
+            ? "Le plan arrive avec le bilan du point de départ."
+            : "L'assistant fait le plan de cette partie à son premier message."}
+        </p>
+      ) : (
+        <ol className="grid gap-2 text-sm" data-testid="coach-plan">
+          <li className="text-xs text-zinc-500">
+            {done}/{plan.length} faits · l&apos;essentiel et tes points faibles d&apos;abord
+          </li>
+          {plan.map((item, n) => {
+            const imp = IMPORTANCES[item.importance] ?? IMPORTANCES.important;
+            return (
+              <li
+                key={item.lesson_id}
+                className={`grid grid-cols-[1.25rem_1fr] gap-x-1.5 gap-y-1 ${item.covered ? "opacity-70" : ""}`}
+              >
+                <span className="text-right font-semibold">{item.covered ? "✓" : `${n + 1}.`}</span>
+                <span className="grid">
+                  {session.module_id === null && item.where && (
+                    <span className="text-xs text-zinc-500">{item.where}</span>
+                  )}
+                  <span className="font-semibold">{item.title}</span>
+                </span>
+                <span />
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className={imp.tag}>{imp.label}</span>
+                  <MasteryMeter level={item.level} />
+                </span>
+                <span />
+                <span className="text-xs text-zinc-500">{item.reason}</span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {session.assessment && (
+        <details className="text-sm" open={session.kind === "point"}>
+          <summary className="cursor-pointer font-semibold">Bilan du point de départ</summary>
+          <p className="mt-1 whitespace-pre-line text-zinc-600 dark:text-zinc-400">{session.assessment}</p>
+        </details>
+      )}
+    </aside>
+  );
+}
+
+type Tab = "seance" | "mini" | "fiche";
 const TABS: { id: Tab; label: string }[] = [
   { id: "seance", label: "🎓 Séance" },
   { id: "mini", label: "📘 Mini cours" },
   { id: "fiche", label: "📄 Fiche de révision" },
-  { id: "course", label: "🏁 Course contre la montre" },
 ];
 
-/** Séance en cours : l'assistant parle, pose des exercices ; l'élève répond et le guide. */
-/** Réglage d'IA qui vaut pour la révision de ce cours. */
-function coachUse(course: Course): AssistantUse {
-  return course.format === "revision" ? "coach_exam" : "coach";
-}
-
+/** Séance en cours : l'assistant parle, pose des exercices ; l'élève répond et le guide. Le
+ * plan de révision reste visible sur le côté. */
 function SessionPanel({
   initial,
   courseTitle,
-  use,
   onLeave,
 }: {
   initial: CoachSession;
   courseTitle: string;
-  use: AssistantUse;
   onLeave: () => void;
 }) {
   const [session, setSession] = useState(initial);
@@ -342,7 +434,6 @@ function SessionPanel({
     ? { connection_id: session.ai.connection_id, model: session.ai.model }
     : null;
 
-  const pct = session.total ? Math.round((100 * session.covered) / session.total) : 0;
   const done = session.status === "done";
 
   const tabs = (
@@ -361,58 +452,49 @@ function SessionPanel({
       ))}
     </div>
   );
+  const withPlan = (main: ReactNode) => (
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]">
+      <div className="order-2 grid min-w-0 gap-5 lg:order-1">{main}</div>
+      <div className="order-1 lg:order-2 lg:self-stretch">
+        <PlanAside session={session} />
+      </div>
+    </div>
+  );
   if (tab === "fiche")
-    return (
-      <div className="grid gap-5">
+    return withPlan(
+      <>
         {tabs}
         <CoachSheet session={session} courseTitle={courseTitle} onChange={setSession} />
-      </div>
+      </>,
     );
   if (tab === "mini")
-    return (
-      <div className="grid gap-5">
+    return withPlan(
+      <>
         {tabs}
         <CoachMini session={session} onChange={setSession} />
-      </div>
-    );
-  if (tab === "course")
-    return (
-      <div className="grid gap-5">
-        {tabs}
-        <CoachRace session={session} onChange={setSession} />
-      </div>
+      </>,
     );
 
-  return (
-    <div className="grid gap-5">
+  return withPlan(
+    <>
       {tabs}
-      <div className="card grid gap-2 !p-3 sm:sticky sm:top-20 sm:z-10" aria-label="Avancement de la séance">
+      <div className="card grid gap-2 !p-3" aria-label="Réglages de la séance">
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <span className="font-semibold">{session.scope}</span>
-          <span className="text-zinc-500">
-            {session.covered}/{session.total} leçons revues · {scoreText(session.correct, session.answered)}
-          </span>
-          <span className="ml-auto">
-            <PacePicker value={pace} onChange={setPace} />
-          </span>
+          <span className="font-semibold">Rythme</span>
+          <PacePicker value={pace} onChange={setPace} />
         </div>
-        <div className="bar" aria-hidden>
-          <span style={{ width: `${pct}%` }} />
-        </div>
-        <AIPicker use={use} value={chosenAI} onChange={changeAI} disabled={Boolean(pending)} />
+        <AIPicker use="coach" value={chosenAI} onChange={changeAI} disabled={Boolean(pending)} />
         {aiError && <p className="text-xs text-red-600">{aiError}</p>}
         {session.phase === "diagnostic" && (
           <p className="text-sm">
             <span className="tag tag-sun">On fait le point</span> Dis à l&apos;assistant ce que tu sais et ce
-            qui compte pour toi, puis réponds au petit test : il rangera ensuite ta révision.
+            qui compte pour toi, puis réponds au petit test : chaque séance partira de ce bilan.
           </p>
         )}
         {pace !== session.pace && (
           <p className="text-xs text-zinc-500">Nouveau rythme appliqué dès ta prochaine réponse.</p>
         )}
       </div>
-
-      {session.plan.length > 0 && <PlanList plan={session.plan} />}
 
       <div className="grid gap-4" data-testid="coach-turns">
         {session.turns.map((turn, i) => {
@@ -490,8 +572,9 @@ function SessionPanel({
       {done && (
         <div className="card grid gap-2">
           <p className="font-semibold">
-            Séance terminée. Garde ta fiche de révision, relis le mini cours et son test quand tu veux tout
-            revoir vite, fais une course pour t&apos;entraîner, ou continue quand même.
+            {session.kind === "point"
+              ? "Point de départ fait : ton bilan et ton plan sont à côté. Chaque séance partira de là."
+              : "Séance terminée. Garde ta fiche de révision, relis le mini cours et son test quand tu veux tout revoir vite, ou continue quand même."}
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn btn-sm" onClick={() => setTab("fiche")}>
@@ -499,9 +582,6 @@ function SessionPanel({
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTab("mini")}>
               📘 Mini cours
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTab("course")}>
-              🏁 Course contre la montre
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={onLeave}>
               Nouvelle séance
@@ -560,7 +640,7 @@ function SessionPanel({
           </button>
         </div>
       </div>
-    </div>
+    </>,
   );
 }
 
@@ -581,11 +661,20 @@ export function CoachView() {
       <p className="text-zinc-500">Chargement…</p>
     );
   const [course, sessions] = data;
-  const scope = scopeOf(course, searchParams.get("niveau"), searchParams.get("partie"));
-  const back = scope.levelId ? `/courses/${course.id}/niveaux/${scope.levelId}` : `/courses/${course.id}`;
+  const scope = scopeOf(
+    course,
+    searchParams.get("niveau"),
+    searchParams.get("partie"),
+    searchParams.get("point"),
+  );
+  // Un cours se navigue depuis sa page (ses chapitres) ; un parcours, depuis la page du niveau.
+  const back =
+    scope.levelId && !isChapters(course.format)
+      ? `/courses/${course.id}/niveaux/${scope.levelId}`
+      : `/courses/${course.id}`;
 
   return (
-    <div className="mx-auto grid w-full max-w-3xl gap-6">
+    <div className={`mx-auto grid w-full gap-6 ${open ? "max-w-6xl" : "max-w-3xl"}`}>
       <header className="grid gap-2 print:hidden">
         <Link href={back} className="text-sm text-indigo-600 hover:underline">
           ← {scope.levelId ? scope.title.split(" › ")[0] : course.title}
@@ -593,10 +682,10 @@ export function CoachView() {
         <p className="eyebrow">Réviser avec l&apos;assistant</p>
         <h1 className="text-3xl font-bold tracking-tight">{scope.title}</h1>
         <p className="reading text-zinc-600 dark:text-zinc-400">
-          L&apos;assistant fait le point avec toi, range la révision (l&apos;essentiel et tes points faibles
-          d&apos;abord), puis la mène : rappels, exercices, questions ouvertes qu&apos;il corrige. À la fin,
-          ta fiche de révision en PDF, un mini cours avec un test qui résume tout, et une course contre la
-          montre.
+          L&apos;assistant part du point de départ fait sur tout le cours, range la révision de cette partie
+          (l&apos;essentiel et tes points faibles d&apos;abord) et la mène : rappels, exercices, questions
+          ouvertes qu&apos;il corrige. Ton plan et ton niveau restent sur le côté. À la fin, ta fiche de
+          révision en PDF et un mini cours avec un test qui résume tout.
         </p>
       </header>
       {open ? (
@@ -604,7 +693,6 @@ export function CoachView() {
           key={open.id}
           initial={open}
           courseTitle={course.title}
-          use={coachUse(course)}
           onLeave={() => {
             setOpen(null);
             reload();
@@ -612,7 +700,7 @@ export function CoachView() {
         />
       ) : (
         <StartPanel
-          key={`${scope.levelId}-${scope.moduleId}`}
+          key={`${scope.levelId}-${scope.moduleId}-${scope.point}`}
           course={course}
           scope={scope}
           sessions={sessions}
