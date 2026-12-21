@@ -146,6 +146,8 @@ class ChaptersOutline(BaseModel):
 
     # Documents du cours, fixés par `for_documents` (aucun pour la classe de base).
     DOCUMENTS: ClassVar[tuple[str, ...]] = ()
+    # Niveau choisi par l'IA : `level` est alors exigé (sinon nouvel essai de l'IA).
+    LEVEL_REQUIRED: ClassVar[bool] = False
 
     title: str
     description: str
@@ -168,6 +170,8 @@ class ChaptersOutline(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> "ChaptersOutline":
+        if self.LEVEL_REQUIRED and self.level is None:
+            raise ValueError("choisis le niveau du cours (`level`)")
         most = max(MAX_CHAPTERS, CHAPTERS_PER_DOCUMENT * len(self.DOCUMENTS))
         if not MIN_CHAPTERS <= len(self.chapters) <= most:
             raise ValueError(
@@ -202,6 +206,11 @@ class ChaptersOutline(BaseModel):
         """Variante qui garde le découpage de chaque document (au moins deux)."""
         found = tuple(dict.fromkeys(document_label(n) for n in names))
         return type("ChaptersOutline", (cls,), {"DOCUMENTS": found, "__module__": __name__})
+
+    @classmethod
+    def with_level(cls) -> type["ChaptersOutline"]:
+        """Variante où l'IA doit donner le niveau du cours (niveau choisi par l'IA)."""
+        return type("ChaptersOutline", (cls,), {"LEVEL_REQUIRED": True, "__module__": __name__})
 
 
 def document_label(text: str) -> str:

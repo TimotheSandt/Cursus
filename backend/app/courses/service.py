@@ -333,6 +333,8 @@ async def _plan_chapters(
     de même rang (le dernier du cours s'il y en a moins)."""
     names = [d.filename for d in course.documents]
     schema = ChaptersOutline.for_documents(names) if len(names) >= 2 else ChaptersOutline
+    if course.level_auto:
+        schema = schema.with_level()
     with meter.context(purpose="plan", **meter.of(course)):
         outline = await generate(
             provider,
@@ -357,7 +359,7 @@ async def _plan_chapters(
     _drop_old_plan(session, course, kept)
     last = len(outline.chapters) - 1
     course.kept_modules = {str(m.id): min(old_rank[m.id], last) for m in kept} or None
-    if course.level_auto and outline.level:
+    if course.level_auto and outline.level is not None:
         course.level = course.level_end = outline.level
     core = [
         CourseLevel(

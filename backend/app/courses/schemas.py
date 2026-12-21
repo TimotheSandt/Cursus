@@ -74,13 +74,14 @@ class CourseCreate(BaseModel):
             self.level
         ):
             raise ValueError("le niveau d'arrivée doit être au moins le niveau de départ")
-        if self.format == "cours" and self.level_end not in (None, self.level):
-            raise ValueError("un cours en chapitres a un seul niveau (level_end = level)")
         if self.format != "cours":
             self.level_auto = False
         elif self.level_auto:
-            # Pas de niveau donné : l'IA le déduit du sujet et des documents.
+            # Pas de niveau donné : l'IA le déduit du sujet et des documents (le niveau envoyé,
+            # par exemple par un ancien client de la révision d'examen, est ignoré).
             self.level, self.level_end = "intermediaire", None
+        if self.format == "cours" and self.level_end not in (None, self.level):
+            raise ValueError("un cours en chapitres a un seul niveau (level_end = level)")
         return self
 
 

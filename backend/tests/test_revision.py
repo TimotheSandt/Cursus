@@ -137,12 +137,33 @@ def test_an_old_exam_revision_request_becomes_a_course(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
     # Ancien client (app mobile) : « revision » devient un cours dont l'IA choisit le niveau.
-    course = _create(client, fake_provider, format="revision", level_auto=None)
+    course = _create(
+        client,
+        fake_provider,
+        format="revision",
+        level_auto=None,
+        level="debutant",
+        level_end="expert",
+    )
 
     assert course["format"] == "cours" and course["level_auto"] is True
     assert course["level"] == "avance"
     estimate = client.post("/api/usage/estimate", json={"format": "revision"})
     assert estimate.status_code == 200, estimate.text
+
+
+def test_the_ai_must_give_the_level_it_chooses(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    without = {k: v for k, v in _outline("Un", "Deux").items() if k != "level"}
+    fake_provider.responses.extend([without, _outline("Un", "Deux"), CHAPTER_PLAN, CHAPTER_PLAN])
+    created = client.post(
+        "/api/courses", json={"topic": "thermodynamique", "format": "cours", "level_auto": True}
+    ).json()
+    course = client.get(f"/api/courses/{created['id']}").json()
+    # Premier plan sans niveau refusé : nouvel essai, qui le donne.
+    assert course["status"] == "ready" and course["level"] == "avance"
+    assert "choisis le niveau du cours" in fake_provider.prompts[1]
 
 
 def test_course_lessons_are_written_short_essentials_then_details(
