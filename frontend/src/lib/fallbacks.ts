@@ -46,3 +46,31 @@ export function fallbackOrder<T>(ranking: T[], current: number, allowUp: boolean
   const above = ranking.slice(0, current).reverse();
   return allowUp ? [...below, ...above] : below;
 }
+
+/** Pastilles des rôles et des assistants, dans l'ordre de la grille des IA. */
+const BADGES: { kind: "role" | "use"; name: string; label: string }[] = [
+  { kind: "role", name: "main", label: "🧠 principale" },
+  { kind: "role", name: "light", label: "🪶 économique" },
+  { kind: "role", name: "review", label: "🔎 revue" },
+  { kind: "use", name: "coach", label: "🎓 révision" },
+  { kind: "use", name: "assistant", label: "💬 assistant" },
+];
+
+/**
+ * Ce qui utilise l'IA d'une ligne (connexion + modèle) : rôles et assistants. Un choix sans
+ * modèle prend celui de la connexion.
+ */
+export function badgesOn(
+  settings: Pick<AppSettings, "roles" | "uses" | "connections">,
+  connectionId: number,
+  model: string,
+): string[] {
+  const base = settings.connections.find((c) => c.id === connectionId)?.model;
+  return BADGES.filter(({ kind, name }) => {
+    const choice =
+      kind === "role"
+        ? settings.roles[name as keyof AppSettings["roles"]]
+        : settings.uses[name as keyof AppSettings["uses"]];
+    return choice?.connection_id === connectionId && (choice.model || base) === model;
+  }).map((b) => b.label);
+}
