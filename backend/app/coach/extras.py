@@ -8,15 +8,22 @@ vite quand on a déjà tout révisé.
 """
 
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.base import Provider, generate
 from app.chat.service import blocks_text
-from app.coach.service import CoachError, _turn_text, ordered, scope_lessons
+from app.coach.service import CoachError, _turn_text, ordered, scope_lessons, valid_only
 from app.courses.blocks import (
     DiagramBlock,
     FillBlankBlock,
@@ -71,7 +78,8 @@ Français, formules en $...$.
   partie par grand point, en `text` très condensé (l'idée, la règle, la méthode, le piège à
   éviter), avec une formule (`math`), un graphique (`function_plot`) ou un schéma Mermaid
   (`diagram`) seulement quand ils disent plus vite que le texte. Pas d'exercice ici.
-- `test` : 6 à 10 questions qui résument tout le périmètre (`quiz` de 3 ou 4 choix,
+- `test` : 6 à 10 questions qui résument tout le périmètre (`quiz` de 3 ou 4 choix de même
+  forme et de longueur proche, la bonne réponse ne se repérant pas à sa longueur,
   `fill_blank` avec un seul ___, `numeric`), une par grand point au moins, plus sur les
   points faibles de l'élève ; explication d'une phrase ; varie la place de la bonne réponse.
 
@@ -120,12 +128,16 @@ class SheetDoc(BaseModel):
 RaceBlock = Annotated[QuizBlock | FillBlankBlock | NumericBlock, Field(discriminator="type")]
 
 
+_TEST_QUESTION: TypeAdapter[Any] = TypeAdapter(RaceBlock)
+
+
 MiniBlock = Annotated[
     TextBlock | MathBlock | FunctionPlotBlock | DiagramBlock, Field(discriminator="type")
 ]
 
 
 class MiniAnswer(BaseModel):
+    CUE_HABITS: ClassVar[bool] = True
     title: str = Field(min_length=1, max_length=200)
     blocks: list[MiniBlock]
     test: list[RaceBlock]
@@ -136,8 +148,20 @@ class MiniAnswer(BaseModel):
             raise ValueError(f"il faut {MINI_BLOCKS_MIN} à {MINI_BLOCKS_MAX} blocs de cours")
         if not MINI_TEST_MIN <= len(self.test) <= MINI_TEST_MAX:
             raise ValueError(f"il faut {MINI_TEST_MIN} à {MINI_TEST_MAX} questions de test")
-        _check_asides(self.test)
+        if self.CUE_HABITS:
+            _check_asides(self.test)
         return self
+
+
+class LenientMiniAnswer(MiniAnswer):
+    """Dernier essai : une question fautive du test est retirée (s'il en reste assez)."""
+
+    CUE_HABITS: ClassVar[bool] = False
+
+    @field_validator("test", mode="before")
+    @classmethod
+    def _drop_invalid(cls, value: Any) -> Any:
+        return valid_only(value, _TEST_QUESTION, "Question du mini cours")
 
 
 def _context(session: Session, coach: CoachSession) -> tuple[Course, CourseLevel | None, str]:
@@ -211,7 +235,9 @@ async def new_mini(session: Session, provider: Provider, coach: CoachSession) ->
     XP ne sont données qu'une fois par séance."""
     course, level, context = _context(session, coach)
     with meter.context(purpose="coach", **meter.of(course, level)):
-        result = await generate(provider, MINI_SYSTEM, context, MiniAnswer)
+        result = await generate(
+            provider, MINI_SYSTEM, context, MiniAnswer, lenient=LenientMiniAnswer
+        )
     # Relu sous verrou après l'appel à l'IA (un score enregistré pendant l'attente reste).
     session.execute(select(CoachSession.id).where(CoachSession.id == coach.id).with_for_update())
     session.refresh(coach)

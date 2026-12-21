@@ -93,10 +93,13 @@ async def generate[T: BaseModel](
     model: type[T],
     attempts: int = 2,
     images: Sequence[Image] = (),
+    lenient: type[T] | None = None,
 ) -> T:
     """Demande au fournisseur un objet `model` ; renvoie l'erreur de validation à l'IA si besoin.
 
-    `images` : jointes seulement si le fournisseur sait les lire (sinon ignorées)."""
+    `images` : jointes seulement si le fournisseur sait les lire (sinon ignorées).
+    `lenient` : variante de `model` plus tolérante (ex. qui écarte un exercice fautif au lieu
+    de tout refuser), utilisée seulement pour valider le dernier essai."""
     schema = to_json_schema(model)
     current = prompt
     last_error = ""
@@ -106,8 +109,9 @@ async def generate[T: BaseModel](
             data = await seeing.complete_json_images(system, current, schema, images)
         else:
             data = await provider.complete_json(system, current, schema)
+        check = lenient if lenient is not None and attempt == attempts else model
         try:
-            return model.model_validate(data)
+            return check.model_validate(data)
         except ValidationError as exc:
             last_error = str(exc)
             logger.warning("Réponse IA invalide (essai %d) : %s", attempt, last_error)
