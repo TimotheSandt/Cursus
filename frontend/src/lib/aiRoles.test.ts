@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AIConnection, AppSettings } from "./api";
 import {
   EMPTY_COURSE_AI,
+  aiFormKey,
   connectionName,
   courseAIOptions,
   draftFrom,
@@ -150,5 +151,20 @@ describe("roleStatus / rolesUsing / providerIcon", () => {
     expect(providerIcon("anthropic")).toBe("✳️");
     expect(providerIcon("ollama")).toBe("🦙");
     expect(providerIcon("inconnu")).toBe("🔌");
+  });
+});
+
+describe("aiFormKey", () => {
+  const base = {
+    connections: [conn(1, "gemini"), { ...conn(2, "ollama"), complete: false }],
+    fallbacks: [{ connection_id: 1, model: "m", label: "Gemini · m", provider: "Gemini" }],
+  };
+  it("ne change pas quand seuls les choix enregistrés changent", () => {
+    expect(aiFormKey(base)).toBe("1,2?|1:m");
+    expect(aiFormKey({ ...base })).toBe(aiFormKey(base));
+  });
+  it("change quand une connexion ou la liste de secours change", () => {
+    expect(aiFormKey({ ...base, connections: [conn(1, "gemini")] })).not.toBe(aiFormKey(base));
+    expect(aiFormKey({ ...base, fallbacks: [] })).not.toBe(aiFormKey(base));
   });
 });
