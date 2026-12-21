@@ -1,22 +1,31 @@
 import type { AIFallback, AIPick, AIRoleChoice, AppSettings, AssistantUse, UsesInput } from "./api";
 
 /** Assistants qui ont leur IA par défaut, dans l'ordre affiché dans Réglages. */
-export const ASSISTANT_USES: { use: AssistantUse; label: string; hint: string; inherit: string }[] = [
+export const ASSISTANT_USES: {
+  use: AssistantUse;
+  icon: string;
+  label: string;
+  hint: string;
+  inherit: string;
+}[] = [
   {
     use: "coach",
-    label: "🎓 Révision avec l'assistant",
+    icon: "🎓",
+    label: "Révision avec l'assistant",
     hint: "Mène la révision d'un cours : faire le point, plan, exercices, fiche, course.",
     inherit: "l'IA principale",
   },
   {
     use: "coach_exam",
-    label: "📝 Révision d'examen",
+    icon: "📝",
+    label: "Révision d'examen",
     hint: "La même chose, pour un cours « Révision d'examen ».",
     inherit: "celle de la révision",
   },
   {
     use: "assistant",
-    label: "💬 Assistant",
+    icon: "💬",
+    label: "Assistant",
     hint: "La discussion en bas à droite, globale ou propre à un cours.",
     inherit: "l'IA principale",
   },

@@ -397,25 +397,50 @@ export function RolesForm({
           </p>
         </AIBox>
       </div>
-      <div
-        className={`flex flex-wrap items-center gap-3 rounded-xl border px-4 py-2.5 ${
-          changed
-            ? "sticky bottom-20 z-10 border-indigo-300 bg-[var(--card)] shadow-lg md:bottom-4 dark:border-indigo-800"
-            : "border-transparent px-0"
-        }`}
-      >
-        <span className="flex-1 text-sm text-zinc-500">
-          {changed ? "Tu as des changements pas encore enregistrés." : "Choix des IA enregistrés."}
-        </span>
-        {changed && (
-          <button type="button" disabled={busy} onClick={cancel} className={secondaryButton}>
-            Annuler
-          </button>
-        )}
-        <button type="submit" disabled={busy || !changed} className="btn btn-sm">
-          Enregistrer les rôles
-        </button>
-      </div>
+      <SaveBar
+        changed={changed}
+        busy={busy}
+        onCancel={cancel}
+        label="Enregistrer les rôles"
+        savedText="Choix des IA enregistrés."
+      />
     </form>
+  );
+}
+
+/** Barre d'enregistrement : collée en bas de l'écran dès qu'il y a un changement. */
+export function SaveBar({
+  changed,
+  busy,
+  onCancel,
+  label,
+  savedText,
+}: {
+  changed: boolean;
+  busy: boolean;
+  onCancel: () => void;
+  label: string;
+  savedText: string;
+}) {
+  return (
+    <div
+      className={`flex flex-wrap items-center gap-3 rounded-xl border px-4 py-2.5 ${
+        changed
+          ? "sticky bottom-20 z-10 border-indigo-300 bg-[var(--card)] shadow-lg md:bottom-4 dark:border-indigo-800"
+          : "border-transparent px-0"
+      }`}
+    >
+      <span className="flex-1 text-sm text-zinc-500">
+        {changed ? "Tu as des changements pas encore enregistrés." : savedText}
+      </span>
+      {changed && (
+        <button type="button" disabled={busy} onClick={onCancel} className={secondaryButton}>
+          Annuler
+        </button>
+      )}
+      <button type="submit" disabled={busy || !changed} className="btn btn-sm">
+        {label}
+      </button>
+    </div>
   );
 }
