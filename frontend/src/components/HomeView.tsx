@@ -53,9 +53,15 @@ export function HomeView() {
               </h2>
               {stats && stats.courses > 0 && (
                 <p className="text-sm text-zinc-500">
-                  {stats.courses} cours · {stats.lessonsCompleted}/{stats.lessonsTotal} étapes ·{" "}
-                  {stats.levelsValidated}/{stats.levelsTotal} niveau{stats.levelsTotal > 1 ? "x" : ""} validé
-                  {stats.levelsValidated > 1 ? "s" : ""}
+                  {stats.courses} cours
+                  {stats.lessonsTotal > 0 && (
+                    <>
+                      {" "}
+                      · {stats.lessonsCompleted}/{stats.lessonsTotal} étapes · {stats.levelsValidated}/
+                      {stats.levelsTotal} niveau{stats.levelsTotal > 1 ? "x" : ""} validé
+                      {stats.levelsValidated > 1 ? "s" : ""}
+                    </>
+                  )}
                 </p>
               )}
             </div>
