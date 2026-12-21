@@ -228,6 +228,7 @@ Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validé
 | UI-18 | Retour sur une page déjà ouverte (Next la garde cachée) : boutons « Préparation… » / grisés remis à zéro et données rechargées sans actualiser (Culture G, fin de partie, nouveau cours) | ux | ✅ |
 | UI-19 | Avancement flottant en haut de la leçon : segments de la leçon et pastilles des étapes du module (titre, place « 2/3 », chaque pastille mène à son étape), toujours visibles en défilant | ux | ✅ |
 | UI-20 | Plus de bouton « Suivant » en bas de la leçon (confondu avec « Continuer ») : l'étape suivante s'ouvre après validation (« Étape suivante → ») ou par les pastilles du module en haut ; une étape déjà faite garde un lien « Étape suivante → » (ou « Module suivant → », « Niveau suivant → ») en bas, et la dernière étape d'un module un lien « Module suivant → » en haut | ux | ✅ |
+| UI-21 | Réglages des IA plus lisibles : une case par rôle (principale, économique, revue, génération) en grille 2×2, de même pour les IA des assistants (révision, révision d'examen, assistant) avec l'IA utilisée ou la cause d'erreur, barre « Enregistrer / Annuler » qui suit l'écran quand quelque chose a changé ; connexions en cartes (fournisseur, modèle, rôles qui l'utilisent), ajout par choix du fournisseur en tuiles | ux | ✅ |
 
 ## Mécaniques d'apprentissage
 
