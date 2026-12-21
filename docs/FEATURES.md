@@ -84,6 +84,7 @@
 | DEP-09 | Instance de staging sur le même serveur (nom d'instance : base, conteneurs, site nginx séparés) | 9 | ✅ |
 | DEP-11 | Copie des données de la prod dans la staging (`deploy/copie-prod.sh`), prod seulement lue | 9 | ✅ |
 | DEP-12 | Anciennes versions : historique, liste, suppression, nombre gardé (`deploy/versions.sh`), nettoyage après chaque mise à jour | 9 | ✅ |
+| DEP-13 | Images légères : frontend en sortie « standalone » de Next, backend sans uv ni cache de téléchargement | 9 | ✅ |
 
 ## ACC : comptes
 | ID | Fonctionnalité | Jalon | État |
