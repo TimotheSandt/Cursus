@@ -48,9 +48,10 @@ function Form({ initial }: { initial: LearnerSettings }) {
     return true;
   });
 
-  /** Enregistre l'objectif et le fuseau (un objectif invalide n'est pas envoyé). */
+  /** Enregistre l'objectif et le fuseau ; un objectif invalide annule l'envoi en attente. */
   const save = (nextGoal: number | null, zone: string, delay = 0) => {
-    if (nextGoal !== null) saver.schedule({ daily_goal: nextGoal, timezone: zone }, delay);
+    if (nextGoal === null) saver.cancel();
+    else saver.schedule({ daily_goal: nextGoal, timezone: zone }, delay);
   };
 
   const pickZone = (zone: string, match: TimezoneMatch | null) => {

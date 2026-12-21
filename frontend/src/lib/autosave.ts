@@ -57,11 +57,18 @@ export function createAutoSaver<T>(
       onStatus("pending");
       timer = timers.set(() => void flush(), delay);
     },
-    /** Abandonne ce qui attend encore (le composant disparaît). */
+    /** Abandonne ce qui attend encore (valeur devenue invalide). */
     cancel() {
       if (timer !== null) timers.clear(timer);
       timer = null;
       waiting = null;
+      if (!running) onStatus("idle");
+    },
+    /** Envoie tout de suite ce qui attend son délai (le composant disparaît). */
+    flushNow() {
+      if (timer === null) return;
+      timers.clear(timer);
+      void flush();
     },
   };
 }
@@ -70,9 +77,11 @@ export function createAutoSaver<T>(
 export function useAutoSave<T>(save: (value: T) => Promise<boolean>) {
   const [status, setStatus] = useState<SaveStatus>("idle");
   const [saver] = useState(() => createAutoSaver<T>(setStatus));
-  useEffect(() => () => saver.cancel(), [saver]);
+  // En quittant la page ou si le formulaire repart de zéro, la saisie en attente part quand même.
+  useEffect(() => () => saver.flushNow(), [saver]);
   return {
     schedule: (value: T, delay = 0) => saver.schedule(value, save, delay),
+    cancel: saver.cancel,
     status,
   };
 }

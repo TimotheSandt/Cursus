@@ -54,6 +54,17 @@ describe("createAutoSaver", () => {
     expect(save).toHaveBeenCalledTimes(1);
   });
 
+  it("flushNow envoie tout de suite la valeur qui attend son délai", async () => {
+    const save = vi.fn(async () => true);
+    const saver = createAutoSaver<number>(() => {});
+    saver.schedule(7, save, 700);
+    saver.flushNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(save).toHaveBeenCalledWith(7);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it("donne un texte pour chaque état", () => {
     expect(saveStatusText("saving")).toBe("Enregistrement…");
     expect(saveStatusText("saved")).toBe("✓ Enregistré");
