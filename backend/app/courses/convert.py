@@ -239,15 +239,26 @@ async def convert_all(
             levels = [
                 lv for lv in sorted(course.levels, key=lambda lv: lv.position) if lv.part != FURTHER
             ]
-            user = session.get(User, course.user_id) if course.user_id is not None else None
-            provider = provider_for(session, user) if user is not None else None
-            if provider is None:
-                grouping = fallback_grouping(levels)
-                how = "regroupés dans l'ordre (pas d'IA)"
-            else:
-                grouping = await group_chapters(provider, course, levels)
-                how = "regroupés par l'IA"
-            convert_course(session, course, grouping)
+            if not levels:
+                say(f"Cours {course.id} « {course.title} » laissé tel quel : aucun chapitre.")
+                continue
+            # Un cours qui échoue n'empêche pas de convertir les suivants (il est repris à la
+            # prochaine mise à jour).
+            try:
+                user = session.get(User, course.user_id) if course.user_id is not None else None
+                provider = provider_for(session, user) if user is not None else None
+                if provider is None:
+                    grouping = fallback_grouping(levels)
+                    how = "regroupés dans l'ordre (pas d'IA)"
+                else:
+                    grouping = await group_chapters(provider, course, levels)
+                    how = "regroupés par l'IA"
+                convert_course(session, course, grouping)
+            except Exception as exc:
+                session.rollback()
+                logger.exception("Conversion du cours %s impossible", course_id)
+                say(f"Cours {course_id} non converti ({exc}) : repris à la prochaine mise à jour.")
+                continue
             say(
                 f"Cours {course.id} « {course.title} » converti : {len(levels)} chapitres "
                 f"{how} en {len(grouping.groups)} grands chapitres."

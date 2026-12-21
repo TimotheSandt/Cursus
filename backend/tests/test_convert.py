@@ -4,6 +4,7 @@ regroupé en grands chapitres ; les séances de l'assistant et leur historique s
 import asyncio
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -153,3 +154,38 @@ def test_a_parcours_and_a_new_course_are_left_alone(
     client.post("/api/courses", json={"topic": "thermo", "format": "cours"})
 
     assert _run(session_factory, fake_provider) == 0
+
+
+def test_a_course_that_cannot_be_converted_does_not_stop_the_others(
+    client: TestClient, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = _old_course(session_factory, 2)
+    fine = _old_course(session_factory, 3)
+    real = convert.convert_course
+
+    def flaky(session: Session, course: Course, grouping: convert.Grouping) -> None:
+        if course.id == broken["course"]:
+            raise RuntimeError("base surprise")
+        real(session, course, grouping)
+
+    monkeypatch.setattr(convert, "convert_course", flaky)
+    said: list[str] = []
+    count = asyncio.run(convert.convert_all(session_factory, lambda _s, _u: None, said.append))
+    assert count == 1 and "non converti (base surprise)" in said[0]
+    assert len(client.get(f"/api/courses/{fine['course']}").json()["levels"]) == 1
+    # Le cours en échec reste tel qu'il était, prêt pour la prochaine mise à jour.
+    with session_factory() as session:
+        course = session.get(Course, broken["course"])
+        assert course is not None and convert.needs_conversion(course)
+
+
+def test_a_course_without_main_chapter_is_skipped(
+    client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    made = _old_course(session_factory, 0, further=1)
+    said: list[str] = []
+    assert asyncio.run(convert.convert_all(session_factory, lambda _s, _u: None, said.append)) == 0
+    assert "aucun chapitre" in said[0]
+    with session_factory() as session:
+        course = session.get(Course, made["course"])
+        assert course is not None and convert.needs_conversion(course)
