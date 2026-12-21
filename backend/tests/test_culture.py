@@ -12,6 +12,7 @@ from sqlalchemy import select
 from app.ai.base import AIError
 from app.culture import generate, rules
 from app.culture.routes import CultureAI, culture_ai
+from app.learning import rules as learning_rules
 from app.learning import service as learning
 from app.main import app
 from app.models import TriviaQuiz
@@ -240,8 +241,13 @@ def test_answer_reveals_explanation_and_players_rate(
 
 
 def test_finishing_a_theme_quiz_raises_the_level_and_gives_xp(
-    client: TestClient, writer: CultureFake
+    client: TestClient, writer: CultureFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Jour sans la quête « culture » : son bonus ne s'ajoute pas aux XP attendus.
+    day = datetime.now(UTC)
+    while "culture" in {q.code for q in learning_rules.daily_quests(day.date())}:
+        day += timedelta(days=1)
+    monkeypatch.setattr(learning, "now", lambda: day)
     writer.responses = [batch("sciences")]
     quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "sciences"}).json()
     last = _play(client, quiz)
