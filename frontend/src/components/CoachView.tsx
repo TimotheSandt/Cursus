@@ -677,7 +677,7 @@ export function CoachView() {
     <div className={`mx-auto grid w-full gap-6 ${open ? "max-w-6xl" : "max-w-3xl"}`}>
       <header className="grid gap-2 print:hidden">
         <Link href={back} className="text-sm text-indigo-600 hover:underline">
-          ← {scope.levelId ? scope.title.split(" › ")[0] : course.title}
+          ← {scope.levelId && !isChapters(course.format) ? scope.title.split(" › ")[0] : course.title}
         </Link>
         <p className="eyebrow">Réviser avec l&apos;assistant</p>
         <h1 className="text-3xl font-bold tracking-tight">{scope.title}</h1>
