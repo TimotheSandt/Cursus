@@ -92,7 +92,7 @@ export function CoachSheet({
         Choisis « Enregistrer au format PDF » dans la fenêtre d&apos;impression.
       </p>
       <article className="card print-area reading grid gap-2" aria-label="Fiche de révision">
-        <Markdown>{session.sheet}</Markdown>
+        <Markdown gfm>{session.sheet}</Markdown>
       </article>
       <form onSubmit={submit} className="card grid gap-2 print:hidden">
         <label htmlFor="demande-fiche" className="font-semibold">
