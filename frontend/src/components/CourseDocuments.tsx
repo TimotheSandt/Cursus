@@ -60,22 +60,6 @@ export function CourseDocuments({ course, onChange }: { course: Course; onChange
         </ul>
       )}
       <div className="flex flex-col gap-2">
-        <label
-          className={`btn btn-sm order-2 w-fit ${busy ? "pointer-events-none opacity-60" : "cursor-pointer"}`}
-        >
-          {busy ? "L'IA range le document…" : "Importer un document"}
-          <input
-            type="file"
-            className="sr-only"
-            disabled={busy}
-            accept=".pdf,.md,.txt,.docx,.html,.htm"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (file) save(file);
-            }}
-          />
-        </label>
         {mine && (
           <form
             className="flex min-w-0 flex-1 flex-wrap gap-2"
@@ -107,6 +91,20 @@ export function CourseDocuments({ course, onChange }: { course: Course; onChange
             </button>
           </form>
         )}
+        <label className={`btn btn-sm w-fit ${busy ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
+          {busy ? "L'IA range le document…" : "Importer un document"}
+          <input
+            type="file"
+            className="sr-only"
+            disabled={busy}
+            accept=".pdf,.md,.txt,.docx,.html,.htm"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) save(file);
+            }}
+          />
+        </label>
       </div>
       {error && <ErrorBox message={error} />}
     </section>

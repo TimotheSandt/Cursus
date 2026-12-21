@@ -17,9 +17,14 @@ const TABS: { id: Tab; label: string }[] = [
 
 /** Carnet d'erreurs (maquette M13) : revenir sur ses erreurs, sans rien perdre. */
 export function MistakesView() {
+  // Le filtre vient de l'adresse (`?cours=`) : une autre adresse repart d'un carnet neuf.
+  const wanted = useSearchParams().get("cours") ?? "";
+  return <Notebook key={wanted} wanted={Number(wanted)} />;
+}
+
+function Notebook({ wanted }: { wanted: number }) {
   const { data, error, reload } = useResource(useCallback(() => api.getMistakes(), []));
   const [tab, setTab] = useState<Tab>("due");
-  const wanted = Number(useSearchParams().get("cours"));
   const [course, setCourse] = useState<number | "all">(wanted > 0 ? wanted : "all");
   const [session, setSession] = useState<Mistake[] | null>(null);
 
