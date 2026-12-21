@@ -239,11 +239,26 @@ def test_an_added_document_can_add_a_chapter_or_retouch_the_structure(
     assert after[0] == [*before[0], "Les complémentaires"]  # ajouté à la fin, rien retiré
     assert after[1][0] == "Les contrastes et l'harmonie" and after[1][1:] == before[1][1:]
     assert after[2][0] == "La lumière" and len(after[2]) > 1
+    # Le nouveau grand chapitre vient à la suite des autres, écrit en les connaissant.
+    assert "Le cercle chromatique" in fake_provider.prompts[-2]
+    assert "La lumière" in fake_provider.prompts[-2]
 
     # Retirer un document ne demande rien à l'IA.
     asked = len(fake_provider.prompts)
     client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": []})
     assert len(fake_provider.prompts) == asked
+
+
+def test_a_failed_new_chapter_is_shown_on_the_course(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _cours(client, fake_provider)
+    doc = _upload(client, "annales.md")
+    fake_provider.responses.append({"new_chapters": ["La lumière"]})  # puis plus de réponse
+    client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": [doc]})
+    shown = client.get(f"/api/courses/{course['id']}").json()
+    assert shown["error"].startswith("Rangement des documents ajoutés")
+    assert "La lumière" not in [lv["title"] for lv in shown["levels"]]
 
 
 def test_resharing_sends_the_chapters_the_author_added(
@@ -260,12 +275,20 @@ def test_resharing_sends_the_chapters_the_author_added(
     assert received == _titles(client.get(f"/api/courses/{course['id']}").json())
 
     # L'auteur ajoute un grand chapitre, et un petit chapitre (avec un document).
-    fake_provider.responses.extend([{**_chapter("La lumière"), "part": "approfondi"}, CHAPTER_PLAN])
-    client.post(f"/api/courses/{course['id']}/chapters", json={"subject": "la lumière"})
     doc = _upload(client, "annales.md")
     second = {**SECTION, "title": "Les analogues"}
-    fake_provider.responses.append(
-        {"new_sections": [{"chapter": 1, "section": SECTION}, {"chapter": 1, "section": second}]}
+    fake_provider.responses.extend(
+        [
+            {
+                "new_sections": [
+                    {"chapter": 1, "section": SECTION},
+                    {"chapter": 1, "section": second},
+                ],
+                "new_chapters": ["la lumière"],
+            },
+            {**_chapter("La lumière"), "part": "approfondi"},
+            CHAPTER_PLAN,
+        ]
     )
     client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": [doc]})
     # Pas de repartage : rien n'arrive.

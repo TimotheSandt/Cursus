@@ -4,13 +4,11 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session, sessionmaker
 
 from app.courses.plan import ChaptersOutline
 from app.courses.prompts import chapters_outline_prompt
 from app.courses.routes import ideas_provider
 from app.main import app
-from app.models import CourseReader
 from tests.conftest import (
     CHAPTER_PLAN,
     LESSON,
@@ -110,65 +108,13 @@ def test_too_few_chapters_are_refused_then_retried(
     assert "de 2 à 12 chapitres" in fake_provider.prompts[1]
 
 
-def test_a_chapter_is_added_at_the_end(client: TestClient, fake_provider: FakeProvider) -> None:
-    course = _create_chapters(client, fake_provider, "Le cercle chromatique", "Les contrastes")
-    fake_provider.prompts.clear()
-    new = {
-        "title": "Les couleurs à l'écran",
-        "description": "RVB.",
-        "notions": ["RVB", "gamma"],
-        "part": "approfondi",
-    }
-    fake_provider.responses.extend([new, CHAPTER_PLAN])
-
-    response = client.post(
-        f"/api/courses/{course['id']}/chapters", json={"subject": "les couleurs <b>sur écran</b>"}
-    )
-
-    assert response.status_code == 202, response.text
-    course = client.get(f"/api/courses/{course['id']}").json()
-    assert [lv["title"] for lv in course["levels"]][-1] == "Les couleurs à l'écran"
-    last = course["levels"][-1]
-    assert last["status"] == "ready" and last["level"] == "avance" and last["modules"]
-    assert last["part"] == "approfondi"
-    assert last["position"] > course["levels"][-2]["position"]
-    prompt = fake_provider.prompts[0]
-    assert "Le cercle chromatique" in prompt and "Les contrastes" in prompt
-    assert "<souhait>\nles couleurs ‹b›sur écran‹/b›\n</souhait>" in prompt
-    assert "Chapitre à planifier : 3 sur 3" in fake_provider.prompts[1]
-
-
-def test_chapter_failure_is_shown_on_the_course(
+def test_no_button_adds_a_chapter_documents_do_it(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
+    # Un chapitre ne s'ajoute plus sur demande : un document ajouté au cours le fait (doc_fit).
     course = _create_chapters(client, fake_provider, "Un", "Deux")
     response = client.post(f"/api/courses/{course['id']}/chapters", json={"subject": "la suite"})
-    assert response.status_code == 202
-    course = client.get(f"/api/courses/{course['id']}").json()
-    assert len(course["levels"]) == 2
-    assert course["error"].startswith("Nouveau chapitre « la suite »")
-
-
-def test_only_the_author_adds_chapters_to_a_chapter_course(
-    client: TestClient,
-    fake_provider: FakeProvider,
-    new_client: Callable[[str], TestClient],
-    session_factory: sessionmaker[Session],
-) -> None:
-    fake_provider.responses.extend(PLAN)
-    parcours = client.post("/api/courses", json={"topic": "électricité"}).json()
-    url = f"/api/courses/{parcours['id']}/chapters"
-    assert client.post(url, json={"subject": "la suite"}).status_code == 409
-
-    course = _create_chapters(client, fake_provider, "Un", "Deux")
-    url = f"/api/courses/{course['id']}/chapters"
-    other = new_client("autre@example.com")
-    assert other.post(url, json={"subject": "la suite"}).status_code == 404
-    other_id = other.get("/api/auth/me").json()["id"]
-    with session_factory() as session:
-        session.add(CourseReader(course_id=course["id"], user_id=other_id, via="link"))
-        session.commit()
-    assert other.post(url, json={"subject": "la suite"}).status_code == 403
+    assert response.status_code in (404, 405)
 
 
 def test_estimate_of_a_chapter_course_counts_several_chapters(client: TestClient) -> None:
@@ -233,33 +179,6 @@ def test_further_chapters_wait_and_do_not_count(
     assert course["levels"][3]["status"] == "todo"
     assert course["lessons_total"] == 6  # toujours le cours seul
     assert course["author_steps_left"] == steps  # pas exigé avant de publier
-
-
-def test_a_further_chapter_is_added_after_everything_and_a_core_one_before_it(
-    client: TestClient, fake_provider: FakeProvider
-) -> None:
-    fake_provider.responses.extend([_chapters("Un", "Deux", further=["Loin"]), *[CHAPTER_PLAN] * 2])
-    created = client.post("/api/courses", json={"topic": "couleurs", "format": "cours"}).json()
-    url = f"/api/courses/{created['id']}/chapters"
-    fake_provider.prompts.clear()
-
-    fake_provider.responses.extend(
-        [{**_chapter("Encore plus loin"), "part": "bases"}, CHAPTER_PLAN]
-    )
-    assert client.post(url, json={"subject": "la suite", "further": True}).status_code == 202
-    assert "pour aller plus loin" in fake_provider.prompts[0]
-    fake_provider.responses.extend([{**_chapter("Trois"), "part": "approfondi"}, CHAPTER_PLAN])
-    assert client.post(url, json={"subject": "trois"}).status_code == 202
-
-    course = client.get(f"/api/courses/{created['id']}").json()
-    assert [(lv["title"], lv["part"]) for lv in course["levels"]] == [
-        ("Un", "coeur"),
-        ("Deux", "coeur"),
-        ("Trois", "approfondi"),
-        ("Loin", "plus_loin"),
-        ("Encore plus loin", "plus_loin"),
-    ]
-    assert [lv["position"] for lv in course["levels"]] == [0, 1, 2, 3, 4]
 
 
 def test_several_documents_keep_their_own_chapters(

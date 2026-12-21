@@ -24,7 +24,6 @@ from app.config import Settings
 from app.courses import framing, grading, ideas, jobs, saved_ideas, service, sources
 from app.courses.blocks import OpenAnswerBlock, exercise_count
 from app.courses.schemas import (
-    ChapterCreate,
     CourseCreate,
     CourseOut,
     CourseReorient,
@@ -575,43 +574,6 @@ def generate_level(
     jobs.jobs.courses.add(course.id)
     jobs.jobs.levels.add(level.id)
     background.add_task(jobs.run_level, factory, ai, course.id, level.id, user.id)
-    return course_out(session, course, user)
-
-
-@router.post("/courses/{course_id}/chapters", response_model=CourseOut, status_code=202)
-def add_chapter(
-    body: ChapterCreate,
-    course: OwnedCourseDep,
-    user: UserDep,
-    session: SessionDep,
-    ai: AIDep,
-    settings: SettingsDep,
-    factory: FactoryDep,
-    background: BackgroundTasks,
-) -> CourseOut:
-    """Complète un cours en chapitres par un nouveau chapitre, à la fin (en arrière-plan)."""
-    ai = _ai_of(ai, course, session, settings, user, factory)
-    if not service.is_chapters(course):
-        raise HTTPException(
-            status_code=409, detail="Seul un cours en chapitres peut recevoir un chapitre."
-        )
-    if course.visibility == "public":
-        # Le contenu public a été vérifié avant publication : un ajout le contournerait.
-        raise HTTPException(
-            status_code=409,
-            detail="Ce cours est dans le catalogue public : retire-le du catalogue pour "
-            "ajouter un chapitre.",
-        )
-    if course.id in jobs.jobs.courses:
-        raise HTTPException(status_code=409, detail="Une génération est déjà en cours.")
-    if course.status != "ready":
-        raise HTTPException(status_code=409, detail="Le cours n'est pas encore découpé.")
-    course.error = None
-    session.commit()
-    jobs.jobs.courses.add(course.id)
-    background.add_task(
-        jobs.run_chapter, factory, ai, course.id, body.subject.strip(), user.id, body.further
-    )
     return course_out(session, course, user)
 
 

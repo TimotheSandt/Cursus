@@ -116,14 +116,6 @@ class CourseReorient(BaseModel):
         return self
 
 
-class ChapterCreate(BaseModel):
-    """Nouveau chapitre d'un cours en chapitres : ce qu'il doit traiter, en quelques mots."""
-
-    subject: str = Field(min_length=2, max_length=300)
-    # Dans la partie « pour aller plus loin » (hors du cours), et non dans le cours.
-    further: bool = False
-
-
 class DocumentRef(BaseModel):
     id: int
     filename: str

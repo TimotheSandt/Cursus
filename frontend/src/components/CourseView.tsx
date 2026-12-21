@@ -15,7 +15,6 @@ import {
   validatedLabel,
 } from "@/lib/levels";
 import { usePolling, useResource } from "@/lib/useResource";
-import { AddChapterForm } from "./AddChapterForm";
 import { buttonClass } from "./blocks/Feedback";
 import { CourseExercises } from "./CourseExercises";
 import { CourseSources } from "./CourseSources";
@@ -254,9 +253,7 @@ export function CourseView() {
             </div>
           )}
         </section>
-        {owner && chapters && course.visibility === "private" && (
-          <AddChapterForm course={course} onChange={setData} />
-        )}
+        {owner && chapters && <CourseDocuments course={course} onChange={setData} />}
         <CourseExercises course={course} />
         <CourseSources courseId={course.id} owner={owner} version={course.lessons_generated} />
         {deleteLink}
@@ -318,14 +315,10 @@ export function CourseView() {
             </details>
           )}
           {canReorient(course) && <ReorientPanel key={course.id} course={course} onChange={setData} />}
-          {owner && chapters ? (
-            <CourseDocuments course={course} onChange={setData} />
-          ) : (
-            course.documents.length > 0 && (
-              <p className="text-sm text-zinc-500">
-                📚 D&apos;après : {course.documents.map((d) => d.filename).join(", ")}
-              </p>
-            )
+          {!(owner && chapters) && course.documents.length > 0 && (
+            <p className="text-sm text-zinc-500">
+              📚 D&apos;après : {course.documents.map((d) => d.filename).join(", ")}
+            </p>
           )}
           {course.papers.length > 0 && (
             <details className="text-sm">

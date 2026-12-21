@@ -27,9 +27,9 @@
 | CRS-03 | Leçon générée en blocs | 1 | ✅ |
 | CRS-04 | Liste des cours, reprise où on s'est arrêté | 1 | ✅ |
 | CRS-05 | Progression par leçon et par cours | 1 | ✅ |
-| CRS-06 | Forme « cours » à la création : un seul niveau, en chapitres comme un cours classique (au lieu du parcours débutant → expert), complétable par de nouveaux chapitres (« Ajouter un chapitre ») ; depuis EXA-07, c'est aussi la forme pour réviser un examen (essentiel puis détails) | — | ✅ |
+| CRS-06 | Forme « cours » à la création : un seul niveau, en chapitres comme un cours classique (au lieu du parcours débutant → expert), complété en lui ajoutant des documents (l'IA ajoute un chapitre, complète un chapitre ou retouche la structure ; plus de bouton « Ajouter un chapitre » depuis le 2026-12-21) ; depuis EXA-07, c'est aussi la forme pour réviser un examen (essentiel puis détails) | — | ✅ |
 | CRS-08 | Mini-niveaux d'un cours en chapitres : chaque chapitre est rangé en « Bases », « Cœur du cours » ou « Approfondi » (titres sur le chemin) | — | ✅ |
-| CRS-09 | Partie « Pour aller plus loin » d'un cours en chapitres : 1 à 3 sujets hors du cours proposés au découpage, facultatifs (ne comptent pas pour finir le cours), préparés quand l'élève les ouvre ; « Ajouter un chapitre » peut aussi en ajouter un | — | ✅ |
+| CRS-09 | Partie « Pour aller plus loin » d'un cours en chapitres : 1 à 3 sujets hors du cours proposés au découpage, facultatifs (ne comptent pas pour finir le cours), préparés quand l'élève les ouvre | — | ✅ |
 | CRS-10 | Cours en chapitres tiré de plusieurs documents : chaque document garde ses propres chapitres, dans l'ordre des documents | — | ✅ |
 | CRS-07 | Idées de sujets de la page de création tirées des cours faits / en cours : 2 proches, 1 un peu à côté, 1 très à côté (« D'autres idées ») ; liste de départ sans cours ni IA | — | ✅ |
 | CRS-11 | Les modules se connaissent : le plan d'un niveau voit les modules et leçons déjà prévus ailleurs, et chaque leçon reçoit la carte du cours (autres modules de son niveau et des autres, essentiel des leçons déjà écrites) pour ne pas réexpliquer ; un rappel bref reste permis quand il aide à apprendre, sans en abuser | — | ✅ |

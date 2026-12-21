@@ -1239,12 +1239,6 @@ export const api = {
   saveIdea: (idea: SavedIdeaInput) =>
     request<SavedIdea>("/api/ideas", { method: "POST", body: JSON.stringify(idea) }),
   deleteIdea: (id: number) => request<void>(`/api/ideas/${id}`, { method: "DELETE" }),
-  /** Complète un cours en chapitres par un nouveau chapitre (en arrière-plan). */
-  addChapter: (courseId: number, subject: string, further = false) =>
-    request<Course>(`/api/courses/${courseId}/chapters`, {
-      method: "POST",
-      body: JSON.stringify({ subject, further }),
-    }),
   getCourseSources: (id: number) => request<CourseSources>(`/api/courses/${id}/sources`),
   rankCourseSources: (id: number) =>
     request<CourseSources>(`/api/courses/${id}/sources/rank`, { method: "POST" }),
