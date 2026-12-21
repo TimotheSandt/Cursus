@@ -338,6 +338,34 @@ SHEET = """# Fiche de révision : circuits électriques
 """
 
 
+MINI_BLOCKS: list[dict[str, Any]] = [
+    {
+        "type": "text",
+        "markdown": "## 1. La loi d'Ohm (l'essentiel)\n\nLa tension aux bornes d'un dipôle "
+        "ohmique est proportionnelle au courant qui le traverse. **Méthode** : écris la "
+        "formule, isole l'inconnue, vérifie les unités (V, A, Ω).",
+    },
+    {"type": "math", "latex": "U = R \\times I", "caption": "U en volts, R en ohms, I en ampères"},
+    {
+        "type": "function_plot",
+        "title": "Caractéristique U = R × I",
+        "curves": [{"expr": "R*x", "label": "U = R I"}],
+        "x_min": 0,
+        "x_max": 3,
+        "y_min": 0,
+        "y_max": 30,
+        "params": [{"name": "R", "label": "R (Ω)", "min": 1, "max": 10, "step": 1, "default": 4}],
+        "caption": "Plus R est grande, plus la droite monte vite.",
+    },
+    {
+        "type": "text",
+        "markdown": "## 2. Le courant\n\nDes charges qui circulent dans un circuit **fermé** ; "
+        "en série, le même courant partout.\n\n## ⚠️ Ton point faible\n\nL'ampèremètre "
+        "se branche **en série**, le voltmètre **en dérivation**.",
+    },
+]
+
+
 def _race() -> dict[str, Any]:
     quiz = [
         ("Unité du courant ?", ["L'ampère", "Le volt", "L'ohm"]),
@@ -427,6 +455,12 @@ class ScriptedProvider:
             return {"markdown": SHEET + extra}
         if "course contre la montre" in system:  # course de la séance (ASR-08)
             return _race()
+        if "mini cours de révision" in system:  # mini cours de la séance (ASR-12)
+            return {
+                "title": "Circuits électriques en 5 minutes",
+                "blocks": MINI_BLOCKS,
+                **{"test": _race()["questions"]},
+            }
         if "lesson_ids" in properties and "done" in properties:  # révision avec l'assistant
             return _coach_step(prompt)
         if "issues" in properties:  # relecture d'une leçon

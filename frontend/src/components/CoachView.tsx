@@ -32,6 +32,7 @@ import { AIPicker } from "./AIPicker";
 import { BlockView } from "./blocks/BlockView";
 import { GraderProvider } from "./blocks/LessonContext";
 import { Markdown } from "./blocks/Markdown";
+import { CoachMini } from "./CoachMini";
 import { CoachRace } from "./CoachRace";
 import { CoachSheet } from "./CoachSheet";
 import { ErrorBox } from "./ErrorBox";
@@ -260,9 +261,10 @@ function PlanList({ plan }: { plan: CoachPlanItem[] }) {
   );
 }
 
-type Tab = "seance" | "fiche" | "course";
+type Tab = "seance" | "mini" | "fiche" | "course";
 const TABS: { id: Tab; label: string }[] = [
   { id: "seance", label: "🎓 Séance" },
+  { id: "mini", label: "📘 Mini cours" },
   { id: "fiche", label: "📄 Fiche de révision" },
   { id: "course", label: "🏁 Course contre la montre" },
 ];
@@ -366,6 +368,13 @@ function SessionPanel({
       <div className="grid gap-5">
         {tabs}
         <CoachSheet session={session} courseTitle={courseTitle} onChange={setSession} />
+      </div>
+    );
+  if (tab === "mini")
+    return (
+      <div className="grid gap-5">
+        {tabs}
+        <CoachMini session={session} onChange={setSession} />
       </div>
     );
   if (tab === "course")
@@ -483,12 +492,15 @@ function SessionPanel({
       {done && (
         <div className="card grid gap-2">
           <p className="font-semibold">
-            Séance terminée. Garde ta fiche de révision, fais une course pour t&apos;entraîner, ou continue
-            quand même.
+            Séance terminée. Garde ta fiche de révision, relis le mini cours et son test quand tu veux tout
+            revoir vite, fais une course pour t&apos;entraîner, ou continue quand même.
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn btn-sm" onClick={() => setTab("fiche")}>
               📄 Ma fiche de révision
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTab("mini")}>
+              📘 Mini cours
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTab("course")}>
               🏁 Course contre la montre
@@ -581,7 +593,8 @@ export function CoachView() {
         <p className="reading text-zinc-600 dark:text-zinc-400">
           Choisis une partie : l&apos;assistant fait le point avec toi, range la révision (l&apos;essentiel et
           tes points faibles d&apos;abord), puis la mène : rappels, exercices, questions ouvertes qu&apos;il
-          corrige. À la fin, ta fiche de révision en PDF et une course contre la montre.
+          corrige. À la fin, ta fiche de révision en PDF, un mini cours avec un test qui résume tout, et une
+          course contre la montre.
         </p>
       </header>
       {open ? (

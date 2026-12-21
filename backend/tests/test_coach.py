@@ -394,3 +394,61 @@ def test_nothing_to_revise_is_a_conflict_not_a_crash(
     assert sent.status_code == 409
     assert "Rien à réviser" in sent.json()["detail"]
     assert client.get(f"/api/courses/{course['id']}/coach").json() == []
+
+
+MINI = {
+    "title": "Électricité en 5 minutes",
+    "blocks": [
+        {
+            "type": "text",
+            "markdown": "**Courant** : des charges qui circulent dans un circuit fermé.",
+        },
+        {"type": "math", "latex": "U = R I", "caption": "La loi d'Ohm"},
+        {"type": "text", "markdown": "**Piège** : l'ampèremètre se branche en série."},
+    ],
+    "test": [QUIZ] * 6,
+}
+
+
+def test_mini_course_condenses_everything_then_tests_it(
+    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+) -> None:
+    course = _course(client, fake_provider)
+    fake_provider.responses.append(_step())
+    coach = client.post(f"/api/courses/{course['id']}/coach", json={}).json()["session"]
+    url = f"/api/coach/{coach['id']}/mini"
+    assert coach["mini"] is None
+    assert client.post(f"{url}/result", json={"correct": 1, "total": 6}).status_code == 409
+
+    # Un exercice dans la partie cours, ou trop peu de questions : refusé.
+    bad = {**MINI, "blocks": [*MINI["blocks"], QUIZ]}
+    fake_provider.responses.extend([bad, {**MINI, "test": [QUIZ] * 3}])
+    assert client.post(url).status_code == 424
+    fake_provider.responses.append(MINI)
+    mini = client.post(url).json()["mini"]
+    assert (mini["title"], len(mini["blocks"]), len(mini["test"]), mini["best"]) == (
+        "Électricité en 5 minutes",
+        3,
+        6,
+        None,
+    )
+    assert "<lecons>" in fake_provider.prompts[-1]
+
+    first = client.post(f"{url}/result", json={"correct": 4, "total": 6}).json()
+    assert first["best"] and first["session"]["mini"]["best"] == {"correct": 4, "total": 6}
+    worse = client.post(f"{url}/result", json={"correct": 3, "total": 6}).json()
+    assert not worse["best"]
+    assert client.post(f"{url}/result", json={"correct": 7, "total": 6}).status_code == 409
+    # Score d'un test qui n'est plus celui du mini cours (réécrit entre-temps) : refusé.
+    assert client.post(f"{url}/result", json={"correct": 5, "total": 8}).status_code == 409
+    assert client.get("/api/learning").json()["total_xp"] == 4  # une fois par séance
+
+    # Réécrit : le meilleur score reste, pas de nouvelles XP.
+    fake_provider.responses.append(MINI)
+    assert client.post(url).json()["mini"]["best"]["correct"] == 4
+    client.post(f"{url}/result", json={"correct": 6, "total": 6})
+    assert client.get("/api/learning").json()["total_xp"] == 4
+
+    other = new_client("autre@exemple.fr")
+    assert other.post(url).status_code == 404
+    assert other.post(f"{url}/result", json={"correct": 1, "total": 6}).status_code == 404
