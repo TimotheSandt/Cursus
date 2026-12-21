@@ -264,7 +264,7 @@ async def new_mini(session: Session, provider: Provider, coach: CoachSession) ->
     return coach
 
 
-def mini_result(session: Session, coach: CoachSession, correct: int) -> bool:
+def mini_result(session: Session, coach: CoachSession, correct: int, total: int) -> bool:
     """Enregistre le score du test du mini cours ; vrai si c'est le meilleur (part de bonnes
     réponses). 1 XP par bonne réponse, une fois par séance."""
     session.execute(select(CoachSession.id).where(CoachSession.id == coach.id).with_for_update())
@@ -272,7 +272,8 @@ def mini_result(session: Session, coach: CoachSession, correct: int) -> bool:
     mini = coach.mini
     if not mini:
         raise CoachError("Aucun mini cours préparé")
-    total = len(mini["test"])
+    if total != len(mini["test"]):  # score d'un test réécrit entre-temps
+        raise CoachError("Le mini cours a été réécrit : refais le test")
     if correct > total:
         raise CoachError("Plus de bonnes réponses que de questions")
     best: dict[str, Any] | None = mini.get("best")

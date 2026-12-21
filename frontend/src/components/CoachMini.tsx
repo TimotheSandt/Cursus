@@ -20,6 +20,8 @@ export function CoachMini({
 }) {
   const mini = session.mini;
   const [busy, setBusy] = useState(false);
+  // Score en cours d'envoi : pas de réécriture du mini cours pendant ce temps.
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Réponses du test en cours (index → juste ?) ; `round` remet le test à zéro.
   const [answers, setAnswers] = useState<Record<number, boolean>>({});
@@ -47,13 +49,16 @@ export function CoachMini({
     setAnswers(next);
     if (Object.keys(next).length < mini.test.length) return;
     const good = Object.values(next).filter(Boolean).length;
+    setSaving(true);
     try {
-      const out = await api.miniResult(session.id, good);
+      const out = await api.miniResult(session.id, good, mini.test.length);
       setScore({ correct: good, total: mini.test.length, record: out.best });
       onChange(out.session);
     } catch (e) {
       setScore({ correct: good, total: mini.test.length, record: false });
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -132,7 +137,7 @@ export function CoachMini({
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            disabled={busy}
+            disabled={busy || saving}
             onClick={() => void prepare()}
           >
             {busy ? "Réécriture…" : "Réécrire avec toute la séance"}

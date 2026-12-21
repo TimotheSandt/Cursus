@@ -418,7 +418,7 @@ def test_mini_course_condenses_everything_then_tests_it(
     coach = client.post(f"/api/courses/{course['id']}/coach", json={}).json()["session"]
     url = f"/api/coach/{coach['id']}/mini"
     assert coach["mini"] is None
-    assert client.post(f"{url}/result", json={"correct": 1}).status_code == 409
+    assert client.post(f"{url}/result", json={"correct": 1, "total": 6}).status_code == 409
 
     # Un exercice dans la partie cours, ou trop peu de questions : refusé.
     bad = {**MINI, "blocks": [*MINI["blocks"], QUIZ]}
@@ -434,19 +434,21 @@ def test_mini_course_condenses_everything_then_tests_it(
     )
     assert "<lecons>" in fake_provider.prompts[-1]
 
-    first = client.post(f"{url}/result", json={"correct": 4}).json()
+    first = client.post(f"{url}/result", json={"correct": 4, "total": 6}).json()
     assert first["best"] and first["session"]["mini"]["best"] == {"correct": 4, "total": 6}
-    worse = client.post(f"{url}/result", json={"correct": 3}).json()
+    worse = client.post(f"{url}/result", json={"correct": 3, "total": 6}).json()
     assert not worse["best"]
-    assert client.post(f"{url}/result", json={"correct": 7}).status_code == 409
+    assert client.post(f"{url}/result", json={"correct": 7, "total": 6}).status_code == 409
+    # Score d'un test qui n'est plus celui du mini cours (réécrit entre-temps) : refusé.
+    assert client.post(f"{url}/result", json={"correct": 5, "total": 8}).status_code == 409
     assert client.get("/api/learning").json()["total_xp"] == 4  # une fois par séance
 
     # Réécrit : le meilleur score reste, pas de nouvelles XP.
     fake_provider.responses.append(MINI)
     assert client.post(url).json()["mini"]["best"]["correct"] == 4
-    client.post(f"{url}/result", json={"correct": 6})
+    client.post(f"{url}/result", json={"correct": 6, "total": 6})
     assert client.get("/api/learning").json()["total_xp"] == 4
 
     other = new_client("autre@exemple.fr")
     assert other.post(url).status_code == 404
-    assert other.post(f"{url}/result", json={"correct": 1}).status_code == 404
+    assert other.post(f"{url}/result", json={"correct": 1, "total": 6}).status_code == 404

@@ -99,6 +99,8 @@ class SheetIn(BaseModel):
 
 class MiniResultIn(BaseModel):
     correct: int = Field(ge=0)
+    # Nombre de questions du test joué (un test réécrit entre-temps est refusé).
+    total: int = Field(ge=1)
 
 
 class RaceResultIn(BaseModel):
@@ -414,7 +416,7 @@ def mini_result(
 ) -> RaceResultOut:
     coach = _owned(session, user.id, coach_id)
     try:
-        best = extras.mini_result(session, coach, body.correct)
+        best = extras.mini_result(session, coach, body.correct, body.total)
     except CoachError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return RaceResultOut(best=best, session=_out(session, coach))
