@@ -187,7 +187,7 @@ jobs:
           grep -q '^CURSUS_DOMAIN=cursus.test$' deploy/.env
           # Historique : une ligne par mise en service réussie ; réglage par défaut écrit.
           test "$(wc -l <deploy/.versions)" -ge 2
-          grep -q '^VERSIONS_GARDEES=2$' deploy/.env
+          grep -q '^KEEP_VERSIONS=2$' deploy/.env
           grep -q '^HTTPS_PORT=8443$' deploy/.env
           R=(--resolve cursus.test:8443:127.0.0.1)
           # Mot de passe du site conservé.
@@ -346,9 +346,9 @@ jobs:
           grep -q "Branche essai : dernier commit $SHA" /tmp/branche.log
           grep -q "Fichiers de déploiement : localhost:5000/cursus:deploy-$SHA" /tmp/branche.log
           # Anciennes versions : la version en service est listée et jamais supprimée.
-          grep -q 'Anciennes versions :' /tmp/branche.log
-          (cd "$S" && ./deploy/versions.sh | tee /tmp/versions.log)
-          grep -q '^ci .*actuelle$' /tmp/versions.log
+          grep -q 'Old versions:' /tmp/branche.log
+          (cd "$S" && ./deploy/versions.sh list | tee /tmp/versions.log)
+          grep -q '^ci .*current$' /tmp/versions.log
           docker image inspect localhost:5000/cursus:backend-ci >/dev/null
           curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
           # Sans registre ni code source : refus clair.

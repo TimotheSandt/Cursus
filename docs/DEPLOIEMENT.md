@@ -117,14 +117,14 @@ Les migrations de la base sont appliquées au démarrage de l'API.
 Avec un registre, chaque mise à jour télécharge les images de la nouvelle version (environ
 3 Go avec les couches partagées). Après chaque mise en service réussie, `install.sh` (donc
 `update.sh`) note la version dans `deploy/.versions` puis supprime les images des versions
-plus anciennes : seules l'actuelle et les `VERSIONS_GARDEES` plus récentes (2 par défaut)
+plus anciennes : seules l'actuelle et les `KEEP_VERSIONS` plus récentes (2 par défaut)
 restent, pour pouvoir revenir en arrière avec `./deploy/update.sh <version>`.
 
 ```bash
-./deploy/versions.sh                  # liste : date de mise en service, taille, ce que le nettoyage ferait
-./deploy/versions.sh supprimer 1a2b3c4 # supprime les images de cette version
-./deploy/versions.sh nettoyer         # applique le nombre gardé (ou : nettoyer 0)
-./deploy/versions.sh garder 3         # garde 3 versions en plus de l'actuelle (« tout » : aucune suppression)
+./deploy/versions.sh list            # date de mise en service, taille, ce que le nettoyage ferait
+./deploy/versions.sh remove 1a2b3c4  # supprime les images de cette version
+./deploy/versions.sh clean           # applique le nombre gardé (ou : clean 0)
+./deploy/versions.sh keep 3          # garde 3 versions en plus de l'actuelle (« all » : aucune suppression)
 ```
 
 Jamais supprimées : la version actuelle, une image utilisée par un conteneur (même arrêté) et
@@ -132,7 +132,7 @@ les versions qu'une autre instance du serveur garde (la prod protège les sienne
 de la staging, et inversement). Les images d'avant l'historique sont rangées par date de
 création. Seules les images du dépôt `REGISTRY_IMAGES` sont touchées : les autres projets du
 serveur, et les données (volumes), jamais. Le cache de construction (`docker builder prune`)
-ne concerne que les images construites sur le serveur.
+ne concerne que les images construites sur le serveur. Les messages du script sont en anglais.
 
 ## Images publiées par la CI (registre)
 

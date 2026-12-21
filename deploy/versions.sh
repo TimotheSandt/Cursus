@@ -3,13 +3,14 @@
 # registre (backend, frontend, deploy) encore présentes.
 #
 # Usage :
-#   ./deploy/versions.sh                        # liste les versions et ce que le nettoyage ferait
-#   ./deploy/versions.sh supprimer 1a2b3c4 ...  # supprime les images de ces versions
-#   ./deploy/versions.sh nettoyer               # garde l'actuelle + les N plus récentes (N :
-#                                               # VERSIONS_GARDEES de deploy/.env, 2 par défaut)
-#   ./deploy/versions.sh nettoyer 0             # idem avec N donné ici (0 : l'actuelle seule)
-#   ./deploy/versions.sh garder 3               # enregistre N (ou « tout » : rien n'est supprimé)
-#                                               # puis nettoie
+#   ./deploy/versions.sh list                # liste les versions et ce que le nettoyage ferait
+#   ./deploy/versions.sh remove 1a2b3c4 ...  # supprime les images de ces versions
+#   ./deploy/versions.sh clean               # garde l'actuelle + les N plus récentes (N :
+#                                            # KEEP_VERSIONS de deploy/.env, 2 par défaut)
+#   ./deploy/versions.sh clean 0             # idem avec N donné ici (0 : l'actuelle seule)
+#   ./deploy/versions.sh keep 3              # enregistre N (ou « all » : rien n'est supprimé)
+#                                            # puis nettoie
+# Sorties en anglais.
 #
 # Historique : deploy/.versions (date et version de chaque mise en service réussie), écrit par
 # install.sh, qui nettoie ensuite de lui-même (donc update.sh aussi).
@@ -32,8 +33,8 @@ get_kv() {
 # Nombre de versions gardées en plus de l'actuelle, pour l'installation du dossier $1.
 keep_of() {
   local n
-  n="$(get_kv "$1/deploy/.env" VERSIONS_GARDEES)"
-  if [[ "$n" =~ ^([0-9]+|tout)$ ]]; then echo "$n"; else echo "$DEFAULT_KEEP"; fi
+  n="$(get_kv "$1/deploy/.env" KEEP_VERSIONS)"
+  if [[ "$n" =~ ^([0-9]+|all)$ ]]; then echo "$n"; else echo "$DEFAULT_KEEP"; fi
 }
 
 # Versions de l'historique du dossier $1, de la plus récente à la plus ancienne, sans doublon :
@@ -51,7 +52,7 @@ kept_of() {
   current="$(get_kv "$dir/deploy/.env" CURSUS_VERSION)"
   n="$(keep_of "$dir")"
   [ -n "$current" ] && echo "$current"
-  if [ "$n" = tout ]; then
+  if [ "$n" = all ]; then
     history_of "$dir" | awk '{ print $2 }'
   else
     history_of "$dir" | awk -v c="$current" -v n="$n" '$2 != c && k < n { print $2; k++ }'
@@ -69,7 +70,7 @@ familiar() {
 
 load() {
   if [ ! -f "$DEPLOY_ENV" ]; then
-    echo "Pas encore installé ici : lance d'abord ./deploy/install.sh" >&2
+    echo "Not installed here yet: run ./deploy/install.sh first" >&2
     exit 1
   fi
   IMAGES="$(get_kv "$DEPLOY_ENV" REGISTRY_IMAGES)"
@@ -77,8 +78,8 @@ load() {
   INSTANCE="$(get_kv "$DEPLOY_ENV" CURSUS_INSTANCE)"
   INSTANCE="${INSTANCE:-cursus}"
   if [ -z "$IMAGES" ]; then
-    echo "Pas de registre d'images (REGISTRY_IMAGES) : les images sont construites ici sous une" \
-      "seule étiquette, rien à gérer par version." >&2
+    echo "No image registry (REGISTRY_IMAGES): images are built here under a single tag," \
+      "nothing to manage per version." >&2
     exit 0
   fi
   REPO="$(familiar "$IMAGES")"
@@ -147,18 +148,18 @@ plan() {
   declare -gA DECISION=()
   while read -r date version; do
     if [ "$version" = "$CURRENT" ]; then
-      DECISION[$version]="actuelle"
+      DECISION[$version]="current"
     elif [ -n "${OTHER[$version]:-}" ]; then
-      DECISION[$version]="gardée par ${OTHER[$version]% }"
+      DECISION[$version]="kept by ${OTHER[$version]% }"
     elif [ -n "${USED[$version]:-}" ]; then
-      DECISION[$version]="utilisée par ${USED[$version]% }"
+      DECISION[$version]="used by ${USED[$version]% }"
     elif [ -z "${HDATE[$version]:-}" ] && [ -n "${INHIST[$version]:-}" ]; then
-      DECISION[$version]="historique de ${INHIST[$version]% }"
-    elif [ "$n" = tout ] || [ "$kept" -lt "$n" ]; then
-      DECISION[$version]="gardée"
+      DECISION[$version]="in history of ${INHIST[$version]% }"
+    elif [ "$n" = all ] || [ "$kept" -lt "$n" ]; then
+      DECISION[$version]="kept"
       kept=$((kept + 1))
     else
-      DECISION[$version]="supprimer"
+      DECISION[$version]="remove"
     fi
   done < <(for version in "${!PRESENT[@]}"; do
     echo "${HDATE[$version]:-${CREATED[$version]}} $version"
@@ -166,23 +167,23 @@ plan() {
 }
 
 human() {
-  awk -v b="$1" 'BEGIN { split("o Ko Mo Go To", u, " "); i = 1
+  awk -v b="$1" 'BEGIN { split("B KB MB GB TB", u, " "); i = 1
     while (b >= 1000 && i < 5) { b /= 1000; i++ } printf (i == 1 ? "%d %s" : "%.1f %s"), b, u[i] }'
 }
 
 list() {
   local n="$1" version date total=0 freed=0
   plan "$n"
-  echo "Instance $INSTANCE, images $REPO, version actuelle : ${CURRENT:-?}"
-  echo "Versions gardées en plus de l'actuelle : $n (changer : ./deploy/versions.sh garder N)"
+  echo "Instance $INSTANCE, images $REPO, current version: ${CURRENT:-?}"
+  echo "Versions kept besides the current one: $n (change: ./deploy/versions.sh keep N)"
   echo
-  printf '%-16s %-20s %-10s %s\n' VERSION "MISE EN SERVICE" TAILLE "AU NETTOYAGE"
+  printf '%-16s %-20s %-10s %s\n' VERSION DEPLOYED SIZE "ON CLEAN"
   while read -r date version; do
     local when="${HDATE[$version]:-}" what="${DECISION[$version]}"
-    if [ -n "$when" ]; then when="${when:0:16}"; else when="(image ${CREATED[$version]:0:10})"; fi
+    if [ -n "$when" ]; then when="${when:0:16}"; else when="(built ${CREATED[$version]:0:10})"; fi
     when="${when/T/ }"
-    if [ "$what" = supprimer ]; then
-      what="à supprimer"
+    if [ "$what" = remove ]; then
+      what="to remove"
       freed=$((freed + SIZE[$version]))
     fi
     total=$((total + SIZE[$version]))
@@ -190,11 +191,11 @@ list() {
   done < <(for version in "${!PRESENT[@]}"; do
     echo "${HDATE[$version]:-${CREATED[$version]}} $version"
   done | sort -r)
-  [ "${#PRESENT[@]}" -gt 0 ] || echo "(aucune image de $REPO)"
+  [ "${#PRESENT[@]}" -gt 0 ] || echo "(no image of $REPO)"
   echo
-  echo "Tailles avec les couches partagées entre versions : la place libérée est plus petite."
-  if [ "$freed" -gt 0 ]; then echo "Nettoyer : ./deploy/versions.sh nettoyer"; fi
-  echo "Revenir à une version gardée : ./deploy/update.sh <version>"
+  echo "Sizes include layers shared between versions: the space freed is smaller."
+  if [ "$freed" -gt 0 ]; then echo "Clean up: ./deploy/versions.sh clean"; fi
+  echo "Roll back to a kept version: ./deploy/update.sh <version>"
 }
 
 # Supprime les images d'une version ; docker refuse celles qu'un conteneur utilise.
@@ -203,22 +204,22 @@ remove_version() {
   for comp in ${PRESENT[$version]}; do
     if docker rmi "$REPO:$comp-$version" >/dev/null; then ok=1; fi
   done
-  if [ "$ok" -eq 1 ]; then echo "  supprimée : $version"; fi
+  if [ "$ok" -eq 1 ]; then echo "  removed: $version"; fi
 }
 
 clean() {
   local n="$1" version count=0
   plan "$n"
   for version in "${!DECISION[@]}"; do
-    if [ "${DECISION[$version]}" = supprimer ]; then
+    if [ "${DECISION[$version]}" = remove ]; then
       remove_version "$version"
       count=$((count + 1))
     fi
   done
   if [ "$count" -eq 0 ]; then
-    echo "Anciennes versions : rien à supprimer (gardées en plus de l'actuelle : $n)."
+    echo "Old versions: nothing to remove (kept besides the current one: $n)."
   else
-    echo "Anciennes versions : $count supprimée(s) (gardées en plus de l'actuelle : $n)."
+    echo "Old versions: $count removed (kept besides the current one: $n)."
   fi
 }
 
@@ -226,16 +227,16 @@ remove() {
   local version status=0
   for version in "$@"; do
     if [ -z "${PRESENT[$version]:-}" ]; then
-      echo "  $version : aucune image de cette version ici." >&2
+      echo "  $version: no image of this version here." >&2
       status=1
     elif [ "$version" = "$CURRENT" ]; then
-      echo "  $version : version actuelle, gardée." >&2
+      echo "  $version: current version, kept." >&2
       status=1
     elif [ -n "${OTHER[$version]:-}" ]; then
-      echo "  $version : gardée par l'instance ${OTHER[$version]% } (à supprimer depuis son dossier)." >&2
+      echo "  $version: kept by instance ${OTHER[$version]% } (remove it from that instance's folder)." >&2
       status=1
     elif [ -n "${USED[$version]:-}" ]; then
-      echo "  $version : utilisée par ${USED[$version]% }, gardée." >&2
+      echo "  $version: used by ${USED[$version]% }, kept." >&2
       status=1
     else
       remove_version "$version"
@@ -246,58 +247,58 @@ remove() {
 
 set_keep() {
   local n="$1" tmp
-  [[ "$n" =~ ^([0-9]+|tout)$ ]] || {
-    echo "Nombre invalide : « $n » (un nombre, ou « tout »)." >&2
+  [[ "$n" =~ ^([0-9]+|all)$ ]] || {
+    echo "Invalid number: '$n' (a number, or 'all')." >&2
     exit 2
   }
   tmp="$(mktemp "$DEPLOY_ENV.XXXXXX")"
-  { grep -v '^VERSIONS_GARDEES=' "$DEPLOY_ENV" || true; } >"$tmp"
-  echo "VERSIONS_GARDEES=$n" >>"$tmp"
+  { grep -v '^KEEP_VERSIONS=' "$DEPLOY_ENV" || true; } >"$tmp"
+  echo "KEEP_VERSIONS=$n" >>"$tmp"
   chmod --reference="$DEPLOY_ENV" "$tmp" 2>/dev/null || true
   mv -f "$tmp" "$DEPLOY_ENV"
-  echo "Versions gardées en plus de l'actuelle : $n (deploy/.env)"
+  echo "Versions kept besides the current one: $n (deploy/.env)"
 }
 
 main() {
-  local cmd="${1:-liste}" n
+  local cmd="${1:-list}" n
   [ "$#" -eq 0 ] || shift
   case "$cmd" in
     -h | --help)
       sed -n '2,/^[^#]/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
       return 0
       ;;
-    liste | list)
+    list)
       load
       list "$(keep_of "$ROOT")"
       ;;
-    nettoyer)
+    clean)
       n="${1:-$(keep_of "$ROOT")}"
-      [[ "$n" =~ ^([0-9]+|tout)$ ]] || {
-        echo "Nombre invalide : « $n » (un nombre, ou « tout »)." >&2
+      [[ "$n" =~ ^([0-9]+|all)$ ]] || {
+        echo "Invalid number: '$n' (a number, or 'all')." >&2
         return 2
       }
       load
       clean "$n"
       ;;
-    garder)
+    keep)
       [ "$#" -eq 1 ] || {
-        echo "Usage : ./deploy/versions.sh garder N (ou « tout »)" >&2
+        echo "Usage: ./deploy/versions.sh keep N (or 'all')" >&2
         return 2
       }
       load
       set_keep "$1"
       clean "$1"
       ;;
-    supprimer)
+    remove)
       [ "$#" -gt 0 ] || {
-        echo "Usage : ./deploy/versions.sh supprimer <version>... (voir ./deploy/versions.sh)" >&2
+        echo "Usage: ./deploy/versions.sh remove <version>... (see ./deploy/versions.sh list)" >&2
         return 2
       }
       load
       remove "$@"
       ;;
     *)
-      echo "Commande inconnue : $cmd (voir --help)" >&2
+      echo "Unknown command: $cmd (see --help)" >&2
       return 2
       ;;
   esac

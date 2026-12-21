@@ -86,44 +86,44 @@ printf '2026-12-18T11:05:00Z\tv0.1.0\n2026-12-19T10:05:00Z\tv0.2.0\n' >"$P/deplo
 printf '2026-12-20T10:05:00Z\tddddddd\n2026-12-21T05:05:00Z\tc343a02\n' >"$S/deploy/.versions"
 
 # Liste : rien n'est supprimé, ce que ferait le nettoyage est dit.
-out="$("$S/deploy/versions.sh")"
+out="$("$S/deploy/versions.sh" list)"
 echo "$out"
-grep -q '^c343a02 .*actuelle$' <<<"$out" || fail "actuelle"
-grep -q '^v0.2.0 .*gardée par cursus$' <<<"$out" || fail "version de la prod protégée"
-grep -q '^v0.1.0 .*gardée par cursus$' <<<"$out" || fail "ancienne version gardée par la prod"
-grep -q '^eeeeeee .*gardée$' <<<"$out" || fail "plus récente gardée"
-grep -q '^ddddddd .*gardée$' <<<"$out" || fail "deuxième plus récente gardée"
-grep -q '^ccccccc .*à supprimer$' <<<"$out" || fail "trop ancienne"
+grep -q '^c343a02 .*current$' <<<"$out" || fail "actuelle"
+grep -q '^v0.2.0 .*kept by cursus$' <<<"$out" || fail "version de la prod protégée"
+grep -q '^v0.1.0 .*kept by cursus$' <<<"$out" || fail "ancienne version gardée par la prod"
+grep -q '^eeeeeee .*kept$' <<<"$out" || fail "plus récente gardée"
+grep -q '^ddddddd .*kept$' <<<"$out" || fail "deuxième plus récente gardée"
+grep -q '^ccccccc .*to remove$' <<<"$out" || fail "trop ancienne"
 [ ! -e "$T/rmi" ] || fail "la liste ne supprime rien"
 
 # Nettoyage de la staging (2 gardées par défaut).
-"$S/deploy/versions.sh" nettoyer
+"$S/deploy/versions.sh" clean
 for v in c343a02 eeeeeee ddddddd v0.2.0 v0.1.0; do present "$v" || fail "$v supprimée"; done
 for v in ccccccc bbbbbbb aaaaaaa; do ! present "$v" || fail "$v gardée"; done
 grep -q '^moi/cursus:deploy-aaaaaaa$' "$T/rmi" || fail "image deploy supprimée aussi"
 grep -q '^other:latest ' "$T/images" || fail "autre projet touché"
 
 # Nombre changé : enregistré dans deploy/.env, puis appliqué.
-"$S/deploy/versions.sh" garder 1
-grep -q '^VERSIONS_GARDEES=1$' "$S/deploy/.env" || fail "réglage enregistré"
+"$S/deploy/versions.sh" keep 1
+grep -q '^KEEP_VERSIONS=1$' "$S/deploy/.env" || fail "réglage enregistré"
 present eeeeeee || fail "eeeeeee (la plus récente) supprimée"
 ! present ddddddd || fail "ddddddd gardée avec 1"
 
 # Suppression à la main : refus pour l'actuelle et ce que la prod garde.
-if "$S/deploy/versions.sh" supprimer c343a02 v0.1.0 2>/dev/null; then fail "refus attendu"; fi
+if "$S/deploy/versions.sh" remove c343a02 v0.1.0 2>/dev/null; then fail "refus attendu"; fi
 { present c343a02 && present v0.1.0; } || fail "version protégée supprimée"
-"$S/deploy/versions.sh" supprimer eeeeeee
+"$S/deploy/versions.sh" remove eeeeeee
 ! present eeeeeee || fail "suppression à la main"
 
 # « tout » : plus rien n'est supprimé ; nombre invalide refusé.
 images fffffff 2026-12-10T00:00:00Z
-"$S/deploy/versions.sh" garder tout
+"$S/deploy/versions.sh" keep all
 present fffffff || fail "tout garder"
-if "$S/deploy/versions.sh" garder beaucoup 2>/dev/null; then fail "nombre invalide accepté"; fi
+if "$S/deploy/versions.sh" keep many 2>/dev/null; then fail "nombre invalide accepté"; fi
 
 # Prod, 0 gardée : sa précédente et l'image que personne n'a notée partent ; la version
 # actuelle de la staging reste.
-"$P/deploy/versions.sh" nettoyer 0
+"$P/deploy/versions.sh" clean 0
 ! present v0.1.0 || fail "prod : v0.1.0 gardée avec 0"
 ! present fffffff || fail "prod : image hors historique gardée avec 0"
 present c343a02 || fail "prod a supprimé la version de la staging"

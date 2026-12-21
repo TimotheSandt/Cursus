@@ -16,8 +16,8 @@
 # Sans dépôt git (fichiers de déploiement seuls, voir docs/DEPLOIEMENT.md) : les fichiers de
 # déploiement de la version sont tirés de l'image <REGISTRY_IMAGES>:deploy-<version>.
 #
-# Anciennes versions : seules l'actuelle et les plus récentes sont gardées (VERSIONS_GARDEES,
-# 2 par défaut). Les lister, en supprimer, changer ce nombre : ./deploy/versions.sh
+# Anciennes versions : seules l'actuelle et les plus récentes sont gardées (KEEP_VERSIONS,
+# 2 par défaut). Les lister, en supprimer, changer ce nombre : ./deploy/versions.sh list
 #
 # Pour changer une réponse (domaine, certificats, ports...) : ./deploy/install.sh
 set -euo pipefail

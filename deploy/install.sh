@@ -16,8 +16,8 @@
 #       REGISTRY_IMAGES (dépôt d'images, ex. docker.io/moi/cursus, « aucun » pour construire ici),
 #       REGISTRY_USERNAME / REGISTRY_TOKEN (connexion au registre, gardée par Docker),
 #       CURSUS_VERSION (dev, main, v0.2.0... : version des images ; par défaut celle du code)
-#       VERSIONS_GARDEES (anciennes versions gardées en plus de l'actuelle : 2 par défaut, ou
-#        « tout » ; les autres sont supprimées après chaque mise en service, voir deploy/versions.sh)
+#       KEEP_VERSIONS (anciennes versions gardées en plus de l'actuelle : 2 par défaut, ou
+#        « all » ; les autres sont supprimées après chaque mise en service, voir deploy/versions.sh)
 #
 # Instance : nom des conteneurs, de la base et du site nginx (« cursus » par défaut). Une
 # deuxième instance (ex. « cursus-staging », dans un autre dossier) a sa propre base et ses
@@ -443,10 +443,10 @@ POSTGRES_PASSWORD="$(get_kv "$DEPLOY_ENV" POSTGRES_PASSWORD)"
 # Généré une seule fois : la base est initialisée avec ce mot de passe.
 POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(openssl rand -hex 24)}"
 # Anciennes versions gardées (images) : réglage sans question, changé par deploy/versions.sh.
-VERSIONS_GARDEES="${VERSIONS_GARDEES:-$(get_kv "$DEPLOY_ENV" VERSIONS_GARDEES)}"
-VERSIONS_GARDEES="${VERSIONS_GARDEES:-2}"
-[[ "$VERSIONS_GARDEES" =~ ^([0-9]+|tout)$ ]] ||
-  fail "VERSIONS_GARDEES invalide (un nombre, ou « tout ») : $VERSIONS_GARDEES"
+KEEP_VERSIONS="${KEEP_VERSIONS:-$(get_kv "$DEPLOY_ENV" KEEP_VERSIONS)}"
+KEEP_VERSIONS="${KEEP_VERSIONS:-2}"
+[[ "$KEEP_VERSIONS" =~ ^([0-9]+|all)$ ]] ||
+  fail "KEEP_VERSIONS invalide (un nombre, ou « all ») : $KEEP_VERSIONS"
 
 cat >"$DEPLOY_ENV" <<ENV
 # Généré par deploy/install.sh ; relancer le script pour modifier.
@@ -464,7 +464,7 @@ BACKEND_PORT=${BACKEND_PORT:-8000}
 FRONTEND_PORT=${FRONTEND_PORT:-3000}
 REGISTRY_IMAGES=$REGISTRY_IMAGES
 CURSUS_VERSION=$CURSUS_VERSION
-VERSIONS_GARDEES=$VERSIONS_GARDEES
+KEEP_VERSIONS=$KEEP_VERSIONS
 ENV
 echo "  deploy/.env"
 
@@ -673,8 +673,8 @@ done_msg() {
   # nettoyage n'empêche pas l'installation d'être réussie).
   printf '%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$CURSUS_VERSION" >>"$ROOT/deploy/.versions"
   if [ -n "$REGISTRY_IMAGES" ] && [ -x "$ROOT/deploy/versions.sh" ]; then
-    "$ROOT/deploy/versions.sh" nettoyer ||
-      echo "Nettoyage des anciennes versions impossible (voir ci-dessus) : ./deploy/versions.sh"
+    "$ROOT/deploy/versions.sh" clean ||
+      echo "Nettoyage des anciennes versions impossible (voir ci-dessus) : ./deploy/versions.sh list"
   fi
   echo
   say "Cursus tourne : https://$CURSUS_DOMAIN"
@@ -682,7 +682,7 @@ done_msg() {
   echo "et SSL/TLS en mode « Full (strict) »."
   echo "Ensuite : crée ton compte ($ADMIN_EMAIL) sur le site et configure ton IA dans Réglages."
   echo "Mettre à jour plus tard, sans questions : ./deploy/update.sh"
-  echo "Versions gardées sur ce serveur : ./deploy/versions.sh"
+  echo "Versions gardées sur ce serveur : ./deploy/versions.sh list"
   exit 0
 }
 # Requête locale à travers nginx ; affiche le code HTTP (000 si la connexion est coupée).
