@@ -180,7 +180,7 @@ function StartPanel({
         </section>
       )}
 
-      {fresh && (
+      {(fresh || mine.length === 0) && (
         <form onSubmit={start} className="card grid gap-4">
           <h2 className="text-xl font-bold">Nouvelle séance</h2>
           <div className="grid gap-1 text-sm">
