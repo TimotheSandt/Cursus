@@ -9,7 +9,8 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import AIPrice, AIUsage, Course, CourseLevel, Lesson, Module
+from app.ai.registry import KINDS
+from app.models import AIConnection, AIPrice, AIUsage, Course, CourseLevel, Lesson, Module
 from app.usage.carbon import footprint
 from app.usage.pricing import SUBSCRIPTION_KINDS, Price, find_price
 
@@ -97,6 +98,8 @@ class ModelLine:
 class ProviderLine:
     kind: str
     connection: str
+    # Connexion du compte ; None : appels anciens, regroupés par nom.
+    connection_id: int | None = None
     totals: Totals = field(default_factory=Totals)
     models: dict[str, ModelLine] = field(default_factory=dict)
 
@@ -131,6 +134,20 @@ class Summary:
     unpriced_models: list[str]
 
 
+_KIND_LABELS = {k.name: k.label for k in KINDS}
+
+
+def connection_names(session: Session, user_id: int) -> dict[int, str]:
+    """Nom actuel des connexions du compte, comme l'affiche l'IA (son nom, sinon celui du
+    fournisseur)."""
+    rows = session.execute(
+        select(AIConnection.id, AIConnection.kind, AIConnection.label).where(
+            AIConnection.user_id == user_id
+        )
+    ).all()
+    return {id_: label or _KIND_LABELS.get(kind, kind) for id_, kind, label in rows}
+
+
 def summary(session: Session, user_id: int, days: int | None = None) -> Summary:
     """Coûts du compte, sur les `days` derniers jours (None : depuis le début)."""
     stmt = select(AIUsage).where(AIUsage.user_id == user_id).order_by(AIUsage.id)
@@ -152,9 +169,11 @@ def summary(session: Session, user_id: int, days: int | None = None) -> Summary:
         else {}
     )
 
+    names = connection_names(session, user_id)
+
     total = Totals()
     outside = Totals()
-    providers: dict[tuple[str, str], ProviderLine] = {}
+    providers: dict[tuple[str, str | int], ProviderLine] = {}
     courses: dict[int, CourseLine] = {}
     purposes: dict[str, Totals] = defaultdict(Totals)
     per_day: dict[str, Totals] = defaultdict(Totals)
@@ -166,9 +185,16 @@ def summary(session: Session, user_id: int, days: int | None = None) -> Summary:
         total.add(row, cost)
         purposes[row.purpose].add(row, cost)
         per_day[row.created_at.date().isoformat()].add(row, cost)
-        provider = providers.setdefault(
-            (row.provider_kind, row.connection), ProviderLine(row.provider_kind, row.connection)
+        # Par connexion, pas par nom : une connexion renommée garde une seule ligne, sous son
+        # nom actuel (ou le dernier enregistré si elle a été supprimée).
+        key = (
+            row.provider_kind,
+            row.connection if row.connection_id is None else row.connection_id,
         )
+        provider = providers.setdefault(
+            key, ProviderLine(row.provider_kind, row.connection, row.connection_id)
+        )
+        provider.connection = names.get(row.connection_id or 0, row.connection)
         provider.totals.add(row, cost)
         provider.models.setdefault(row.model, ModelLine(row.model)).totals.add(row, cost)
         if row.course_id is None:

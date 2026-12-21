@@ -186,7 +186,11 @@ def _build(
 ) -> LabeledProvider:
     conn = replace(connections[choice.connection_id], model=choice.model)
     name = _name(choice.connection_id, connections, labels, user)
-    usage = Meter(factory, user.id, conn.kind, name, choice.model) if factory else None
+    usage = (
+        Meter(factory, user.id, conn.kind, name, choice.model, choice.connection_id)
+        if factory
+        else None
+    )
     return LabeledProvider(build_provider(conn, user.is_admin), f"{name} · {choice.model}", usage)
 
 

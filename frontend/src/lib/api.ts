@@ -924,6 +924,8 @@ export type CostSummary = {
   providers: {
     kind: string;
     connection: string;
+    // Connexion du compte (null : appels anciens, regroupés par nom) ; un renommage garde la ligne.
+    connection_id: number | null;
     subscription: boolean;
     totals: CostTotals;
     models: { model: string; totals: CostTotals }[];
