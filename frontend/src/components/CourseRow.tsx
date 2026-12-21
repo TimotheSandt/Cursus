@@ -2,8 +2,19 @@ import Link from "next/link";
 import { type CourseSummary, levelRange } from "@/lib/api";
 import { isChapters } from "@/lib/courseFormat";
 
-/** Ligne d'un cours (accueil, « Parcours ») ; `due` : erreurs à réviser aujourd'hui. */
-export function CourseRow({ course: c, due = 0 }: { course: CourseSummary; due?: number }) {
+/**
+ * Ligne d'un cours (accueil, « Parcours ») ; `due` : erreurs à réviser aujourd'hui.
+ * `compact` : dans une grille à plusieurs colonnes, l'avancée passe sous le titre.
+ */
+export function CourseRow({
+  course: c,
+  due = 0,
+  compact = false,
+}: {
+  course: CourseSummary;
+  due?: number;
+  compact?: boolean;
+}) {
   const pct = c.lessons_total ? Math.round((c.lessons_completed / c.lessons_total) * 100) : 0;
   const status =
     c.status === "planning"
@@ -20,7 +31,7 @@ export function CourseRow({ course: c, due = 0 }: { course: CourseSummary; due?:
     <li>
       <Link
         href={`/courses/${c.id}`}
-        className="card flex flex-wrap items-center gap-x-6 gap-y-3 transition-colors hover:border-zinc-400"
+        className="card flex h-full flex-wrap items-center gap-x-6 gap-y-3 transition-colors hover:border-zinc-400"
       >
         <span className="grid min-w-48 flex-1 gap-1.5">
           <span className="flex flex-wrap items-center gap-2">
@@ -33,7 +44,7 @@ export function CourseRow({ course: c, due = 0 }: { course: CourseSummary; due?:
             {c.title}
           </span>
         </span>
-        <span className="grid w-full gap-1.5 sm:w-48">
+        <span className={`grid w-full gap-1.5 ${compact ? "" : "sm:w-48"}`}>
           {!chapters && (
             <span className="bar" aria-hidden>
               <span style={{ width: `${pct}%` }} />
