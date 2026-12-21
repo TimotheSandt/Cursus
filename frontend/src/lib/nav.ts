@@ -43,7 +43,7 @@ export function pageWidth(pathname: string): string {
   if (pathname === "/" || pathname.startsWith("/courses/") || pathname === "/carte") return "max-w-6xl";
   if (pathname === "/couts" || pathname === "/catalogue" || pathname === "/erreurs" || pathname === "/cartes")
     return "max-w-5xl";
-  if (pathname === "/culture") return "max-w-5xl";
+  if (pathname === "/culture" || pathname === "/settings") return "max-w-5xl";
   return "max-w-3xl";
 }
 

@@ -49,7 +49,7 @@ describe("navigation", () => {
     expect(pageWidth("/courses/1")).toBe("max-w-6xl");
     expect(pageWidth("/carte")).toBe("max-w-6xl");
     expect(pageWidth("/erreurs")).toBe("max-w-5xl");
-    expect(pageWidth("/settings")).toBe("max-w-3xl");
+    expect(pageWidth("/settings")).toBe("max-w-5xl");
   });
 });
 

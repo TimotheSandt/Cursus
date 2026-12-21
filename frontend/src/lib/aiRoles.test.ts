@@ -6,7 +6,10 @@ import {
   courseAIOptions,
   draftFrom,
   orderedRange,
+  providerIcon,
+  roleStatus,
   rolesInput,
+  rolesUsing,
 } from "./aiRoles";
 
 const conn = (id: number, kind: string, label = ""): AIConnection => ({
@@ -118,5 +121,33 @@ describe("paramètres avancés d'un cours", () => {
   it("garde une plage dans l'ordre", () => {
     expect(orderedRange("avance", "debutant")).toEqual(["avance", "avance"]);
     expect(orderedRange("debutant", "avance")).toEqual(["debutant", "avance"]);
+  });
+});
+
+describe("roleStatus / rolesUsing / providerIcon", () => {
+  it("donne l'erreur avant l'IA utilisée, sinon désactivé", () => {
+    expect(roleStatus({ active: { main: "Gemini · g" }, errors: { main: "clé refusée" } }, "main")).toEqual({
+      tone: "error",
+      text: "Inutilisable : clé refusée",
+    });
+    expect(roleStatus({ active: { main: "Gemini · g" }, errors: {} }, "main")).toEqual({
+      tone: "ok",
+      text: "Gemini · g",
+    });
+    expect(roleStatus({ active: {}, errors: {} }, "main").text).toBe("Aucune IA prête");
+    expect(roleStatus({ active: {}, errors: {} }, "review")).toEqual({ tone: "off", text: "Désactivée" });
+  });
+
+  it("liste les rôles d'une connexion", () => {
+    const roles = { main: { connection_id: 2, model: null }, review: { connection_id: 2, model: "x" } };
+    expect(rolesUsing({ roles }, 2)).toEqual(["main", "review"]);
+    expect(rolesUsing({ roles }, 1)).toEqual([]);
+  });
+
+  it("choisit un pictogramme par fournisseur", () => {
+    expect(providerIcon("claude_subscription")).toBe("✳️");
+    expect(providerIcon("anthropic")).toBe("✳️");
+    expect(providerIcon("ollama")).toBe("🦙");
+    expect(providerIcon("inconnu")).toBe("🔌");
   });
 });
