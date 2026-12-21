@@ -223,7 +223,13 @@ export type CourseInput = {
 };
 
 /** Idée de sujet : liste de départ, ou tirée des cours du compte (proche, un peu / très à côté). */
-export type CourseIdea = { topic: string; kind: "depart" | "proche" | "a_cote" | "loin"; reason: string };
+export type CourseIdea = {
+  topic: string;
+  kind: "depart" | "proche" | "a_cote" | "loin" | "domaine";
+  reason: string;
+};
+/** Domaine (et discipline) de la carte du savoir dont on veut des idées. */
+export type IdeasPlace = { domain: string; discipline?: string | null };
 /** Idée de cours gardée pour plus tard (rien n'est généré avant « Créer le cours »). */
 export type IdeaSource = "creation" | "culture" | "manuel";
 export type SavedIdea = { id: number; topic: string; reason: string; source: IdeaSource };
@@ -234,6 +240,9 @@ export type CourseIdeas = {
   by: string | null;
   /** Pourquoi la liste de départ est montrée malgré des cours (pas d'IA, échec). */
   error: string | null;
+  /** Domaine (et discipline) de la carte dont viennent les idées ; null : d'après les cours. */
+  domain?: string | null;
+  discipline?: string | null;
 };
 
 /** Discussion de cadrage avant la création (rien n'est enregistré côté serveur). */
@@ -1231,8 +1240,8 @@ export const api = {
   setUnlocked: (id: number, unlocked: boolean) =>
     request<Course>(`/api/courses/${id}/unlock`, { method: "PUT", body: JSON.stringify({ unlocked }) }),
   /** Idées de sujets d'après les cours du compte ; `refresh` : en demander d'autres. */
-  courseIdeas: (refresh = false) =>
-    request<CourseIdeas>(`/api/courses/ideas${refresh ? "?refresh=true" : ""}`),
+  courseIdeas: (refresh = false, place: IdeasPlace | null = null) =>
+    request<CourseIdeas>(`/api/courses/ideas${ideasQuery(refresh, place)}`),
   /** Idées gardées pour plus tard, les plus récentes d'abord. */
   savedIdeas: () => request<SavedIdea[]>("/api/ideas"),
   /** Garde une idée (déjà gardée : la renvoie, sans doublon). */
@@ -1562,6 +1571,18 @@ export async function fetchHealth({
   } catch {
     return null;
   }
+}
+
+/** Paramètres de la demande d'idées : d'autres idées, et le domaine de la carte s'il y en a un. */
+export function ideasQuery(refresh: boolean, place: IdeasPlace | null): string {
+  const params = new URLSearchParams();
+  if (refresh) params.set("refresh", "true");
+  if (place) {
+    params.set("domain", place.domain);
+    if (place.discipline) params.set("discipline", place.discipline);
+  }
+  const text = params.toString();
+  return text ? `?${text}` : "";
 }
 
 /** Adresse complète d'un lien de partage, sur ce site. */

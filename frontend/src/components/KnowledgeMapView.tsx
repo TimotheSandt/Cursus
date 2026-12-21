@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { api, type KnowledgeMap, levelRange, type MapDiscipline, type MapDomain } from "@/lib/api";
+import { newCourseHref } from "@/lib/ideas";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 import { NotionList } from "./NotionsMastery";
@@ -73,7 +74,10 @@ export function KnowledgeMapView({ compact = false }: { compact?: boolean }) {
           {domain.disciplines.length === 0 ? (
             <p className="card text-sm text-zinc-500">
               Rien ici pour l&apos;instant : une région à explorer.{" "}
-              <Link href="/nouveau" className="font-semibold text-indigo-600 dark:text-indigo-300">
+              <Link
+                href={newCourseHref(domain.key)}
+                className="font-semibold text-indigo-600 dark:text-indigo-300"
+              >
                 Créer un cours
               </Link>
             </p>
@@ -182,7 +186,7 @@ function DisciplinePanel({ domain, discipline }: { domain: MapDomain; discipline
             </p>
           )}
           <p className="note-hand">Plus loin : d&apos;autres notions attendent leur explorateur.</p>
-          <Link href="/nouveau" className="btn btn-ghost btn-sm w-fit">
+          <Link href={newCourseHref(domain.key, discipline.name)} className="btn btn-ghost btn-sm w-fit">
             + Créer un cours ici
           </Link>
         </li>

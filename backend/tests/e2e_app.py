@@ -769,6 +769,15 @@ class ScriptedProvider:
             return culture_batch("<sujet>" in prompt)
         if "verdicts" in properties:  # vérification des questions (CUL-10)
             return culture_check(prompt)
+        if "domain_ideas" in properties:  # idées d'un domaine de la carte (CRS-13)
+            return {
+                "domain_ideas": [
+                    {"topic": "Les fractales", "reason": "Des formes infinies."},
+                    {"topic": "La relativité restreinte", "reason": "Temps et vitesse."},
+                    {"topic": "Les volcans", "reason": "La Terre qui bouge."},
+                    {"topic": "Les probabilités avec des dés", "reason": "Le hasard."},
+                ]
+            }
         if "ideas" in properties:  # idées de sujets d'après les cours (CRS-07)
             return {
                 "ideas": [

@@ -15,6 +15,7 @@ import {
 import { FORMAT_LABELS, isChapters } from "@/lib/courseFormat";
 import { uploadAll } from "@/lib/fileDrop";
 import { courseAIOptions, EMPTY_COURSE_AI, type CourseAIDraft } from "@/lib/aiRoles";
+import { placeFromParams } from "@/lib/ideas";
 import { papersByDefault } from "@/lib/papers";
 import { useResetOnHide, useResource } from "@/lib/useResource";
 import { CostEstimateBox } from "./CostEstimateBox";
@@ -57,6 +58,8 @@ export function NewCourseView() {
   );
   const [selected, setSelected] = useState<number[]>([]);
   const [topic, setTopic] = useState(() => searchParams.get("sujet")?.slice(0, 200) ?? "");
+  // Depuis la carte du savoir : /nouveau?domaine=…&discipline=… (idées de ce domaine).
+  const place = placeFromParams(searchParams);
   const [format, setFormat] = useState<CourseFormat>("parcours");
   const [level, setLevel] = useState<Level>("debutant");
   const [chosenEnd, setLevelEnd] = useState<Level>("expert");
@@ -188,7 +191,7 @@ export function NewCourseView() {
               />
             )}
           </div>
-          <TopicIdeas disabled={creating} onPick={setTopic} saved={saved} />
+          <TopicIdeas disabled={creating} onPick={setTopic} saved={saved} place={place} />
           <SavedIdeasList saved={saved} disabled={creating} onPick={setTopic} />
           {similar.length > 0 && (
             <div className="rounded-2xl border-[1.5px] border-teal-200 bg-teal-100 p-3 text-sm dark:border-teal-700 dark:bg-teal-700/20">
