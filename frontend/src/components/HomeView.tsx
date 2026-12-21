@@ -42,8 +42,9 @@ export function HomeView() {
 
       {courses && (
         // Deux colonnes sur grand écran : le travail du jour et les cours à gauche, le niveau du
-        // compte et les raccourcis à droite (collés en haut). Sur téléphone, les colonnes
-        // s'effacent (`contents`) et `order` remet tout dans l'ordre de lecture.
+        // compte et les raccourcis à droite, collés en haut si l'écran est assez haut pour les voir
+        // en entier. Sur téléphone, les colonnes s'effacent (`contents`) et `order` remet tout
+        // dans l'ordre de lecture.
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
           <div className="grid min-w-0 content-start gap-8 max-lg:contents">
             {resume && (
@@ -64,7 +65,7 @@ export function HomeView() {
             )}
           </div>
           <aside
-            className="grid content-start gap-6 max-lg:contents lg:sticky lg:top-6"
+            className="grid content-start gap-6 max-lg:contents lg:[@media(min-height:56rem)]:sticky lg:top-6"
             aria-label="Mon avancée"
           >
             {learning && courses.length > 0 && (
