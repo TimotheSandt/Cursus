@@ -160,10 +160,12 @@ def update(
     assert module_id is None or isinstance(module_id, int)
     assert follows_id is None or isinstance(follows_id, int)
     _check_links(session, course, user_id, module_id, follows_id, exercise.id)
-    if "title" in changes:
-        exercise.title = str(changes["title"]).strip()
+    # Une clé envoyée à null : titre inchangé, énoncé vidé (jamais le texte « None »).
+    if isinstance(title := changes.get("title"), str) and title.strip():
+        exercise.title = title.strip()
     if "statement" in changes:
-        exercise.statement = str(changes["statement"]).strip()
+        statement = changes["statement"]
+        exercise.statement = statement.strip() if isinstance(statement, str) else ""
     exercise.module_id = module_id
     exercise.follows_id = follows_id
     session.commit()
@@ -185,7 +187,8 @@ def file_text(filename: str, data: bytes) -> str | None:
             :MAX_TEXT
         ]
     text = decode_text(data)
-    return text[:MAX_TEXT] if text is not None else None
+    # PostgreSQL refuse le caractère NUL dans un texte (il peut venir après les 8 premiers Ko).
+    return text.replace("\x00", "")[:MAX_TEXT] if text is not None else None
 
 
 def media_type(filename: str, text: str | None) -> str:
