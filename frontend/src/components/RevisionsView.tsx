@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useCallback, useState } from "react";
 import { api, type Mistake } from "@/lib/api";
 import { isChapters } from "@/lib/courseFormat";
-import { dueMistakes, dueText, revisionRows } from "@/lib/revisions";
+import { dueMistakes, dueMistakesIn, dueText, revisionRows } from "@/lib/revisions";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 import { ReviewSession } from "./MistakeReview";
 import { RevisionTabs } from "./RevisionTabs";
 
-/** Entrée « Révisions » du menu : chaque cours ou examen avec ce qu'il reste à réviser (ses
- * erreurs du jour), et tout réviser d'un coup. */
+/** Entrée « Révisions » du menu : chaque cours ou examen (jamais les parcours, qui sont dans
+ * « Parcours ») avec ce qu'il reste à réviser (ses erreurs du jour), et tout réviser d'un coup. */
 export function RevisionsView() {
   const { data, error, reload } = useResource(
     useCallback(() => Promise.all([api.listCourses(), api.getMistakes()]), []),
@@ -31,8 +31,9 @@ export function RevisionsView() {
       />
     );
 
-  const [courses, book] = data;
-  const all = dueMistakes(book);
+  const courses = data[0].filter((c) => isChapters(c.format));
+  const book = data[1];
+  const all = dueMistakesIn(book, courses);
   const rows = revisionRows(courses, book);
 
   return (
@@ -57,8 +58,8 @@ export function RevisionsView() {
           <p className="font-semibold">{all.length ? "🔁 Tout réviser" : "✅ À jour"}</p>
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             {all.length
-              ? `${dueText(all.length)}, tous cours confondus.`
-              : "Rien à réviser aujourd'hui, dans aucun cours."}
+              ? `${dueText(all.length)}, tous cours et examens confondus.`
+              : "Rien à réviser aujourd'hui, dans aucun cours ni examen."}
           </p>
         </div>
         {all.length > 0 ? (
@@ -75,7 +76,9 @@ export function RevisionsView() {
 
       {rows.length === 0 ? (
         <p className="card text-zinc-500">
-          Aucun cours pour l&apos;instant. <Link href="/nouveau">Crée ton premier cours</Link>.
+          Aucun cours ni examen à réviser pour l&apos;instant (les parcours sont dans{" "}
+          <Link href="/parcours">Parcours</Link>). <Link href="/nouveau">Crée un cours</Link> à partir de tes
+          documents.
         </p>
       ) : (
         <ul className="grid gap-3" aria-label="Cours à réviser">
@@ -86,7 +89,6 @@ export function RevisionsView() {
                   <Link href={`/courses/${course.id}`} className="font-semibold text-indigo-600">
                     {course.title}
                   </Link>
-                  <span className="tag">{isChapters(course.format) ? "Cours" : "Parcours"}</span>
                 </p>
                 <p className="text-sm text-zinc-500">
                   <span className={due ? "font-semibold text-[var(--rust)]" : ""}>{dueText(due)}</span>
@@ -107,11 +109,9 @@ export function RevisionsView() {
                   Voir les erreurs
                 </Link>
               )}
-              {isChapters(course.format) && (
-                <Link href={`/courses/${course.id}/reviser`} className="btn btn-ghost btn-sm">
-                  🎓 Avec l&apos;assistant
-                </Link>
-              )}
+              <Link href={`/courses/${course.id}/reviser`} className="btn btn-ghost btn-sm">
+                🎓 Avec l&apos;assistant
+              </Link>
             </li>
           ))}
         </ul>

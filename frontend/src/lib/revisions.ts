@@ -8,7 +8,13 @@ export function dueMistakes(book: MistakeBook, courseId?: number): Mistake[] {
   return book.due.filter((m) => courseId === undefined || m.course_id === courseId);
 }
 
-/** Tous les cours (parcours et cours), ceux qui ont le plus à revoir d'abord. */
+/** Erreurs à revoir aujourd'hui dans une liste de cours (les cours seuls, ou les parcours seuls). */
+export function dueMistakesIn(book: MistakeBook, courses: CourseSummary[]): Mistake[] {
+  const ids = new Set(courses.map((c) => c.id));
+  return book.due.filter((m) => ids.has(m.course_id));
+}
+
+/** Les cours donnés, ceux qui ont le plus à revoir d'abord. */
 export function revisionRows(courses: CourseSummary[], book: MistakeBook): RevisionRow[] {
   const count = (list: Mistake[], id: number) => list.filter((m) => m.course_id === id).length;
   return courses

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CourseSummary, Mistake, MistakeBook } from "./api";
-import { dueMistakes, dueText, revisionRows } from "./revisions";
+import { dueMistakes, dueMistakesIn, dueText, revisionRows } from "./revisions";
 
 const course = (id: number, title: string) => ({ id, title }) as CourseSummary;
 const mistake = (id: number, course_id: number) => ({ id, course_id }) as Mistake;
@@ -29,6 +29,11 @@ describe("revisions", () => {
   it("donne les erreurs du jour d'un cours ou de tous", () => {
     expect(dueMistakes(book).map((m) => m.id)).toEqual([1, 2, 3]);
     expect(dueMistakes(book, 2).map((m) => m.id)).toEqual([1, 2]);
+  });
+
+  it("garde seulement les erreurs des cours donnés", () => {
+    expect(dueMistakesIn(book, [course(1, "Bases"), course(3, "Ondes")]).map((m) => m.id)).toEqual([3]);
+    expect(dueMistakesIn(book, [])).toEqual([]);
   });
 
   it("dit combien il reste à réviser", () => {
