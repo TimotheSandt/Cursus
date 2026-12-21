@@ -420,18 +420,17 @@ class SettingsOut(BaseModel):
     fallback_custom: bool
     fallback_enabled: bool
     fallback_up: bool
-    # IA par défaut des assistants (assistant, coach, coach_exam), prises dans `fallbacks`.
+    # IA par défaut des assistants (assistant, coach), prises dans `fallbacks`.
     uses: dict[str, RoleOut]
     can_store_keys: bool
 
 
 class UsesIn(BaseModel):
-    """IA par défaut des assistants ; None : celle d'avant dans la chaîne (coach_exam →
-    coach → IA principale ; assistant → IA principale)."""
+    """IA par défaut des assistants ; None : l'IA principale. `coach` sert aussi aux cours
+    « Révision d'examen »."""
 
     assistant: RoleIn | None = None
     coach: RoleIn | None = None
-    coach_exam: RoleIn | None = None
 
 
 class FallbacksIn(BaseModel):

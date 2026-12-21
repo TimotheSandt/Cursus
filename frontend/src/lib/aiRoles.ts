@@ -166,3 +166,14 @@ export function providerIcon(kind: string): string {
   if (kind.startsWith("ovh")) return "☁️";
   return "🔌";
 }
+
+/**
+ * Clé du formulaire des IA : il repart des réglages enregistrés seulement quand les choix
+ * possibles changent (connexions, liste des IA de secours), jamais après son propre
+ * enregistrement, pour ne pas couper la saisie.
+ */
+export function aiFormKey(settings: Pick<AppSettings, "connections" | "fallbacks">): string {
+  const conns = settings.connections.map((c) => `${c.id}${c.complete ? "" : "?"}`).join(",");
+  const list = settings.fallbacks.map((f) => `${f.connection_id}:${f.model}`).join(",");
+  return `${conns}|${list}`;
+}

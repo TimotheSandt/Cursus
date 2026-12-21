@@ -14,7 +14,7 @@ from tests.test_ai_roles import Named, add
 from tests.test_coach import _course, _step
 from tests.test_revision import _create as _revision_course
 
-USES_OFF = {"assistant": None, "coach": None, "coach_exam": None}
+USES_OFF = {"assistant": None, "coach": None}
 
 
 @pytest.fixture
@@ -141,13 +141,14 @@ def test_revision_uses_its_default_ai_and_can_change_it_in_the_session(
     assert chosen.json()["session"]["turns"][0]["content"] == "Départ par o-max."
 
 
-def test_exam_revision_has_its_own_default_ai(
+def test_exam_revision_uses_the_same_ai_as_revision(
     client: TestClient, fake_provider: FakeProvider, built: dict[str, Named]
 ) -> None:
     conn = _two_models(client)
     exam = _revision_course(client, fake_provider)
     normal = _course(client, fake_provider)
-    client.put(
+    # Un ancien champ « coach_exam » envoyé par un vieux client est ignoré.
+    saved = client.put(
         "/api/settings/uses",
         json={
             "assistant": None,
@@ -155,21 +156,14 @@ def test_exam_revision_has_its_own_default_ai(
             "coach_exam": {"connection_id": conn, "model": "o-max"},
         },
     )
-    built["o-max"] = Named("o-max", [_step("Examen, par o-max.")])
-    built["o-mini"] = Named("o-mini", [_step("Cours, par o-mini.")])
+    assert saved.status_code == 200
+    assert set(saved.json()["uses"]) == {"coach"}
+    built["o-max"] = Named("o-max", [])
+    built["o-mini"] = Named("o-mini", [_step("Examen, par o-mini."), _step("Cours, par o-mini.")])
     first = client.post(f"/api/courses/{exam['id']}/coach", json={"diagnostic": False})
-    assert first.json()["session"]["turns"][0]["content"] == "Examen, par o-max."
+    assert first.json()["session"]["turns"][0]["content"] == "Examen, par o-mini."
     second = client.post(f"/api/courses/{normal['id']}/coach", json={"diagnostic": False})
     assert second.json()["session"]["turns"][0]["content"] == "Cours, par o-mini."
-
-    # Sans IA d'examen : celle de la révision.
-    client.put(
-        "/api/settings/uses",
-        json={**USES_OFF, "coach": {"connection_id": conn, "model": "o-mini"}},
-    )
-    built["o-mini"].responses.append(_step("Examen, par o-mini."))
-    third = client.post(f"/api/courses/{exam['id']}/coach", json={"diagnostic": False})
-    assert third.json()["session"]["turns"][0]["content"] == "Examen, par o-mini."
 
 
 def test_assistant_uses_its_default_ai_or_the_one_picked_in_the_chat(

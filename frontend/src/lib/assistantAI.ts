@@ -12,15 +12,8 @@ export const ASSISTANT_USES: {
     use: "coach",
     icon: "🎓",
     label: "Révision avec l'assistant",
-    hint: "Mène la révision d'un cours : faire le point, plan, exercices, fiche, course.",
+    hint: "Mène la révision d'un cours ou d'une révision d'examen : faire le point, plan, exercices, fiche, course.",
     inherit: "l'IA principale",
-  },
-  {
-    use: "coach_exam",
-    icon: "📝",
-    label: "Révision d'examen",
-    hint: "La même chose, pour un cours « Révision d'examen ».",
-    inherit: "celle de la révision",
   },
   {
     use: "assistant",
@@ -61,7 +54,6 @@ export function usesDraft(settings: Pick<AppSettings, "uses" | "fallbacks">): Re
   return {
     assistant: key(settings.uses.assistant),
     coach: key(settings.uses.coach),
-    coach_exam: key(settings.uses.coach_exam),
   };
 }
 
@@ -69,20 +61,16 @@ export function usesInput(fallbacks: AIFallback[], draft: Record<AssistantUse, s
   return {
     assistant: pickFromKey(fallbacks, draft.assistant),
     coach: pickFromKey(fallbacks, draft.coach),
-    coach_exam: pickFromKey(fallbacks, draft.coach_exam),
   };
 }
 
 /**
  * IA utilisée par défaut par un assistant, d'après les réglages (sans choix dans la discussion) :
- * coach_exam → coach → IA principale ; assistant → IA principale.
+ * celle choisie, sinon l'IA principale.
  */
 export function defaultAILabel(settings: AppSettings, use: AssistantUse): string {
-  const chain: AssistantUse[] = use === "coach_exam" ? ["coach_exam", "coach"] : [use];
-  for (const name of chain) {
-    const key = pickKey(settings.uses[name]);
-    const found = settings.fallbacks.find((f) => pickKey(f) === key);
-    if (found) return aiLabel(found, settings);
-  }
+  const key = pickKey(settings.uses[use]);
+  const found = settings.fallbacks.find((f) => pickKey(f) === key);
+  if (found) return aiLabel(found, settings);
   return settings.active.main ? `IA principale (${settings.active.main})` : "IA principale";
 }

@@ -3,8 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api, type AppSettings } from "@/lib/api";
-import { draftFrom } from "@/lib/aiRoles";
-import { fallbacksDraft } from "@/lib/fallbacks";
+import { aiFormKey } from "@/lib/aiRoles";
 import { useResource } from "@/lib/useResource";
 import { ApiStatus } from "./ApiStatus";
 import { useAuth } from "./AuthProvider";
@@ -12,7 +11,6 @@ import { ConnectionsSection } from "./ConnectionsSection";
 import { LearnerSettingsSection } from "./LearnerSettingsForm";
 import { WorkshopSettingsSection } from "./WorkshopSettingsSection";
 import { ErrorBox } from "./ErrorBox";
-import { AssistantAISettings } from "./AssistantAISettings";
 import { FallbacksForm } from "./FallbacksForm";
 import { RolesForm } from "./RolesForm";
 
@@ -57,8 +55,9 @@ export function SettingsView() {
         <section className="sheet" id="ia">
           <h2 className="sheet-title">Tes IA</h2>
           <p className="text-sm text-zinc-500">
-            Une IA par rôle : celle qui écrit tes cours, une moins chère pour les parties simples, une qui
-            relit. Choisis la connexion et, si tu veux, un autre modèle de la même connexion.
+            Une case par usage : l&apos;IA qui écrit tes cours, une moins chère pour les parties simples, une
+            qui relit, et celles des assistants. Tout s&apos;enregistre tout seul, dès que tu changes quelque
+            chose.
           </p>
           {settings.connections.length === 0 ? (
             <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
@@ -66,9 +65,10 @@ export function SettingsView() {
             </p>
           ) : (
             <RolesForm
-              key={JSON.stringify(draftFrom(settings))}
+              key={aiFormKey(settings)}
               settings={settings}
               onSave={(roles) => run(() => api.updateRoles(roles))}
+              onSaveUses={(uses) => run(() => api.updateUses(uses))}
             />
           )}
         </section>
@@ -95,14 +95,12 @@ export function SettingsView() {
         <section className="sheet">
           <h2 className="sheet-title">Tes IA de secours</h2>
           <FallbacksForm
-            key={JSON.stringify(fallbacksDraft(settings))}
+            key={settings.connections.map((c) => c.id).join(",")}
             settings={settings}
             onSave={(value) => run(() => api.updateFallbacks(value))}
           />
         </section>
       )}
-
-      {settings && <AssistantAISettings settings={settings} onSave={(v) => run(() => api.updateUses(v))} />}
 
       <LearnerSettingsSection />
 

@@ -44,12 +44,12 @@ def _coach_ai(
     main: Annotated[Provider, Depends(get_provider)],
 ) -> CoachAI:
     """IA d'une séance : celle choisie dans la discussion, sinon celle des réglages pour la
-    révision (d'examen pour un cours « Révision d'examen »), sinon l'IA principale."""
+    révision (la même pour un cours ou un cours « Révision d'examen »), sinon l'IA
+    principale."""
 
     def pick(course: Course, coach: CoachSession | None) -> Provider:
-        uses = ("coach_exam", "coach") if course.format == "revision" else ("coach",)
         chosen = _chosen(coach) if coach is not None else None
-        return use_provider(main, uses, chosen, session, settings, user, factory)
+        return use_provider(main, ("coach",), chosen, session, settings, user, factory)
 
     return pick
 

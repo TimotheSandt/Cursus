@@ -2,7 +2,7 @@
 révision d'un petit chapitre avec l'assistant
 
 Revision ID: f7c1a9e3b5d2
-Revises: e5b9c3d7a2f4
+Revises: a94bc2244369
 Create Date: 2026-12-21 07:30:00.000000
 
 """
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "f7c1a9e3b5d2"
-down_revision: Union[str, Sequence[str], None] = "e5b9c3d7a2f4"
+down_revision: Union[str, Sequence[str], None] = "a94bc2244369"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
