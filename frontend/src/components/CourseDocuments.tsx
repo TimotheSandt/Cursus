@@ -1,14 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useState } from "react";
 import { api, type Course } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 
-/** Documents d'un cours (son auteur) : en ajouter parmi les siens ou en retirer. L'assistant
- * s'en sert pour réviser ; un document ajouté est rangé par l'IA (chapitre ajouté, titres
- * retouchés) ; repartager le cours envoie ces changements à ceux qui l'ont reçu. */
+/** Documents d'un cours (son auteur) : en importer un, en ajouter parmi les siens ou en retirer.
+ * C'est la seule façon de compléter un cours : l'IA range chaque document ajouté (nouveau grand
+ * chapitre, petit chapitre ajouté à un chapitre, titres retouchés) et l'assistant s'en sert pour
+ * réviser ; repartager le cours envoie ces changements à ceux qui l'ont reçu. */
 export function CourseDocuments({ course, onChange }: { course: Course; onChange: (c: Course) => void }) {
   const { data: mine } = useResource(useCallback(() => api.listDocuments(), []));
   const [choice, setChoice] = useState("");
@@ -17,11 +17,12 @@ export function CourseDocuments({ course, onChange }: { course: Course; onChange
   const ids = course.documents.map((d) => d.id);
   const others = (mine ?? []).filter((d) => !ids.includes(d.id));
 
-  const save = async (next: number[]) => {
+  const save = async (next: number[] | File) => {
     setBusy(true);
     setError(null);
     try {
-      onChange(await api.setCourseDocuments(course.id, next));
+      const wanted = next instanceof File ? [...ids, (await api.uploadDocument(next)).id] : next;
+      onChange(await api.setCourseDocuments(course.id, wanted));
       setChoice("");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -31,32 +32,51 @@ export function CourseDocuments({ course, onChange }: { course: Course; onChange
   };
 
   return (
-    <details className="text-sm">
-      <summary className="cursor-pointer text-zinc-500">
-        📚 {course.documents.length} document{course.documents.length > 1 ? "s" : ""}
-      </summary>
-      <div className="mt-2 grid gap-2">
-        {course.documents.length > 0 && (
-          <ul className="grid gap-1">
-            {course.documents.map((d) => (
-              <li key={d.id} className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate">{d.filename}</span>
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={`Retirer ${d.filename}`}
-                  className="text-red-600 hover:underline"
-                  onClick={() => save(ids.filter((id) => id !== d.id))}
-                >
-                  Retirer
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {others.length > 0 ? (
+    <section className="card grid gap-3 text-sm" aria-labelledby="documents-du-cours">
+      <h2 id="documents-du-cours" className="font-sans text-base font-bold">
+        📚 Documents du cours ({course.documents.length})
+      </h2>
+      <p className="text-zinc-500">
+        Pour compléter le cours, ajoute un document : l&apos;IA voit s&apos;il faut un nouveau chapitre,
+        compléter un chapitre ou réorganiser les chapitres (déplacer, fusionner). L&apos;assistant s&apos;en
+        sert aussi en révisant.
+      </p>
+      {course.documents.length > 0 && (
+        <ul className="grid gap-1">
+          {course.documents.map((d) => (
+            <li key={d.id} className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate">{d.filename}</span>
+              <button
+                type="button"
+                disabled={busy}
+                aria-label={`Retirer ${d.filename}`}
+                className="text-red-600 hover:underline"
+                onClick={() => save(ids.filter((id) => id !== d.id))}
+              >
+                Retirer
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className={`btn btn-sm ${busy ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
+          {busy ? "L'IA range le document…" : "Importer un document"}
+          <input
+            type="file"
+            className="sr-only"
+            disabled={busy}
+            accept=".pdf,.md,.txt,.docx,.html,.htm"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) save(file);
+            }}
+          />
+        </label>
+        {others.length > 0 && (
           <form
-            className="flex flex-wrap gap-2"
+            className="flex min-w-0 flex-1 flex-wrap gap-2"
             onSubmit={(e) => {
               e.preventDefault();
               if (choice) save([...ids, Number(choice)]);
@@ -68,7 +88,7 @@ export function CourseDocuments({ course, onChange }: { course: Course; onChange
               value={choice}
               onChange={(e) => setChoice(e.target.value)}
             >
-              <option value="">Mes documents…</option>
+              <option value="">ou un de mes documents…</option>
               {others.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.filename}
@@ -79,17 +99,9 @@ export function CourseDocuments({ course, onChange }: { course: Course; onChange
               Ajouter
             </button>
           </form>
-        ) : (
-          <p className="text-zinc-500">
-            Importe d&apos;abord un document dans <Link href="/documents">Mes documents</Link>.
-          </p>
         )}
-        <p className="text-xs text-zinc-500">
-          L&apos;assistant s&apos;en sert en révisant. Un document ajouté est rangé par l&apos;IA : elle peut
-          ajouter un chapitre ou retoucher un peu la structure.
-        </p>
-        {error && <ErrorBox message={error} />}
       </div>
-    </details>
+      {error && <ErrorBox message={error} />}
+    </section>
   );
 }

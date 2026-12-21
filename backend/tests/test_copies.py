@@ -5,10 +5,10 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.models import Module
+from app.models import CoachSession, CourseLevel, Lesson, Module
 from tests.conftest import CHAPTER_PLAN, PLAN, FakeProvider
 from tests.test_course_format import _chapter, _create_chapters
 
@@ -239,11 +239,120 @@ def test_an_added_document_can_add_a_chapter_or_retouch_the_structure(
     assert after[0] == [*before[0], "Les complémentaires"]  # ajouté à la fin, rien retiré
     assert after[1][0] == "Les contrastes et l'harmonie" and after[1][1:] == before[1][1:]
     assert after[2][0] == "La lumière" and len(after[2]) > 1
+    # Le nouveau grand chapitre vient à la suite des autres, écrit en les connaissant.
+    assert "Le cercle chromatique" in fake_provider.prompts[-2]
+    assert "La lumière" in fake_provider.prompts[-2]
 
     # Retirer un document ne demande rien à l'IA.
     asked = len(fake_provider.prompts)
     client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": []})
     assert len(fake_provider.prompts) == asked
+
+
+def test_an_added_document_can_move_and_merge_chapters_without_losing_anything(
+    client: TestClient, fake_provider: FakeProvider, session_factory: sessionmaker[Session]
+) -> None:
+    course = _cours(client, fake_provider)
+    shown = client.get(f"/api/courses/{course['id']}").json()
+    assert _titles(shown) == [
+        ["Le cercle chromatique", "Essentiel", "Détails"],
+        ["Les contrastes", "Essentiel", "Détails"],
+    ]
+    first, second = shown["levels"]
+    details_1 = next(m["id"] for m in first["modules"] if m["title"] == "Détails")
+    essential_2 = next(m["id"] for m in second["modules"] if m["title"] == "Essentiel")
+    me = client.get("/api/auth/me").json()["id"]
+    with session_factory() as db:
+        lessons = db.scalar(
+            select(func.count())
+            .select_from(Lesson)
+            .join(Module)
+            .where(Module.course_id == course["id"])
+        )
+        moved = CoachSession(
+            user_id=me, course_id=course["id"], level_id=first["id"], module_id=details_1
+        )
+        merged = CoachSession(
+            user_id=me, course_id=course["id"], level_id=second["id"], module_id=essential_2
+        )
+        whole = CoachSession(user_id=me, course_id=course["id"], level_id=first["id"])
+        db.add_all([moved, merged, whole])
+        db.commit()
+        ids = moved.id, merged.id, whole.id
+
+    # Les numéros sont ceux du plan d'avant : le déplacement ne décale pas la fusion.
+    fake_provider.responses.append(
+        {
+            "moves": [{"chapter": 1, "section": 2, "to_chapter": 2}],
+            "merges": [{"chapter": 2, "section": 1, "into_chapter": 2, "into_section": 2}],
+        }
+    )
+    doc = _upload(client, "annales.md")
+    client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": [doc]})
+    assert "1.2 Détails" in fake_provider.prompts[-1]  # le plan numéroté donné à l'IA
+    shown = client.get(f"/api/courses/{course['id']}").json()
+    assert shown["error"] is None
+    assert _titles(shown) == [
+        ["Le cercle chromatique", "Essentiel"],
+        ["Les contrastes", "Détails", "Détails"],
+    ]
+    with session_factory() as db:
+        assert db.get(CoachSession, ids[0]).level_id == second["id"]  # type: ignore[union-attr]
+        kept = db.get(CoachSession, ids[1])
+        assert kept is not None and kept.module_id != essential_2 and kept.level_id == second["id"]
+
+    # Un grand chapitre entier fondu dans un autre : il disparaît, tout passe dans l'autre.
+    fake_provider.responses.append({"merges": [{"chapter": 1, "into_chapter": 2}]})
+    other = _upload(client, "fiche.md")
+    client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": [doc, other]})
+    shown = client.get(f"/api/courses/{course['id']}").json()
+    assert _titles(shown) == [["Les contrastes", "Détails", "Détails", "Essentiel"]]
+    with session_factory() as db:
+        assert db.get(CoachSession, ids[2]).level_id == second["id"]  # type: ignore[union-attr]
+        assert lessons == db.scalar(
+            select(func.count())
+            .select_from(Lesson)
+            .join(Module)
+            .where(Module.course_id == course["id"])
+        )
+        places = db.scalars(select(Module.position).where(Module.level_id == second["id"])).all()
+        assert len(set(places)) == len(places)
+
+
+def test_a_chapter_without_plan_survives_an_added_document(
+    client: TestClient, fake_provider: FakeProvider, session_factory: sessionmaker[Session]
+) -> None:
+    course = _cours(client, fake_provider)
+    with session_factory() as db:
+        failed = CourseLevel(
+            course_id=course["id"], position=9, title="Sans plan", level="avance", status="failed"
+        )
+        db.add(failed)
+        db.commit()
+        failed_id = failed.id
+    first = client.get(f"/api/courses/{course['id']}").json()["levels"][0]
+    # L'IA fond un petit chapitre ailleurs : seul le chapitre vidé ici peut partir.
+    fake_provider.responses.append(
+        {"merges": [{"chapter": 1, "section": 2, "into_chapter": 2, "into_section": 1}]}
+    )
+    client.put(
+        f"/api/courses/{course['id']}/documents",
+        json={"document_ids": [_upload(client, "annales.md")]},
+    )
+    ids = [lv["id"] for lv in client.get(f"/api/courses/{course['id']}").json()["levels"]]
+    assert failed_id in ids and first["id"] in ids
+
+
+def test_a_failed_new_chapter_is_shown_on_the_course(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _cours(client, fake_provider)
+    doc = _upload(client, "annales.md")
+    fake_provider.responses.append({"new_chapters": ["La lumière"]})  # puis plus de réponse
+    client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": [doc]})
+    shown = client.get(f"/api/courses/{course['id']}").json()
+    assert shown["error"].startswith("Rangement des documents ajoutés")
+    assert "La lumière" not in [lv["title"] for lv in shown["levels"]]
 
 
 def test_resharing_sends_the_chapters_the_author_added(
@@ -260,12 +369,20 @@ def test_resharing_sends_the_chapters_the_author_added(
     assert received == _titles(client.get(f"/api/courses/{course['id']}").json())
 
     # L'auteur ajoute un grand chapitre, et un petit chapitre (avec un document).
-    fake_provider.responses.extend([{**_chapter("La lumière"), "part": "approfondi"}, CHAPTER_PLAN])
-    client.post(f"/api/courses/{course['id']}/chapters", json={"subject": "la lumière"})
     doc = _upload(client, "annales.md")
     second = {**SECTION, "title": "Les analogues"}
-    fake_provider.responses.append(
-        {"new_sections": [{"chapter": 1, "section": SECTION}, {"chapter": 1, "section": second}]}
+    fake_provider.responses.extend(
+        [
+            {
+                "new_sections": [
+                    {"chapter": 1, "section": SECTION},
+                    {"chapter": 1, "section": second},
+                ],
+                "new_chapters": ["la lumière"],
+            },
+            {**_chapter("La lumière"), "part": "approfondi"},
+            CHAPTER_PLAN,
+        ]
     )
     client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": [doc]})
     # Pas de repartage : rien n'arrive.
