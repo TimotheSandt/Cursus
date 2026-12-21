@@ -5,10 +5,10 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.models import Module
+from app.models import CoachSession, Lesson, Module
 from tests.conftest import CHAPTER_PLAN, PLAN, FakeProvider
 from tests.test_course_format import _chapter, _create_chapters
 
@@ -247,6 +247,76 @@ def test_an_added_document_can_add_a_chapter_or_retouch_the_structure(
     asked = len(fake_provider.prompts)
     client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": []})
     assert len(fake_provider.prompts) == asked
+
+
+def test_an_added_document_can_move_and_merge_chapters_without_losing_anything(
+    client: TestClient, fake_provider: FakeProvider, session_factory: sessionmaker[Session]
+) -> None:
+    course = _cours(client, fake_provider)
+    shown = client.get(f"/api/courses/{course['id']}").json()
+    assert _titles(shown) == [
+        ["Le cercle chromatique", "Essentiel", "Détails"],
+        ["Les contrastes", "Essentiel", "Détails"],
+    ]
+    first, second = shown["levels"]
+    details_1 = next(m["id"] for m in first["modules"] if m["title"] == "Détails")
+    essential_2 = next(m["id"] for m in second["modules"] if m["title"] == "Essentiel")
+    me = client.get("/api/auth/me").json()["id"]
+    with session_factory() as db:
+        lessons = db.scalar(
+            select(func.count())
+            .select_from(Lesson)
+            .join(Module)
+            .where(Module.course_id == course["id"])
+        )
+        moved = CoachSession(
+            user_id=me, course_id=course["id"], level_id=first["id"], module_id=details_1
+        )
+        merged = CoachSession(
+            user_id=me, course_id=course["id"], level_id=second["id"], module_id=essential_2
+        )
+        whole = CoachSession(user_id=me, course_id=course["id"], level_id=first["id"])
+        db.add_all([moved, merged, whole])
+        db.commit()
+        ids = moved.id, merged.id, whole.id
+
+    # Les numéros sont ceux du plan d'avant : le déplacement ne décale pas la fusion.
+    fake_provider.responses.append(
+        {
+            "moves": [{"chapter": 1, "section": 2, "to_chapter": 2}],
+            "merges": [{"chapter": 2, "section": 1, "into_chapter": 2, "into_section": 2}],
+        }
+    )
+    doc = _upload(client, "annales.md")
+    client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": [doc]})
+    assert "1.2 Détails" in fake_provider.prompts[-1]  # le plan numéroté donné à l'IA
+    shown = client.get(f"/api/courses/{course['id']}").json()
+    assert shown["error"] is None
+    assert _titles(shown) == [
+        ["Le cercle chromatique", "Essentiel"],
+        ["Les contrastes", "Détails", "Détails"],
+    ]
+    with session_factory() as db:
+        assert db.get(CoachSession, ids[0]).level_id == second["id"]  # type: ignore[union-attr]
+        kept = db.get(CoachSession, ids[1])
+        assert kept is not None and kept.module_id != essential_2 and kept.level_id == second["id"]
+
+    # Un grand chapitre entier fondu dans un autre : il disparaît, tout passe dans l'autre.
+    fake_provider.responses.append({"merges": [{"chapter": 1, "into_chapter": 2}]})
+    other = _upload(client, "fiche.md")
+    client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": [doc, other]})
+    shown = client.get(f"/api/courses/{course['id']}").json()
+    assert _titles(shown) == [["Les contrastes", "Détails", "Détails", "Essentiel"]]
+    with session_factory() as db:
+        assert db.get(CoachSession, ids[2]).level_id == second["id"]  # type: ignore[union-attr]
+        assert lessons == db.scalar(
+            select(func.count())
+            .select_from(Lesson)
+            .join(Module)
+            .where(Module.course_id == course["id"])
+        )
+        places = db.scalars(select(Module.position).where(Module.level_id == second["id"])).all()
+        assert len(set(places)) == len(places)
 
 
 def test_a_failed_new_chapter_is_shown_on_the_course(

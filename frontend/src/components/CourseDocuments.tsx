@@ -38,8 +38,8 @@ export function CourseDocuments({ course, onChange }: { course: Course; onChange
       </h2>
       <p className="text-zinc-500">
         Pour compléter le cours, ajoute un document : l&apos;IA voit s&apos;il faut un nouveau chapitre,
-        compléter un chapitre ou retoucher un peu la structure. L&apos;assistant s&apos;en sert aussi en
-        révisant.
+        compléter un chapitre ou réorganiser les chapitres (déplacer, fusionner). L&apos;assistant s&apos;en
+        sert aussi en révisant.
       </p>
       {course.documents.length > 0 && (
         <ul className="grid gap-1">
