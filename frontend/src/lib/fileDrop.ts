@@ -4,7 +4,12 @@
  */
 
 /** Formats que le serveur sait lire (voir `backend/app/documents/extract.py`). */
-export const DOCUMENT_ACCEPT = ".pdf,.docx,.txt,.md";
+export const DOCUMENT_ACCEPT = [
+  ".pdf,.docx,.txt,.md,.tex,.csv,.tsv,.json,.xml,.yaml,.yml,.html,.ipynb",
+  ".sql,.c,.h,.cpp,.hpp,.cc,.cs,.java,.kt,.py,.r,.jl,.m,.js,.ts,.tsx,.php,.rb,.go,.rs,.swift",
+  ".lua,.hs,.ml,.scala,.sh,.ps1,.asm,.s,.v,.sv,.vhd,.vhdl",
+].join(",");
+export const DOCUMENT_HINT = "PDF, DOCX, texte, code (.sql, .cpp, .py…), données (.csv, .json…) · 20 Mo max";
 
 /** Vrai si l'objet glissé contient des fichiers (et pas un texte ou un lien de la page). */
 export function carriesFiles(types: readonly string[] | null | undefined): boolean {

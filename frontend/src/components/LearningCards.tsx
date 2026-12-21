@@ -12,55 +12,81 @@ import { percentOf } from "@/lib/motivation";
  */
 export function TodayCard({ data }: { data: LearningStats }) {
   const percent = goalPercent(data.today);
+  // Sur téléphone aussi les trois chiffres restent côte à côte : les phrases d'explication
+  // s'y cachent (`max-sm:hidden`), les unités rapetissent et un grand nombre passe à la ligne
+  // dans sa colonne plutôt que de déborder sur la voisine.
   return (
     <section
       aria-label="Aujourd'hui"
-      className="card grid divide-y divide-zinc-200 p-0 sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-zinc-800"
+      className="card grid grid-cols-3 divide-x divide-zinc-200 p-0 dark:divide-zinc-800"
     >
-      <TodayCell label="Objectif du jour">
-        <p className="font-display text-3xl font-bold text-amber-600">
-          {data.today.xp} <span className="text-xl text-zinc-400">/ {data.today.goal} XP</span>
+      <TodayCell label="Objectif du jour" short="Objectif">
+        <p className="font-display text-xl font-bold break-words text-amber-600 sm:text-3xl">
+          {data.today.xp} <span className="text-sm text-zinc-400 sm:text-xl">/ {data.today.goal} XP</span>
         </p>
         <div className="bar" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
           <span style={{ width: `${percent}%` }} />
         </div>
-        <p className="text-sm text-zinc-500">
+        <p className="text-sm text-zinc-500 max-sm:hidden">
           {data.today.reached ? "Atteint, bravo !" : "Une leçon ou quelques révisions suffisent."}
         </p>
       </TodayCell>
       <TodayCell label="Série">
-        <p className="font-display text-3xl font-bold text-red-600">
-          🔥 {data.streak.current} jour{data.streak.current > 1 ? "s" : ""}
+        <p className="font-display text-xl font-bold break-words text-red-600 sm:text-3xl">
+          🔥 {data.streak.current}{" "}
+          <span className="text-sm sm:text-3xl">jour{data.streak.current > 1 ? "s" : ""}</span>
         </p>
-        <p className="text-sm text-zinc-500">
+        <p className="text-sm text-zinc-500 max-sm:hidden">
           {data.streak.freezes > 0
             ? `${data.streak.freezes} gel${data.streak.freezes > 1 ? "s" : ""} de série en réserve`
             : "Un gel tous les 7 jours d'affilée protège un jour manqué."}
           {data.streak.best > data.streak.current && ` Record : ${data.streak.best}.`}
         </p>
       </TodayCell>
-      <TodayCell label="À revoir aujourd'hui">
-        <p className="font-display text-3xl font-bold text-indigo-600 dark:text-indigo-300">
-          {data.mistakes_due} erreur{data.mistakes_due > 1 ? "s" : ""}
+      <TodayCell label="À revoir aujourd'hui" short="À revoir">
+        <p className="font-display text-xl font-bold break-words text-indigo-600 sm:text-3xl dark:text-indigo-300">
+          {data.mistakes_due}{" "}
+          <span className="text-sm sm:text-3xl">erreur{data.mistakes_due > 1 ? "s" : ""}</span>
         </p>
-        <p className="text-sm text-zinc-500">{data.mistakes_open} dans le carnet en tout</p>
+        <p className="text-sm text-zinc-500 max-sm:hidden">{data.mistakes_open} dans le carnet en tout</p>
         {data.cards_due > 0 && (
-          <Link href="/cartes" className="text-sm font-semibold text-indigo-600">
-            🃏 {data.cards_due} carte{data.cards_due > 1 ? "s" : ""} de mémorisation à revoir
+          <Link href="/cartes" className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">
+            🃏 {data.cards_due} carte{data.cards_due > 1 ? "s" : ""}
+            <span className="max-sm:hidden"> de mémorisation à revoir</span>
           </Link>
         )}
         <Link href="/erreurs" className={`btn btn-sm w-fit ${data.mistakes_due ? "" : "btn-ghost"}`}>
-          {data.mistakes_due ? "Lancer la révision" : "Ouvrir le carnet"}
+          {data.mistakes_due ? (
+            <>
+              <span className="sm:hidden">Réviser</span>
+              <span className="max-sm:hidden">Lancer la révision</span>
+            </>
+          ) : (
+            <>
+              <span className="sm:hidden">Carnet</span>
+              <span className="max-sm:hidden">Ouvrir le carnet</span>
+            </>
+          )}
         </Link>
       </TodayCell>
     </section>
   );
 }
 
-function TodayCell({ label, children }: { label: string; children: ReactNode }) {
+/** Une colonne de la carte « Aujourd'hui » ; `short` : intitulé plus court sur téléphone. */
+function TodayCell({ label, short, children }: { label: string; short?: string; children: ReactNode }) {
   return (
-    <div className="grid content-start gap-3 px-6 py-6 sm:px-7">
-      <h2 className="font-sans text-sm font-bold tracking-wide text-zinc-500 uppercase">{label}</h2>
+    <div className="grid min-w-0 content-start gap-2 px-3 py-4 sm:gap-3 sm:px-6 sm:py-6">
+      <h2 className="font-sans text-xs font-bold tracking-wide text-zinc-500 uppercase sm:text-sm">
+        {short ? (
+          <>
+            <span className="sm:hidden">{short}</span>
+            <span className="max-sm:hidden">{label}</span>
+          </>
+        ) : (
+          label
+        )}
+      </h2>
       {children}
     </div>
   );
@@ -72,7 +98,7 @@ export function LastBadge({ data }: { data: LearningStats }) {
   const last = earned[0];
   return (
     <div className="grid gap-3">
-      <h2 className="text-xl font-bold">Dernier tampon</h2>
+      <h2 className="font-sans text-sm font-bold tracking-wide text-zinc-500 uppercase">Dernier tampon</h2>
       {last ? (
         <p className="flex items-center gap-3">
           <span className="text-4xl" aria-hidden>

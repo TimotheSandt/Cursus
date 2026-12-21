@@ -69,8 +69,6 @@ export function ProfileView() {
       </header>
       {error && <ErrorBox message={error} />}
 
-      <BadgesSection />
-
       <section className="sheet">
         <h2 className="sheet-title">🧠 Mémoire</h2>
         {profile.notes.length === 0 && (
@@ -151,6 +149,8 @@ export function ProfileView() {
           </ul>
         )}
       </section>
+
+      <BadgesSection />
 
       <section className="sheet">
         <h2 className="sheet-title">🤝 Confiance sur le contenu</h2>

@@ -11,6 +11,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Table,
     Text,
@@ -85,6 +86,10 @@ class UserSettings(Base):
     generation_unit: Mapped[str] = mapped_column(
         String(10), default="lecon", server_default="lecon"
     )
+    # IA de secours (ai_fallbacks) : essayées quand l'IA d'un rôle échoue.
+    fallback_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Si aucune IA plus bas dans la liste ne répond, essayer aussi celles placées plus haut.
+    fallback_up: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class AIConnection(Base):
@@ -108,7 +113,8 @@ class AIConnection(Base):
 
 class AIRole(Base):
     """IA choisie par un compte pour un rôle : « main » (plan, leçons, tuteur…), « light »
-    (leçons simples, facultative), « review » (relecture, facultative)."""
+    (leçons simples, facultative), « review » (relecture, facultative) ; et IA par défaut
+    des assistants (roles.USES : « assistant », « coach »)."""
 
     __tablename__ = "ai_roles"
 
@@ -121,6 +127,22 @@ class AIRole(Base):
     )
     # Modèle à utiliser avec cette connexion ; None : le modèle par défaut de la connexion.
     model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class AIFallback(Base):
+    """Liste classée des IA de secours d'un compte (connexion + modèle), de la plus forte
+    (position 0) à la plus faible. Sans ligne : le modèle par défaut de chaque connexion,
+    dans l'ordre des connexions (voir app/ai/fallback.py)."""
+
+    __tablename__ = "ai_fallbacks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    connection_id: Mapped[int] = mapped_column(
+        ForeignKey("ai_connections.id", ondelete="CASCADE"), index=True
+    )
+    model: Mapped[str] = mapped_column(String(200))
 
 
 course_documents = Table(
@@ -178,9 +200,21 @@ class Course(Base):
     domain: Mapped[str | None] = mapped_column(String(30), nullable=True)
     discipline: Mapped[str | None] = mapped_column(String(100), nullable=True)
     # « parcours » : de débutant à expert, découpé en niveaux ; « cours » : un seul niveau,
-    # découpé en chapitres comme un cours classique, et complétable par de nouveaux chapitres.
-    # Les chapitres sont des CourseLevel (même modèle : résumé express, modules, examen).
+    # découpé en chapitres comme un cours classique, pour travailler un cours ou réviser un
+    # examen, et complétable par de nouveaux chapitres. Les chapitres sont des CourseLevel ;
+    # chacun a l'essentiel (rapide, qui fait avancer) puis les détails (facultatifs, jamais
+    # bloquants). Pas de résumé express : l'essentiel en tient lieu. (L'ancienne forme
+    # « revision » est devenue « cours ».)
     format: Mapped[str] = mapped_column(String(10), default="parcours", server_default="parcours")
+    # Cours en chapitres dont l'IA choisit le niveau (d'après le sujet et les documents).
+    level_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Copie d'un cours partagé (cours en chapitres), acceptée par son nouveau propriétaire :
+    # cours d'origine, et documents d'origine reçus au dernier partage accepté (une mise à jour
+    # n'ajoute ou ne retire que l'écart avec cette liste). None : cours qui n'est pas une copie.
+    copied_from_id: Mapped[int | None] = mapped_column(
+        ForeignKey("courses.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    received_docs: Mapped[list[int] | None] = mapped_column(JSON, nullable=True)
 
     documents: Mapped[list["Document"]] = relationship(secondary=course_documents)
     papers: Mapped[list["CoursePaper"]] = relationship(
@@ -222,6 +256,11 @@ class CourseLevel(Base):
     # Cours en chapitres : mini-niveau du chapitre (« bases », « coeur », « approfondi ») ou
     # « plus_loin » (partie facultative hors du cours). None : niveau d'un parcours.
     part: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    # Copie d'un cours partagé : grand chapitre d'origine (un repartage n'ajoute que les
+    # chapitres que la copie n'a pas encore).
+    copied_from_id: Mapped[int | None] = mapped_column(
+        ForeignKey("course_levels.id", ondelete="SET NULL"), nullable=True
+    )
 
     course: Mapped[Course] = relationship(back_populates="levels")
     modules: Mapped[list["Module"]] = relationship(
@@ -253,6 +292,13 @@ class Module(Base):
     difficulty: Mapped[str | None] = mapped_column(String(10), nullable=True)
     # Branche du chemin : None pour le tronc commun, sinon le nom de la spécialisation.
     branch: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Cours en chapitres : module « détails » d'un chapitre (facultatif, après l'essentiel ;
+    # il ne bloque jamais la suite). False : l'essentiel, ou un module d'un autre format.
+    detail: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Copie d'un cours partagé : petit chapitre d'origine.
+    copied_from_id: Mapped[int | None] = mapped_column(
+        ForeignKey("modules.id", ondelete="SET NULL"), nullable=True
+    )
 
     course: Mapped[Course] = relationship(back_populates="modules")
     course_level: Mapped[CourseLevel | None] = relationship(back_populates="modules")
@@ -322,6 +368,28 @@ class CourseReader(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class CourseOffer(Base):
+    """Partage d'un cours en chapitres, en attente de l'accord du receveur.
+
+    Accepté, il donne au receveur sa propre copie du cours (la première fois) ou met à jour
+    les documents de sa copie (les fois suivantes). Chaque partage doit être accepté.
+    """
+
+    __tablename__ = "course_offers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # « account » (partagé avec son compte) ou « link » (lien ouvert par le receveur).
+    via: Mapped[str] = mapped_column(String(10))
+    # Documents du cours d'origine au moment du partage.
+    document_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    # « pending », « accepted » ou « declined ».
+    status: Mapped[str] = mapped_column(String(10), default="pending", server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class LessonProgress(Base):
     """Progression d'un compte sur une leçon (chaque lecteur a la sienne)."""
 
@@ -339,6 +407,21 @@ class LessonProgress(Base):
     # Résumé express réussi avant qu'il ne devienne une leçon condensée (sans test) : il
     # validait le niveau, ce qui reste acquis. Toujours faux pour une nouvelle progression.
     validates_level: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
+class CourseUnlock(Base):
+    """Cours en chapitres : le compte a levé l'ordre imposé de ce cours (il connaît déjà
+    certaines parties) ; toutes les étapes lui sont ouvertes."""
+
+    __tablename__ = "course_unlocks"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class LessonView(Base):
@@ -375,6 +458,10 @@ class Document(Base):
     # Adresse de la page web d'origine (document créé depuis une URL), sinon None.
     source_url: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # Copie reçue avec un cours partagé : document d'origine (None : importé par le compte).
+    copied_from_id: Mapped[int | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL"), nullable=True
+    )
 
     chunks: Mapped[list["Chunk"]] = relationship(
         back_populates="document",
@@ -563,6 +650,10 @@ class AIUsage(Base):
     # Type de fournisseur (registry.KINDS), nom de la connexion et modèle utilisé.
     provider_kind: Mapped[str] = mapped_column(String(30))
     connection: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    # Connexion utilisée (sans clé étrangère, comme le cours : le coût reste après sa
+    # suppression). Les coûts sont regroupés par connexion, pas par nom : la renommer ne crée
+    # pas un nouveau fournisseur. None : appel enregistré avant ce suivi, regroupé par nom.
+    connection_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     model: Mapped[str] = mapped_column(String(200))
     # Usage : plan, lesson, test, exam, recap, review, framing, tutor, assistant…
     purpose: Mapped[str] = mapped_column(String(30), default="other", server_default="other")
@@ -916,4 +1007,194 @@ class SavedIdea(Base):
     reason: Mapped[str] = mapped_column(Text, default="", server_default="")
     # creation (idées de la page de création), culture (Culture G), manuel (sujet tapé)
     source: Mapped[str] = mapped_column(String(20), default="manuel", server_default="manuel")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class CoachSession(Base):
+    """Révision menée par l'assistant (ASR-*) : l'IA conduit toute la révision d'un cours,
+    ou d'un de ses niveaux / chapitres, au rythme choisi (rapide, normal, approfondi) et au
+    niveau de l'élève ; elle explique, rappelle les leçons et pose des exercices."""
+
+    __tablename__ = "coach_sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    # Niveau ou chapitre révisé ; None : tout le cours.
+    level_id: Mapped[int | None] = mapped_column(
+        ForeignKey("course_levels.id", ondelete="CASCADE"), nullable=True
+    )
+    # Petit chapitre (section) révisé, dans le chapitre `level_id` ; None : tout le chapitre.
+    module_id: Mapped[int | None] = mapped_column(
+        ForeignKey("modules.id", ondelete="CASCADE"), nullable=True
+    )
+    # « rapide », « normal » ou « approfondi » ; modifiable pendant la séance.
+    pace: Mapped[str] = mapped_column(String(12), default="normal")
+    # Ce que l'élève veut travailler (facultatif), dit au départ.
+    goal: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # « active » ou « done » (bilan fait, ou séance close par l'élève).
+    status: Mapped[str] = mapped_column(String(10), default="active", server_default="active")
+    # « diagnostic » (faire le point : échange, petit test) puis « revision » (suivre le plan) ;
+    # new_session la donne toujours (les séances d'avant la migration sont en « revision »).
+    phase: Mapped[str] = mapped_column(String(12), default="revision", server_default="revision")
+    # Plan de révision de l'IA : [{lesson_id, priority, reason}] dans l'ordre ; None avant.
+    plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    # Ancienne fiche de révision (Markdown), gardée telle quelle jusqu'à sa réécriture.
+    sheet: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Fiche de révision mise en page pour le PDF (voir coach.extras.SheetDoc), écrite par l'IA
+    # et modifiable en discutant ; None avant.
+    sheet_doc: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # « seance » : révision d'une partie ; « point » : le point de départ sur tout le cours
+    # (échange + petit test), fait une fois et repris par chaque séance.
+    kind: Mapped[str] = mapped_column(String(10), default="seance", server_default="seance")
+    # Point : bilan de l'élève sur tout le cours (niveau, acquis, points faibles, attentes),
+    # écrit par l'IA à la fin du point ; None avant.
+    assessment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Niveau actuel de l'élève sur la partie révisée, mis à jour par l'IA au fil des réponses.
+    level_now: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Mini cours de révision : {title, blocks, test, best: {correct, total} | None, awarded}.
+    mini: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # IA choisie dans la discussion (une des IA de secours du compte) ; None : celle des
+    # réglages (voir app/ai/routes.py, use_provider).
+    ai_connection_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ai_connections.id", ondelete="SET NULL"), nullable=True
+    )
+    ai_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Leçons déjà passées en revue pendant la séance (ids).
+    covered: Mapped[list[int]] = mapped_column(JSON, default=list)
+    correct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    answered: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    turns: Mapped[list["CoachTurn"]] = relationship(
+        order_by="CoachTurn.id", cascade="all, delete-orphan"
+    )
+
+
+class CoachTurn(Base):
+    """Un tour de la révision : message de l'assistant (avec ses blocs) ou de l'élève (avec
+    les résultats des exercices du tour précédent)."""
+
+    __tablename__ = "coach_turns"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("coach_sessions.id", ondelete="CASCADE"), index=True
+    )
+    # « assistant » ou « user ».
+    role: Mapped[str] = mapped_column(String(10))
+    content: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Assistant : blocs validés (voir courses/blocks.py), affichés sous le message.
+    blocks: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # Assistant : leçons du cours dont parle ce tour ; réponses rapides proposées.
+    lesson_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    suggestions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Élève : résultats des exercices du tour précédent [{index, correct, given}].
+    results: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Exercise(Base):
+    """Exercice à faire avec l'aide de l'assistant (EXE-*) : un énoncé et un dossier de
+    fichiers propres à l'exercice. L'assistant conseille et aide en cas de difficulté ; il ne
+    fait l'exercice à la place de l'élève que sur sa demande explicite.
+
+    Ceux de l'auteur du cours sont partagés avec ses lecteurs (énoncé et fichiers du sujet,
+    jamais la discussion ni le travail) ; ceux qu'un lecteur ajoute restent à lui."""
+
+    __tablename__ = "exercises"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    statement: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Petit chapitre (module) dont parle l'exercice, s'il y en a un.
+    module_id: Mapped[int | None] = mapped_column(
+        ForeignKey("modules.id", ondelete="SET NULL"), nullable=True
+    )
+    # Chapitre détecté par l'IA (vrai) ou choisi à la main par l'élève (faux, jamais remplacé).
+    module_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Exercice dont celui-ci est la suite (ou sur lequel il s'appuie).
+    follows_id: Mapped[int | None] = mapped_column(
+        ForeignKey("exercises.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ExerciseFile(Base):
+    """Fichier du dossier d'un exercice. `role` : « sujet » (énoncé, données, consignes du
+    prof : partagé avec le cours) ou « travail » (ce que l'élève a fait : à lui seul, sauf
+    partage de l'exercice). Le fichier est gardé tel quel (téléchargeable) avec son texte."""
+
+    __tablename__ = "exercise_files"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exercise_id: Mapped[int] = mapped_column(
+        ForeignKey("exercises.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(10))
+    filename: Mapped[str] = mapped_column(String(300))
+    kind: Mapped[str] = mapped_column(String(20))
+    media_type: Mapped[str] = mapped_column(String(100))
+    size: Mapped[int] = mapped_column(Integer)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    # Texte lu dans le fichier ; None : fichier binaire (image, archive…).
+    text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ExerciseWork(Base):
+    """Où en est un compte sur un exercice (« a_faire », « en_cours », « fait »)."""
+
+    __tablename__ = "exercise_work"
+
+    exercise_id: Mapped[int] = mapped_column(
+        ForeignKey("exercises.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    status: Mapped[str] = mapped_column(String(10), default="a_faire")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ExerciseMessage(Base):
+    """Message de la discussion d'un compte avec l'assistant d'un exercice."""
+
+    __tablename__ = "exercise_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exercise_id: Mapped[int] = mapped_column(
+        ForeignKey("exercises.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # « user » ou « assistant ».
+    role: Mapped[str] = mapped_column(String(10))
+    content: Mapped[str] = mapped_column(Text)
+    # Élève : il a demandé explicitement la solution complète (bouton dédié).
+    # Assistant : il a donné la solution complète (seulement après une telle demande).
+    solution: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Assistant : outils lancés pour répondre [{tool, args, output}].
+    tools: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ExerciseShare(Base):
+    """Partage à part d'un exercice : `owner_id` montre sa discussion, son travail et son
+    avancement à `user_id`, qui doit déjà avoir accès au cours."""
+
+    __tablename__ = "exercise_shares"
+
+    exercise_id: Mapped[int] = mapped_column(
+        ForeignKey("exercises.id", ondelete="CASCADE"), primary_key=True
+    )
+    owner_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

@@ -17,6 +17,17 @@ const WORDS: Record<CourseFormat, UnitWords> = {
   cours: { one: "chapitre", many: "chapitres", One: "Chapitre", this: "ce chapitre" },
 };
 
+/** Cours en chapitres (pour travailler un cours ou réviser un examen), et non parcours en niveaux. */
+export function isChapters(format: CourseFormat | undefined): boolean {
+  return format === "cours";
+}
+
+/** Parties d'un chapitre de cours : l'essentiel, puis les détails facultatifs. */
+export const REVISION_SECTIONS = {
+  essentiel: "L'essentiel",
+  details: "Pour aller dans le détail (facultatif)",
+} as const;
+
 /** Mots du format (un ancien cours sans format est un parcours). */
 export function unitWords(format: CourseFormat | undefined): UnitWords {
   return WORDS[format ?? "parcours"];
@@ -35,7 +46,10 @@ export const FORMAT_LABELS: Record<CourseFormat, { title: string; help: string }
   },
   cours: {
     title: "Cours",
-    help: "Un seul niveau, en chapitres comme un vrai cours ; tu ajoutes des chapitres quand tu veux.",
+    help:
+      "Pour travailler un cours ou réviser un examen, avec l'assistant : quelques grands chapitres, " +
+      "chacun en petits chapitres. Tu fais le point une fois, puis tu révises tout le cours, un grand " +
+      "ou un petit chapitre ; l'assistant s'adapte à ton niveau. Tu peux ajouter des chapitres.",
   },
 };
 
@@ -45,6 +59,7 @@ export const IDEA_LABELS: Record<CourseIdea["kind"], string | null> = {
   proche: "dans la lignée",
   a_cote: "un pas de côté",
   loin: "pour changer",
+  domaine: null,
 };
 
 /** Mini-niveaux d'un cours en chapitres, et la partie facultative. */

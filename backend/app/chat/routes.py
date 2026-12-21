@@ -7,7 +7,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
-from app.ai.routes import ai_failure, get_provider
+from app.ai.options import RoleIn
+from app.ai.routes import (
+    FactoryDep,
+    SettingsDep,
+    ai_failure,
+    check_use_choice,
+    get_provider,
+    use_provider,
+)
 from app.assistant.service import save_course_exchange
 from app.auth.routes import UserDep
 from app.chat.service import ChatMessage, answer
@@ -23,6 +31,9 @@ class ChatIn(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=40)
     course_id: int | None = None
     lesson_id: int | None = None
+    # IA choisie dans la discussion (une des IA de secours du compte) ; None : celle des
+    # réglages pour l'assistant, sinon l'IA principale.
+    ai: RoleIn | None = None
 
 
 class ChatSource(BaseModel):
@@ -46,7 +57,9 @@ async def chat(
     body: ChatIn,
     user: UserDep,
     session: Annotated[Session, Depends(get_session)],
-    provider: Annotated[Provider, Depends(get_provider)],
+    settings: SettingsDep,
+    factory: FactoryDep,
+    main: Annotated[Provider, Depends(get_provider)],
 ) -> ChatOut:
     if body.messages[-1].role != "user":
         raise HTTPException(status_code=422, detail="Le dernier message doit venir de l'élève")
@@ -57,8 +70,12 @@ async def chat(
     course = get_course(session, user.id, course_id) if course_id else None
     if course_id and course is None:
         raise HTTPException(status_code=404, detail="Cours introuvable")
+    choice = check_use_choice(body.ai, session, settings, user) if body.ai is not None else None
+    provider = use_provider(main, ("assistant",), choice, session, settings, user, factory)
     try:
-        text, sources, found = await answer(session, provider, body.messages, course, lesson)
+        text, sources, found = await answer(
+            session, provider, body.messages, course, lesson, user.id
+        )
     except AIError as exc:
         raise ai_failure(exc, provider, user, "tuteur") from exc
     if course is not None:

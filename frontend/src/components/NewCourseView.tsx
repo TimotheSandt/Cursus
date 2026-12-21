@@ -12,9 +12,10 @@ import {
   LEVEL_LABELS,
   levelRange,
 } from "@/lib/api";
-import { FORMAT_LABELS } from "@/lib/courseFormat";
+import { FORMAT_LABELS, isChapters } from "@/lib/courseFormat";
 import { uploadAll } from "@/lib/fileDrop";
 import { courseAIOptions, EMPTY_COURSE_AI, type CourseAIDraft } from "@/lib/aiRoles";
+import { placeFromParams } from "@/lib/ideas";
 import { papersByDefault } from "@/lib/papers";
 import { useResetOnHide, useResource } from "@/lib/useResource";
 import { CostEstimateBox } from "./CostEstimateBox";
@@ -57,12 +58,17 @@ export function NewCourseView() {
   );
   const [selected, setSelected] = useState<number[]>([]);
   const [topic, setTopic] = useState(() => searchParams.get("sujet")?.slice(0, 200) ?? "");
+  // Depuis la carte du savoir : /nouveau?domaine=…&discipline=… (idées de ce domaine).
+  const place = placeFromParams(searchParams);
   const [format, setFormat] = useState<CourseFormat>("parcours");
   const [level, setLevel] = useState<Level>("debutant");
   const [chosenEnd, setLevelEnd] = useState<Level>("expert");
-  // Un cours en chapitres a un seul niveau.
-  const levelEnd = format === "cours" ? level : chosenEnd;
-  const [generateAll, setGenerateAll] = useState(false);
+  // Un cours n'a pas de niveau à choisir : l'assistant voit le niveau en révisant.
+  const levelAuto = isChapters(format);
+  const levelEnd = isChapters(format) ? level : chosenEnd;
+  const [chosenAll, setGenerateAll] = useState(false);
+  // Rien ne s'écrit à l'avance dans un cours (il se révise avec l'assistant).
+  const generateAll = chosenAll && !isChapters(format);
   const [aiDraft, setAIDraft] = useState<CourseAIDraft>(EMPTY_COURSE_AI);
   // null : choix par défaut selon le niveau d'arrivée, tant que l'élève n'a pas coché/décoché.
   const [papersChoice, setPapersChoice] = useState<boolean | null>(null);
@@ -121,6 +127,7 @@ export function NewCourseView() {
         format,
         level,
         levelEnd,
+        levelAuto,
         documentIds: selected,
         generateAll,
         usePapers,
@@ -161,7 +168,7 @@ export function NewCourseView() {
                   {formDrop.over ? "Lâche pour importer" : "Dépose tes documents ici"}
                 </span>
                 <span className="text-sm text-zinc-600 dark:text-zinc-300">
-                  Le cours s&apos;appuiera dessus · PDF, DOCX, TXT, MD · 20 Mo max par fichier
+                  Le cours s&apos;appuiera dessus · PDF, DOCX, texte, code, données · 20 Mo max par fichier
                 </span>
               </div>
             </div>
@@ -184,7 +191,7 @@ export function NewCourseView() {
               />
             )}
           </div>
-          <TopicIdeas disabled={creating} onPick={setTopic} saved={saved} />
+          <TopicIdeas disabled={creating} onPick={setTopic} saved={saved} place={place} />
           <SavedIdeasList saved={saved} disabled={creating} onPick={setTopic} />
           {similar.length > 0 && (
             <div className="rounded-2xl border-[1.5px] border-teal-200 bg-teal-100 p-3 text-sm dark:border-teal-700 dark:bg-teal-700/20">
@@ -245,7 +252,7 @@ export function NewCourseView() {
               />
             </label>
           )}
-          {suggested && (suggested.level !== level || suggested.levelEnd !== levelEnd) && (
+          {suggested && !levelAuto && (suggested.level !== level || suggested.levelEnd !== levelEnd) && (
             <p className="text-sm">
               Niveaux conseillés : {levelRange(suggested.level, suggested.levelEnd)}.{" "}
               <button
@@ -285,31 +292,35 @@ export function NewCourseView() {
             </div>
             <p className="text-zinc-500">{FORMAT_LABELS[format].help}</p>
           </fieldset>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-sm font-bold text-zinc-600 dark:text-zinc-400">
-              {format === "cours" ? "Niveau" : "Niveaux"}
-            </span>
-            <label className="flex items-center gap-2 text-sm">
-              {format === "cours" ? "" : "De"}
-              <select
-                aria-label="Niveau de départ"
-                value={level}
-                onChange={(e) => {
-                  const start = e.target.value as Level;
-                  setLevel(start);
-                  if (levels.indexOf(chosenEnd) < levels.indexOf(start)) setLevelEnd(start);
-                }}
-                disabled={creating}
-                className="input"
-              >
-                {levels.map((value) => (
-                  <option key={value} value={value}>
-                    {LEVEL_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {format === "parcours" && (
+          {levelAuto ? (
+            <p className="text-sm text-zinc-500">
+              Pas de niveau à choisir : l&apos;assistant voit où tu en es au point de départ et pendant les
+              révisions. Rien n&apos;est écrit à l&apos;avance : les chapitres servent à choisir ce que tu
+              révises.
+            </p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-sm font-bold text-zinc-600 dark:text-zinc-400">Niveaux</span>
+              <label className="flex items-center gap-2 text-sm">
+                De
+                <select
+                  aria-label="Niveau de départ"
+                  value={level}
+                  onChange={(e) => {
+                    const start = e.target.value as Level;
+                    setLevel(start);
+                    if (levels.indexOf(chosenEnd) < levels.indexOf(start)) setLevelEnd(start);
+                  }}
+                  disabled={creating}
+                  className="input"
+                >
+                  {levels.map((value) => (
+                    <option key={value} value={value}>
+                      {LEVEL_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="flex items-center gap-2 text-sm">
                 à
                 <select
@@ -330,8 +341,8 @@ export function NewCourseView() {
                   ))}
                 </select>
               </label>
-            )}
-          </div>
+            </div>
+          )}
           <details
             open={optionsOpen}
             onToggle={(e) => setOptionsOpen(e.currentTarget.open)}
@@ -395,22 +406,24 @@ export function NewCourseView() {
               )}
               <fieldset className="grid gap-3 text-sm">
                 <legend className="mb-2 font-bold text-zinc-600 dark:text-zinc-400">Écriture du cours</legend>
-                <label className="flex items-start gap-2">
-                  <input
-                    type="checkbox"
-                    checked={generateAll}
-                    disabled={creating}
-                    onChange={(e) => setGenerateAll(e.target.checked)}
-                    className="mt-1"
-                  />
-                  <span>
-                    Tout générer maintenant
-                    <span className="block text-zinc-500">
-                      Tous les {format === "cours" ? "chapitres" : "niveaux"} (leçons, tests, résumés express,
-                      examens) sans attendre de les ouvrir.
+                {!levelAuto && (
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={generateAll}
+                      disabled={creating}
+                      onChange={(e) => setGenerateAll(e.target.checked)}
+                      className="mt-1"
+                    />
+                    <span>
+                      Tout générer maintenant
+                      <span className="block text-zinc-500">
+                        Tous les niveaux (leçons, tests, résumés express, examens) sans attendre de les
+                        ouvrir.
+                      </span>
                     </span>
-                  </span>
-                </label>
+                  </label>
+                )}
                 <label className="flex items-start gap-2">
                   <input
                     type="checkbox"
@@ -440,8 +453,8 @@ export function NewCourseView() {
             </button>
             <CostEstimateBox
               format={format}
-              level={level}
-              levelEnd={levelEnd}
+              level={levelAuto ? "intermediaire" : level}
+              levelEnd={levelAuto ? "intermediaire" : levelEnd}
               generateAll={generateAll}
               usePapers={usePapers}
             />

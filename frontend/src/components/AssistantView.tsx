@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, type AssistantMessage, type MemoryNote } from "@/lib/api";
+import { api, type AIPick, type AssistantMessage, type MemoryNote } from "@/lib/api";
 import { NOTE_LABELS } from "@/lib/profile";
 import { useResource } from "@/lib/useResource";
+import { AIPicker } from "./AIPicker";
 import { buttonClass } from "./blocks/Feedback";
 import { Markdown } from "./blocks/Markdown";
 import { ErrorBox } from "./ErrorBox";
@@ -29,6 +30,8 @@ export function AssistantView() {
   const [question, setQuestion] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // IA choisie dans cette discussion (null : celle des réglages).
+  const [ai, setAI] = useState<AIPick | null>(null);
   const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -42,7 +45,7 @@ export function AssistantView() {
     setQuestion("");
     setError(null);
     try {
-      const reply = await api.askAssistant(content);
+      const reply = await api.askAssistant(content, ai);
       const asked: Entry = {
         id: -reply.message.id,
         role: "user",
@@ -81,6 +84,7 @@ export function AssistantView() {
           </Link>{" "}
           : bilan, difficultés, idées de sujets, méthode.
         </p>
+        <AIPicker use="assistant" value={ai} onChange={setAI} disabled={Boolean(pending)} />
       </header>
       {loadError && <ErrorBox message={loadError} onRetry={reload} />}
 

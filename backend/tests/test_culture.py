@@ -12,6 +12,7 @@ from sqlalchemy import select
 from app.ai.base import AIError
 from app.culture import generate, rules
 from app.culture.routes import CultureAI, culture_ai
+from app.learning import rules as learning_rules
 from app.learning import service as learning
 from app.main import app
 from app.models import TriviaQuiz
@@ -240,8 +241,14 @@ def test_answer_reveals_explanation_and_players_rate(
 
 
 def test_finishing_a_theme_quiz_raises_the_level_and_gives_xp(
-    client: TestClient, writer: CultureFake
+    client: TestClient, writer: CultureFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Quêtes du jour sans « culture » : sinon, un jour sur trois, la quête finie ajoute ses XP.
+    monkeypatch.setattr(
+        learning_rules,
+        "daily_quests",
+        lambda day: [q for q in learning_rules.QUESTS if q.code != "culture"],
+    )
     writer.responses = [batch("sciences")]
     quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "sciences"}).json()
     last = _play(client, quiz)
@@ -478,13 +485,13 @@ def test_explanation_starting_with_the_opposite_answer_is_a_contradiction() -> N
 
 
 def test_culture_quiz_with_a_cue_is_dropped(client: TestClient, writer: CultureFake) -> None:
-    """La bonne réponse est la seule avec des parenthèses : la question est écartée."""
+    """Un choix « toutes ces réponses » trahit la réponse : la question est écartée."""
     lot = batch("geographie")
     i = next(n for n, q in enumerate(lot["questions"]) if q["kind"] == "qcm")
     lot["questions"][i] = {
         **lot["questions"][i],
         "question": "Quelle est la capitale de l'Australie ?",
-        "choices": ["Sydney", "Melbourne", "Canberra (capitale fédérale)", "Perth"],
+        "choices": ["Sydney", "Melbourne", "Canberra", "Toutes ces réponses"],
     }
     writer.responses = [lot]
     client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "geographie"})

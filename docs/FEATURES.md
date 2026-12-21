@@ -27,13 +27,14 @@
 | CRS-03 | Leçon générée en blocs | 1 | ✅ |
 | CRS-04 | Liste des cours, reprise où on s'est arrêté | 1 | ✅ |
 | CRS-05 | Progression par leçon et par cours | 1 | ✅ |
-| CRS-06 | Forme « cours » à la création : un seul niveau, en chapitres comme un cours classique (au lieu du parcours débutant → expert), complétable par de nouveaux chapitres (« Ajouter un chapitre ») | — | ✅ |
+| CRS-06 | Forme « cours » à la création : un seul niveau, en chapitres comme un cours classique (au lieu du parcours débutant → expert), complété en lui ajoutant des documents (l'IA ajoute un chapitre, complète un chapitre ou retouche la structure ; plus de bouton « Ajouter un chapitre » depuis le 2026-12-21) ; depuis EXA-07, c'est aussi la forme pour réviser un examen (essentiel puis détails) | — | ✅ |
 | CRS-08 | Mini-niveaux d'un cours en chapitres : chaque chapitre est rangé en « Bases », « Cœur du cours » ou « Approfondi » (titres sur le chemin) | — | ✅ |
-| CRS-09 | Partie « Pour aller plus loin » d'un cours en chapitres : 1 à 3 sujets hors du cours proposés au découpage, facultatifs (ne comptent pas pour finir le cours), préparés quand l'élève les ouvre ; « Ajouter un chapitre » peut aussi en ajouter un | — | ✅ |
+| CRS-09 | Partie « Pour aller plus loin » d'un cours en chapitres : 1 à 3 sujets hors du cours proposés au découpage, facultatifs (ne comptent pas pour finir le cours), préparés quand l'élève les ouvre | — | ✅ |
 | CRS-10 | Cours en chapitres tiré de plusieurs documents : chaque document garde ses propres chapitres, dans l'ordre des documents | — | ✅ |
 | CRS-07 | Idées de sujets de la page de création tirées des cours faits / en cours : 2 proches, 1 un peu à côté, 1 très à côté (« D'autres idées ») ; liste de départ sans cours ni IA | — | ✅ |
 | CRS-11 | Les modules se connaissent : le plan d'un niveau voit les modules et leçons déjà prévus ailleurs, et chaque leçon reçoit la carte du cours (autres modules de son niveau et des autres, essentiel des leçons déjà écrites) pour ne pas réexpliquer ; un rappel bref reste permis quand il aide à apprendre, sans en abuser | — | ✅ |
 | CRS-12 | Garder une idée de cours pour plus tard (« Intéressant »), sans rien générer : étoile sur les idées de la page de création et sur le sujet tapé, bouton « ☆ Cours pour plus tard » (un par sujet proposé) après une question de Culture G ; liste des idées gardées sur la page de création (clic = sujet choisi, ✕ = retirer), l'idée quitte la liste quand le cours est créé | — | ✅ |
+| CRS-13 | Depuis la carte du savoir, « Créer un cours ici » (domaine, ou discipline d'un domaine) ouvre la création avec des idées de ce domaine / cette discipline, qui ne dépendent pas des cours ni du profil de l'élève (seuls les sujets qu'il a déjà sont écartés) ; « D'autres idées » ; liste de départ par domaine sans IA | — | ✅ |
 
 ## BLK : blocs interactifs
 | ID | Bloc | Jalon | État |
@@ -48,7 +49,7 @@
 | BLK-08 | Scène 3D manipulable (three.js) | 2 | ✅ |
 | BLK-09 | Simulations paramétrables (équations différentielles intégrées en RK4 : pendule, ressort, circuit RC…) | 2 | ✅ |
 | BLK-10 | Mini-jeu généré par l'IA en bac à sable (iframe isolée) | 2 | ✅ |
-| BLK-11 | QCM sans indice involontaire (leçons, tests, examens, résumés, Culture G) : bonne réponse pas nettement plus longue, parenthèses sur tous les choix ou aucun, pas de « toutes les réponses » (refusé à la validation, l'IA corrige ; question de Culture G écartée) ; consignes contre les autres biais (forme, nuances, mots de l'énoncé, distracteurs absurdes) ; relecture qui les signale ; ordre des choix mélangé à l'affichage (nombres et dates triés, Vrai/Faux gardé) | 2 | ✅ |
+| BLK-11 | QCM sans indice involontaire (leçons, tests, examens, résumés, Culture G) : bonne réponse pas plus souvent la plus longue ni la seule avec des parenthèses que le hasard (permis de temps en temps), pas de « toutes les réponses » (refusé à la validation, l'IA corrige ; question de Culture G écartée) ; consignes contre les autres biais (forme, nuances, mots de l'énoncé, distracteurs absurdes) ; relecture qui les signale ; ordre des choix mélangé à l'affichage (nombres et dates triés, Vrai/Faux gardé) | 2 | ✅ |
 
 ## EXO : exercices réels corrigés par l'IA
 | ID | Fonctionnalité | Jalon | État |
@@ -83,6 +84,8 @@
 | DEP-08 | Serveur sans le dépôt : fichiers de déploiement seuls, tirés de l'image `deploy` | 9 | ✅ |
 | DEP-09 | Instance de staging sur le même serveur (nom d'instance : base, conteneurs, site nginx séparés) | 9 | ✅ |
 | DEP-11 | Copie des données de la prod dans la staging (`deploy/copie-prod.sh`), prod seulement lue | 9 | ✅ |
+| DEP-12 | Anciennes versions : historique, liste, suppression, nombre gardé (`deploy/versions.sh` : list, remove, clean, keep), nettoyage après chaque mise à jour | 9 | ✅ |
+| DEP-13 | Images légères : frontend en sortie « standalone » de Next, backend sans uv ni cache de téléchargement | 9 | ✅ |
 
 ## ACC : comptes
 | ID | Fonctionnalité | Jalon | État |
@@ -119,6 +122,7 @@
 | AIP-15 | Relecture d'ensemble : l'IA de revue lit par défaut un niveau entier, et ne part qu'une fois tout le niveau écrit (fin de « Générer ce niveau », de « Tout générer » ou dernière leçon écrite) ; au choix dans Réglages ou les paramètres avancés du cours : le cours entier, une section entière ou chaque leçon ; avis rangé leçon par leçon avec un avis sur l'ensemble ; seules les leçons réécrites sont relues au tour suivant | 13 | ✅ |
 | AIP-16 | Génération par défaut réglable : la leçon demandée seule (défaut), toute sa section ou tout son niveau (la leçon demandée d'abord) ; Réglages ou paramètres avancés du cours | 13 | ✅ |
 | AIP-14 | Modèles proposés à la saisie : modèles connus de chaque fournisseur, et liste réelle demandée au fournisseur avec la clé de la connexion (bouton « Modèles du fournisseur ») | 13 | ✅ |
+| AIP-17 | IA de secours classées : liste « connexion + modèle » rangée de la plus forte à la plus faible (par défaut le modèle de base de chaque connexion ; plusieurs modèles d'une même connexion possibles) ; quand l'IA d'un rôle échoue, essai des IA plus bas dans la liste, puis plus haut seulement si le compte l'autorise ; désactivable ; vaut aussi pour les IA choisies dans les paramètres avancés d'un cours | 13 | ✅ |
 
 ## Niveaux, tests et génération complète (jalon 7)
 
@@ -138,6 +142,7 @@
 | SHR-01 | Partage par lien (compte requis, lien renouvelable ou désactivable) | 8 | ✅ |
 | SHR-02 | Partage avec des comptes précis | 8 | ✅ |
 | SHR-03 | Progression propre à chaque lecteur d'un cours partagé ou public | 8 | ✅ |
+| SHR-04 | Un cours (en chapitres) ne se publie pas : partagé par lien ou avec un compte, le receveur l'accepte et en a sa propre copie (cours et documents copiés), qu'il complète avec ses documents ; un document ajouté à un cours est rangé par l'IA (petit chapitre ajouté, titre élargi, ou nouveau grand chapitre ; jamais de suppression ni de déplacement) ; l'auteur change les documents ou ajoute des chapitres puis « Repartager » : chaque receveur doit de nouveau accepter, et sa copie reçoit seulement les documents et chapitres ajoutés et perd les documents retirés depuis le dernier partage accepté, sans toucher à ses propres changements ; chaque partage (premier ou suivant) attend l'accord du receveur | 8 | ✅ |
 | PUB-01 | Publier un cours dans le catalogue public, seulement s'il est généré en entier | 8 | ✅ |
 | PUB-02 | Refus de publication pour un sujet trop spécifique, sur une personne ou avec des infos personnelles (vérification par l'IA + règles simples) ; le partage par lien reste possible | 8 | ✅ |
 | PUB-03 | Avant de créer un cours, recherche d'un cours public sur le même sujet, proposé à la place | 8 | ✅ |
@@ -200,6 +205,7 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 | CST-03 | Estimation du coût d'un cours avant sa création (plans tout de suite, cours complet), par IA du compte (principale, économique, revue), d'après l'historique du compte ou des valeurs par défaut | coûts | ✅ |
 | CST-04 | Tarifs intégrés des principaux modèles et tarifs saisis par le compte (modèle inconnu, prix changé), pris en compte dans l'historique | coûts | ✅ |
 | CST-05 | Estimation de l'impact carbone (énergie et g CO2e) de chaque appel, sur la page Coûts (total, fournisseur, modèle, cours, niveau, usage) et dans l'estimation avant création, avec la méthode et ses sources affichées | coûts | ✅ |
+| CST-06 | Coûts regroupés par connexion d'IA, pas par nom : renommer une connexion garde ses coûts sur la même ligne, sous son nom actuel (le dernier nom si elle a été supprimée) ; l'historique déjà enregistré est rattaché à sa connexion | coûts | ✅ |
 
 ## Refonte de l'interface (style « Carnet lumineux »)
 
@@ -227,6 +233,9 @@ Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validé
 | UI-18 | Retour sur une page déjà ouverte (Next la garde cachée) : boutons « Préparation… » / grisés remis à zéro et données rechargées sans actualiser (Culture G, fin de partie, nouveau cours) | ux | ✅ |
 | UI-19 | Avancement flottant en haut de la leçon : segments de la leçon et pastilles des étapes du module (titre, place « 2/3 », chaque pastille mène à son étape), toujours visibles en défilant | ux | ✅ |
 | UI-20 | Plus de bouton « Suivant » en bas de la leçon (confondu avec « Continuer ») : l'étape suivante s'ouvre après validation (« Étape suivante → ») ou par les pastilles du module en haut ; une étape déjà faite garde un lien « Étape suivante → » (ou « Module suivant → », « Niveau suivant → ») en bas, et la dernière étape d'un module un lien « Module suivant → » en haut | ux | ✅ |
+| UI-21 | Réglages des IA plus lisibles : une case par rôle (principale, économique, revue, génération) en grille 2×2, de même pour les IA des assistants (révision, révision d'examen, assistant) avec l'IA utilisée ou la cause d'erreur, barre « Enregistrer / Annuler » qui suit l'écran quand quelque chose a changé ; connexions en cartes (fournisseur, modèle, rôles qui l'utilisent), ajout par choix du fournisseur en tuiles | ux | ✅ |
+| UI-22 | Réglages qui s'enregistrent tout seuls (IA, IA de secours, objectif du jour et fuseau ; un choix tout de suite, un champ tapé après une courte pause), avec « ✓ Enregistré » ; IA des assistants dans la même grille que les rôles ; une seule IA pour la révision d'un cours et la révision d'examen | ux | ✅ |
+| UI-23 | Liste des IA de secours : chaque ligne montre aussi les assistants qui l'utilisent (🎓 révision, 💬 assistant), en plus des rôles | ux | ✅ |
 
 ## Mécaniques d'apprentissage
 
@@ -248,6 +257,9 @@ Demandées par Timothe le 2026-12-17 (oui : retour vivant, série, XP, chemin vi
 | MEC-07 | Récompenses de fin d'étape (M12) : XP détaillés, série, objectif, notions, nouveaux badges, erreurs ajoutées ; barre du haut (série, XP, objectif, erreurs à revoir) et cartes de l'accueil (M02) | mecaniques | ✅ |
 | MEC-08 | Carte du savoir `/carte` domaine › discipline › cours › notions (M03) : domaine et discipline choisis par l'IA au découpage du cours, corrigeables par l'auteur ; cours publics de la discipline comptés | mecaniques | ✅ |
 | MEC-09 | Branches du chemin (M05) : l'IA peut finir un niveau par 2 ou 3 spécialisations après le tronc commun ; on en suit une seule, puis l'examen s'ouvre ; une colonne par branche sur la page du niveau | mecaniques | ✅ |
+| MEC-15 | Entrée « Révisions » du menu = `/revisions` : les cours et examens seulement (pas les parcours, demande du 2026-12-21 18:52), chacun avec « n à réviser » (ses erreurs du jour) et « plus tard », « Réviser » par cours, « Tout réviser » (tous cours et examens confondus), lien « Avec l'assistant » pour un cours ; les erreurs d'un cours listées sur sa page (« Mes erreurs dans ce cours », « Revoir les n ») ; demande de Timothe du 2026-12-21 | mecaniques | ✅ |
+| UI-25 | Menu : « Parcours » (`/parcours`, les parcours seulement, « 🔁 n à réviser » sur chacun et « Tout réviser » pour leurs erreurs) remplace « Carte » ; l'accueil montre la carte du savoir (domaines, disciplines) et seulement 4 cours : les parcours commencés les plus proches de la fin puis les plus récents (liens « Tous mes parcours » et « Tous mes cours et examens ») ; carte « Documents du cours » repliable (« Afficher / Masquer », choix gardé, repliée d'office au-delà de 3 documents) ; demandes de Timothe du 2026-12-21 | ui | ✅ |
+| UI-24 | Pages plus lisibles et mieux rangées (demande de Timothe du 2026-12-21, « le trou » de l'accueil) : accueil en deux colonnes sans vide (à gauche reprendre, aujourd'hui, mes cours en grille, carte du savoir ; à droite niveau, quêtes et dernier tampon dans une seule carte, raccourcis Culture G / Catalogue / Assistant, collés en haut ; sur téléphone dans l'ordre de lecture), le cours de « Reprendre » n'est pas répété dans « Mes cours », « Aujourd'hui » en trois colonnes aussi sur téléphone ; page d'un cours : colonne de droite du plus utile (niveau en cours, avancée) aux outils, erreurs sans le titre du cours répété ; « Parcours » et catalogue en deux colonnes ; « Révisions » sans gros bouton éteint quand tout est à jour ; profil plus large, badges obtenus d'abord, après la mémoire et la progression | ux | ✅ |
 
 ## Culture générale
 
@@ -281,6 +293,57 @@ Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœu
 | MEM-06 | Séance recto-verso : carte qui se retourne (clic, Espace), réponses au clavier (1, 2, 3) avec le délai sur chaque bouton, bilan de fin | cartes | ✅ |
 | MEM-07 | Page `/cartes` (tous les paquets, cours sans cartes) sous « Révisions » ; cartes à revoir sur l'accueil ; lien depuis la page du cours | cartes | ✅ |
 | MEM-08 | Autres modes de la maquette : Apprendre, Associer, Écrire, Test | plus tard | ⬜ |
+
+## Révision d'examen
+
+Demandée par Timothe le 2026-12-20 : réviser un cours pour un examen, pas devenir expert. L'essentiel d'abord sur tout le cours, puis les détails si on veut.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| EXA-01 | Forme « Révision d'examen » à la création : pas de niveau à choisir, l'IA prend celui du cours révisé (sujet et documents) et suit son découpage en chapitres (2 à 12), plus 0 à 3 sujets « pour aller plus loin » (connaissances pointues) | révision | ✅ |
+| EXA-02 | Chapitre en deux parties : l'essentiel (1 à 2 sections courtes avec un test, qui font avancer), l'examen du chapitre (facultatif), puis les détails (0 à 3 sections sans test, facultatives, jamais bloquantes) ; pas de résumé express | révision | ✅ |
+| EXA-03 | Tour de l'essentiel de tout le cours d'abord : l'essentiel franchi (tests réussis) valide le chapitre et ouvre le suivant ; « Reprendre » et « étape suivante » passent d'essentiel en essentiel, puis examens et détails | révision | ✅ |
+| EXA-04 | Lever l'ordre imposé (par compte, sur la page du cours) : tout s'ouvre, pour ce qu'on connaît déjà ; réversible | révision | ✅ |
+| EXA-05 | Leçons de révision courtes et droites au but, un peu de pratique si le sujet s'y prête, fiche « à retenir » en fin de leçon ; tests courts (4 à 6 questions). Toutes les leçons (aussi hors révision) évitent les détails qui servent peu | révision | ✅ |
+| EXA-06 | Révision d'examen dans l'app mobile | plus tard | ⬜ |
+| EXA-07 | « Cours » et « Révision d'examen » ne font plus qu'une forme, « Cours » (demande du 2026-12-21) : à la création, seulement « Parcours » ou « Cours » ; un cours a le fonctionnement de la révision (EXA-02 à 05 : essentiel puis détails, tour de l'essentiel, ordre levable) avec les mini-niveaux et un document = ses chapitres (CRS-08, CRS-10) ; niveau « Choisi par l'IA » par défaut (celui du cours suivi), ou choisi par l'élève ; les révisions existantes deviennent des cours, « revision » reste accepté en entrée (anciens clients) | révision | ✅ |
+
+## Révision avec l'assistant
+
+Demandée par Timothe le 2026-12-20 : à côté du parcours normal, un assistant qui mène toute la révision (rappels, leçons, exercices), s'adapte à la vitesse (réviser vite une partie) et au niveau de l'élève.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| ASR-01 | Séance de révision menée par l'IA, pour tout cours : périmètre (tout le cours, ou un niveau / chapitre), rythme (rapide, normal, approfondi, changeable en route), objectif libre ; chaque tour : rappel de l'essentiel des leçons et 0 à 3 blocs (exercices notés, formule, graphique, schéma), réponses rapides proposées | révision | ✅ |
+| ASR-02 | Adaptation : l'IA reçoit le plan avec l'état de chaque leçon (faite, score), la maîtrise des notions, le profil, le contenu des leçons du moment, les extraits des documents et toute la séance (résultats des exercices) ; elle accélère sur ce qui est su, reprend autrement ce qui est raté ; ce qu'elle apprend de durable va dans le profil | révision | ✅ |
+| ASR-03 | Séances gardées et reprises (liste par cours), avancement (leçons revues / à revoir, score), bilan en fin de séance (« Terminer et faire le bilan ») ; 1 XP par exercice juste | révision | ✅ |
+| ASR-04 | Accès : bouton sur la page d'un cours (en tête pour une révision d'examen, carte « Réviser avec l'assistant » pour tous) et sur la page d'un niveau / chapitre (périmètre déjà choisi) | révision | ✅ |
+| ASR-05 | Faire le point d'abord (conseillé, décochable) : court échange sur ce que l'élève sait et ce qui compte (forme de l'examen, chapitres importants), petit test de 3 à 6 questions dont une ouverte, puis plan de révision rangé (essentiel, points faibles, à consolider, acquis), suivi et mis à jour pendant la séance ; le point est borné (plan exigé après 7 tours) | révision | ✅ |
+| ASR-06 | Questions à réponse ouverte posées par l'assistant et corrigées par l'IA (même correction que les leçons : note, trouvé, manqué, méthode), sans image ni atelier | révision | ✅ |
+| ASR-07 | Fiche de révision écrite par l'IA d'après le plan, les leçons et la séance, modifiable en discutant (demande libre ou idées toutes faites) ; mise en page de vraie fiche A4 (refaite le 2026-12-21) : case « L'essentiel » en haut à gauche, « Pièges » en haut à droite, parties numérotées avec leur importance, formules encadrées, exemples, cases « À savoir par cœur » et « Teste-toi » ; aperçu des pages du PDF affiché d'office, PDF téléchargé directement (sans la fenêtre d'impression), aucune partie coupée entre deux pages | révision | ✅ |
+| ASR-08 | Course contre la montre : retirée le 2026-12-21 à la demande de Timothe (le mini cours ASR-12 et son test restent) | révision | ➖ |
+| ASR-09 | « Réviser avec l'assistant » devient le bouton principal d'un cours et d'un niveau / chapitre (le parcours et la révision d'examen restent en option) ; choix du chapitre au départ | révision | ✅ |
+| ASR-10 | IA des assistants : une IA par défaut dans Réglages pour la révision (la même pour un cours et une révision d'examen, UI-22) et l'assistant (discussion globale ou d'un cours), choisie parmi les IA de secours dans leur ordre, avec le fournisseur ; modifiable dans la discussion (gardée avec la séance de révision) | révision | ✅ |
+| ASR-11 | Révision avec l'assistant dans l'app mobile | plus tard | ⬜ |
+| ASR-14 | Refonte du 2026-12-21 : « faire le point » une fois par cours (séance « point », bilan durable repris par chaque séance, carte sur la page du cours) ; plan de révision sur le côté, toujours visible, mis à jour avec les réponses : niveau actuel de l'élève sur la partie révisée, et pour chaque point son importance, le niveau de l'élève et où il est ; un cours n'a ni niveau à choisir ni rien d'écrit à l'avance (pas de « Suivre le parcours », « Tout générer », ordre à lever) ; anciens cours convertis à la mise à jour ; importance sur 4 (essentiel, important, moyen, secondaire), niveau sur 6 (maîtrisé, acquis, en cours, fragile, raté, à voir ; jauge de 5 cases avec son nom) | révision | ✅ |
+| ASR-13 | Un cours se révise avec l'assistant en naviguant comme un parcours (demande du 2026-12-21) : grands chapitres (5 visés, plus si besoin), chacun découpé en petits chapitres ; bouton « Réviser » pour tout le cours, un grand chapitre ou un petit chapitre ; le choix de la partie disparaît de la séance ; en cliquant on reprend une séance de cette partie ou on en commence une nouvelle (consigne de départ sur plusieurs lignes) ; l'assistant connaît la réussite de l'élève dans les autres chapitres et tout le cours ; l'IA de départ est celle des Réglages (ou une IA de secours), changeable dans la discussion | révision | ✅ |
+| ASR-12 | Mini cours de révision : leçon très condensée de tout le périmètre (texte, formules, graphiques, schémas, l'essentiel et les points faibles d'abord) puis un test de 6 à 10 questions qui résume tout, à relire quand on a déjà tout révisé ; meilleur score gardé, réécrit à la demande, XP une fois par séance | révision | ✅ |
+
+## EXE : aide aux exercices (assistant de discussion)
+
+Demandée par Timothe le 2026-12-21 : un assistant pour faire des exercices, qui conseille et aide en cas de difficulté, sans jamais faire l'exercice seul sans demande explicite ; un dossier de fichiers propre à chaque exercice, que le reste du cours et les autres exercices peuvent consulter sans en dépendre ; de vrais échanges (pas des questions et des tests) ; plus de formats de fichiers ; partage du cours = les exercices sans la discussion ni les résultats, partage de l'exercice à part possible pour qui a déjà le cours ; outils préfaits et OVH.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| EXE-01 | Exercices d'un cours : titre, énoncé (Markdown), chapitre lié, « suite de » un autre exercice ; dossier de fichiers (sujet / mon travail), fichier gardé tel quel et téléchargeable, avancement à faire / en cours / fait ; section « Exercices » sur la page du cours | — | ✅ |
+| EXE-02 | Assistant de discussion de l'exercice : conseille d'abord, relit le travail, indices gradués ; solution complète seulement après le bouton « Voir la solution » confirmé (sinon l'IA est priée de réécrire, puis la réponse est retenue par le serveur) ; IA choisie dans la discussion ; discussion gardée, effaçable | — | ✅ (vraie IA non vérifiée) |
+| EXE-03 | Plus de formats : code et données lus comme du texte (.sql, .c/.cpp/.h, .py, .java, .js/.ts, .rs, .go, .csv, .json, .ipynb, Makefile…, indentation gardée), PDF, DOCX ; tout autre fichier (image, archive) gardé tel quel ; aussi pour les documents d'un cours | — | ✅ |
+| EXE-04 | Contexte croisé : l'assistant voit l'exercice précédent (suite) avec ses fichiers et les autres exercices du cours ; le tuteur et la révision avec l'assistant voient les exercices comme contexte facultatif (ce que le prof attend, niveau), jamais indispensable | — | ✅ |
+| EXE-05 | Partage : partager le cours donne les exercices de l'auteur (énoncé, fichiers du sujet), jamais sa discussion, son travail ni son avancement ; partage à part d'un exercice (discussion, travail, avancement, en lecture seule) à une personne qui a déjà le cours ; un lecteur ajoute ses propres exercices, à lui seul | — | ✅ |
+| EXE-06 | Outils préfaits de l'assistant, en processus jetable sans réseau : base SQLite bâtie avec les .sql / .csv du dossier (ATTACH refusé), outils d'image de l'atelier (infos, zoom, retouche) ; au plus 3 par réponse, montrés sous la réponse | — | ✅ |
+| EXE-07 | Outils sur instance OVH jetable (compiler et lancer du C++, scripts libres) proposés par l'assistant, avec accord de l'élève | après milestone/ovh | ⬜ |
+| EXE-08 | Exercices dans l'app mobile | plus tard | ⬜ |
+| EXE-09 | Création avec le seul nom de l'exercice (énoncé, documents ou discussion ensuite dans sa page) ; chapitre trouvé par l'IA à partir de l'énoncé, des fichiers ou de la discussion, jamais par-dessus un choix fait à la main | — | ✅ |
 
 ## Plus tard
 

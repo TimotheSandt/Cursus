@@ -72,8 +72,8 @@ def network_isolation() -> bool:
     return _no_network
 
 
-def command() -> list[str]:
-    base = [sys.executable, "-I", str(RUNNER)]
+def command(runner: Path = RUNNER) -> list[str]:
+    base = [sys.executable, "-I", str(runner)]
     if network_isolation():
         return ["unshare", "-rn", *base]
     return base
@@ -87,11 +87,12 @@ def _kill_group(pid: int) -> None:
         pass
 
 
-async def run_tool(tool: str, args: dict[str, Any], image: Image) -> ToolResult:
-    payload = json.dumps({"tool": tool, "args": args, "image": image.b64()}).encode()
+async def run_isolated(runner: Path, payload: bytes, label: str) -> bytes:
+    """Lance `runner` (un fichier Python autonome) dans un processus jetable et isolé, lui
+    passe `payload` sur l'entrée standard et renvoie sa sortie (SandboxError si trop long)."""
     with tempfile.TemporaryDirectory(prefix="cursus-atelier-") as workdir:
         process = await asyncio.create_subprocess_exec(
-            *command(),
+            *command(runner),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
@@ -105,9 +106,15 @@ async def run_tool(tool: str, args: dict[str, Any], image: Image) -> ToolResult:
         except TimeoutError as exc:
             _kill_group(process.pid)
             await process.wait()
-            raise SandboxError(f"Outil « {tool} » trop long (plus de {TIMEOUT:g} s)") from exc
+            raise SandboxError(f"Outil « {label} » trop long (plus de {TIMEOUT:g} s)") from exc
         finally:
             _kill_group(process.pid)
+    return out
+
+
+async def run_tool(tool: str, args: dict[str, Any], image: Image) -> ToolResult:
+    payload = json.dumps({"tool": tool, "args": args, "image": image.b64()}).encode()
+    out = await run_isolated(RUNNER, payload, tool)
     if len(out) > MAX_OUTPUT:
         raise SandboxError("Sortie de l'outil trop grande")
     try:

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import Provider, generate
 from app.documents import service as documents
+from app.exercises.context import course_context as exercises_context
 from app.models import Course, Lesson, Paper
 from app.papers import service as papers
 from app.papers.client import PaperSearchError
@@ -80,6 +81,7 @@ async def answer(
     messages: list[ChatMessage],
     course: Course | None,
     lesson: Lesson | None,
+    user_id: int | None = None,
 ) -> tuple[str, list[dict[str, Any]], list[Paper]]:
     question = messages[-1].content
     context: list[str] = []
@@ -87,6 +89,12 @@ async def answer(
         context.append(f"Cours : {course.title} — {course.description}")
     if lesson:
         context.append(f"Leçon en cours : {lesson.title}\n{blocks_text(lesson.blocks)}")
+    if (
+        course
+        and user_id is not None
+        and (exercises := exercises_context(session, course, user_id))
+    ):
+        context.append(exercises)
 
     passages = []
     if course and course.documents:

@@ -92,6 +92,8 @@ class Meter:
     kind: str
     connection: str
     model: str
+    # Connexion du compte (ai_connections.id) : garde ses coûts ensemble quand on la renomme.
+    connection_id: int | None = None
 
     def save(self, reports: list[Report]) -> None:
         """Enregistre les relevés ; une panne ici ne doit jamais faire échouer la génération."""
@@ -109,6 +111,7 @@ class Meter:
                             user_id=self.user_id,
                             provider_kind=self.kind,
                             connection=self.connection[:100],
+                            connection_id=self.connection_id,
                             model=self.model[:200],
                             purpose=ctx.purpose,
                             course_id=ctx.course_id,

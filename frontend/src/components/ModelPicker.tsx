@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { modelChoices } from "@/lib/models";
 
@@ -18,6 +18,8 @@ type Props = {
   placeholder?: string;
   disabled?: boolean;
   className?: string;
+  /** Boutons ajoutés sur la même ligne que le champ (ex. « Tester »). */
+  actions?: ReactNode;
 };
 
 /** Champ « modèle » avec les modèles proposés (connus, puis ceux du fournisseur). */
@@ -30,6 +32,7 @@ export function ModelPicker({
   placeholder,
   disabled,
   className,
+  actions,
 }: Props) {
   const [loaded, setLoaded] = useState<string[] | undefined>(() =>
     connectionId === undefined ? undefined : fetched.get(connectionId),
@@ -76,9 +79,10 @@ export function ModelPicker({
             title="Demander au fournisseur la liste de ses modèles"
             className="rounded-lg border border-zinc-300 px-2 py-1 text-xs hover:border-indigo-400 disabled:opacity-50 dark:border-zinc-700"
           >
-            ↻ Modèles du fournisseur
+            ↻ Modèles
           </button>
         )}
+        {actions}
       </span>
       <datalist id={`${id}-choices`}>
         {choices.map((m) => (

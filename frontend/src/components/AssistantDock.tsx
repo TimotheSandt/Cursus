@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, type AssistantMessage, type ChatReply, type MemoryNote } from "@/lib/api";
+import { api, type AIPick, type AssistantMessage, type ChatReply, type MemoryNote } from "@/lib/api";
 import { NOTE_LABELS } from "@/lib/profile";
 import { useResource } from "@/lib/useResource";
+import { AIPicker } from "./AIPicker";
 import { buttonClass } from "./blocks/Feedback";
 import { Markdown } from "./blocks/Markdown";
 import { PaperCard } from "./PaperCard";
@@ -98,6 +99,8 @@ function Conversation({
   const [question, setQuestion] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // IA choisie dans cette discussion (null : celle des réglages).
+  const [ai, setAI] = useState<AIPick | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
 
@@ -123,7 +126,7 @@ function Conversation({
       if (inCourse) {
         // Le tuteur reçoit les derniers échanges du cours et garde celui-ci côté serveur.
         const recent = [...history, asked].slice(-20).map(({ role, content }) => ({ role, content }));
-        const reply = await api.chat(recent, { courseId, lessonId });
+        const reply = await api.chat(recent, { courseId, lessonId }, ai);
         answer = {
           key: `a${history.length}`,
           role: "assistant",
@@ -132,7 +135,7 @@ function Conversation({
           papers: reply.papers,
         };
       } else {
-        const reply = await api.askAssistant(content);
+        const reply = await api.askAssistant(content, ai);
         answer = {
           key: `m${reply.message.id}`,
           role: "assistant",
@@ -178,6 +181,13 @@ function Conversation({
           ✕
         </button>
       </header>
+      <AIPicker
+        use="assistant"
+        value={ai}
+        onChange={setAI}
+        disabled={Boolean(pending)}
+        className="border-b border-zinc-200 px-5 py-2 dark:border-zinc-800"
+      />
       <div className="grid flex-1 content-start gap-3 overflow-y-auto p-5" data-testid="dock-messages">
         {loadError && <p className="text-sm text-red-600">{loadError}</p>}
         {history?.length === 0 && !pending && (
