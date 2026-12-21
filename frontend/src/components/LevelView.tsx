@@ -220,7 +220,7 @@ export function LevelView() {
               Les étapes du {unit.one}
             </h2>
             {revision ? (
-              <RevisionPath level={level} role={course.role} />
+              <RevisionPath level={level} role={course.role} courseId={course.id} />
             ) : (
               <LevelPath level={level} role={course.role} />
             )}
@@ -339,7 +339,7 @@ export function LevelView() {
 
 const STEP_HEADINGS = { recap: "Résumé express", exam: "Examen du niveau" } as const;
 
-type Group = { heading: string; lessons: LessonSummary[] };
+type Group = { heading: string; lessons: LessonSummary[]; action?: PathNode["headingAction"] };
 
 /** Nœuds du chemin pour des groupes d'étapes ; `first` : numéro de la leçon précédente. */
 function pathNodes(groups: Group[], level: CourseLevel, role: Role, first = 0): PathNode[] {
@@ -356,6 +356,7 @@ function pathNodes(groups: Group[], level: CourseLevel, role: Role, first = 0): 
         href: l.locked ? undefined : `/lessons/${l.id}`,
         shape: l.kind === "recap" ? "chest" : l.kind === "lesson" ? "round" : "test",
         heading: i === 0 ? g.heading : undefined,
+        headingAction: i === 0 ? g.action : undefined,
         ariaLabel: l.title,
         label: l.title,
         detail: note ?? l.summary,
@@ -428,12 +429,21 @@ function LevelPath({ level, role }: { level: CourseLevel; role: Role }) {
  * Chemin d'un chapitre de révision : l'essentiel (qui fait avancer), l'examen facultatif,
  * puis les détails, facultatifs et jamais bloquants.
  */
-function RevisionPath({ level, role }: { level: CourseLevel; role: Role }) {
+function RevisionPath({ level, role, courseId }: { level: CourseLevel; role: Role; courseId: number }) {
   const { modules, exam } = splitModules(level);
   const essentials = modules.filter((m) => !m.detail);
   const details = modules.filter((m) => m.detail);
+  // Chaque petit chapitre se révise aussi seul avec l'assistant.
+  const group = (m: CourseModule): Group => ({
+    heading: m.title,
+    lessons: m.lessons,
+    action:
+      role !== "visitor" && m.lessons.some((l) => l.kind === "lesson")
+        ? { href: `/courses/${courseId}/reviser?niveau=${level.id}&partie=${m.id}`, label: "🎓 Réviser" }
+        : undefined,
+  });
   const head: Group[] = [
-    ...essentials.map((m) => ({ heading: m.title, lessons: m.lessons })),
+    ...essentials.map(group),
     ...(exam ? [{ heading: `${exam.title || STEP_HEADINGS.exam} (facultatif)`, lessons: exam.lessons }] : []),
   ];
   return (
@@ -447,12 +457,7 @@ function RevisionPath({ level, role }: { level: CourseLevel; role: Role }) {
           <p className="eyebrow">{REVISION_SECTIONS.details}</p>
           <p className="note-hand">Pour aller plus loin, à ton rythme : rien ici ne bloque la suite.</p>
           <PathView
-            nodes={pathNodes(
-              details.map((m) => ({ heading: m.title, lessons: m.lessons })),
-              level,
-              role,
-              lessonCount(essentials),
-            )}
+            nodes={pathNodes(details.map(group), level, role, lessonCount(essentials))}
             label={REVISION_SECTIONS.details}
           />
         </section>

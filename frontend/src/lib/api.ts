@@ -281,7 +281,9 @@ export type CoachSummary = {
   id: number;
   course_id: number;
   level_id: number | null;
-  /** Titre du niveau / chapitre révisé, ou « Tout le cours ». */
+  /** Petit chapitre (section) révisé dans ce chapitre ; null : tout le chapitre. */
+  module_id: number | null;
+  /** Titre du niveau / chapitre révisé (« Chapitre › petit chapitre »), ou « Tout le cours ». */
   scope: string;
   pace: CoachPace;
   /** Faire le point (échange + petit test) puis réviser en suivant le plan. */
@@ -1016,6 +1018,7 @@ export const api = {
     courseId: number,
     body: {
       level_id: number | null;
+      module_id?: number | null;
       pace: CoachPace;
       goal: string;
       diagnostic: boolean;

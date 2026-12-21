@@ -61,26 +61,41 @@ function PacePicker({ value, onChange }: { value: CoachPace; onChange: (pace: Co
   );
 }
 
-/** Choix de la partie à réviser, du rythme et de l'objectif ; séances précédentes à reprendre. */
+/** Partie révisée, d'après l'adresse (`niveau`, `partie`) : tout le cours, un chapitre ou un
+ * petit chapitre de ce chapitre. */
+export type CoachScope = { levelId: number | null; moduleId: number | null; title: string };
+
+function scopeOf(course: Course, levelParam: string | null, partParam: string | null): CoachScope {
+  const level = course.levels.find((lv) => lv.id === Number(levelParam) && lv.status === "ready");
+  if (!level) return { levelId: null, moduleId: null, title: "Tout le cours" };
+  const part = level.modules.find((m) => m.id === Number(partParam) && m.kind === "module");
+  return part
+    ? { levelId: level.id, moduleId: part.id, title: `${level.title} › ${part.title}` }
+    : { levelId: level.id, moduleId: null, title: level.title };
+}
+
+/** Révision d'une partie : reprendre une séance de cette partie ou en commencer une nouvelle
+ * (rythme, consigne de départ sur plusieurs lignes ; l'IA se choisit dans la discussion). */
 function StartPanel({
   course,
+  scope,
   sessions,
   onOpen,
   onDeleted,
 }: {
   course: Course;
+  scope: CoachScope;
   sessions: CoachSummary[];
   onOpen: (session: CoachSession) => void;
   onDeleted: () => void;
 }) {
-  const searchParams = useSearchParams();
-  const ready = course.levels.filter((lv) => lv.status === "ready");
-  const asked = Number(searchParams.get("niveau"));
-  const [levelId, setLevelId] = useState<number | null>(ready.some((lv) => lv.id === asked) ? asked : null);
+  const mine = sessions.filter(
+    (s) => s.level_id === scope.levelId && (s.module_id ?? null) === scope.moduleId,
+  );
+  const [fresh, setFresh] = useState(mine.length === 0);
   const [pace, setPace] = useState<CoachPace>("normal");
   const [goal, setGoal] = useState("");
   const [diagnostic, setDiagnostic] = useState(true);
-  const [ai, setAI] = useState<AIPick | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,7 +104,13 @@ function StartPanel({
     setBusy(true);
     setError(null);
     try {
-      const reply = await api.startCoach(course.id, { level_id: levelId, pace, goal, diagnostic, ai });
+      const reply = await api.startCoach(course.id, {
+        level_id: scope.levelId,
+        module_id: scope.moduleId,
+        pace,
+        goal,
+        diagnostic,
+      });
       onOpen(reply.session);
     } catch (err) {
       setError(message(err));
@@ -119,105 +140,26 @@ function StartPanel({
 
   return (
     <div className="grid gap-6">
-      <form onSubmit={start} className="card grid gap-4">
-        <h2 className="text-xl font-bold">Nouvelle séance</h2>
-        <fieldset className="grid gap-2 text-sm">
-          <legend className="mb-1 font-semibold">Quoi réviser</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {[null, ...ready].map((lv) => {
-              const chosen = levelId === (lv?.id ?? null);
-              return (
-                <label
-                  key={lv?.id ?? "tout"}
-                  className={`flex cursor-pointer items-start gap-2 rounded-lg border-2 px-3 py-2 ${
-                    chosen
-                      ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950"
-                      : "border-zinc-200 dark:border-zinc-800"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="perimetre"
-                    className="mt-1 accent-indigo-600"
-                    checked={chosen}
-                    onChange={() => setLevelId(lv?.id ?? null)}
-                  />
-                  <span className="grid">
-                    <span className="font-semibold">{lv ? lv.title : "Tout le cours"}</span>
-                    <span className="text-zinc-500">
-                      {lv
-                        ? `${lv.lessons_completed}/${lv.lessons_total} étapes faites dans le parcours`
-                        : `${ready.length} partie${ready.length > 1 ? "s" : ""}, l'essentiel d'abord`}
-                    </span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
-        <div className="grid gap-1 text-sm">
-          <span className="font-semibold">Rythme</span>
-          <PacePicker value={pace} onChange={setPace} />
-          <span className="text-zinc-500">
-            {PACES.find((p) => p.value === pace)?.hint}. Tu peux en changer en route.
-          </span>
-        </div>
-        <div className="grid gap-1 text-sm">
-          <span className="font-semibold">IA de la séance</span>
-          <AIPicker use={coachUse(course)} value={ai} onChange={setAI} />
-          <span className="text-zinc-500">Par défaut celle des Réglages ; tu peux en changer en route.</span>
-        </div>
-        <label className="grid gap-1 text-sm">
-          <span className="font-semibold">Ce que tu veux travailler (facultatif)</span>
-          <input
-            className="input"
-            value={goal}
-            maxLength={1000}
-            onChange={(e) => setGoal(e.target.value)}
-            placeholder="Ex. : examen jeudi, je bloque sur les exercices de calcul"
-          />
-        </label>
-        <label className="flex items-start gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="mt-1 accent-indigo-600"
-            checked={diagnostic}
-            onChange={(e) => setDiagnostic(e.target.checked)}
-          />
-          <span>
-            <span className="font-semibold">Faire le point d&apos;abord (conseillé)</span>
-            <br />
-            <span className="text-zinc-500">
-              Un petit échange sur ce que tu sais et ce qui compte pour toi, puis un court test :
-              l&apos;assistant range ensuite la révision, l&apos;essentiel et tes points faibles d&apos;abord.
-            </span>
-          </span>
-        </label>
-        <button type="submit" className="btn btn-rust w-fit" disabled={busy}>
-          {busy ? "L'assistant prépare la séance…" : "Commencer la révision"}
-        </button>
-        {error && <ErrorBox message={error} />}
-      </form>
-
-      {sessions.length > 0 && (
+      {mine.length > 0 && (
         <section className="grid gap-2" aria-labelledby="seances">
-          <h2 id="seances" className="font-sans text-base font-bold">
-            Séances précédentes
+          <h2 id="seances" className="text-xl font-bold">
+            Reprendre une séance
           </h2>
           <ul className="grid gap-2">
-            {sessions.map((s) => (
+            {mine.map((s) => (
               <li key={s.id} className="card flex flex-wrap items-center gap-3 !p-3">
                 <div className="grid flex-1 gap-0.5 text-sm">
                   <span className="font-semibold">
-                    {s.scope} · {PACES.find((p) => p.value === s.pace)?.label}
+                    {new Date(s.updated_at).toLocaleDateString("fr-FR")} ·{" "}
+                    {PACES.find((p) => p.value === s.pace)?.label}
                     {s.status === "done" && " · terminée"}
                   </span>
                   <span className="text-zinc-500">
-                    {s.covered}/{s.total} leçons revues · {scoreText(s.correct, s.answered)} ·{" "}
-                    {new Date(s.updated_at).toLocaleDateString("fr-FR")}
+                    {s.covered}/{s.total} leçons revues · {scoreText(s.correct, s.answered)}
+                    {s.goal && ` · « ${s.goal.split("\n")[0].slice(0, 80)} »`}
                   </span>
                 </div>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void open(s.id)}>
+                <button type="button" className="btn btn-rust btn-sm" onClick={() => void open(s.id)}>
                   {s.status === "done" ? "Revoir" : "Reprendre"}
                 </button>
                 <button
@@ -230,8 +172,64 @@ function StartPanel({
               </li>
             ))}
           </ul>
+          {!fresh && (
+            <button type="button" className="btn btn-ghost w-fit" onClick={() => setFresh(true)}>
+              + Nouvelle séance
+            </button>
+          )}
         </section>
       )}
+
+      {fresh && (
+        <form onSubmit={start} className="card grid gap-4">
+          <h2 className="text-xl font-bold">Nouvelle séance</h2>
+          <div className="grid gap-1 text-sm">
+            <span className="font-semibold">Rythme</span>
+            <PacePicker value={pace} onChange={setPace} />
+            <span className="text-zinc-500">
+              {PACES.find((p) => p.value === pace)?.hint}. Tu peux en changer en route.
+            </span>
+          </div>
+          <label className="grid gap-1 text-sm">
+            <span className="font-semibold">Pour l&apos;assistant (facultatif)</span>
+            <textarea
+              className="input"
+              value={goal}
+              maxLength={3000}
+              rows={Math.min(10, Math.max(3, goal.split("\n").length + 1))}
+              onChange={(e) => setGoal(e.target.value)}
+              placeholder={
+                "Ex. : examen jeudi, je bloque sur les exercices de calcul.\n" +
+                "Insiste sur les définitions, je connais déjà le chapitre 1."
+              }
+            />
+            <span className="text-zinc-500">
+              L&apos;IA est celle des Réglages (ou une IA de secours) ; tu peux en changer dans la discussion.
+            </span>
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1 accent-indigo-600"
+              checked={diagnostic}
+              onChange={(e) => setDiagnostic(e.target.checked)}
+            />
+            <span>
+              <span className="font-semibold">Faire le point d&apos;abord (conseillé)</span>
+              <br />
+              <span className="text-zinc-500">
+                Un petit échange sur ce que tu sais et ce qui compte pour toi, puis un court test :
+                l&apos;assistant range ensuite la révision, l&apos;essentiel et tes points faibles
+                d&apos;abord.
+              </span>
+            </span>
+          </label>
+          <button type="submit" className="btn btn-rust w-fit" disabled={busy}>
+            {busy ? "L'assistant prépare la séance…" : "Commencer la révision"}
+          </button>
+        </form>
+      )}
+      {error && <ErrorBox message={error} />}
     </div>
   );
 }
@@ -574,6 +572,7 @@ export function CoachView() {
     useCallback(() => Promise.all([api.getCourse(courseId), api.listCoach(courseId)]), [courseId]),
   );
   const [open, setOpen] = useState<CoachSession | null>(null);
+  const searchParams = useSearchParams();
 
   if (!data)
     return error ? (
@@ -582,19 +581,22 @@ export function CoachView() {
       <p className="text-zinc-500">Chargement…</p>
     );
   const [course, sessions] = data;
+  const scope = scopeOf(course, searchParams.get("niveau"), searchParams.get("partie"));
+  const back = scope.levelId ? `/courses/${course.id}/niveaux/${scope.levelId}` : `/courses/${course.id}`;
 
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6">
       <header className="grid gap-2 print:hidden">
-        <Link href={`/courses/${course.id}`} className="text-sm text-indigo-600 hover:underline">
-          ← {course.title}
+        <Link href={back} className="text-sm text-indigo-600 hover:underline">
+          ← {scope.levelId ? scope.title.split(" › ")[0] : course.title}
         </Link>
-        <h1 className="text-3xl font-bold tracking-tight">Réviser avec l&apos;assistant</h1>
+        <p className="eyebrow">Réviser avec l&apos;assistant</p>
+        <h1 className="text-3xl font-bold tracking-tight">{scope.title}</h1>
         <p className="reading text-zinc-600 dark:text-zinc-400">
-          Choisis une partie : l&apos;assistant fait le point avec toi, range la révision (l&apos;essentiel et
-          tes points faibles d&apos;abord), puis la mène : rappels, exercices, questions ouvertes qu&apos;il
-          corrige. À la fin, ta fiche de révision en PDF, un mini cours avec un test qui résume tout, et une
-          course contre la montre.
+          L&apos;assistant fait le point avec toi, range la révision (l&apos;essentiel et tes points faibles
+          d&apos;abord), puis la mène : rappels, exercices, questions ouvertes qu&apos;il corrige. À la fin,
+          ta fiche de révision en PDF, un mini cours avec un test qui résume tout, et une course contre la
+          montre.
         </p>
       </header>
       {open ? (
@@ -609,7 +611,14 @@ export function CoachView() {
           }}
         />
       ) : (
-        <StartPanel course={course} sessions={sessions} onOpen={setOpen} onDeleted={reload} />
+        <StartPanel
+          key={`${scope.levelId}-${scope.moduleId}`}
+          course={course}
+          scope={scope}
+          sessions={sessions}
+          onOpen={setOpen}
+          onDeleted={reload}
+        />
       )}
     </div>
   );

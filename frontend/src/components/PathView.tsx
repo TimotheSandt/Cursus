@@ -14,6 +14,8 @@ export type PathNode = {
   shape?: "round" | "test" | "chest";
   /** Titre affiché au-dessus du nœud (début d'un module, d'une branche…). */
   heading?: string;
+  /** Lien d'action à côté du titre (« Réviser » un petit chapitre avec l'assistant). */
+  headingAction?: { href: string; label: string };
   ariaLabel: string;
 };
 
@@ -100,6 +102,14 @@ export function PathView({
                   style={{ left: -(p.x - size / 2) }}
                 >
                   {n.heading}
+                  {n.headingAction && (
+                    <Link
+                      href={n.headingAction.href}
+                      className="ml-3 font-sans text-xs font-semibold tracking-normal text-indigo-600 normal-case hover:underline"
+                    >
+                      {n.headingAction.label}
+                    </Link>
+                  )}
                 </p>
               )}
               {node}
