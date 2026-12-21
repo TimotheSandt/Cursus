@@ -42,6 +42,8 @@ function Form({ initial }: { initial: LearnerSettings }) {
   const [chosen, setChosen] = useState<TimezoneMatch | null>(null);
   const detected = browserTimezone();
   const goal = parseGoal(goalText);
+  // Dernier objectif valide : un changement de fuseau part avec lui si le champ est invalide.
+  const [lastGoal, setLastGoal] = useState(initial.daily_goal);
   const saver = useAutoSave(async (value: { daily_goal: number; timezone: string }) => {
     await api.saveLearnerSettings(value);
     notifyLearning();
@@ -57,11 +59,13 @@ function Form({ initial }: { initial: LearnerSettings }) {
   const pickZone = (zone: string, match: TimezoneMatch | null) => {
     setTimezone(zone);
     setChosen(match);
-    save(goal, zone);
+    save(goal ?? lastGoal, zone);
   };
 
   const setGoal = (text: string, delay: number) => {
     setGoalText(text);
+    const parsed = parseGoal(text);
+    if (parsed !== null) setLastGoal(parsed);
     save(parseGoal(text), timezone, delay);
   };
 
