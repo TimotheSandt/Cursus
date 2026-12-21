@@ -1028,6 +1028,72 @@ export type Workshop = {
   finished_at: string | null;
 };
 
+/** Exercices avec l'assistant (EXE-*). */
+export type ExerciseStatus = "a_faire" | "en_cours" | "fait";
+/** sujet : énoncé, données, consignes (partagés avec le cours) ; travail : à l'élève seul. */
+export type ExerciseFileRole = "sujet" | "travail";
+export type ExerciseSummary = {
+  id: number;
+  course_id: number;
+  title: string;
+  statement: string;
+  module_id: number | null;
+  follows_id: number | null;
+  /** À ce compte (modifiable) ; sinon il vient de l'auteur du cours. */
+  mine: boolean;
+  status: ExerciseStatus;
+  file_count: number;
+  message_count: number;
+  created_at: string;
+};
+export type ExerciseFile = {
+  id: number;
+  role: ExerciseFileRole;
+  filename: string;
+  kind: string;
+  media_type: string;
+  size: number;
+  /** Texte lisible (code, PDF…) ; sinon binaire. */
+  readable: boolean;
+  mine: boolean;
+  created_at: string;
+};
+export type ExerciseToolRun = { tool: string; args: Record<string, unknown>; output: string };
+export type ExerciseMessage = {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  /** Élève : solution demandée ; assistant : solution donnée. */
+  solution: boolean;
+  tools: ExerciseToolRun[];
+  created_at: string;
+};
+export type Person = { id: number; email: string };
+export type ExerciseDetail = ExerciseSummary & {
+  files: ExerciseFile[];
+  messages: ExerciseMessage[];
+  shared_with: Person[];
+  shared_by: Person[];
+};
+export type ExerciseInput = {
+  title: string;
+  statement: string;
+  module_id?: number | null;
+  follows_id?: number | null;
+};
+export type ExerciseChatReply = {
+  question: ExerciseMessage;
+  answer: ExerciseMessage;
+  offer_solution: boolean;
+  status: ExerciseStatus;
+};
+export type SharedWork = {
+  owner: Person;
+  status: ExerciseStatus;
+  files: ExerciseFile[];
+  messages: ExerciseMessage[];
+};
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -1277,6 +1343,52 @@ export const api = {
   reviewCard: (id: number, grade: CardGrade) =>
     request<CardReview>(`/api/cards/${id}/review`, { method: "POST", body: JSON.stringify({ grade }) }),
   listDocuments: () => request<DocumentInfo[]>("/api/documents"),
+  listExercises: (courseId: number) => request<ExerciseSummary[]>(`/api/courses/${courseId}/exercises`),
+  createExercise: (courseId: number, body: ExerciseInput) =>
+    request<ExerciseDetail>(`/api/courses/${courseId}/exercises`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  getExercise: (id: number) => request<ExerciseDetail>(`/api/exercises/${id}`),
+  updateExercise: (id: number, body: Partial<ExerciseInput>) =>
+    request<ExerciseDetail>(`/api/exercises/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteExercise: (id: number) => request<void>(`/api/exercises/${id}`, { method: "DELETE" }),
+  uploadExerciseFile: (id: number, file: File, role: ExerciseFileRole) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("role", role);
+    return request<ExerciseFile>(
+      `/api/exercises/${id}/files`,
+      { method: "POST", body: form, headers: {} },
+      fetch,
+      false,
+    );
+  },
+  exerciseFileText: (id: number, fileId: number) =>
+    request<{ filename: string; kind: string; text: string }>(`/api/exercises/${id}/files/${fileId}/text`),
+  /** Adresse de téléchargement du fichier (toujours en pièce jointe). */
+  exerciseFileUrl: (id: number, fileId: number) => `${API_URL}/api/exercises/${id}/files/${fileId}`,
+  deleteExerciseFile: (id: number, fileId: number) =>
+    request<void>(`/api/exercises/${id}/files/${fileId}`, { method: "DELETE" }),
+  setExerciseStatus: (id: number, status: ExerciseStatus) =>
+    request<ExerciseDetail>(`/api/exercises/${id}/status`, {
+      method: "PUT",
+      body: JSON.stringify({ status }),
+    }),
+  exerciseChat: (id: number, content: string, solve = false, ai: AIPick | null = null) =>
+    request<ExerciseChatReply>(`/api/exercises/${id}/chat`, {
+      method: "POST",
+      body: JSON.stringify({ content, solve, ai }),
+    }),
+  clearExerciseChat: (id: number) => request<void>(`/api/exercises/${id}/messages`, { method: "DELETE" }),
+  shareExercise: (id: number, email: string) =>
+    request<ExerciseDetail>(`/api/exercises/${id}/shares`, {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  unshareExercise: (id: number, userId: number) =>
+    request<ExerciseDetail>(`/api/exercises/${id}/shares/${userId}`, { method: "DELETE" }),
+  sharedWork: (id: number, ownerId: number) => request<SharedWork>(`/api/exercises/${id}/shared/${ownerId}`),
   uploadDocument: (file: File) => {
     const form = new FormData();
     form.append("file", file);

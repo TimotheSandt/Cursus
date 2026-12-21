@@ -165,7 +165,7 @@ export function NewCourseView() {
                   {formDrop.over ? "Lâche pour importer" : "Dépose tes documents ici"}
                 </span>
                 <span className="text-sm text-zinc-600 dark:text-zinc-300">
-                  Le cours s&apos;appuiera dessus · PDF, DOCX, TXT, MD · 20 Mo max par fichier
+                  Le cours s&apos;appuiera dessus · PDF, DOCX, texte, code, données · 20 Mo max par fichier
                 </span>
               </div>
             </div>

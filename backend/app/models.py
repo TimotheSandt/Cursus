@@ -11,6 +11,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Table,
     Text,
@@ -1087,4 +1088,107 @@ class CoachTurn(Base):
     suggestions: Mapped[list[str]] = mapped_column(JSON, default=list)
     # Élève : résultats des exercices du tour précédent [{index, correct, given}].
     results: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Exercise(Base):
+    """Exercice à faire avec l'aide de l'assistant (EXE-*) : un énoncé et un dossier de
+    fichiers propres à l'exercice. L'assistant conseille et aide en cas de difficulté ; il ne
+    fait l'exercice à la place de l'élève que sur sa demande explicite.
+
+    Ceux de l'auteur du cours sont partagés avec ses lecteurs (énoncé et fichiers du sujet,
+    jamais la discussion ni le travail) ; ceux qu'un lecteur ajoute restent à lui."""
+
+    __tablename__ = "exercises"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    statement: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Petit chapitre (module) dont parle l'exercice, s'il y en a un.
+    module_id: Mapped[int | None] = mapped_column(
+        ForeignKey("modules.id", ondelete="SET NULL"), nullable=True
+    )
+    # Exercice dont celui-ci est la suite (ou sur lequel il s'appuie).
+    follows_id: Mapped[int | None] = mapped_column(
+        ForeignKey("exercises.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ExerciseFile(Base):
+    """Fichier du dossier d'un exercice. `role` : « sujet » (énoncé, données, consignes du
+    prof : partagé avec le cours) ou « travail » (ce que l'élève a fait : à lui seul, sauf
+    partage de l'exercice). Le fichier est gardé tel quel (téléchargeable) avec son texte."""
+
+    __tablename__ = "exercise_files"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exercise_id: Mapped[int] = mapped_column(
+        ForeignKey("exercises.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(10))
+    filename: Mapped[str] = mapped_column(String(300))
+    kind: Mapped[str] = mapped_column(String(20))
+    media_type: Mapped[str] = mapped_column(String(100))
+    size: Mapped[int] = mapped_column(Integer)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    # Texte lu dans le fichier ; None : fichier binaire (image, archive…).
+    text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ExerciseWork(Base):
+    """Où en est un compte sur un exercice (« a_faire », « en_cours », « fait »)."""
+
+    __tablename__ = "exercise_work"
+
+    exercise_id: Mapped[int] = mapped_column(
+        ForeignKey("exercises.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    status: Mapped[str] = mapped_column(String(10), default="a_faire")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ExerciseMessage(Base):
+    """Message de la discussion d'un compte avec l'assistant d'un exercice."""
+
+    __tablename__ = "exercise_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exercise_id: Mapped[int] = mapped_column(
+        ForeignKey("exercises.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # « user » ou « assistant ».
+    role: Mapped[str] = mapped_column(String(10))
+    content: Mapped[str] = mapped_column(Text)
+    # Élève : il a demandé explicitement la solution complète (bouton dédié).
+    # Assistant : il a donné la solution complète (seulement après une telle demande).
+    solution: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Assistant : outils lancés pour répondre [{tool, args, output}].
+    tools: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ExerciseShare(Base):
+    """Partage à part d'un exercice : `owner_id` montre sa discussion, son travail et son
+    avancement à `user_id`, qui doit déjà avoir accès au cours."""
+
+    __tablename__ = "exercise_shares"
+
+    exercise_id: Mapped[int] = mapped_column(
+        ForeignKey("exercises.id", ondelete="CASCADE"), primary_key=True
+    )
+    owner_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

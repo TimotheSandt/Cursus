@@ -124,7 +124,9 @@ def test_nothing_started_by_a_tool_survives_it(
         "open(sys.argv[1], 'w').write(str(p.pid))\n"
         "time.sleep(30)\n"
     )
-    monkeypatch.setattr(sandbox, "command", lambda: [sys.executable, "-c", script, str(pid_file)])
+    monkeypatch.setattr(
+        sandbox, "command", lambda *_: [sys.executable, "-c", script, str(pid_file)]
+    )
     monkeypatch.setattr(sandbox, "TIMEOUT", 1.0)
     started = time.monotonic()
     with pytest.raises(sandbox.SandboxError, match="trop long"):

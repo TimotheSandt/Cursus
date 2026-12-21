@@ -17,6 +17,7 @@ import {
 import { usePolling, useResource } from "@/lib/useResource";
 import { AddChapterForm } from "./AddChapterForm";
 import { buttonClass } from "./blocks/Feedback";
+import { CourseExercises } from "./CourseExercises";
 import { CourseSources } from "./CourseSources";
 import { ErrorBox } from "./ErrorBox";
 import { PaperCard } from "./PaperCard";
@@ -256,6 +257,7 @@ export function CourseView() {
         {owner && chapters && course.visibility === "private" && (
           <AddChapterForm course={course} onChange={setData} />
         )}
+        <CourseExercises course={course} />
         <CourseSources courseId={course.id} owner={owner} version={course.lessons_generated} />
         {deleteLink}
       </div>

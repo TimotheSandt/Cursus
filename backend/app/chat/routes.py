@@ -73,7 +73,9 @@ async def chat(
     choice = check_use_choice(body.ai, session, settings, user) if body.ai is not None else None
     provider = use_provider(main, ("assistant",), choice, session, settings, user, factory)
     try:
-        text, sources, found = await answer(session, provider, body.messages, course, lesson)
+        text, sources, found = await answer(
+            session, provider, body.messages, course, lesson, user.id
+        )
     except AIError as exc:
         raise ai_failure(exc, provider, user, "tuteur") from exc
     if course is not None:
