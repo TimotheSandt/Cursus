@@ -3,8 +3,10 @@
 from collections.abc import Callable
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
+from app.ai.base import AIError
 from tests.conftest import PLAN, FakeProvider
 
 SCHEMA = (
@@ -360,7 +362,10 @@ def test_late_nul_and_null_fields_are_harmless(
 
 
 def test_chapter_is_detected_by_the_ai_unless_chosen_by_hand(
-    client: TestClient, fake_provider: FakeProvider
+    client: TestClient,
+    fake_provider: FakeProvider,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """EXE-09 : l'exercice se crée avec son seul nom ; l'IA le range dans un chapitre dès
     qu'il dit de quoi il parle (fichier, énoncé ou discussion), jamais par-dessus un choix
@@ -410,9 +415,15 @@ def test_chapter_is_detected_by_the_ai_unless_chosen_by_hand(
         assert "Les jointures ?" in fake_provider.prompts[-1]
         assert client.get(f"/api/exercises/{other['id']}").json()["module_id"] == modules[0]["id"]
 
-        # Une panne de l'IA laisse l'exercice sans chapitre, sans erreur.
+        # Une panne de l'IA (AIError) laisse l'exercice sans chapitre, sans erreur.
         third = client.post(f"/api/courses/{course_id}/exercises", json={"title": "TP 5"}).json()
+
+        async def broken(*_: object) -> object:
+            raise AIError("panne simulée")
+
+        monkeypatch.setattr(fake_provider, "complete_json", broken)
         assert _upload(client, third["id"], "a.sql", SCHEMA, role="sujet")["kind"] == "sql"
         assert client.get(f"/api/exercises/{third['id']}").json()["module_id"] is None
+        assert "Chapitre de l'exercice" in caplog.text
     finally:
         app.dependency_overrides.pop(detect_provider, None)

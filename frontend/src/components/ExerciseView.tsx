@@ -33,6 +33,7 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+const CHAPTER_WAIT_MS = 30_000;
 const ANY_FILE_HINT = "Tous formats : énoncé, code (.cpp, .sql, .py…), données, PDF, images · 20 Mo max";
 
 /** Un fichier du dossier : aperçu du texte, téléchargement, suppression. */
@@ -459,6 +460,27 @@ export function ExerciseView() {
   const [follows, setFollows] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
+  // Attente du chapitre cherché par l'IA : relu toutes les 3 s, 30 s au plus, jusqu'à ce
+  // qu'il change ; une seule attente à la fois (un nouvel envoi la relance).
+  const [watch, setWatch] = useState<{ since: number; from: number | null } | null>(null);
+  useEffect(() => {
+    if (!watch) return;
+    const timer = window.setInterval(() => {
+      if (Date.now() - watch.since > CHAPTER_WAIT_MS) {
+        window.clearInterval(timer);
+        return;
+      }
+      void api
+        .getExercise(exerciseId)
+        .then((fresh) => {
+          if (fresh.module_id === watch.from && fresh.module_auto) return;
+          window.clearInterval(timer);
+          setData((e) => (e ? { ...e, module_id: fresh.module_id, module_auto: fresh.module_auto } : fresh));
+        })
+        .catch(() => undefined);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [watch, exerciseId, setData]);
 
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   if (!exercise) return <p className="text-zinc-500">Chargement…</p>;
@@ -469,20 +491,9 @@ export function ExerciseView() {
   // Premier fichier d'un exercice tout neuf : c'est en général le sujet.
   const role: ExerciseFileRole = roleChoice ?? (exercise.mine && subject.length === 0 ? "sujet" : "travail");
 
-  /** Le chapitre est trouvé par l'IA en arrière-plan : on le relit un peu plus tard. */
+  /** Le chapitre est trouvé par l'IA en arrière-plan : on le relit un moment (effet plus haut). */
   const refreshChapter = () => {
-    if (!exercise.mine || !exercise.module_auto) return;
-    for (const delay of [3000, 9000])
-      window.setTimeout(() => {
-        void api
-          .getExercise(exercise.id)
-          .then((fresh) =>
-            setData((e) =>
-              e ? { ...e, module_id: fresh.module_id, module_auto: fresh.module_auto } : fresh,
-            ),
-          )
-          .catch(() => undefined);
-      }, delay);
+    if (exercise.mine && exercise.module_auto) setWatch({ since: Date.now(), from: exercise.module_id });
   };
   const previous = siblings?.find((s) => s.id === exercise.follows_id);
 
