@@ -114,7 +114,7 @@ class AIConnection(Base):
 class AIRole(Base):
     """IA choisie par un compte pour un rôle : « main » (plan, leçons, tuteur…), « light »
     (leçons simples, facultative), « review » (relecture, facultative) ; et IA par défaut
-    des assistants (roles.USES : « assistant », « coach », « coach_exam »)."""
+    des assistants (roles.USES : « assistant », « coach »)."""
 
     __tablename__ = "ai_roles"
 

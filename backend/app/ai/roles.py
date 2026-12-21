@@ -18,9 +18,9 @@ from app.usage import meter
 
 ROLES: tuple[str, ...] = ("main", "light", "review")
 # IA par défaut des assistants, choisies parmi les IA de secours (AIP-17) : l'assistant
-# (discussion globale ou d'un cours), la révision avec l'assistant d'un cours, et celle d'un
-# cours « Révision d'examen ». Sans choix : coach_exam → coach → IA principale.
-USES: tuple[str, ...] = ("assistant", "coach", "coach_exam")
+# (discussion globale ou d'un cours) et la révision avec l'assistant, la même pour un cours
+# et pour un cours « Révision d'examen ». Sans choix : IA principale.
+USES: tuple[str, ...] = ("assistant", "coach")
 
 # Niveaux des modules, du plus simple au plus dur (mêmes noms que courses.schemas.Level).
 LevelName = Literal["debutant", "intermediaire", "avance", "expert"]

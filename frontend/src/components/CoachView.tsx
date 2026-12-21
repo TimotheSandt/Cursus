@@ -164,7 +164,7 @@ function StartPanel({
         </div>
         <div className="grid gap-1 text-sm">
           <span className="font-semibold">IA de la séance</span>
-          <AIPicker use={coachUse(course)} value={ai} onChange={setAI} />
+          <AIPicker use="coach" value={ai} onChange={setAI} />
           <span className="text-zinc-500">Par défaut celle des Réglages ; tu peux en changer en route.</span>
         </div>
         <label className="grid gap-1 text-sm">
@@ -270,11 +270,6 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 /** Séance en cours : l'assistant parle, pose des exercices ; l'élève répond et le guide. */
-/** Réglage d'IA qui vaut pour la révision de ce cours. */
-function coachUse(course: Course): AssistantUse {
-  return course.format === "revision" ? "coach_exam" : "coach";
-}
-
 function SessionPanel({
   initial,
   courseTitle,
@@ -602,7 +597,7 @@ export function CoachView() {
           key={open.id}
           initial={open}
           courseTitle={course.title}
-          use={coachUse(course)}
+          use="coach"
           onLeave={() => {
             setOpen(null);
             reload();

@@ -31,16 +31,15 @@ describe("IA des assistants", () => {
 
   it("oublie un choix qui n'est plus dans la liste des IA de secours", () => {
     const draft = usesDraft(settings);
-    expect(draft).toEqual({ assistant: "", coach: "2:gemini-3", coach_exam: "" });
+    expect(draft).toEqual({ assistant: "", coach: "2:gemini-3" });
     expect(usesInput(fallbacks, draft)).toEqual({
       assistant: null,
       coach: { connection_id: 2, model: "gemini-3" },
-      coach_exam: null,
     });
   });
 
-  it("dit quelle IA sert par défaut : examen → révision → principale", () => {
-    expect(defaultAILabel(settings, "coach_exam")).toBe("gemini-3 · Google Gemini");
+  it("dit quelle IA sert par défaut : celle choisie, sinon la principale", () => {
+    expect(defaultAILabel(settings, "coach")).toBe("gemini-3 · Google Gemini");
     expect(defaultAILabel(settings, "assistant")).toBe("IA principale (clé perso · o-max)");
   });
 });
