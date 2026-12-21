@@ -227,13 +227,14 @@ class LenientCoachStep(CoachStep):
         if len(kept) == len(data["blocks"]):
             return data
         # Le message peut annoncer l'exercice retiré : l'élève le sait et peut en redemander.
-        suggestions = [s for s in data.get("suggestions") or [] if isinstance(s, str)]
-        return {
-            **data,
-            "blocks": kept,
-            "message": f"{data.get('message') or ''}\n\n{DROPPED_NOTE}",
-            "suggestions": [ANOTHER_EXERCISE, *suggestions][:MAX_SUGGESTIONS],
-        }
+        fixed = {**data, "blocks": kept}
+        if isinstance(data.get("message"), str):
+            fixed["message"] = f"{data['message']}\n\n{DROPPED_NOTE}"
+        # Une valeur mal typée reste telle quelle : la validation la refuse comme en strict.
+        raw = data.get("suggestions")
+        if isinstance(raw, list):
+            fixed["suggestions"] = [ANOTHER_EXERCISE, *raw][:MAX_SUGGESTIONS]
+        return fixed
 
 
 class Result(BaseModel):

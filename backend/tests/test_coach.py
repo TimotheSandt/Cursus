@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.coach import service as coach_service
 from tests.conftest import LESSON, PLAN, FakeProvider
@@ -207,6 +208,11 @@ def test_a_long_right_answer_is_allowed_and_a_broken_block_dropped_alone(
     # L'élève sait qu'un exercice a été retiré et peut en redemander un.
     assert last["content"].endswith(coach_service.DROPPED_NOTE)
     assert last["suggestions"][0] == coach_service.ANOTHER_EXERCISE
+    # Des suggestions mal typées restent refusées, comme au premier essai.
+    with pytest.raises(ValidationError):
+        coach_service.LenientCoachStep.model_validate(
+            {**_step(blocks=[BROKEN_QUIZ]), "suggestions": "Plus vite"}
+        )
 
 
 def test_scope_can_be_one_level(client: TestClient, fake_provider: FakeProvider) -> None:
