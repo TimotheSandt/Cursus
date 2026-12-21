@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { useAutoSave } from "@/lib/autosave";
 import type { AIRoleName, AppSettings, FallbacksInput } from "@/lib/api";
 import { connectionName } from "@/lib/aiRoles";
 import { addEntry, fallbacksDraft, fallbacksInput, moveEntry, type FallbacksDraft } from "@/lib/fallbacks";
 import { ModelPicker } from "./ModelPicker";
+import { SaveStatusLine } from "./SaveStatusLine";
 
 const input =
   "min-w-0 rounded-lg border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900";
@@ -26,11 +28,9 @@ export function FallbacksForm({
   onSave: (input: FallbacksInput) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState<FallbacksDraft>(() => fallbacksDraft(settings));
-  const [busy, setBusy] = useState(false);
+  const saver = useAutoSave(onSave);
   const [addConnection, setAddConnection] = useState("");
   const [addModel, setAddModel] = useState("");
-  const changed =
-    JSON.stringify(fallbacksInput(draft)) !== JSON.stringify(fallbacksInput(fallbacksDraft(settings)));
   const connections = new Map(settings.connections.map((c) => [c.id, c]));
   const adding = addConnection ? connections.get(Number(addConnection)) : undefined;
 
@@ -42,19 +42,18 @@ export function FallbacksForm({
       return (role.model || connections.get(connectionId)?.model) === model;
     });
 
-  const setEntries = (update: (entries: FallbacksDraft["entries"]) => FallbacksDraft["entries"]) =>
-    setDraft((d) => ({ ...d, entries: update(d.entries) }));
+  /** Change la liste et l'enregistre aussitôt. */
+  const update = (patch: Partial<FallbacksDraft>) => {
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    saver.schedule(fallbacksInput(next));
+  };
+  const setEntries = (change: (entries: FallbacksDraft["entries"]) => FallbacksDraft["entries"]) =>
+    update({ entries: change(draft.entries) });
 
   return (
-    <form
-      className="grid gap-3"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        setBusy(true);
-        await onSave(fallbacksInput(draft));
-        setBusy(false);
-      }}
-    >
+    <div className="grid gap-3">
+      <SaveStatusLine status={saver.status} />
       <p className="text-sm text-zinc-500">
         Classe tes IA de la plus forte (en haut) à la plus faible. Si l&apos;IA d&apos;un rôle ne répond pas
         (panne, quota, clé refusée), Cursus essaie les IA placées <strong>plus bas</strong>, dans
@@ -64,7 +63,7 @@ export function FallbacksForm({
         <input
           type="checkbox"
           checked={draft.enabled}
-          onChange={(e) => setDraft((d) => ({ ...d, enabled: e.target.checked }))}
+          onChange={(e) => update({ enabled: e.target.checked })}
           className="accent-indigo-600"
         />
         Utiliser des IA de secours quand une IA échoue
@@ -74,7 +73,7 @@ export function FallbacksForm({
           type="checkbox"
           checked={draft.allowUp}
           disabled={!draft.enabled}
-          onChange={(e) => setDraft((d) => ({ ...d, allowUp: e.target.checked }))}
+          onChange={(e) => update({ allowUp: e.target.checked })}
           className="accent-indigo-600"
         />
         Si aucune IA plus bas ne répond, essayer aussi celles plus haut (souvent plus chères)
@@ -135,8 +134,8 @@ export function FallbacksForm({
       </ol>
       {draft.entries.length === 0 && (
         <p className="text-xs text-zinc-500">
-          Liste vide : à l&apos;enregistrement, on revient à la liste par défaut (le modèle de base de chaque
-          connexion). Pour n&apos;avoir aucun secours, décoche la première case.
+          Liste vide : on revient à la liste par défaut (le modèle de base de chaque connexion). Pour
+          n&apos;avoir aucun secours, décoche la première case.
         </p>
       )}
 
@@ -195,9 +194,6 @@ export function FallbacksForm({
         répond pas, Cursus essaie Gemini 3, puis GPT OSS ; si aucune ne répond et que tu l&apos;autorises,
         Sonnet, puis Opus. Une leçon écrite par une IA de secours porte son nom.
       </p>
-      <button type="submit" disabled={busy || !changed} className="w-fit btn btn-sm">
-        Enregistrer la liste
-      </button>
-    </form>
+    </div>
   );
 }

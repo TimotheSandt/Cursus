@@ -229,6 +229,7 @@ Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validé
 | UI-19 | Avancement flottant en haut de la leçon : segments de la leçon et pastilles des étapes du module (titre, place « 2/3 », chaque pastille mène à son étape), toujours visibles en défilant | ux | ✅ |
 | UI-20 | Plus de bouton « Suivant » en bas de la leçon (confondu avec « Continuer ») : l'étape suivante s'ouvre après validation (« Étape suivante → ») ou par les pastilles du module en haut ; une étape déjà faite garde un lien « Étape suivante → » (ou « Module suivant → », « Niveau suivant → ») en bas, et la dernière étape d'un module un lien « Module suivant → » en haut | ux | ✅ |
 | UI-21 | Réglages des IA plus lisibles : une case par rôle (principale, économique, revue, génération) en grille 2×2, de même pour les IA des assistants (révision, révision d'examen, assistant) avec l'IA utilisée ou la cause d'erreur, barre « Enregistrer / Annuler » qui suit l'écran quand quelque chose a changé ; connexions en cartes (fournisseur, modèle, rôles qui l'utilisent), ajout par choix du fournisseur en tuiles | ux | ✅ |
+| UI-22 | Réglages qui s'enregistrent tout seuls (IA, IA de secours, objectif du jour et fuseau ; un choix tout de suite, un champ tapé après une courte pause), avec « ✓ Enregistré » ; IA des assistants dans la même grille que les rôles ; une seule IA pour la révision d'un cours et la révision d'examen | ux | ✅ |
 
 ## Mécaniques d'apprentissage
 
@@ -312,7 +313,7 @@ Demandée par Timothe le 2026-12-20 : à côté du parcours normal, un assistant
 | ASR-07 | Fiche de révision écrite par l'IA d'après le plan, les leçons et la séance (Markdown, formules, tableaux), modifiable en discutant (demande libre ou idées toutes faites), téléchargeable en PDF (impression du navigateur, seule la fiche est imprimée) | révision | ✅ |
 | ASR-08 | Course contre la montre : 8 à 12 questions (QCM, phrase à trou, numérique) écrites par l'IA, chrono, +5 s par erreur, meilleur temps gardé, rejouer ou nouvelles questions, XP une fois par séance, temps de moins de 0,5 s par question refusé | révision | ✅ |
 | ASR-09 | « Réviser avec l'assistant » devient le bouton principal d'un cours et d'un niveau / chapitre (le parcours et la révision d'examen restent en option) ; choix du chapitre au départ | révision | ✅ |
-| ASR-10 | IA des assistants : une IA par défaut dans Réglages pour la révision, la révision d'examen et l'assistant (discussion globale ou d'un cours), choisie parmi les IA de secours dans leur ordre, avec le fournisseur ; modifiable dans la discussion (gardée avec la séance de révision) | révision | ✅ |
+| ASR-10 | IA des assistants : une IA par défaut dans Réglages pour la révision (la même pour un cours et une révision d'examen, UI-22) et l'assistant (discussion globale ou d'un cours), choisie parmi les IA de secours dans leur ordre, avec le fournisseur ; modifiable dans la discussion (gardée avec la séance de révision) | révision | ✅ |
 | ASR-11 | Révision avec l'assistant dans l'app mobile | plus tard | ⬜ |
 | ASR-12 | Mini cours de révision : leçon très condensée de tout le périmètre (texte, formules, graphiques, schémas, l'essentiel et les points faibles d'abord) puis un test de 6 à 10 questions qui résume tout, à relire quand on a déjà tout révisé ; meilleur score gardé, réécrit à la demande, XP une fois par séance | révision | ✅ |
 

@@ -1,6 +1,8 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
+import { TYPING_DELAY, useAutoSave } from "@/lib/autosave";
+import { ASSISTANT_USES, aiLabel, usesDraft, usesInput } from "@/lib/assistantAI";
 import {
   api,
   LEVEL_LABELS,
@@ -12,6 +14,7 @@ import {
   type Level,
   type ReviewScope,
   type RolesInput,
+  type UsesInput,
 } from "@/lib/api";
 import {
   connectionName,
@@ -28,6 +31,7 @@ import {
   type RoleStatus,
 } from "@/lib/aiRoles";
 import { ModelPicker } from "./ModelPicker";
+import { combined, SaveStatusLine } from "./SaveStatusLine";
 
 /** Champ sans largeur imposée ; `field` : pleine largeur. */
 export const fieldBase =
@@ -112,7 +116,7 @@ export function AIBox({
   );
 }
 
-function StatusPill({ status, pending }: { status: RoleStatus; pending: boolean }) {
+function StatusPill({ status }: { status: RoleStatus }) {
   return (
     <p
       role="status"
@@ -122,32 +126,44 @@ function StatusPill({ status, pending }: { status: RoleStatus; pending: boolean 
       <span className="min-w-0 break-words">
         {status.tone === "ok" ? "Utilisée maintenant : " : ""}
         {status.text}
-        {pending && <span className="block opacity-80">Changement pas encore enregistré.</span>}
       </span>
     </p>
   );
 }
 
-/** Choix des IA par rôle (une case par rôle, en grille) et réglages de génération. */
+/**
+ * Choix des IA, une case par rôle et par assistant dans la même grille, et réglages de
+ * génération. Tout s'enregistre de soi-même : un choix tout de suite, un champ tapé après une
+ * courte pause.
+ */
 export function RolesForm({
   settings,
   onSave,
+  onSaveUses,
 }: {
   settings: AppSettings;
   onSave: (roles: RolesInput) => Promise<boolean>;
+  onSaveUses: (uses: UsesInput) => Promise<boolean>;
 }) {
-  const saved = draftFrom(settings);
-  const [draft, setDraft] = useState<RolesDraft>(saved);
-  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<RolesDraft>(() => draftFrom(settings));
+  const [uses, setUses] = useState(() => usesDraft(settings));
+  const rolesSaver = useAutoSave(onSave);
+  const usesSaver = useAutoSave(onSaveUses);
   const [test, setTest] = useState<Partial<Record<AIRoleName, ConnectionTest>>>({});
   const [testing, setTesting] = useState<AIRoleName[]>([]);
   const testRun = useRef<Record<AIRoleName, number>>({ main: 0, light: 0, review: 0 });
-  const changed = JSON.stringify(rolesInput(draft)) !== JSON.stringify(rolesInput(saved));
   const levels = Object.keys(LEVEL_LABELS) as Level[];
 
+  /** Change le brouillon et l'enregistre (après `delay` ms pour un champ tapé). */
+  const update = (patch: Partial<RolesDraft>, delay = 0) => {
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    rolesSaver.schedule(rolesInput(next), delay);
+  };
+
   // Un résultat de test ne vaut que pour la connexion et le modèle testés.
-  const setRole = (name: AIRoleName, value: Partial<RoleDraft>) => {
-    setDraft((d) => ({ ...d, [name]: { ...d[name], ...value } }));
+  const setRole = (name: AIRoleName, value: Partial<RoleDraft>, delay = 0) => {
+    update({ [name]: { ...draft[name], ...value } }, delay);
     testRun.current[name] += 1;
     setTest((t) => ({ ...t, [name]: undefined }));
   };
@@ -169,13 +185,6 @@ export function RolesForm({
     if (run === testRun.current[name]) setTest((t) => ({ ...t, [name]: result }));
   };
 
-  /** Revient aux choix enregistrés ; les tests en cours ou passés ne valent plus. */
-  const cancel = () => {
-    for (const name of ROLE_NAMES) testRun.current[name] += 1;
-    setTest({});
-    setDraft(saved);
-  };
-
   const options = (name: AIRoleName) => {
     if (name === "light")
       return (
@@ -187,7 +196,7 @@ export function RolesForm({
               value={draft.lightMinLevel}
               onChange={(e) => {
                 const [min, max] = orderedRange(e.target.value as Level, draft.lightMaxLevel);
-                setDraft((d) => ({ ...d, lightMinLevel: min, lightMaxLevel: max }));
+                update({ lightMinLevel: min, lightMaxLevel: max });
               }}
               className={fieldBase}
             >
@@ -201,7 +210,7 @@ export function RolesForm({
             <select
               id="role-light-max"
               value={draft.lightMaxLevel}
-              onChange={(e) => setDraft((d) => ({ ...d, lightMaxLevel: e.target.value as Level }))}
+              onChange={(e) => update({ lightMaxLevel: e.target.value as Level })}
               className={fieldBase}
             >
               {levels
@@ -217,7 +226,7 @@ export function RolesForm({
             <input
               type="checkbox"
               checked={draft.lightAuto}
-              onChange={(e) => setDraft((d) => ({ ...d, lightAuto: e.target.checked }))}
+              onChange={(e) => update({ lightAuto: e.target.checked })}
               className="mt-1 accent-indigo-600"
             />
             L&apos;IA principale peut aussi lui confier des modules plus avancés qu&apos;elle juge simples
@@ -232,7 +241,7 @@ export function RolesForm({
             <input
               type="checkbox"
               checked={draft.reviewAuto}
-              onChange={(e) => setDraft((d) => ({ ...d, reviewAuto: e.target.checked }))}
+              onChange={(e) => update({ reviewAuto: e.target.checked })}
               className="mt-1 accent-indigo-600"
             />
             Relire dès que c&apos;est écrit (sinon : bouton « Faire relire » dans la leçon)
@@ -242,7 +251,7 @@ export function RolesForm({
             <select
               id="role-review-scope"
               value={draft.reviewScope}
-              onChange={(e) => setDraft((d) => ({ ...d, reviewScope: e.target.value as ReviewScope }))}
+              onChange={(e) => update({ reviewScope: e.target.value as ReviewScope })}
               className={field}
             >
               {REVIEW_SCOPES.map((scope) => (
@@ -261,13 +270,15 @@ export function RolesForm({
               max={MAX_REVIEW_ITERATIONS}
               value={draft.reviewIterations}
               onChange={(e) =>
-                setDraft((d) => ({
-                  ...d,
-                  reviewIterations: Math.min(
-                    MAX_REVIEW_ITERATIONS,
-                    Math.max(0, Math.trunc(Number(e.target.value) || 0)),
-                  ),
-                }))
+                update(
+                  {
+                    reviewIterations: Math.min(
+                      MAX_REVIEW_ITERATIONS,
+                      Math.max(0, Math.trunc(Number(e.target.value) || 0)),
+                    ),
+                  },
+                  TYPING_DELAY,
+                )
               }
               className={`${fieldBase} w-20`}
             />
@@ -288,22 +299,14 @@ export function RolesForm({
   };
 
   return (
-    <form
-      className="grid gap-4"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        setBusy(true);
-        await onSave(rolesInput(draft));
-        setBusy(false);
-      }}
-    >
+    <div className="grid gap-4">
+      <SaveStatusLine status={combined(rolesSaver.status, usesSaver.status)} />
       <div className="grid gap-4 md:grid-cols-2">
         {ROLE_NAMES.map((name) => {
           const text = ROLE_TEXT[name];
           const role = draft[name];
           const conn = settings.connections.find((c) => String(c.id) === role.connection);
           const result = test[name];
-          const pending = JSON.stringify(role) !== JSON.stringify(saved[name]);
           const extra = conn ? options(name) : null;
           return (
             <AIBox
@@ -312,7 +315,7 @@ export function RolesForm({
               title={text.title}
               badge={text.optional ? "facultative" : undefined}
               help={text.help}
-              status={<StatusPill status={roleStatus(settings, name)} pending={pending} />}
+              status={<StatusPill status={roleStatus(settings, name)} />}
             >
               <label className="grid gap-1 text-sm font-medium" htmlFor={`role-${name}`}>
                 Connexion
@@ -343,7 +346,7 @@ export function RolesForm({
                     connectionId={conn.id}
                     placeholder={conn.model}
                     value={role.model}
-                    onChange={(model) => setRole(name, { model })}
+                    onChange={(model) => setRole(name, { model }, TYPING_DELAY)}
                     className={`${fieldBase} min-w-40 flex-1 basis-48 font-mono`}
                     actions={
                       <button
@@ -381,7 +384,7 @@ export function RolesForm({
             <select
               id="generation-unit"
               value={draft.generationUnit}
-              onChange={(e) => setDraft((d) => ({ ...d, generationUnit: e.target.value as GenerationUnit }))}
+              onChange={(e) => update({ generationUnit: e.target.value as GenerationUnit })}
               className={`${field} font-normal`}
             >
               {GENERATION_UNITS.map((unit) => (
@@ -396,51 +399,45 @@ export function RolesForm({
             ce niveau » et « Tout générer » restent disponibles sur la page du cours.
           </p>
         </AIBox>
+        {ASSISTANT_USES.map(({ use, icon, label, hint, inherit }) => {
+          // Choix enregistré qui n'est plus dans la liste des IA de secours.
+          const lost = Boolean(settings.uses[use]) && usesDraft(settings)[use] === "";
+          return (
+            <AIBox key={use} icon={icon} title={label} help={hint}>
+              <label className="grid gap-1 text-sm font-medium" htmlFor={`use-${use}`}>
+                IA par défaut
+                <select
+                  id={`use-${use}`}
+                  className={`${field} font-normal`}
+                  value={uses[use]}
+                  onChange={(e) => {
+                    const next = { ...uses, [use]: e.target.value };
+                    setUses(next);
+                    usesSaver.schedule(usesInput(settings.fallbacks, next));
+                  }}
+                >
+                  <option value="">Comme {inherit}</option>
+                  {settings.fallbacks.map((f, i) => (
+                    <option key={`${f.connection_id}:${f.model}`} value={`${f.connection_id}:${f.model}`}>
+                      {i + 1}. {aiLabel(f, settings)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="text-xs text-zinc-500">
+                Choisie dans ta liste d&apos;IA de secours, plus bas. Tu peux en changer pendant la
+                discussion.
+              </p>
+              {lost && (
+                <p className="text-xs text-amber-600">
+                  L&apos;IA choisie n&apos;est plus dans ta liste d&apos;IA de secours : {inherit} la
+                  remplace.
+                </p>
+              )}
+            </AIBox>
+          );
+        })}
       </div>
-      <SaveBar
-        changed={changed}
-        busy={busy}
-        onCancel={cancel}
-        label="Enregistrer les rôles"
-        savedText="Choix des IA enregistrés."
-      />
-    </form>
-  );
-}
-
-/** Barre d'enregistrement : collée en bas de l'écran dès qu'il y a un changement. */
-export function SaveBar({
-  changed,
-  busy,
-  onCancel,
-  label,
-  savedText,
-}: {
-  changed: boolean;
-  busy: boolean;
-  onCancel: () => void;
-  label: string;
-  savedText: string;
-}) {
-  return (
-    <div
-      className={`flex flex-wrap items-center gap-3 rounded-xl border px-4 py-2.5 ${
-        changed
-          ? "sticky bottom-20 z-10 border-indigo-300 bg-[var(--card)] shadow-lg md:bottom-4 dark:border-indigo-800"
-          : "border-transparent px-0"
-      }`}
-    >
-      <span className="flex-1 text-sm text-zinc-500">
-        {changed ? "Tu as des changements pas encore enregistrés." : savedText}
-      </span>
-      {changed && (
-        <button type="button" disabled={busy} onClick={onCancel} className={secondaryButton}>
-          Annuler
-        </button>
-      )}
-      <button type="submit" disabled={busy || !changed} className="btn btn-sm">
-        {label}
-      </button>
     </div>
   );
 }

@@ -767,7 +767,8 @@ export type AppSettings = {
  * et la révision d'un cours « Révision d'examen » (sans choix : celle de la révision, puis l'IA
  * principale).
  */
-export type AssistantUse = "assistant" | "coach" | "coach_exam";
+/** IA par défaut des assistants ; « coach » sert aussi aux cours « Révision d'examen ». */
+export type AssistantUse = "assistant" | "coach";
 export type UsesInput = Record<AssistantUse, { connection_id: number; model: string } | null>;
 /** Une IA de la liste de secours ; `label` : « Connexion · modèle » ; `provider` : fournisseur. */
 export type AIFallback = { connection_id: number; model: string; label: string; provider: string };
