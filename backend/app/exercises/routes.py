@@ -1,17 +1,19 @@
 """Routes des exercices : liste d'un cours, dossier de fichiers, discussion avec l'assistant,
 avancement, partage à part."""
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
 from app.ai.options import RoleIn
 from app.ai.routes import (
+    AccountAIDep,
     FactoryDep,
     SettingsDep,
     ai_failure,
@@ -22,11 +24,34 @@ from app.ai.routes import (
 from app.auth.routes import UserDep
 from app.courses.routes import get_course_or_404
 from app.db import get_session
-from app.exercises import assistant, service
+from app.exercises import assistant, detect, service
 from app.models import Course, Exercise, ExerciseFile, ExerciseMessage, User
 
 router = APIRouter(prefix="/api")
 SessionDep = Annotated[Session, Depends(get_session)]
+
+
+def detect_provider(ai: AccountAIDep) -> Provider | None:
+    """IA qui range un exercice dans son chapitre : l'économique, sinon la principale ;
+    None sans IA (l'exercice reste alors sans chapitre, sans erreur)."""
+    return (ai.light or ai.main) if ai is not None else None
+
+
+DetectDep = Annotated[Provider | None, Depends(detect_provider)]
+
+
+def _detect_later(
+    background: BackgroundTasks,
+    factory: Callable[[], Session],
+    provider: Provider | None,
+    exercise: Exercise,
+    user: User,
+) -> None:
+    """Chapitre de l'exercice détecté en arrière-plan, pour son auteur seulement et tant
+    qu'il ne l'a pas choisi à la main."""
+    if provider is not None and exercise.user_id == user.id and exercise.module_auto:
+        background.add_task(detect.detect_later, factory, provider, exercise.id)
+
 
 Status = Literal["a_faire", "en_cours", "fait"]
 FileRole = Literal["sujet", "travail"]
@@ -52,6 +77,8 @@ class ExerciseSummary(BaseModel):
     title: str
     statement: str
     module_id: int | None
+    # Chapitre détecté par l'IA (vrai) ou choisi à la main (faux).
+    module_auto: bool
     follows_id: int | None
     # L'exercice est à ce compte (il peut le modifier) ; sinon il vient de l'auteur du cours.
     mine: bool
@@ -136,6 +163,7 @@ def _summary(
         title=exercise.title,
         statement=exercise.statement,
         module_id=exercise.module_id,
+        module_auto=exercise.module_auto,
         follows_id=exercise.follows_id,
         mine=exercise.user_id == user_id,
         status=status,
@@ -231,17 +259,29 @@ def get_exercise(exercise_id: int, user: UserDep, session: SessionDep) -> Exerci
 
 @router.patch("/exercises/{exercise_id}", response_model=ExerciseOut)
 def update_exercise(
-    exercise_id: int, body: ExercisePatch, user: UserDep, session: SessionDep
+    exercise_id: int,
+    body: ExercisePatch,
+    user: UserDep,
+    session: SessionDep,
+    background: BackgroundTasks,
+    factory: FactoryDep,
+    detector: DetectDep,
 ) -> ExerciseOut:
     exercise, course = _exercise_or_404(session, user, exercise_id)
+    changes = body.model_dump(exclude_unset=True)
+    before = (exercise.title, exercise.statement)
     try:
-        service.update(session, exercise, course, user.id, body.model_dump(exclude_unset=True))
+        service.update(session, exercise, course, user.id, changes)
     except PermissionError as exc:
         raise HTTPException(
             status_code=403, detail="Seul l'auteur de l'exercice le modifie."
         ) from exc
     except service.ExerciseError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # Texte changé, ou chapitre rendu à l'IA : elle (re)cherche le chapitre.
+    back_to_ai = "module_id" in changes and exercise.module_id is None
+    if (exercise.title, exercise.statement) != before or back_to_ai:
+        _detect_later(background, factory, detector, exercise, user)
     return _detail(session, exercise, course, user)
 
 
@@ -261,6 +301,9 @@ async def upload_file(
     file: UploadFile,
     user: UserDep,
     session: SessionDep,
+    background: BackgroundTasks,
+    factory: FactoryDep,
+    detector: DetectDep,
     role: Annotated[FileRole, Form()] = "travail",
 ) -> FileOut:
     exercise, _ = _exercise_or_404(session, user, exercise_id)
@@ -270,6 +313,7 @@ async def upload_file(
     except service.ExerciseError as exc:
         status = 413 if len(data) > service.MAX_FILE_BYTES else 422
         raise HTTPException(status_code=status, detail=str(exc)) from exc
+    _detect_later(background, factory, detector, exercise, user)
     return _file_out(added, user.id)
 
 
@@ -338,6 +382,8 @@ async def chat(
     settings: SettingsDep,
     factory: FactoryDep,
     main: Annotated[Provider, Depends(get_provider)],
+    background: BackgroundTasks,
+    detector: DetectDep,
 ) -> ChatOut:
     exercise, course = _exercise_or_404(session, user, exercise_id)
     choice = check_use_choice(body.ai, session, settings, user) if body.ai is not None else None
@@ -368,6 +414,9 @@ async def chat(
     session.add_all([question, answer])
     service.touch(session, exercise, user.id, started=True)
     session.commit()
+    if exercise.module_id is None:
+        # Exercice créé avec son seul nom : la discussion dit souvent de quoi il parle.
+        _detect_later(background, factory, detector, exercise, user)
     return ChatOut(
         question=_message_out(question),
         answer=_message_out(answer),

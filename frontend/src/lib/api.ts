@@ -1049,6 +1049,8 @@ export type ExerciseSummary = {
   title: string;
   statement: string;
   module_id: number | null;
+  /** Chapitre trouvé par l'IA (vrai) ou choisi à la main (faux). */
+  module_auto: boolean;
   follows_id: number | null;
   /** À ce compte (modifiable) ; sinon il vient de l'auteur du cours. */
   mine: boolean;
@@ -1088,7 +1090,7 @@ export type ExerciseDetail = ExerciseSummary & {
 };
 export type ExerciseInput = {
   title: string;
-  statement: string;
+  statement?: string;
   module_id?: number | null;
   follows_id?: number | null;
 };

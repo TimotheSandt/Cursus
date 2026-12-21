@@ -1114,6 +1114,8 @@ class Exercise(Base):
     module_id: Mapped[int | None] = mapped_column(
         ForeignKey("modules.id", ondelete="SET NULL"), nullable=True
     )
+    # Chapitre détecté par l'IA (vrai) ou choisi à la main par l'élève (faux, jamais remplacé).
+    module_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Exercice dont celui-ci est la suite (ou sur lequel il s'appuie).
     follows_id: Mapped[int | None] = mapped_column(
         ForeignKey("exercises.id", ondelete="SET NULL"), nullable=True

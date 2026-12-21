@@ -357,3 +357,62 @@ def test_late_nul_and_null_fields_are_harmless(
         f"/api/exercises/{exercise['id']}", json={"title": None, "statement": None}
     ).json()
     assert patched["title"] == "Requêtes SQL" and patched["statement"] == ""
+
+
+def test_chapter_is_detected_by_the_ai_unless_chosen_by_hand(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    """EXE-09 : l'exercice se crée avec son seul nom ; l'IA le range dans un chapitre dès
+    qu'il dit de quoi il parle (fichier, énoncé ou discussion), jamais par-dessus un choix
+    fait à la main."""
+    from app.exercises.routes import detect_provider
+    from app.main import app
+
+    course_id = _course(client, fake_provider)
+    course = client.get(f"/api/courses/{course_id}").json()
+    modules = [m for lv in course["levels"] for m in lv["modules"] if m["kind"] == "module"]
+    assert len(modules) >= 2
+    app.dependency_overrides[detect_provider] = lambda: fake_provider
+    try:
+        made = client.post(f"/api/courses/{course_id}/exercises", json={"title": "TP 3"})
+        assert made.status_code == 201
+        exercise = made.json()
+        assert (exercise["module_id"], exercise["module_auto"]) == (None, True)
+
+        # Un fichier du sujet : l'IA choisit le 2e chapitre de la liste.
+        fake_provider.responses.append({"chapter": 2})
+        _upload(client, exercise["id"], "sujet.sql", SCHEMA, role="sujet")
+        prompt = fake_provider.prompts[-1]
+        assert f"2. {modules[1]['title']}" in prompt and "CREATE TABLE eleves" in prompt
+        detail = client.get(f"/api/exercises/{exercise['id']}").json()
+        assert (detail["module_id"], detail["module_auto"]) == (modules[1]["id"], True)
+
+        # « On ne peut pas dire » (0) ou un numéro hors liste : rien ne change.
+        fake_provider.responses.append({"chapter": 0})
+        client.patch(f"/api/exercises/{exercise['id']}", json={"statement": "Hors sujet."})
+        assert (
+            client.get(f"/api/exercises/{exercise['id']}").json()["module_id"] == modules[1]["id"]
+        )
+
+        # Choisi à la main : l'IA n'y touche plus (aucune demande de plus).
+        asked = len(fake_provider.prompts)
+        chosen = client.patch(
+            f"/api/exercises/{exercise['id']}", json={"module_id": modules[0]["id"]}
+        ).json()
+        assert (chosen["module_id"], chosen["module_auto"]) == (modules[0]["id"], False)
+        _upload(client, exercise["id"], "autre.sql", SCHEMA, role="sujet")
+        assert len(fake_provider.prompts) == asked
+
+        # Un exercice vide n'est pas envoyé à l'IA ; sa discussion le range ensuite.
+        other = client.post(f"/api/courses/{course_id}/exercises", json={"title": "TP 4"}).json()
+        fake_provider.responses.extend([_answer("Par quoi veux-tu commencer ?"), {"chapter": 1}])
+        client.post(f"/api/exercises/{other['id']}/chat", json={"content": "Les jointures ?"})
+        assert "Les jointures ?" in fake_provider.prompts[-1]
+        assert client.get(f"/api/exercises/{other['id']}").json()["module_id"] == modules[0]["id"]
+
+        # Une panne de l'IA laisse l'exercice sans chapitre, sans erreur.
+        third = client.post(f"/api/courses/{course_id}/exercises", json={"title": "TP 5"}).json()
+        assert _upload(client, third["id"], "a.sql", SCHEMA, role="sujet")["kind"] == "sql"
+        assert client.get(f"/api/exercises/{third['id']}").json()["module_id"] is None
+    finally:
+        app.dependency_overrides.pop(detect_provider, None)
