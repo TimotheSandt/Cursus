@@ -83,10 +83,15 @@ describe("course contre la montre et fiche", () => {
   });
 
   it("garde le meilleur résultat", () => {
-    expect(isBetter({ correct: 6, seconds: 40 }, null)).toBe(true);
-    expect(isBetter({ correct: 7, seconds: 90 }, { correct: 6, seconds: 40 })).toBe(true);
-    expect(isBetter({ correct: 6, seconds: 41 }, { correct: 6, seconds: 40 })).toBe(false);
-    expect(isBetter({ correct: 6, seconds: 39 }, { correct: 6, seconds: 40 })).toBe(true);
+    const best = { correct: 6, total: 8, seconds: 40 };
+    expect(isBetter({ correct: 6, total: 8, seconds: 40 }, null)).toBe(true);
+    expect(isBetter({ correct: 7, total: 8, seconds: 90 }, best)).toBe(true);
+    expect(isBetter({ correct: 6, total: 8, seconds: 41 }, best)).toBe(false);
+    expect(isBetter({ correct: 6, total: 8, seconds: 39 }, best)).toBe(true);
+    // 8/8 vaut mieux que 9/12.
+    expect(isBetter({ correct: 8, total: 8, seconds: 60 }, { correct: 9, total: 12, seconds: 30 })).toBe(
+      true,
+    );
   });
 
   it("nomme la fiche", () => {

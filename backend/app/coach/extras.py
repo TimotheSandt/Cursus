@@ -138,11 +138,15 @@ async def new_race(session: Session, provider: Provider, coach: CoachSession) ->
     course, level, context = _context(session, coach)
     with meter.context(purpose="coach", **meter.of(course, level)):
         result = await generate(provider, RACE_SYSTEM, context, RaceAnswer)
-    best = (coach.race or {}).get("best")
+    # Relu sous verrou après l'appel à l'IA : un résultat enregistré pendant l'attente (autre
+    # onglet) n'est pas écrasé.
+    session.execute(select(CoachSession.id).where(CoachSession.id == coach.id).with_for_update())
+    session.refresh(coach)
+    previous = coach.race or {}
     coach.race = {
         "questions": [q.model_dump() for q in result.questions],
-        "best": best,
-        "awarded": bool((coach.race or {}).get("awarded")),
+        "best": previous.get("best"),
+        "awarded": bool(previous.get("awarded")),
     }
     session.commit()
     return coach
@@ -166,7 +170,12 @@ def race_result(session: Session, coach: CoachSession, correct: int, seconds: fl
     if seconds < total * MIN_SECONDS_PER_QUESTION:
         raise CoachError("Temps impossible pour cette course")
     best: dict[str, Any] | None = race.get("best")
-    better = best is None or (correct, -seconds) > (best["correct"], -best["seconds"])
+    # Les courses n'ont pas toutes le même nombre de questions : part de bonnes réponses, puis
+    # temps.
+    better = best is None or (correct / total, -seconds) > (
+        best["correct"] / (best.get("total") or total),
+        -best["seconds"],
+    )
     new = dict(race)
     if better:
         new["best"] = {"correct": correct, "total": total, "seconds": round(seconds, 1)}

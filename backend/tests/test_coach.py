@@ -375,7 +375,8 @@ def test_race_keeps_the_best_result_and_gives_xp_once(
     fake_provider.responses.append({"questions": [QUIZ] * 8})
     again = client.post(url).json()["race"]
     assert again["best"]["seconds"] == 31.2
-    client.post(f"{url}/result", json={"correct": 8, "seconds": 20})
+    perfect = client.post(f"{url}/result", json={"correct": 8, "seconds": 20}).json()
+    assert perfect["best"] and perfect["session"]["race"]["best"]["correct"] == 8
     assert client.get("/api/learning").json()["total_xp"] == 6
 
     assert new_client("autre@exemple.fr").post(url).status_code == 404

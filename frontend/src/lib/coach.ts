@@ -85,14 +85,14 @@ export function formatSeconds(seconds: number): string {
 
 /** Une course vaut mieux qu'une autre : plus de bonnes réponses, puis moins de temps. */
 export function isBetter(
-  run: { correct: number; seconds: number },
-  best: { correct: number; seconds: number } | null,
+  run: { correct: number; total: number; seconds: number },
+  best: { correct: number; total: number; seconds: number } | null,
 ): boolean {
-  return (
-    best === null ||
-    run.correct > best.correct ||
-    (run.correct === best.correct && run.seconds < best.seconds)
-  );
+  if (best === null) return true;
+  // Part de bonnes réponses (les courses n'ont pas toutes le même nombre de questions), puis temps.
+  const mine = run.correct / run.total;
+  const theirs = best.correct / best.total;
+  return mine > theirs || (mine === theirs && run.seconds < best.seconds);
 }
 
 /** Nom du fichier PDF proposé par l'impression : « Fiche de révision – <titre> ». */
