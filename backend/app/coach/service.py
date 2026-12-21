@@ -43,6 +43,7 @@ from app.courses.blocks import (
     _check_asides,
 )
 from app.documents import service as documents
+from app.exercises.context import course_context as exercises_context
 from app.learning import service as learning
 from app.models import CoachSession, CoachTurn, Course, CourseLevel, Lesson, MemoryNote
 from app.profile import service as profile
@@ -444,6 +445,7 @@ def _prompt(
         f"Extraits des documents du cours :\n{documents.format_passages(passages)}"
         if passages
         else "",
+        exercises_context(session, course, coach.user_id),
         f"Séance : {len(covered)}/{len(lessons)} leçons révisées, {rate}.",
         f"Séance jusqu'ici :\n{history}" if history else "",
         f"Maintenant : {now}",
