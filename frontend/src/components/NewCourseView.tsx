@@ -60,9 +60,12 @@ export function NewCourseView() {
   const [format, setFormat] = useState<CourseFormat>("parcours");
   const [level, setLevel] = useState<Level>("debutant");
   const [chosenEnd, setLevelEnd] = useState<Level>("expert");
-  // Un cours en chapitres a un seul niveau (révision : celui du cours révisé, choisi par l'IA).
+  // Un cours n'a pas de niveau à choisir : l'assistant voit le niveau en révisant.
+  const levelAuto = isChapters(format);
   const levelEnd = isChapters(format) ? level : chosenEnd;
-  const [generateAll, setGenerateAll] = useState(false);
+  const [chosenAll, setGenerateAll] = useState(false);
+  // Rien ne s'écrit à l'avance dans un cours (il se révise avec l'assistant).
+  const generateAll = chosenAll && !isChapters(format);
   const [aiDraft, setAIDraft] = useState<CourseAIDraft>(EMPTY_COURSE_AI);
   // null : choix par défaut selon le niveau d'arrivée, tant que l'élève n'a pas coché/décoché.
   const [papersChoice, setPapersChoice] = useState<boolean | null>(null);
@@ -121,6 +124,7 @@ export function NewCourseView() {
         format,
         level,
         levelEnd,
+        levelAuto,
         documentIds: selected,
         generateAll,
         usePapers,
@@ -245,24 +249,22 @@ export function NewCourseView() {
               />
             </label>
           )}
-          {format !== "revision" &&
-            suggested &&
-            (suggested.level !== level || suggested.levelEnd !== levelEnd) && (
-              <p className="text-sm">
-                Niveaux conseillés : {levelRange(suggested.level, suggested.levelEnd)}.{" "}
-                <button
-                  type="button"
-                  disabled={creating}
-                  className="text-indigo-600 hover:underline"
-                  onClick={() => {
-                    setLevel(suggested.level);
-                    setLevelEnd(suggested.levelEnd);
-                  }}
-                >
-                  Appliquer
-                </button>
-              </p>
-            )}
+          {suggested && !levelAuto && (suggested.level !== level || suggested.levelEnd !== levelEnd) && (
+            <p className="text-sm">
+              Niveaux conseillés : {levelRange(suggested.level, suggested.levelEnd)}.{" "}
+              <button
+                type="button"
+                disabled={creating}
+                className="text-indigo-600 hover:underline"
+                onClick={() => {
+                  setLevel(suggested.level);
+                  setLevelEnd(suggested.levelEnd);
+                }}
+              >
+                Appliquer
+              </button>
+            </p>
+          )}
           <fieldset className="grid gap-1 text-sm">
             <legend className="mb-1 font-bold text-zinc-600 dark:text-zinc-400">Forme</legend>
             <div className="flex flex-wrap gap-2">
@@ -287,18 +289,17 @@ export function NewCourseView() {
             </div>
             <p className="text-zinc-500">{FORMAT_LABELS[format].help}</p>
           </fieldset>
-          {format === "revision" ? (
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              <span className="font-bold">Niveau</span> : celui du cours que tu révises, déduit du sujet et de
-              tes documents. Ajoute ton cours dans les options pour que la révision le suive.
+          {levelAuto ? (
+            <p className="text-sm text-zinc-500">
+              Pas de niveau à choisir : l&apos;assistant voit où tu en es au point de départ et pendant les
+              révisions. Rien n&apos;est écrit à l&apos;avance : les chapitres servent à choisir ce que tu
+              révises.
             </p>
           ) : (
             <div className="flex flex-wrap items-center gap-3">
-              <span className="text-sm font-bold text-zinc-600 dark:text-zinc-400">
-                {format === "cours" ? "Niveau" : "Niveaux"}
-              </span>
+              <span className="text-sm font-bold text-zinc-600 dark:text-zinc-400">Niveaux</span>
               <label className="flex items-center gap-2 text-sm">
-                {format === "cours" ? "" : "De"}
+                De
                 <select
                   aria-label="Niveau de départ"
                   value={level}
@@ -317,28 +318,26 @@ export function NewCourseView() {
                   ))}
                 </select>
               </label>
-              {format === "parcours" && (
-                <label className="flex items-center gap-2 text-sm">
-                  à
-                  <select
-                    aria-label="Niveau d'arrivée"
-                    value={levelEnd}
-                    onChange={(e) => setLevelEnd(e.target.value as Level)}
-                    disabled={creating}
-                    className="input"
-                  >
-                    {levels.map((value) => (
-                      <option
-                        key={value}
-                        value={value}
-                        disabled={levels.indexOf(value) < levels.indexOf(level)}
-                      >
-                        {LEVEL_LABELS[value]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
+              <label className="flex items-center gap-2 text-sm">
+                à
+                <select
+                  aria-label="Niveau d'arrivée"
+                  value={levelEnd}
+                  onChange={(e) => setLevelEnd(e.target.value as Level)}
+                  disabled={creating}
+                  className="input"
+                >
+                  {levels.map((value) => (
+                    <option
+                      key={value}
+                      value={value}
+                      disabled={levels.indexOf(value) < levels.indexOf(level)}
+                    >
+                      {LEVEL_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
           )}
           <details
@@ -404,22 +403,24 @@ export function NewCourseView() {
               )}
               <fieldset className="grid gap-3 text-sm">
                 <legend className="mb-2 font-bold text-zinc-600 dark:text-zinc-400">Écriture du cours</legend>
-                <label className="flex items-start gap-2">
-                  <input
-                    type="checkbox"
-                    checked={generateAll}
-                    disabled={creating}
-                    onChange={(e) => setGenerateAll(e.target.checked)}
-                    className="mt-1"
-                  />
-                  <span>
-                    Tout générer maintenant
-                    <span className="block text-zinc-500">
-                      Tous les {isChapters(format) ? "chapitres" : "niveaux"} (leçons, tests, résumés express,
-                      examens) sans attendre de les ouvrir.
+                {!levelAuto && (
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={generateAll}
+                      disabled={creating}
+                      onChange={(e) => setGenerateAll(e.target.checked)}
+                      className="mt-1"
+                    />
+                    <span>
+                      Tout générer maintenant
+                      <span className="block text-zinc-500">
+                        Tous les niveaux (leçons, tests, résumés express, examens) sans attendre de les
+                        ouvrir.
+                      </span>
                     </span>
-                  </span>
-                </label>
+                  </label>
+                )}
                 <label className="flex items-start gap-2">
                   <input
                     type="checkbox"
@@ -449,8 +450,8 @@ export function NewCourseView() {
             </button>
             <CostEstimateBox
               format={format}
-              level={level}
-              levelEnd={levelEnd}
+              level={levelAuto ? "intermediaire" : level}
+              levelEnd={levelAuto ? "intermediaire" : levelEnd}
               generateAll={generateAll}
               usePapers={usePapers}
             />

@@ -90,7 +90,7 @@ class CourseOutline(BaseModel):
 
 # Nombre de chapitres d'un cours en chapitres, au découpage (hors « aller plus loin »).
 MIN_CHAPTERS = 2
-MAX_CHAPTERS = 10
+MAX_CHAPTERS = 12
 # Cours fait de plusieurs documents : chapitres possibles par document.
 CHAPTERS_PER_DOCUMENT = 6
 # Sujets « pour aller plus loin » proposés au découpage.
@@ -140,14 +140,22 @@ class NewChapter(ChapterOutline):
 
 
 class ChaptersOutline(BaseModel):
-    """Découpage d'un cours en chapitres, dans l'ordre d'un cours classique (un seul niveau),
-    plus quelques sujets « pour aller plus loin », hors du cours."""
+    """Découpage d'un cours en chapitres, dans l'ordre d'un cours classique (un seul niveau,
+    choisi par l'IA si l'élève ne l'a pas donné), plus quelques sujets « pour aller plus
+    loin », hors du cours."""
 
     # Documents du cours, fixés par `for_documents` (aucun pour la classe de base).
     DOCUMENTS: ClassVar[tuple[str, ...]] = ()
+    # Niveau choisi par l'IA : `level` est alors exigé (sinon nouvel essai de l'IA).
+    LEVEL_REQUIRED: ClassVar[bool] = False
 
     title: str
     description: str
+    level: Level | None = Field(
+        default=None,
+        description="Niveau du cours, d'après le sujet et les documents : « debutant », "
+        "« intermediaire », « avance » ou « expert » (ignoré si le niveau est imposé).",
+    )
     domain: Domain = Field(default="autre", description="Grand domaine du sujet (liste fixe).")
     discipline: str = Field(
         default="",
@@ -157,11 +165,13 @@ class ChaptersOutline(BaseModel):
     chapters: list[CoreChapter]
     further: list[ChapterOutline] = Field(
         default_factory=list,
-        description="1 à 3 sujets pour aller plus loin, qui sortent du cours.",
+        description="0 à 3 sujets pour aller plus loin, qui sortent du cours.",
     )
 
     @model_validator(mode="after")
     def _check(self) -> "ChaptersOutline":
+        if self.LEVEL_REQUIRED and self.level is None:
+            raise ValueError("choisis le niveau du cours (`level`)")
         most = max(MAX_CHAPTERS, CHAPTERS_PER_DOCUMENT * len(self.DOCUMENTS))
         if not MIN_CHAPTERS <= len(self.chapters) <= most:
             raise ValueError(
@@ -197,6 +207,11 @@ class ChaptersOutline(BaseModel):
         found = tuple(dict.fromkeys(document_label(n) for n in names))
         return type("ChaptersOutline", (cls,), {"DOCUMENTS": found, "__module__": __name__})
 
+    @classmethod
+    def with_level(cls) -> type["ChaptersOutline"]:
+        """Variante où l'IA doit donner le niveau du cours (niveau choisi par l'IA)."""
+        return type("ChaptersOutline", (cls,), {"LEVEL_REQUIRED": True, "__module__": __name__})
+
 
 def document_label(text: str) -> str:
     """Nom de document tel que l'IA le voit et doit le renvoyer : une ligne, sans chevrons."""
@@ -209,45 +224,9 @@ def _check_parts(chapters: list[CoreChapter]) -> None:
         raise ValueError("les chapitres vont des bases à l'approfondissement (champ `part`)")
 
 
-# Chapitres d'une révision : un cours entier, découpé comme lui.
-MAX_REVISION_CHAPTERS = 12
-# Révision : modules de l'essentiel et des détails d'un chapitre.
-MAX_ESSENTIALS = 2
+# Chapitre d'un cours : modules de l'essentiel et des détails.
+MAX_ESSENTIALS = 4
 MAX_DETAILS = 3
-
-
-class RevisionOutline(BaseModel):
-    """Révision d'examen : niveau du cours révisé (choisi par l'IA), chapitres dans l'ordre du
-    cours, et quelques sujets « pour aller plus loin » (connaissances plus pointues)."""
-
-    title: str
-    description: str
-    level: Level = Field(
-        description="Niveau du cours révisé, d'après le sujet et les documents : "
-        "« debutant », « intermediaire », « avance » ou « expert »."
-    )
-    domain: Domain = Field(default="autre", description="Grand domaine du sujet (liste fixe).")
-    discipline: str = Field(
-        default="",
-        description="Discipline du sujet dans ce domaine, en un ou deux mots.",
-    )
-    chapters: list[ChapterOutline]
-    further: list[ChapterOutline] = Field(
-        default_factory=list,
-        description="0 à 3 sujets pour aller plus loin : connaissances plus pointues, hors de "
-        "l'essentiel à réviser.",
-    )
-
-    @model_validator(mode="after")
-    def _check(self) -> "RevisionOutline":
-        if not MIN_CHAPTERS <= len(self.chapters) <= MAX_REVISION_CHAPTERS:
-            raise ValueError(
-                f"la révision contient de {MIN_CHAPTERS} à {MAX_REVISION_CHAPTERS} chapitres "
-                f"({len(self.chapters)} trouvés)"
-            )
-        if len(self.further) > MAX_FURTHER:
-            raise ValueError(f"au plus {MAX_FURTHER} sujets pour aller plus loin")
-        return self
 
 
 class KeepChoice(BaseModel):

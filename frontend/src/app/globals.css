@@ -849,22 +849,3 @@
   font-size: inherit;
   line-height: 1.2;
 }
-
-/* Fiche de révision (ASR-07) : seule la fiche est imprimée (« Enregistrer en PDF »). */
-@media print {
-  body:has(.print-area) * {
-    visibility: hidden;
-  }
-  body:has(.print-area) .print-area,
-  body:has(.print-area) .print-area * {
-    visibility: visible;
-  }
-  body:has(.print-area) .print-area {
-    position: absolute;
-    inset: 0 0 auto 0;
-    border: 0;
-    box-shadow: none;
-    background: white;
-    color: black;
-  }
-}

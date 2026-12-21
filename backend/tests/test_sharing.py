@@ -44,7 +44,7 @@ def test_link_share_gives_read_access_and_own_progress(
 
     token = client.post(f"/api/courses/{course['id']}/sharing/link").json()["link_token"]
     opened = other.post(f"/api/shared/{token}")
-    assert opened.status_code == 200 and opened.json()["role"] == "reader"
+    assert opened.status_code == 200 and opened.json()["course"]["role"] == "reader"
     assert [c["id"] for c in other.get("/api/courses").json()] == [course["id"]]
 
     # Chacun sa progression.
@@ -59,7 +59,9 @@ def test_link_share_gives_read_access_and_own_progress(
     assert other.post(f"/api/courses/{course['id']}/generate").status_code == 403
 
     sharing = client.get(f"/api/courses/{course['id']}/sharing").json()
-    assert sharing["readers"] == [{"id": 2, "email": None, "via": "link"}]  # e-mail non révélé
+    assert sharing["readers"] == [
+        {"id": 2, "email": None, "via": "link", "state": None}
+    ]  # e-mail non révélé
 
     # Nouveau lien : l'ancien ne marche plus ; lien coupé : accès retiré.
     new_token = client.post(f"/api/courses/{course['id']}/sharing/link").json()["link_token"]
@@ -79,7 +81,8 @@ def test_share_with_accounts(
     assert client.post(url, json={"email": "inconnu@example.com"}).status_code == 404
     assert client.post(url, json={"email": "eleve@example.com"}).status_code == 422
     shared = client.post(url, json={"email": " Ami@Example.com "}).json()
-    assert shared["readers"] == [{"id": 2, "email": "ami@example.com", "via": "account"}]
+    reader = {"id": 2, "email": "ami@example.com", "via": "account", "state": None}
+    assert shared["readers"] == [reader]
     assert other.get(f"/api/courses/{course['id']}").json()["role"] == "reader"
 
     # Une leçon pas encore écrite : seul l'auteur peut la faire écrire (ses clés d'IA).

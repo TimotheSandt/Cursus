@@ -1,16 +1,78 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { api, type CoachSession } from "@/lib/api";
+import { useCallback, useRef, useState, type FormEvent } from "react";
+import { api, type CoachSession, type SheetDoc } from "@/lib/api";
 import { sheetTitle } from "@/lib/coach";
+import { pdfName } from "@/lib/sheet";
+import { buildSheetPdf, downloadBlob } from "@/lib/sheetPdf";
+import { useResource } from "@/lib/useResource";
 import { Markdown } from "./blocks/Markdown";
 import { ErrorBox } from "./ErrorBox";
+import { SheetPaper } from "./SheetPaper";
 
 const IDEAS = ["Plus court", "Ajoute un exemple par partie", "Un tableau récapitulatif", "Plus de formules"];
 
+/** Aperçu des pages du PDF (affiché d'office) et téléchargement direct du fichier. */
+function SheetPreview({ doc, name, course }: { doc: SheetDoc; name: string; course: string }) {
+  const paper = useRef<HTMLDivElement>(null);
+  const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(new Date());
+  const build = useCallback(async () => {
+    if (!paper.current) throw new Error("Fiche introuvable.");
+    return buildSheetPdf(paper.current, `Cursus · ${doc.title}`);
+  }, [doc]);
+  const { data: pdf, error, reload } = useResource(build);
+
+  return (
+    <div className="grid gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          className="btn btn-rust"
+          disabled={!pdf}
+          onClick={() => pdf && downloadBlob(pdf.blob, pdfName(name))}
+        >
+          ⬇️ Télécharger le PDF
+        </button>
+        {pdf && (
+          <span className="text-sm text-zinc-500">
+            {pdf.pages.length} page{pdf.pages.length > 1 ? "s" : ""} A4
+          </span>
+        )}
+      </div>
+      {error && <ErrorBox message={`Mise en page impossible : ${error}`} onRetry={reload} />}
+      {!pdf && !error && (
+        <p className="text-sm text-zinc-500" role="status">
+          Mise en page du PDF…
+        </p>
+      )}
+      {pdf && (
+        <div
+          className="grid justify-items-center gap-4 rounded-xl bg-zinc-200 p-4 dark:bg-zinc-800"
+          aria-label="Aperçu du PDF"
+        >
+          {pdf.pages.map((src, i) => (
+            // eslint-disable-next-line @next/next/no-img-element -- image faite dans le navigateur
+            <img
+              key={src.length + i}
+              src={src}
+              alt={`Page ${i + 1} de la fiche`}
+              className="w-full max-w-[794px] bg-white shadow-lg"
+            />
+          ))}
+        </div>
+      )}
+      {/* Feuille dessinée hors de l'écran, d'où viennent les pages. */}
+      <div aria-hidden className="pointer-events-none fixed top-0 -left-[10000px]">
+        <SheetPaper ref={paper} doc={doc} course={course} date={date} />
+      </div>
+    </div>
+  );
+}
+
 /**
- * Fiche de révision de la séance (ASR-07) : écrite par l'assistant, modifiée en lui
- * demandant, enregistrée en PDF par l'impression du navigateur (« Enregistrer en PDF »).
+ * Fiche de révision de la séance (ASR-07) : écrite par l'assistant en cases (coins, parties,
+ * formules, par cœur, questions), modifiée en lui demandant ; aperçu du PDF affiché d'office
+ * et PDF téléchargé directement.
  */
 export function CoachSheet({
   session,
@@ -44,22 +106,15 @@ export function CoachSheet({
     if (request.trim()) void write(request.trim());
   };
 
-  const download = () => {
-    // Le titre de la page devient le nom du fichier proposé par « Enregistrer en PDF ».
-    const previous = document.title;
-    document.title = sheetTitle(courseTitle, session.scope);
-    window.print();
-    document.title = previous;
-  };
-
-  if (!session.sheet)
+  if (!session.sheet && !session.sheet_doc)
     return (
       <div className="card grid gap-3">
         <h2 className="text-xl font-bold">Ta fiche de révision</h2>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           L&apos;assistant écrit une fiche d&apos;une à deux pages à partir de ton plan, des leçons et de
           cette séance : l&apos;essentiel d&apos;abord, tes pièges et points faibles, ce qu&apos;il faut
-          savoir par cœur. Tu pourras la faire modifier, puis la télécharger en PDF.
+          savoir par cœur, avec une case en haut à gauche et une en haut à droite. Tu pourras la faire
+          modifier, puis télécharger le PDF.
         </p>
         <button
           type="button"
@@ -75,26 +130,31 @@ export function CoachSheet({
 
   return (
     <div className="grid gap-4">
-      <div className="flex flex-wrap items-center gap-2 print:hidden">
-        <button type="button" className="btn btn-rust" onClick={download}>
-          ⬇️ Télécharger en PDF
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          disabled={Boolean(busy)}
-          onClick={() => void write("")}
-        >
-          Réécrire avec toute la séance
-        </button>
-      </div>
-      <p className="text-xs text-zinc-500 print:hidden">
-        Choisis « Enregistrer au format PDF » dans la fenêtre d&apos;impression.
-      </p>
-      <article className="card print-area reading grid gap-2" aria-label="Fiche de révision">
-        <Markdown gfm>{session.sheet}</Markdown>
-      </article>
-      <form onSubmit={submit} className="card grid gap-2 print:hidden">
+      {session.sheet_doc ? (
+        <SheetPreview
+          doc={session.sheet_doc}
+          name={sheetTitle(courseTitle, session.scope)}
+          course={courseTitle}
+        />
+      ) : (
+        <>
+          <p className="text-sm text-amber-700 dark:text-amber-400">
+            Fiche écrite avant la mise en page PDF : fais-la réécrire pour l&apos;avoir en vraie fiche.
+          </p>
+          <article className="card reading grid gap-2" aria-label="Ancienne fiche de révision">
+            <Markdown gfm>{session.sheet ?? ""}</Markdown>
+          </article>
+        </>
+      )}
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm w-fit"
+        disabled={Boolean(busy)}
+        onClick={() => void write("")}
+      >
+        {session.sheet_doc ? "Réécrire avec toute la séance" : "Réécrire en fiche PDF"}
+      </button>
+      <form onSubmit={submit} className="card grid gap-2">
         <label htmlFor="demande-fiche" className="font-semibold">
           Demander une modification à l&apos;assistant
         </label>
