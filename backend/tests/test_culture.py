@@ -12,6 +12,7 @@ from sqlalchemy import select
 from app.ai.base import AIError
 from app.culture import generate, rules
 from app.culture.routes import CultureAI, culture_ai
+from app.learning import rules as learning_rules
 from app.learning import service as learning
 from app.main import app
 from app.models import TriviaQuiz
@@ -240,8 +241,12 @@ def test_answer_reveals_explanation_and_players_rate(
 
 
 def test_finishing_a_theme_quiz_raises_the_level_and_gives_xp(
-    client: TestClient, writer: CultureFake
+    client: TestClient, writer: CultureFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Quêtes du jour fixées sans celle de culture G : elle change selon la date et
+    # ajouterait ses XP certains jours seulement.
+    quests = [learning_rules.QUEST_BY_CODE["etapes"]]
+    monkeypatch.setattr(learning_rules, "daily_quests", lambda day: quests)
     writer.responses = [batch("sciences")]
     quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "sciences"}).json()
     last = _play(client, quiz)
