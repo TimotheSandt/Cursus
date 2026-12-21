@@ -564,6 +564,22 @@ class ScriptedProvider:
             question = ["Pourquoi veux-tu apprendre ce sujet ?", "Que sais-tu déjà ?"][asked]
             choices = [["Un projet", "Un examen"], ["Rien", "Les bases"]][asked]
             return {"reply": question, "choices": choices, "ready": False}
+        if "Tu ranges de nouveaux documents" in system:  # document ajouté à un cours (SHR-04)
+            return {
+                "new_sections": [
+                    {
+                        "chapter": 1,
+                        "section": {
+                            "title": "Exercices types des annales",
+                            "objectives": ["Refaire les exercices qui tombent souvent"],
+                            "lessons": [
+                                {"title": "Le calcul guidé", "summary": "La méthode pas à pas."}
+                            ],
+                        },
+                    }
+                ],
+                "note": "Les annales ajoutent des exercices types au premier chapitre.",
+            }
         if "fiche de révision d'un élève" in system:  # fiche de la séance (ASR-07)
             if "<demande>" not in prompt:
                 return SHEET

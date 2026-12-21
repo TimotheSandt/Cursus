@@ -396,6 +396,8 @@ class OfferOut(BaseModel):
     copy_id: int | None
     added: list[str]
     removed: list[str]
+    # Chapitres ajoutés par l'auteur, que la copie n'a pas encore (« Grand › Petit »).
+    new_chapters: list[str] = []
     created_at: datetime
 
 

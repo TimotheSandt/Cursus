@@ -2,15 +2,18 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
-from app.ai.routes import ai_failure, get_provider
+from app.ai.routes import SettingsDep, ai_failure, get_provider
 from app.auth.routes import UserDep
-from app.courses import copies, service, sharing
+from app.courses import copies, jobs, service, sharing
 from app.courses.routes import (
+    AIDep,
+    FactoryDep,
     OwnedCourseDep,
+    _ai_of,
     course_out,
     get_course_or_404,
     owned_course_or_404,
@@ -126,10 +129,18 @@ def reshare(course_id: int, user: UserDep, session: SessionDep) -> ReshareOut:
 
 @router.put("/courses/{course_id}/documents", response_model=CourseOut)
 def set_documents(
-    course_id: int, body: CourseDocumentsIn, user: UserDep, session: SessionDep
+    course_id: int,
+    body: CourseDocumentsIn,
+    user: UserDep,
+    session: SessionDep,
+    ai: AIDep,
+    settings: SettingsDep,
+    factory: FactoryDep,
+    background: BackgroundTasks,
 ) -> CourseOut:
-    """Cours en chapitres : choisit ses documents parmi ceux du compte (l'assistant s'en sert
-    pour réviser)."""
+    """Cours en chapitres : choisit ses documents parmi ceux du compte. L'assistant s'en sert
+    pour réviser ; un document ajouté est rangé par l'IA, qui peut ajouter un chapitre ou
+    retoucher un peu la structure (en arrière-plan)."""
     course = owned_course_or_404(session, user, course_id)
     if not service.is_chapters(course):
         raise HTTPException(
@@ -139,8 +150,18 @@ def set_documents(
         docs = service.owned_documents(session, user.id, sorted(set(body.document_ids)))
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    added = sorted({d.id for d in docs} - {d.id for d in course.documents})
+    if added and course.id in jobs.jobs.courses:
+        raise HTTPException(status_code=409, detail="Une préparation est déjà en cours.")
+    if added:
+        ai = _ai_of(ai, course, session, settings, user, factory)
     course.documents = sorted(docs, key=lambda d: d.id)
+    if added:
+        course.error = None
     session.commit()
+    if added:
+        jobs.jobs.courses.add(course.id)
+        background.add_task(jobs.run_fit_documents, factory, ai, course.id, added, user.id)
     return course_out(session, course, user)
 
 
@@ -156,6 +177,7 @@ def _offer_out(item: copies.OfferView) -> OfferOut:
         copy_id=item.copy.id if item.copy else None,
         added=item.added,
         removed=item.removed,
+        new_chapters=item.chapters,
         created_at=item.offer.created_at,
     )
 

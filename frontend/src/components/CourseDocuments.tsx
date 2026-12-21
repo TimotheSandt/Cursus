@@ -7,7 +7,8 @@ import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 
 /** Documents d'un cours (son auteur) : en ajouter parmi les siens ou en retirer. L'assistant
- * s'en sert pour réviser ; repartager le cours envoie ces changements à ceux qui l'ont reçu. */
+ * s'en sert pour réviser ; un document ajouté est rangé par l'IA (chapitre ajouté, titres
+ * retouchés) ; repartager le cours envoie ces changements à ceux qui l'ont reçu. */
 export function CourseDocuments({ course, onChange }: { course: Course; onChange: (c: Course) => void }) {
   const { data: mine } = useResource(useCallback(() => api.listDocuments(), []));
   const [choice, setChoice] = useState("");
@@ -83,6 +84,10 @@ export function CourseDocuments({ course, onChange }: { course: Course; onChange
             Importe d&apos;abord un document dans <Link href="/documents">Mes documents</Link>.
           </p>
         )}
+        <p className="text-xs text-zinc-500">
+          L&apos;assistant s&apos;en sert en révisant. Un document ajouté est rangé par l&apos;IA : elle peut
+          ajouter un chapitre ou retoucher un peu la structure.
+        </p>
         {error && <ErrorBox message={error} />}
       </div>
     </details>

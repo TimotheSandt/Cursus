@@ -13,6 +13,7 @@ const base: Offer = {
   copy_id: null,
   added: [],
   removed: [],
+  new_chapters: [],
   created_at: "2026-12-21T08:00:00Z",
 };
 
@@ -23,6 +24,7 @@ describe("partage d'un cours par copie", () => {
 
   it("dit qu'une mise à jour garde ses propres changements", () => {
     expect(offerSummary({ ...base, copy_id: 9, added: ["c.md"] })).toMatch(/tes propres changements/);
-    expect(offerSummary({ ...base, copy_id: 9 })).toMatch(/Aucun document/);
+    expect(offerSummary({ ...base, copy_id: 9, new_chapters: ["La lumière"] })).toMatch(/ces chapitres/);
+    expect(offerSummary({ ...base, copy_id: 9 })).toMatch(/Rien n'a changé/);
   });
 });

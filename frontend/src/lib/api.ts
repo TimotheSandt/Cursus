@@ -57,7 +57,7 @@ export type SheetDoc = {
 };
 
 /** Cours partagé avec le compte, en attente de son accord : sa propre copie (copy_id null) ou
- * la mise à jour des documents de sa copie (added, removed). */
+ * la mise à jour de sa copie (documents added / removed, chapitres new_chapters). */
 export type Offer = {
   id: number;
   via: "account" | "link";
@@ -69,6 +69,8 @@ export type Offer = {
   copy_id: number | null;
   added: string[];
   removed: string[];
+  /** Chapitres ajoutés par l'auteur que la copie n'a pas encore (« Grand › Petit »). */
+  new_chapters: string[];
   created_at: string;
 };
 

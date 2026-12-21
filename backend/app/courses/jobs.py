@@ -530,6 +530,42 @@ async def run_chapter(
         jobs.courses.discard(course_id)
 
 
+async def run_fit_documents(
+    factory: SessionFactory, ai: AISet, course_id: int, document_ids: list[int], user_id: int
+) -> None:
+    """Documents ajoutés à un cours : l'IA les range (petit chapitre ajouté, titre élargi) et
+    planifie un nouveau grand chapitre s'il le faut (voir courses/doc_fit.py)."""
+    from app.courses.doc_fit import fit_documents  # évite un import circulaire
+
+    try:
+        with factory() as session:
+            course = session.get(Course, course_id)
+            if course is None:
+                return
+            added = [d for d in course.documents if d.id in set(document_ids)]
+            try:
+                fit = await fit_documents(session, ai.main, course, added)
+                for subject in fit.new_chapters:
+                    level = await service.new_chapter(session, ai.main, course, subject)
+                    jobs.levels.add(level.id)
+                    try:
+                        await _plan_level(session, ai, level, user_id)
+                    finally:
+                        jobs.levels.discard(level.id)
+            except AIError as exc:
+                log_ai_failure(exc, ai.main, user_id, "documents ajoutés")
+                session.rollback()
+                course.error = f"Rangement des documents ajoutés : {exc}"
+                session.commit()
+            except Exception:
+                logger.exception("Documents ajoutés au cours %s", course_id)
+                session.rollback()
+                course.error = f"Rangement des documents ajoutés : {INTERNAL_ERROR}"
+                session.commit()
+    finally:
+        jobs.courses.discard(course_id)
+
+
 def unit_lessons(unit: str, lesson: Lesson) -> list[Lesson]:
     """Ce qu'une demande d'écriture de cette leçon génère, dans l'ordre : la leçon seule, sa
     section ou tout son niveau (réglage `generation_unit`)."""

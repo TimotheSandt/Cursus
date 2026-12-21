@@ -166,9 +166,9 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
           <section className="grid gap-2">
             <h3 className="font-medium">Repartager</h3>
             <p className="text-zinc-500">
-              Tu as ajouté ou retiré des documents ? Repartage : chaque personne qui a ta copie doit accepter,
-              puis reçoit seulement les documents ajoutés et perd ceux retirés. Ses propres changements
-              restent.
+              Tu as changé des documents ou ajouté des chapitres ? Repartage : chaque personne qui a ta copie
+              doit accepter, puis reçoit seulement les documents et chapitres ajoutés et perd les documents
+              retirés. Ses propres changements restent.
             </p>
             <button
               type="button"

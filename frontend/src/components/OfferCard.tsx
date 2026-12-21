@@ -42,10 +42,17 @@ export function OfferCard({
       {!update && offer.description && <p className="text-sm text-zinc-500">{offer.description}</p>}
       <p className="text-sm">{offerSummary(offer)}</p>
       {update && offer.added.length > 0 && (
-        <p className="text-sm text-emerald-700 dark:text-emerald-400">+ {offer.added.join(", ")}</p>
+        <p className="text-sm text-emerald-700 dark:text-emerald-400">+ document {offer.added.join(", ")}</p>
+      )}
+      {update && offer.new_chapters.length > 0 && (
+        <ul className="grid gap-0.5 text-sm text-indigo-700 dark:text-indigo-300">
+          {offer.new_chapters.map((c) => (
+            <li key={c}>+ chapitre {c}</li>
+          ))}
+        </ul>
       )}
       {update && offer.removed.length > 0 && (
-        <p className="text-sm text-red-700 dark:text-red-400">− {offer.removed.join(", ")}</p>
+        <p className="text-sm text-red-700 dark:text-red-400">− document {offer.removed.join(", ")}</p>
       )}
       {error && <ErrorBox message={error} />}
       <div className="flex flex-wrap gap-3">

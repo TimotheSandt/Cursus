@@ -6,8 +6,8 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from tests.conftest import PLAN, FakeProvider
-from tests.test_course_format import _create_chapters
+from tests.conftest import CHAPTER_PLAN, PLAN, FakeProvider
+from tests.test_course_format import _chapter, _create_chapters
 
 
 def _upload(client: TestClient, name: str) -> int:
@@ -190,3 +190,89 @@ def test_a_document_removed_before_acceptance_comes_back_when_re_added(
     assert offer["added"] == ["b.md"] and offer["removed"] == []
     other.post(f"/api/offers/{offer['id']}/accept")
     assert _docs(other, copy["id"]) == ["a.md", "b.md"]
+
+
+SECTION = {
+    "title": "Les complémentaires",
+    "objectives": ["Reconnaître deux couleurs complémentaires"],
+    "lessons": [{"title": "Paires", "summary": "Rouge et vert, bleu et orange."}],
+}
+
+
+def _titles(course: dict[str, Any]) -> list[list[str]]:
+    return [
+        [lv["title"], *[m["title"] for m in lv["modules"] if m["kind"] == "module"]]
+        for lv in course["levels"]
+    ]
+
+
+def test_an_added_document_can_add_a_chapter_or_retouch_the_structure(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _cours(client, fake_provider)
+    before = _titles(client.get(f"/api/courses/{course['id']}").json())
+    doc = _upload(client, "annales.md")
+    fake_provider.responses.extend(
+        [
+            {
+                "new_sections": [{"chapter": 1, "section": SECTION}],
+                "renames": [
+                    {"chapter": 2, "section": None, "title": "Les contrastes et l'harmonie"}
+                ],
+                "new_chapters": ["La lumière"],
+                "note": "Les annales ajoutent les complémentaires et la lumière.",
+            },
+            {**_chapter("La lumière"), "part": "approfondi"},
+            CHAPTER_PLAN,
+        ]
+    )
+    put = client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": [doc]})
+    assert put.status_code == 200, put.text
+    assert (
+        "annales" in fake_provider.prompts[-3]
+        and "Le cercle chromatique" in fake_provider.prompts[-3]
+    )
+    after = _titles(client.get(f"/api/courses/{course['id']}").json())
+    assert after[0] == [*before[0], "Les complémentaires"]  # ajouté à la fin, rien retiré
+    assert after[1][0] == "Les contrastes et l'harmonie" and after[1][1:] == before[1][1:]
+    assert after[2][0] == "La lumière" and len(after[2]) > 1
+
+    # Retirer un document ne demande rien à l'IA.
+    asked = len(fake_provider.prompts)
+    client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": []})
+    assert len(fake_provider.prompts) == asked
+
+
+def test_resharing_sends_the_chapters_the_author_added(
+    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+) -> None:
+    course = _cours(client, fake_provider)
+    other = new_client("ami@example.com")
+    client.post(f"/api/courses/{course['id']}/sharing/accounts", json={"email": "ami@example.com"})
+    copy = other.post(f"/api/offers/{_the_offer(other)['id']}/accept").json()
+    received = _titles(other.get(f"/api/courses/{copy['id']}").json())
+    assert received == _titles(client.get(f"/api/courses/{course['id']}").json())
+
+    # L'auteur ajoute un grand chapitre, et un petit chapitre (avec un document).
+    fake_provider.responses.extend([{**_chapter("La lumière"), "part": "approfondi"}, CHAPTER_PLAN])
+    client.post(f"/api/courses/{course['id']}/chapters", json={"subject": "la lumière"})
+    doc = _upload(client, "annales.md")
+    fake_provider.responses.append({"new_sections": [{"chapter": 1, "section": SECTION}]})
+    client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": [doc]})
+    # Pas de repartage : rien n'arrive.
+    assert other.get("/api/offers").json() == []
+    client.post(f"/api/courses/{course['id']}/sharing/reshare")
+    offer = _the_offer(other)
+    assert offer["new_chapters"] == ["Le cercle chromatique › Les complémentaires", "La lumière"]
+    assert offer["added"] == ["annales.md"]
+    other.post(f"/api/offers/{offer['id']}/accept")
+    now = _titles(other.get(f"/api/courses/{copy['id']}").json())
+    assert now[0] == [*received[0], "Les complémentaires"]
+    assert now[-1][0] == "La lumière" and len(now[-1]) > 1
+    assert now[1:-1] == received[1:]
+    # Un second repartage sans changement n'ajoute rien de plus.
+    client.post(f"/api/courses/{course['id']}/sharing/reshare")
+    offer = _the_offer(other)
+    assert offer["new_chapters"] == [] and offer["added"] == []
+    other.post(f"/api/offers/{offer['id']}/accept")
+    assert _titles(other.get(f"/api/courses/{copy['id']}").json()) == now

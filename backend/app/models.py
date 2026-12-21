@@ -255,6 +255,11 @@ class CourseLevel(Base):
     # Cours en chapitres : mini-niveau du chapitre (« bases », « coeur », « approfondi ») ou
     # « plus_loin » (partie facultative hors du cours). None : niveau d'un parcours.
     part: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    # Copie d'un cours partagé : grand chapitre d'origine (un repartage n'ajoute que les
+    # chapitres que la copie n'a pas encore).
+    copied_from_id: Mapped[int | None] = mapped_column(
+        ForeignKey("course_levels.id", ondelete="SET NULL"), nullable=True
+    )
 
     course: Mapped[Course] = relationship(back_populates="levels")
     modules: Mapped[list["Module"]] = relationship(
@@ -289,6 +294,10 @@ class Module(Base):
     # Cours en chapitres : module « détails » d'un chapitre (facultatif, après l'essentiel ;
     # il ne bloque jamais la suite). False : l'essentiel, ou un module d'un autre format.
     detail: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Copie d'un cours partagé : petit chapitre d'origine.
+    copied_from_id: Mapped[int | None] = mapped_column(
+        ForeignKey("modules.id", ondelete="SET NULL"), nullable=True
+    )
 
     course: Mapped[Course] = relationship(back_populates="modules")
     course_level: Mapped[CourseLevel | None] = relationship(back_populates="modules")

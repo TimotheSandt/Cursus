@@ -19,7 +19,6 @@ from app.db import Base
 from app.models import (
     Chunk,
     Course,
-    CourseLevel,
     CourseOffer,
     CoursePaper,
     Document,
@@ -132,6 +131,7 @@ class OfferView:
     copy: Course | None
     added: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
+    chapters: list[str] = field(default_factory=list)
 
 
 def copy_of(session: Session, course_id: int, user_id: int) -> Course | None:
@@ -163,6 +163,7 @@ def view(session: Session, item: CourseOffer) -> OfferView:
         before, now = set(copy.received_docs or []), set(item.document_ids)
         result.added = _names(session, now - before)
         result.removed = _names(session, before - now)
+        result.chapters = new_chapters(course, copy)
     return result
 
 
@@ -192,7 +193,8 @@ def decline(session: Session, item: CourseOffer) -> None:
 
 
 def accept(session: Session, item: CourseOffer) -> Course:
-    """Accepte : copie le cours (première fois) ou met à jour les documents de la copie."""
+    """Accepte : copie le cours (première fois), ou met à jour la copie : documents ajoutés ou
+    retirés, chapitres ajoutés par l'auteur."""
     source = session.scalars(
         select(Course).where(Course.id == item.course_id).options(*COURSE_LOAD)
     ).one()
@@ -202,6 +204,9 @@ def accept(session: Session, item: CourseOffer) -> Course:
         copy = _copy_course(session, source, item.user_id, wanted)
     else:
         _sync_documents(session, copy, wanted, set(item.document_ids))
+        docs = {d.copied_from_id: d for d in copy.documents if d.copied_from_id is not None}
+        with session.no_autoflush:
+            _copy_tree(session, source, copy, docs)
     item.status = ACCEPTED
     item.answered_at = datetime.now(UTC)
     session.commit()
@@ -264,17 +269,54 @@ def _copy_course(session: Session, source: Course, user_id: int, docs: list[Docu
 
 
 def _copy_tree(session: Session, source: Course, copy: Course, docs: dict[int, Document]) -> None:
-    levels: dict[int, CourseLevel] = {}
+    """Copie dans `copy` les grands et petits chapitres de `source` qu'elle n'a pas encore
+    (tous à la première copie ; au repartage, seulement les nouveaux, mis à la fin de leur
+    grand chapitre ou du cours). Rien n'est retiré ni renommé chez le receveur."""
+    levels = {lv.copied_from_id: lv for lv in copy.levels if lv.copied_from_id is not None}
+    have = {m.copied_from_id for m in copy.modules if m.copied_from_id is not None}
+    next_position = max((lv.position for lv in copy.levels), default=-1) + 1
+    resharing = bool(copy.levels)
     for level in source.levels:
-        levels[level.id] = new_level = _clone(level, course_id=None)
+        if level.id in levels:
+            continue
+        new_level = _clone(level, course_id=None, copied_from_id=level.id)
+        if resharing:  # à la fin du cours
+            new_level.position = next_position
+            next_position += 1
         new_level.course = copy
+        levels[level.id] = new_level
         session.add(new_level)
     for module in source.modules:
-        new_module = _clone(module, course_id=None, level_id=None)
+        if module.id in have:
+            continue
+        target = levels.get(module.level_id) if module.level_id else None
+        position = module.position
+        if target is not None and target.id is not None:  # grand chapitre déjà dans la copie
+            position = len(target.modules)
+        new_module = _clone(
+            module, course_id=None, level_id=None, copied_from_id=module.id, position=position
+        )
         new_module.course = copy
-        new_module.course_level = levels.get(module.level_id) if module.level_id else None
+        new_module.course_level = target
         new_module.lessons = [_copy_lesson(lesson, docs) for lesson in module.lessons]
         session.add(new_module)
+
+
+def new_chapters(source: Course, copy: Course) -> list[str]:
+    """Chapitres de l'auteur que la copie n'a pas encore : « Grand » ou « Grand › Petit »."""
+    levels = {lv.copied_from_id for lv in copy.levels}
+    have = {m.copied_from_id for m in copy.modules}
+    found: list[str] = []
+    for level in source.levels:
+        if level.id not in levels:
+            found.append(level.title)
+            continue
+        found += [
+            f"{level.title} › {m.title}"
+            for m in level.modules
+            if m.kind == "module" and m.id not in have
+        ]
+    return found
 
 
 def _copy_lesson(lesson: Lesson, docs: dict[int, Document]) -> Lesson:

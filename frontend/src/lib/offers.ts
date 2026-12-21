@@ -13,11 +13,11 @@ export function offerSummary(offer: Offer): string {
       "tu peux y ajouter tes documents et la réviser avec l'assistant."
     );
   }
-  if (offer.added.length === 0 && offer.removed.length === 0) {
-    return "Aucun document n'a changé depuis le dernier partage.";
+  if (offer.added.length === 0 && offer.removed.length === 0 && offer.new_chapters.length === 0) {
+    return "Rien n'a changé depuis le dernier partage.";
   }
   return (
-    "Seuls ces documents changent dans ta copie ; tes propres changements (documents ajoutés ou " +
-    "retirés, révisions) sont gardés."
+    "Seuls ces documents et ces chapitres changent dans ta copie ; tes propres changements " +
+    "(documents ajoutés ou retirés, révisions) sont gardés."
   );
 }
