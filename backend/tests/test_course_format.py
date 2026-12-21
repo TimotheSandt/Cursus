@@ -12,12 +12,10 @@ from app.courses.routes import ideas_provider
 from app.main import app
 from app.models import CourseReader
 from tests.conftest import (
-    CHAPTER_CONTENT,
     CHAPTER_PLAN,
     LESSON,
     PLAN,
     FakeProvider,
-    finish_course,
 )
 
 
@@ -35,6 +33,7 @@ def _chapters(*titles: str, further: list[str] | None = None) -> dict[str, Any]:
     return {
         "title": "Les couleurs",
         "description": "Un cours sur les couleurs.",
+        "level": "avance",
         "domain": "arts",
         "discipline": "Peinture",
         "chapters": [_chapter(t) for t in titles],
@@ -65,8 +64,10 @@ def test_chapter_course_is_split_in_chapters_at_one_level(
     assert [lv["title"] for lv in course["levels"]] == ["Le cercle chromatique", "Les contrastes"]
     assert {lv["level"] for lv in course["levels"]} == {"avance"}
     assert all(lv["status"] == "ready" for lv in course["levels"])
-    exam = next(m for m in course["levels"][0]["modules"] if m["kind"] == "exam")
-    assert exam["title"] == "Examen du chapitre"
+    # Ni test ni examen : des petits chapitres de points à réviser avec l'assistant.
+    modules = course["levels"][0]["modules"]
+    assert {m["kind"] for m in modules} == {"module"}
+    assert all(le["kind"] == "lesson" for m in modules for le in m["lessons"])
     assert "comme un vrai cours" in fake_provider.prompts[0]
     assert "pas de progression" in fake_provider.prompts[0]
     assert "Chapitre à planifier : 1 sur 2" in fake_provider.prompts[1]
@@ -84,12 +85,17 @@ def test_chapter_notions_lose_their_source_markers(
     assert course["levels"][0]["notions"] == ["Vulkan", "Shaders"]
 
 
-def test_chapter_course_has_a_single_level(client: TestClient) -> None:
+def test_a_course_has_no_level_to_choose(client: TestClient, fake_provider: FakeProvider) -> None:
+    # Pas de système de niveau pour un cours : une plage envoyée est ignorée, l'IA choisit.
+    fake_provider.responses.extend([_chapters("Un", "Deux"), CHAPTER_PLAN, CHAPTER_PLAN])
     response = client.post(
         "/api/courses",
         json={"topic": "couleurs", "format": "cours", "level": "debutant", "level_end": "expert"},
     )
-    assert response.status_code == 422
+    assert response.status_code == 201, response.text
+    course = client.get(f"/api/courses/{response.json()['id']}").json()
+    assert course["level_auto"] is True
+    assert (course["level"], course["level_end"]) == ("avance", "avance")
 
 
 def test_too_few_chapters_are_refused_then_retried(
@@ -212,23 +218,20 @@ def test_further_chapters_wait_and_do_not_count(
     assert course["levels_total"] == 2
     assert "pour aller plus loin" in fake_provider.prompts[0]
 
-    # « Tout générer » n'écrit que le cours.
-    fake_provider.responses.extend([*CHAPTER_CONTENT, *CHAPTER_CONTENT])
-    assert client.post(f"/api/courses/{course['id']}/generate").status_code == 202
-    course = client.get(f"/api/courses/{course['id']}").json()
-    assert course["lessons_generated"] == course["lessons_total"] == 10
+    # Rien ne s'écrit à l'avance : les points se révisent avec l'assistant.
+    assert course["lessons_generated"] == 0 and course["lessons_total"] == 6
     assert course["levels"][2]["status"] == "todo"
     steps = course["author_steps_left"]
 
-    # Ouvert par l'élève : préparé et écrit à la demande.
+    # Ouvert par l'élève : préparé à la demande (plan seulement).
     further = course["levels"][2]
-    fake_provider.responses.extend([CHAPTER_PLAN, *CHAPTER_CONTENT])
+    fake_provider.responses.append(CHAPTER_PLAN)
     url = f"/api/courses/{course['id']}/levels/{further['id']}/generate"
     assert client.post(url).status_code == 202
     course = client.get(f"/api/courses/{course['id']}").json()
     assert course["levels"][2]["status"] == "ready"
     assert course["levels"][3]["status"] == "todo"
-    assert course["lessons_total"] == 10  # toujours le cours seul
+    assert course["lessons_total"] == 6  # toujours le cours seul
     assert course["author_steps_left"] == steps  # pas exigé avant de publier
 
 
@@ -243,12 +246,9 @@ def test_an_unfinished_further_chapter_is_named_when_publishing(
         ]
     )
     course = client.post("/api/courses", json={"topic": "couleurs", "format": "cours"}).json()
-    fake_provider.responses.extend([*CHAPTER_CONTENT, *CHAPTER_CONTENT])
-    assert client.post(f"/api/courses/{course['id']}/generate").status_code == 202
-    finish_course(client, course["id"])
-    # Préparé, mais l'écriture des leçons échoue : la publication nomme ce chapitre.
+    # Commencé, mais sa préparation échoue : la publication nomme ce chapitre.
     further = client.get(f"/api/courses/{course['id']}").json()["levels"][2]
-    fake_provider.responses.append(CHAPTER_PLAN)
+    fake_provider.responses.append({"essentials": []})
     client.post(f"/api/courses/{course['id']}/levels/{further['id']}/generate")
 
     refused = client.post(f"/api/courses/{course['id']}/publish")
@@ -481,13 +481,13 @@ def test_chapter_course_can_be_reoriented_at_one_level(
     started = client.post(f"/api/courses/{course['id']}/reorient", json=body)
     assert started.status_code == 202, started.text
     after = client.get(f"/api/courses/{course['id']}").json()
-    # Toujours un cours en chapitres, à un seul niveau (celui choisi).
+    # Toujours un cours en chapitres, au niveau vu par l'IA (la plage envoyée est ignorée).
     assert after["format"] == "cours" and (after["level"], after["level_end"]) == (
-        "debutant",
-        "debutant",
+        "avance",
+        "avance",
     )
     assert [lv["title"] for lv in after["levels"]] == ["Peindre", "Mélanger", "Éclairer"]
-    assert {lv["level"] for lv in after["levels"]} == {"debutant"}
+    assert {lv["level"] for lv in after["levels"]} == {"avance"}
 
 
 def test_chapter_course_reorientation_keeps_a_chapter_part(

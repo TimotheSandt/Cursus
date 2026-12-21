@@ -752,6 +752,11 @@ def generate_lesson(
     génération déjà en cours n'est pas relancée (double clic, deux onglets).
     `apply_review=true` : réécriture qui tient compte de la dernière relecture.
     """
+    if service.is_chapters(lesson.module.course):
+        raise HTTPException(
+            status_code=409,
+            detail="Un cours se révise avec l'assistant : ses points ne s'écrivent pas à l'avance.",
+        )
     ai = _ai_of(ai, lesson.module.course, session, settings, user, factory)
     if apply_review:
         if lesson.review is None:

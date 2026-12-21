@@ -398,6 +398,8 @@ async def _fill_level(session: Session, ai: AISet, level: CourseLevel, user_id: 
     try:
         if level.status != "ready" and not await _plan_level(session, ai, level, user_id):
             return f"{level.title} : {level.error}"
+        if service.is_chapters(level.course):
+            return None  # Un cours se révise avec l'assistant : rien n'est écrit à l'avance.
         for lesson in service.level_lessons(level):
             if lesson.blocks is not None:
                 continue

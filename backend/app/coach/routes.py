@@ -70,8 +70,9 @@ class CoachStartIn(BaseModel):
     pace: Pace = "normal"
     # Consigne de départ (plusieurs lignes possibles).
     goal: str = Field(default="", max_length=3000)
-    # Faire le point d'abord (échange + petit test) ; faux : plan tout de suite.
-    diagnostic: bool = True
+    # Le point de départ sur tout le cours (échange + petit test, bilan repris par chaque
+    # séance) ; faux : une séance de révision de la partie donnée.
+    point: bool = False
     # IA de la séance, une des IA de secours du compte ; None : celle des réglages.
     ai: RoleIn | None = None
 
@@ -106,22 +107,12 @@ class MiniResultIn(BaseModel):
     total: int = Field(ge=1)
 
 
-class RaceResultIn(BaseModel):
-    correct: int = Field(ge=0)
-    seconds: float = Field(gt=0, le=3600)
-
-
 class PlanItemOut(BaseModel):
     lesson_id: int
     title: str
     priority: str
     reason: str
     covered: bool
-
-
-class RaceOut(BaseModel):
-    questions: list[dict[str, Any]]
-    best: dict[str, Any] | None
 
 
 class MiniOut(BaseModel):
@@ -150,6 +141,8 @@ class CoachSummaryOut(BaseModel):
     course_id: int
     level_id: int | None
     module_id: int | None
+    # « seance » ou « point » (le point de départ sur tout le cours).
+    kind: str
     scope: str
     pace: str
     phase: str
@@ -165,9 +158,12 @@ class CoachSummaryOut(BaseModel):
 
 class CoachOut(CoachSummaryOut):
     covered_ids: list[int]
+    # Point : bilan de l'élève sur tout le cours ; séance : celui du dernier point fait.
+    assessment: str | None
+    # Niveau actuel sur la partie révisée (mis à jour par l'IA au fil des réponses).
+    level_now: str | None
     plan: list[PlanItemOut]
     sheet: str | None
-    race: RaceOut | None
     mini: MiniOut | None
     # IA choisie dans la discussion ; None : celle des réglages.
     ai: RoleOut | None
@@ -208,7 +204,8 @@ def _summary(session: Session, c: CoachSession) -> dict[str, Any]:
         "course_id": c.course_id,
         "level_id": c.level_id,
         "module_id": c.module_id,
-        "scope": service.scope_title(level, module),
+        "kind": c.kind,
+        "scope": "Point de départ" if c.kind == "point" else service.scope_title(level, module),
         "pace": c.pace,
         "phase": c.phase,
         "goal": c.goal,
@@ -234,7 +231,6 @@ def _out(session: Session, c: CoachSession) -> CoachOut:
         for item in c.plan or []
         if item["lesson_id"] in titles
     ]
-    race = RaceOut(questions=c.race["questions"], best=c.race.get("best")) if c.race else None
     mini = (
         MiniOut(
             title=c.mini["title"],
@@ -248,9 +244,14 @@ def _out(session: Session, c: CoachSession) -> CoachOut:
     return CoachOut(
         **_summary(session, c),
         covered_ids=c.covered,
+        assessment=c.assessment
+        if c.kind == "point"
+        else (
+            p.assessment if (p := service.latest_point(session, c.user_id, c.course_id)) else None
+        ),
+        level_now=c.level_now,
         plan=plan,
         sheet=c.sheet,
-        race=race,
         mini=mini,
         ai=(
             RoleOut(connection_id=c.ai_connection_id, model=c.ai_model)
@@ -296,6 +297,8 @@ async def start(
     course = get_course(session, user.id, course_id)
     if course is None:
         raise HTTPException(status_code=404, detail="Cours introuvable")
+    if body.point and (body.level_id is not None or body.module_id is not None):
+        raise HTTPException(status_code=422, detail="Le point de départ porte sur tout le cours.")
     level = None
     if body.level_id is not None:
         level = session.get(CourseLevel, body.level_id)
@@ -311,7 +314,7 @@ async def start(
     choice = check_use_choice(body.ai, session, settings, user) if body.ai is not None else None
     try:
         coach = service.new_session(
-            session, user.id, course, level, body.pace, body.goal, body.diagnostic, module
+            session, user.id, course, level, body.pace, body.goal, body.point, module
         )
     except CoachError as exc:  # rien à réviser dans ce périmètre
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -397,19 +400,6 @@ async def write_sheet(
     return _out(session, coach)
 
 
-@router.post("/coach/{coach_id}/race", response_model=CoachOut)
-async def new_race(coach_id: int, user: UserDep, session: SessionDep, ai: CoachAIDep) -> CoachOut:
-    """Prépare une course contre la montre sur la séance."""
-    coach = _owned(session, user.id, coach_id)
-    provider = _provider(session, ai, coach)
-    try:
-        await extras.new_race(session, provider, coach)
-    except AIError as exc:
-        session.rollback()
-        raise ai_failure(exc, provider, user, "course contre la montre") from exc
-    return _out(session, coach)
-
-
 @router.post("/coach/{coach_id}/mini", response_model=CoachOut)
 async def new_mini(coach_id: int, user: UserDep, session: SessionDep, ai: CoachAIDep) -> CoachOut:
     """Écrit le mini cours de révision (leçon condensée + test qui résume tout)."""
@@ -430,18 +420,6 @@ def mini_result(
     coach = _owned(session, user.id, coach_id)
     try:
         best = extras.mini_result(session, coach, body.correct, body.total)
-    except CoachError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return RaceResultOut(best=best, session=_out(session, coach))
-
-
-@router.post("/coach/{coach_id}/race/result", response_model=RaceResultOut)
-def race_result(
-    coach_id: int, body: RaceResultIn, user: UserDep, session: SessionDep
-) -> RaceResultOut:
-    coach = _owned(session, user.id, coach_id)
-    try:
-        best = extras.race_result(session, coach, body.correct, body.seconds)
     except CoachError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return RaceResultOut(best=best, session=_out(session, coach))

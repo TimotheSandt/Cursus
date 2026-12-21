@@ -37,10 +37,23 @@ def upgrade() -> None:
         ["id"],
         ondelete="CASCADE",
     )
+    # Point de départ du cours (une séance « point ») et niveau actuel ; plus de course contre
+    # la montre (retirée à la demande de Timothe).
+    op.add_column(
+        "coach_sessions",
+        sa.Column("kind", sa.String(length=10), server_default="seance", nullable=False),
+    )
+    op.add_column("coach_sessions", sa.Column("assessment", sa.Text(), nullable=True))
+    op.add_column("coach_sessions", sa.Column("level_now", sa.Text(), nullable=True))
+    op.drop_column("coach_sessions", "race")
 
 
 def downgrade() -> None:
     """Downgrade schema."""
+    op.add_column("coach_sessions", sa.Column("race", sa.JSON(), nullable=True))
+    op.drop_column("coach_sessions", "level_now")
+    op.drop_column("coach_sessions", "assessment")
+    op.drop_column("coach_sessions", "kind")
     op.drop_constraint("coach_sessions_module_id_fkey", "coach_sessions", type_="foreignkey")
     op.drop_column("coach_sessions", "module_id")
     op.execute("UPDATE courses SET format = 'revision' WHERE format = 'cours' AND level_auto")

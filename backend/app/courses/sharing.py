@@ -19,6 +19,7 @@ from app.courses.service import (
     add_reader,
     author_steps_left,
     core_levels,
+    is_chapters,
     is_further,
     level_lessons,
     ordered_lessons,
@@ -123,8 +124,11 @@ async def publish(session: Session, provider: Provider, course: Course) -> None:
     # La partie « pour aller plus loin » est facultative : un chapitre pas encore préparé ne
     # bloque pas (il ne pourra plus l'être tant que le cours est public) ; un chapitre commencé
     # doit être terminé, car les lecteurs le verraient.
+    # Un cours (en chapitres) n'a rien d'écrit à l'avance : il se révise avec l'assistant.
     def complete(lv: CourseLevel) -> bool:
-        return lv.status == "ready" and all(le.blocks is not None for le in level_lessons(lv))
+        return lv.status == "ready" and (
+            is_chapters(course) or all(le.blocks is not None for le in level_lessons(lv))
+        )
 
     core = core_levels(course)
     if course.status != "ready" or not core or not all(complete(lv) for lv in core):

@@ -994,8 +994,14 @@ class CoachSession(Base):
     plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     # Fiche de révision (Markdown) écrite par l'IA, modifiable en discutant ; None avant.
     sheet: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # Course contre la montre : {questions, best: {correct, total, seconds} | None, awarded}.
-    race: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # « seance » : révision d'une partie ; « point » : le point de départ sur tout le cours
+    # (échange + petit test), fait une fois et repris par chaque séance.
+    kind: Mapped[str] = mapped_column(String(10), default="seance", server_default="seance")
+    # Point : bilan de l'élève sur tout le cours (niveau, acquis, points faibles, attentes),
+    # écrit par l'IA à la fin du point ; None avant.
+    assessment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Niveau actuel de l'élève sur la partie révisée, mis à jour par l'IA au fil des réponses.
+    level_now: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Mini cours de révision : {title, blocks, test, best: {correct, total} | None, awarded}.
     mini: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # IA choisie dans la discussion (une des IA de secours du compte) ; None : celle des

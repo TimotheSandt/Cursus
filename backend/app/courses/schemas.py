@@ -47,7 +47,7 @@ class CourseCreate(BaseModel):
     # Plage de niveaux : de `level` à `level_end` (même niveau si absent).
     level: Level = "debutant"
     level_end: Level | None = None
-    # Cours en chapitres : l'IA choisit le niveau (`level` est alors ignoré).
+    # Cours en chapitres : toujours vrai (l'IA choisit le niveau, `level` est ignoré).
     level_auto: bool = False
     document_ids: list[int] = []
     # Générer tout le cours (leçons, tests, examen) en arrière-plan, sans attendre l'élève.
@@ -76,9 +76,12 @@ class CourseCreate(BaseModel):
             raise ValueError("le niveau d'arrivée doit être au moins le niveau de départ")
         if self.format != "cours":
             self.level_auto = False
-        elif self.level_auto:
-            # Pas de niveau donné : l'IA le déduit du sujet et des documents (le niveau envoyé,
-            # par exemple par un ancien client de la révision d'examen, est ignoré).
+        else:
+            # Un cours n'a pas de niveau à choisir : l'IA le déduit du sujet et des documents,
+            # et l'assistant s'adapte à l'élève pendant la révision. Rien n'est écrit à
+            # l'avance (le niveau et « tout générer » envoyés par un ancien client sont
+            # ignorés).
+            self.level_auto, self.generate_all = True, False
             self.level, self.level_end = "intermediaire", None
         if self.format == "cours" and self.level_end not in (None, self.level):
             raise ValueError("un cours en chapitres a un seul niveau (level_end = level)")

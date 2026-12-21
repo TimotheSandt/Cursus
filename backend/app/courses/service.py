@@ -134,12 +134,11 @@ def reorient(
     course.kept_modules = None
     course.brief = brief.strip() or None
     course.level = level
-    if level_auto is not None:
-        # Cours en chapitres : l'IA choisit (ou non) le niveau au nouveau plan.
-        course.level_auto = level_auto and is_chapters(course)
+    # Cours en chapitres : l'IA choisit toujours le niveau au nouveau plan.
+    course.level_auto = is_chapters(course)
     # Un cours en chapitres n'a qu'un niveau.
     course.level_end = level if is_chapters(course) else level_end_
-    course.full_generation = generate_all
+    course.full_generation = generate_all and not is_chapters(course)
     course.status = "planning"
     course.error = None
     # Le classement visait des leçons qui vont disparaître.
@@ -627,9 +626,10 @@ def _new_module(
 async def _plan_chapter(
     session: Session, provider: Provider, level: CourseLevel, kept: list[Module], extracts: str
 ) -> None:
-    """Chapitre d'un cours : l'essentiel (modules courts avec un test, qui font avancer),
-    l'examen du chapitre, puis les détails (sans test, facultatifs). Pas de résumé express :
-    l'essentiel en tient lieu. Un module gardé à la réorientation compte dans l'essentiel."""
+    """Grand chapitre d'un cours : ses petits chapitres (modules), l'essentiel puis les
+    détails facultatifs, chacun avec les points à réviser (leçons jamais écrites à l'avance).
+    Ni test, ni examen, ni résumé express. Un module gardé à la réorientation compte dans
+    l'essentiel."""
     course = level.course
     with meter.context(purpose="plan", **meter.of(course, level)):
         plan = await generate(
@@ -669,26 +669,10 @@ async def _plan_chapter(
             k: v for k, v in (course.kept_modules or {}).items() if v != course.levels.index(level)
         }
         course.kept_modules = left or None
+    # Pas de test ni d'examen : un cours se révise avec l'assistant, petit chapitre par petit
+    # chapitre ; ses « leçons » sont les points à revoir, jamais écrites à l'avance.
     for m in plan.essentials:
-        modules.append(_new_module(level, len(modules), m, detail=False, test=True))
-    exam = Module(
-        course=course,
-        course_level=level,
-        position=len(modules),
-        kind="exam",
-        title=CHAPTER_EXAM_TITLE,
-        objectives=["Vérifier l'essentiel du chapitre"],
-        level=level.level,
-    )
-    exam.lessons = [
-        Lesson(
-            position=0,
-            kind="exam",
-            title=f"{CHAPTER_EXAM_TITLE} : {level.title}",
-            summary="L'essentiel du chapitre (facultatif : l'essentiel franchi suffit).",
-        )
-    ]
-    modules.append(exam)
+        modules.append(_new_module(level, len(modules), m, detail=False, test=False))
     for m in plan.details:
         modules.append(_new_module(level, len(modules), m, detail=True, test=False))
     session.add_all(modules)
@@ -792,7 +776,9 @@ def author_steps_left(course: Course, progress: "Progress") -> int:
     tests et examens, réussis ou non, de chaque branche (pas les résumés express, qui ne
     font que reprendre le niveau), sauf les chapitres facultatifs « pour aller plus loin » et
     les détails d'un cours en chapitres. Une étape mise à jour depuis qu'il l'a faite est à
-    refaire."""
+    refaire. Un cours (en chapitres) n'a pas d'étape : il se révise avec l'assistant."""
+    if is_chapters(course):
+        return 0
     return sum(
         1
         for le in path_lessons(course)
