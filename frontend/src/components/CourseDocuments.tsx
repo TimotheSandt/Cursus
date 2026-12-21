@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { api, type Course } from "@/lib/api";
+import { docsOpenAtFirst, rememberDocsOpen } from "@/lib/docsFold";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 
@@ -14,6 +15,8 @@ export function CourseDocuments({ course, onChange }: { course: Course; onChange
   const [choice, setChoice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Liste repliable pour prendre moins de place (voir `lib/docsFold.ts`).
+  const [open, setOpen] = useState(() => docsOpenAtFirst(course.documents.length));
   const ids = course.documents.map((d) => d.id);
   const others = (mine ?? []).filter((d) => !ids.includes(d.id));
 
@@ -33,32 +36,47 @@ export function CourseDocuments({ course, onChange }: { course: Course; onChange
 
   return (
     <section className="card grid gap-3 text-sm" aria-labelledby="documents-du-cours">
-      <h2 id="documents-du-cours" className="font-sans text-base font-bold">
-        📚 Documents du cours ({course.documents.length})
-      </h2>
-      <p className="text-zinc-500">
-        Pour compléter le cours, ajoute un document : l&apos;IA voit s&apos;il faut un nouveau chapitre,
-        compléter un chapitre ou réorganiser les chapitres (déplacer, fusionner). L&apos;assistant s&apos;en
-        sert aussi en révisant.
-      </p>
-      {course.documents.length > 0 && (
-        <ul className="grid gap-1">
-          {course.documents.map((d) => (
-            <li key={d.id} className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate">{d.filename}</span>
-              <button
-                type="button"
-                disabled={busy}
-                aria-label={`Retirer ${d.filename}`}
-                className="text-red-600 hover:underline"
-                onClick={() => save(ids.filter((id) => id !== d.id))}
-              >
-                Retirer
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <details
+        className="group"
+        open={open}
+        onToggle={(e) => {
+          const now = e.currentTarget.open;
+          rememberDocsOpen(now, open);
+          setOpen(now);
+        }}
+      >
+        <summary className="flex cursor-pointer list-none items-baseline justify-between gap-2 [&::-webkit-details-marker]:hidden">
+          <h2 id="documents-du-cours" className="font-sans text-base font-bold">
+            📚 Documents du cours ({course.documents.length})
+          </h2>
+          <span className="shrink-0 text-xs font-semibold text-indigo-600 dark:text-indigo-300">
+            {open ? "Masquer ▴" : "Afficher ▾"}
+          </span>
+        </summary>
+        <p className="mt-3 text-zinc-500">
+          Pour compléter le cours, ajoute un document : l&apos;IA voit s&apos;il faut un nouveau chapitre,
+          compléter un chapitre ou réorganiser les chapitres (déplacer, fusionner). L&apos;assistant s&apos;en
+          sert aussi en révisant.
+        </p>
+        {course.documents.length > 0 && (
+          <ul className="mt-3 grid gap-1">
+            {course.documents.map((d) => (
+              <li key={d.id} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate">{d.filename}</span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={`Retirer ${d.filename}`}
+                  className="text-red-600 hover:underline"
+                  onClick={() => save(ids.filter((id) => id !== d.id))}
+                >
+                  Retirer
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
       <div className="flex flex-col gap-2">
         {mine && (
           <form

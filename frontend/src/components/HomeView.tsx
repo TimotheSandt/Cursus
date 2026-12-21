@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback } from "react";
 import { api, type CourseSummary, levelRange } from "@/lib/api";
+import { isChapters } from "@/lib/courseFormat";
 import { homeCourses, homeStats, resumeCourse } from "@/lib/home";
 import { usePolling, useResource } from "@/lib/useResource";
 import { CourseRow } from "./CourseRow";
@@ -89,6 +90,8 @@ export function HomeView() {
 function MyCourses({ courses, skip }: { courses: CourseSummary[]; skip: CourseSummary | null }) {
   const stats = homeStats(courses);
   const shown = homeCourses(courses, 4, skip?.id);
+  // « Parcours » ne liste que les parcours, « Révisions » que les cours et examens.
+  const paths = courses.filter((c) => !isChapters(c.format)).length;
   return (
     <section className="grid content-start gap-4 max-lg:order-4" aria-labelledby="mes-cours">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -133,9 +136,18 @@ function MyCourses({ courses, skip }: { courses: CourseSummary[]; skip: CourseSu
             </ul>
           )}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Link href="/parcours" className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">
-              Voir tous mes parcours ({courses.length}) →
-            </Link>
+            <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
+              {paths > 0 && (
+                <Link href="/parcours" className="text-indigo-600 dark:text-indigo-300">
+                  Tous mes parcours ({paths}) →
+                </Link>
+              )}
+              {courses.length > paths && (
+                <Link href="/revisions" className="text-indigo-600 dark:text-indigo-300">
+                  Tous mes cours et examens ({courses.length - paths}) →
+                </Link>
+              )}
+            </p>
             <Link href="/nouveau" className="btn btn-ghost btn-sm">
               + Nouveau cours
             </Link>
