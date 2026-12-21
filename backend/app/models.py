@@ -980,6 +980,14 @@ class CoachSession(Base):
     goal: Mapped[str] = mapped_column(Text, default="", server_default="")
     # « active » ou « done » (bilan fait, ou séance close par l'élève).
     status: Mapped[str] = mapped_column(String(10), default="active", server_default="active")
+    # « diagnostic » (faire le point : échange, petit test) puis « revision » (suivre le plan).
+    phase: Mapped[str] = mapped_column(String(12), default="diagnostic", server_default="revision")
+    # Plan de révision de l'IA : [{lesson_id, priority, reason}] dans l'ordre ; None avant.
+    plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    # Fiche de révision (Markdown) écrite par l'IA, modifiable en discutant ; None avant.
+    sheet: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Course contre la montre : {questions, best: {correct, total, seconds} | None, awarded}.
+    race: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # Leçons déjà passées en revue pendant la séance (ids).
     covered: Mapped[list[int]] = mapped_column(JSON, default=list)
     correct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
