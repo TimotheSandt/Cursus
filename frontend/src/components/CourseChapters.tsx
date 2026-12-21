@@ -46,7 +46,10 @@ export function CourseChapters({ course, onChange }: { course: Course; onChange:
                 : "Un petit échange et un court test sur tout le cours, une seule fois : chaque séance part de ce bilan."}
             </p>
           </div>
-          <Link href={`${reviser}?point=1`} className={pointDone ? "btn btn-ghost btn-sm" : "btn btn-sm"}>
+          <Link
+            href={`/courses/${course.id}/point`}
+            className={pointDone ? "btn btn-ghost btn-sm" : "btn btn-sm"}
+          >
             {pointDone ? "Revoir le point" : "Faire le point"}
           </Link>
         </div>

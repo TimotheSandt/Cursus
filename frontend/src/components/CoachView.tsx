@@ -62,7 +62,7 @@ function PacePicker({ value, onChange }: { value: CoachPace; onChange: (pace: Co
 }
 
 /** Partie révisée, d'après l'adresse (`niveau`, `partie`) : tout le cours, un chapitre ou un
- * petit chapitre de ce chapitre ; `point=1` : le point de départ sur tout le cours. */
+ * petit chapitre de ce chapitre ; le point de départ a sa propre page (`/courses/{id}/point`). */
 export type CoachScope = { levelId: number | null; moduleId: number | null; title: string; point: boolean };
 
 const POINT_TITLE = "Point de départ";
@@ -71,9 +71,9 @@ function scopeOf(
   course: Course,
   levelParam: string | null,
   partParam: string | null,
-  pointParam: string | null,
+  point: boolean,
 ): CoachScope {
-  if (pointParam) return { levelId: null, moduleId: null, title: POINT_TITLE, point: true };
+  if (point) return { levelId: null, moduleId: null, title: POINT_TITLE, point: true };
   const level = course.levels.find((lv) => lv.id === Number(levelParam) && lv.status === "ready");
   if (!level) return { levelId: null, moduleId: null, title: "Tout le cours", point: false };
   const part = level.modules.find((m) => m.id === Number(partParam) && m.kind === "module");
@@ -159,7 +159,7 @@ function StartPanel({
             Un petit échange et un court test : l&apos;assistant voit ton niveau et ce qui compte pour toi, et
             chaque séance part de ce bilan. Tu peux aussi réviser tout de suite.
           </p>
-          <Link href={`/courses/${course.id}/reviser?point=1`} className="btn btn-sm w-fit">
+          <Link href={`/courses/${course.id}/point`} className="btn btn-sm w-fit">
             Faire le point de départ
           </Link>
         </div>
@@ -209,13 +209,6 @@ function StartPanel({
           <h2 className="text-xl font-bold">
             {scope.point ? "Faire le point de départ" : "Nouvelle séance"}
           </h2>
-          {scope.point && (
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              Un petit échange sur ce que tu sais et ce qui compte pour toi (examen, date, attentes), puis un
-              court test sur tout le cours. L&apos;assistant en tire ton bilan et ton niveau ; chaque séance
-              part de là.
-            </p>
-          )}
           <div className="grid gap-1 text-sm">
             <span className="font-semibold">Rythme</span>
             <PacePicker value={pace} onChange={setPace} />
@@ -475,8 +468,6 @@ function SessionPanel({
           <span className="font-semibold">Rythme</span>
           <PacePicker value={pace} onChange={setPace} />
         </div>
-        <AIPicker use="coach" value={chosenAI} onChange={changeAI} disabled={Boolean(pending)} />
-        {aiError && <p className="text-xs text-red-600">{aiError}</p>}
         {session.phase === "diagnostic" && (
           <p className="text-sm">
             <span className="tag tag-sun">On fait le point</span> Dis à l&apos;assistant ce que tu sais et ce
@@ -582,7 +573,10 @@ function SessionPanel({
         </div>
       )}
 
-      <div className="grid gap-2">
+      <div
+        className="sticky bottom-0 z-10 -mx-1 grid gap-2 border-t border-zinc-200 bg-[var(--paper)] px-1 pt-2 pb-3 dark:border-zinc-800"
+        aria-label="Écrire à l'assistant"
+      >
         {expected.length > 0 && (
           <p className="text-sm text-zinc-500">
             {answeredCount}/{expected.length} exercice{expected.length > 1 ? "s" : ""} fait
@@ -616,7 +610,8 @@ function SessionPanel({
             {text.trim() ? "Envoyer" : "Continuer"}
           </button>
         </form>
-        <div className="flex flex-wrap gap-4 text-sm">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          <AIPicker use="coach" value={chosenAI} onChange={changeAI} disabled={Boolean(pending)} />
           {!done && (
             <button
               type="button"
@@ -631,19 +626,22 @@ function SessionPanel({
             Mes séances
           </button>
         </div>
+        {aiError && <p className="text-xs text-red-600">{aiError}</p>}
       </div>
     </>,
   );
 }
 
 /** Travailler un cours ou réviser un examen avec l'assistant (ASR-*) : l'outil principal. */
-export function CoachView() {
+export function CoachView({ point = false }: { point?: boolean }) {
   const { id } = useParams<{ id: string }>();
   const courseId = Number(id);
   const { data, error, reload } = useResource(
     useCallback(() => Promise.all([api.getCourse(courseId), api.listCoach(courseId)]), [courseId]),
   );
-  const [open, setOpen] = useState<CoachSession | null>(null);
+  // Séance ouverte, avec la partie où elle l'a été : changer de partie (un autre chapitre, le
+  // point de départ) ne rouvre jamais la séance d'une autre partie.
+  const [opened, setOpened] = useState<{ scope: string; session: CoachSession } | null>(null);
   const searchParams = useSearchParams();
 
   if (!data)
@@ -657,8 +655,11 @@ export function CoachView() {
     course,
     searchParams.get("niveau"),
     searchParams.get("partie"),
-    searchParams.get("point"),
+    point || searchParams.get("point") !== null, // ancienne adresse `reviser?point=1`
   );
+  const scopeKey = `${scope.levelId}-${scope.moduleId}-${scope.point}`;
+  const open = opened?.scope === scopeKey ? opened.session : null;
+  const setOpen = (session: CoachSession | null) => setOpened(session ? { scope: scopeKey, session } : null);
   // Un cours se navigue depuis sa page (ses chapitres) ; un parcours, depuis la page du niveau.
   const back =
     scope.levelId && !isChapters(course.format)
@@ -671,13 +672,12 @@ export function CoachView() {
         <Link href={back} className="text-sm text-indigo-600 hover:underline">
           ← {scope.levelId && !isChapters(course.format) ? scope.title.split(" › ")[0] : course.title}
         </Link>
-        <p className="eyebrow">Réviser avec l&apos;assistant</p>
+        <p className="eyebrow">{scope.point ? "Avant de réviser" : "Réviser avec l'assistant"}</p>
         <h1 className="text-3xl font-bold tracking-tight">{scope.title}</h1>
         <p className="reading text-zinc-600 dark:text-zinc-400">
-          L&apos;assistant part du point de départ fait sur tout le cours, range la révision de cette partie
-          (l&apos;essentiel et tes points faibles d&apos;abord) et la mène : rappels, exercices, questions
-          ouvertes qu&apos;il corrige. Ton plan et ton niveau restent sur le côté. À la fin, ta fiche de
-          révision en PDF et un mini cours avec un test qui résume tout.
+          {scope.point
+            ? "Un petit échange sur ce que tu sais et ce qui compte pour toi, puis un court test sur tout le cours. L'assistant en tire ton bilan et ton niveau, une fois pour toutes : chaque séance de révision partira de là."
+            : "L'assistant part du point de départ fait sur tout le cours, range la révision de cette partie (l'essentiel et tes points faibles d'abord) et la mène : rappels, exercices, questions ouvertes qu'il corrige. Ton plan et ton niveau restent sur le côté. À la fin, ta fiche de révision en PDF et un mini cours avec un test qui résume tout."}
         </p>
       </header>
       {open ? (
@@ -692,7 +692,7 @@ export function CoachView() {
         />
       ) : (
         <StartPanel
-          key={`${scope.levelId}-${scope.moduleId}-${scope.point}`}
+          key={scopeKey}
           course={course}
           scope={scope}
           sessions={sessions}
