@@ -120,6 +120,11 @@ function MyCourses({ courses, skip }: { courses: CourseSummary[]; skip: CourseSu
         </div>
       ) : (
         <>
+          {shown.length === 0 && (
+            <p className="text-sm text-zinc-500">
+              Ton seul cours est juste au-dessus, dans « Reprendre ». Un autre sujet te tente ?
+            </p>
+          )}
           {shown.length > 0 && (
             <ul className="grid gap-3 md:grid-cols-2">
               {shown.map((c) => (

@@ -91,5 +91,7 @@ describe("homeCourses", () => {
     const list = [course(1), course(2), course(3)];
     expect(homeCourses(list, 4, 2).map((c) => c.id)).not.toContain(2);
     expect(homeCourses(list, 4, 2)).toHaveLength(2);
+    // Un seul cours, déjà dans « Reprendre » : rien à lister (l'accueil le dit en une phrase).
+    expect(homeCourses([course(1)], 4, 1)).toEqual([]);
   });
 });
