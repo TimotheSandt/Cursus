@@ -250,6 +250,8 @@ def ideas_prompt(courses: list[_CourseInfo], avoid: list[str]) -> str:
     )
 
 
+# Entrées gardées au plus (comptes, et domaines ou disciplines de la carte).
+MAX_CACHED = 500
 # Clé du cache : le compte, et pour la carte son domaine et sa discipline.
 _Key = int | tuple[int, str, str]
 
@@ -270,7 +272,12 @@ class _Cache:
         return found[1] if found else None
 
     def put(self, key: _Key, signature: tuple[object, ...], ideas: IdeasOut) -> None:
+        # Dernière en date à la fin ; au-delà de la limite, les plus anciennes partent (la
+        # discipline est un texte libre : sans limite, le cache grossirait sans fin).
+        self._items.pop(key, None)
         self._items[key] = (signature, ideas)
+        while len(self._items) > MAX_CACHED:
+            del self._items[next(iter(self._items))]
 
     def clear(self) -> None:
         self._items.clear()

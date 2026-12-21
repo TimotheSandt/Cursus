@@ -29,12 +29,13 @@ type Props = {
 export function TopicIdeas({ disabled, onPick, saved, place = null }: Props) {
   const domain = place?.domain ?? null;
   const discipline = place?.discipline ?? null;
-  const { data, setData } = useResource(
+  const { data, setData, error } = useResource(
     useCallback(() => api.courseIdeas(false, domain ? { domain, discipline } : null), [domain, discipline]),
   );
   const [refreshing, setRefreshing] = useState(false);
   // Pendant le chargement des idées d'un domaine, rien plutôt que la liste générale.
-  const ideas = data?.ideas ?? (domain ? [] : STARTING);
+  // Si l'appel échoue, la liste générale plutôt qu'une liste vide.
+  const ideas = data?.ideas ?? (domain && !error ? [] : STARTING);
 
   const refresh = () => {
     setRefreshing(true);
@@ -48,7 +49,7 @@ export function TopicIdeas({ disabled, onPick, saved, place = null }: Props) {
     <div className="grid gap-1">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="text-zinc-500">
-          {domain
+          {domain && !error
             ? `Idées en ${placeLabel({ domain, discipline })} :`
             : data?.personalized
               ? "Idées d'après tes cours :"

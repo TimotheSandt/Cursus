@@ -491,3 +491,14 @@ def test_domain_ideas_only_set_aside_the_subjects_of_this_account(
     _with_ideas_ai(fake_provider)
     topics = [i["topic"] for i in other.get("/api/courses/ideas?domain=sciences").json()["ideas"]]
     assert "Électricité" in topics
+
+
+def test_the_ideas_cache_keeps_a_bounded_number_of_entries() -> None:
+    from app.courses import ideas
+
+    kept = ideas._Cache()
+    out = ideas.defaults()
+    for n in range(ideas.MAX_CACHED + 10):
+        kept.put((1, "sciences", f"discipline {n}"), (), out)
+    assert kept.get((1, "sciences", "discipline 0"), ()) is None
+    assert kept.get((1, "sciences", f"discipline {ideas.MAX_CACHED + 9}"), ()) is out
