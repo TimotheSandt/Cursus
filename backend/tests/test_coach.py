@@ -368,6 +368,14 @@ def test_race_keeps_the_best_result_and_gives_xp_once(
     faster = client.post(f"{url}/result", json={"correct": 6, "seconds": 31.25}).json()
     assert faster["session"]["race"]["best"]["seconds"] == 31.2
     assert client.post(f"{url}/result", json={"correct": 9, "seconds": 9}).status_code == 409
-    assert client.get("/api/learning").json()["total_xp"] == 6  # une fois par course
+    assert client.get("/api/learning").json()["total_xp"] == 6  # une fois
+    # Temps impossible (moins d'une demi-seconde par question) : refusé.
+    assert client.post(f"{url}/result", json={"correct": 8, "seconds": 3}).status_code == 409
+    # Nouvelle course : le meilleur résultat reste, l'XP n'est pas redonnée dans la séance.
+    fake_provider.responses.append({"questions": [QUIZ] * 8})
+    again = client.post(url).json()["race"]
+    assert again["best"]["seconds"] == 31.2
+    client.post(f"{url}/result", json={"correct": 8, "seconds": 20})
+    assert client.get("/api/learning").json()["total_xp"] == 6
 
     assert new_client("autre@exemple.fr").post(url).status_code == 404

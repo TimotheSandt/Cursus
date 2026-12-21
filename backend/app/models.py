@@ -981,8 +981,9 @@ class CoachSession(Base):
     goal: Mapped[str] = mapped_column(Text, default="", server_default="")
     # « active » ou « done » (bilan fait, ou séance close par l'élève).
     status: Mapped[str] = mapped_column(String(10), default="active", server_default="active")
-    # « diagnostic » (faire le point : échange, petit test) puis « revision » (suivre le plan).
-    phase: Mapped[str] = mapped_column(String(12), default="diagnostic", server_default="revision")
+    # « diagnostic » (faire le point : échange, petit test) puis « revision » (suivre le plan) ;
+    # new_session la donne toujours (les séances d'avant la migration sont en « revision »).
+    phase: Mapped[str] = mapped_column(String(12), default="revision", server_default="revision")
     # Plan de révision de l'IA : [{lesson_id, priority, reason}] dans l'ordre ; None avant.
     plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     # Fiche de révision (Markdown) écrite par l'IA, modifiable en discutant ; None avant.

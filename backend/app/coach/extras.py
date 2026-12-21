@@ -133,7 +133,8 @@ async def write_sheet(
 
 
 async def new_race(session: Session, provider: Provider, coach: CoachSession) -> CoachSession:
-    """Prépare une nouvelle course (le meilleur résultat des courses d'avant est gardé)."""
+    """Prépare une nouvelle course (le meilleur résultat des courses d'avant est gardé, et
+    l'XP de la course n'est donnée qu'une fois par séance)."""
     course, level, context = _context(session, coach)
     with meter.context(purpose="coach", **meter.of(course, level)):
         result = await generate(provider, RACE_SYSTEM, context, RaceAnswer)
@@ -141,14 +142,18 @@ async def new_race(session: Session, provider: Provider, coach: CoachSession) ->
     coach.race = {
         "questions": [q.model_dump() for q in result.questions],
         "best": best,
-        "awarded": False,
+        "awarded": bool((coach.race or {}).get("awarded")),
     }
     session.commit()
     return coach
 
 
+# Temps le plus court accepté par question : en dessous, le résultat n'a pas pu être joué.
+MIN_SECONDS_PER_QUESTION = 0.5
+
+
 def race_result(session: Session, coach: CoachSession, correct: int, seconds: float) -> bool:
-    """Enregistre un résultat ; vrai si c'est le meilleur. XP une fois par course préparée."""
+    """Enregistre un résultat ; vrai si c'est le meilleur. XP une fois par séance."""
     # Deux envois simultanés : le second voit l'état laissé par le premier (XP une seule fois).
     session.execute(select(CoachSession.id).where(CoachSession.id == coach.id).with_for_update())
     session.refresh(coach)
@@ -158,6 +163,8 @@ def race_result(session: Session, coach: CoachSession, correct: int, seconds: fl
     total = len(race["questions"])
     if correct > total:
         raise CoachError("Plus de bonnes réponses que de questions")
+    if seconds < total * MIN_SECONDS_PER_QUESTION:
+        raise CoachError("Temps impossible pour cette course")
     best: dict[str, Any] | None = race.get("best")
     better = best is None or (correct, -seconds) > (best["correct"], -best["seconds"])
     new = dict(race)

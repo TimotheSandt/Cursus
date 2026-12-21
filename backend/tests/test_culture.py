@@ -12,6 +12,7 @@ from sqlalchemy import select
 from app.ai.base import AIError
 from app.culture import generate, rules
 from app.culture.routes import CultureAI, culture_ai
+from app.learning import rules as learning_rules
 from app.learning import service as learning
 from app.main import app
 from app.models import TriviaQuiz
@@ -244,9 +245,9 @@ def test_finishing_a_theme_quiz_raises_the_level_and_gives_xp(
 ) -> None:
     # Quêtes du jour sans « culture » : sinon, un jour sur trois, la quête finie ajoute ses XP.
     monkeypatch.setattr(
-        learning.rules,
+        learning_rules,
         "daily_quests",
-        lambda day: [q for q in learning.rules.QUESTS if q.code != "culture"],
+        lambda day: [q for q in learning_rules.QUESTS if q.code != "culture"],
     )
     writer.responses = [batch("sciences")]
     quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "sciences"}).json()
