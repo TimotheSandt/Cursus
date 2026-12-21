@@ -5,17 +5,25 @@ import pytest
 from app.courses import prompts
 from app.courses.blocks import LessonContent, QuizBlock
 from app.culture import generate
-from app.mcq import RULES, aside_problems, cue_problems, lone_aside
+from app.mcq import RULES, aside_problems, cue_problems, lone_aside, longest
+
+LONG = [
+    "Le Soleil",
+    "La Lune",
+    "La gravité de la Lune et, dans une moindre mesure, celle du Soleil",
+    "Le vent",
+]
 
 
-def test_longest_answer_is_a_cue() -> None:
-    choices = [
-        "Le Soleil",
-        "La Lune",
-        "La gravité de la Lune et, dans une moindre mesure, celle du Soleil",
-        "Le vent",
-    ]
-    assert cue_problems(choices, 2)
+def test_longest_answer_is_a_cue_only_when_it_is_a_habit() -> None:
+    assert longest(LONG) == 2
+    # Une fois, la plus longue peut être la bonne réponse, comme les parenthèses.
+    assert cue_problems(LONG, 2) == []
+    assert aside_problems([(LONG, 2)]) == []
+    # Une fausse réponse est parfois la plus longue : ça compte pour le hasard.
+    assert aside_problems([(LONG, 2), (LONG, 0), (LONG, 1), (LONG, 3)]) == []
+    # Toujours la plus longue : c'est l'habitude qui trahit.
+    assert aside_problems([(LONG, 2), (LONG, 2)])
     # La même longueur pour tous : rien à redire.
     balanced = [
         "L'attraction de la Lune",
@@ -23,9 +31,9 @@ def test_longest_answer_is_a_cue() -> None:
         "Les vents dominants en mer",
         "La chaleur du Soleil",
     ]
-    assert cue_problems(balanced, 0) == []
+    assert longest(balanced) is None
     # Choix courts (nombres, noms) : la longueur ne trahit rien.
-    assert cue_problems(["7", "12", "1 024", "3"], 2) == []
+    assert longest(["7", "12", "1 024", "3"]) is None
 
 
 def test_lone_aside() -> None:
@@ -98,20 +106,22 @@ def test_all_or_none_of_the_above_is_refused() -> None:
 
 
 def test_course_quiz_with_a_cue_is_sent_back_to_the_ai() -> None:
+    choices = ["Le vent", "La gravité de la Lune (et, un peu, celle du Soleil)", "La pluie"]
+    tide = {
+        "type": "quiz",
+        "question": "Pourquoi la mer monte-t-elle ?",
+        "choices": choices,
+        "correct_index": 1,
+        "explanation": "Les marées viennent surtout de l'attraction de la Lune.",
+    }
+    # Seule, une bonne réponse plus longue (ou seule avec une précision) est permise.
+    QuizBlock.model_validate(tide)
     with pytest.raises(ValueError, match="trahit sa réponse"):
-        QuizBlock.model_validate(
-            {
-                "type": "quiz",
-                "question": "Pourquoi la mer monte-t-elle ?",
-                "choices": [
-                    "Le vent",
-                    "La gravité de la Lune (et, un peu, celle du Soleil)",
-                    "La pluie",
-                ],
-                "correct_index": 1,
-                "explanation": "Les marées viennent surtout de l'attraction de la Lune.",
-            }
-        )
+        QuizBlock.model_validate({**tide, "choices": [*choices, "Toutes ces réponses"]})
+    # C'est l'habitude qui trahit : dans une leçon, toujours la plus longue est refusée.
+    text = {"type": "text", "markdown": "Les marées."}
+    with pytest.raises(ValueError, match="nettement le plus long"):
+        LessonContent.model_validate({"blocks": [text, tide, tide]})
 
 
 def test_rules_are_given_to_every_ai_that_writes_a_quiz() -> None:

@@ -166,6 +166,45 @@ def test_invalid_ai_blocks_are_refused_and_nothing_is_saved(
     assert client.get(f"/api/courses/{course['id']}/coach").json() == []
 
 
+LONG_QUIZ = {
+    "type": "quiz",
+    "question": "Pourquoi indexer une colonne ?",
+    "choices": [
+        "Pour accélérer les recherches sur cette colonne en évitant de parcourir toute la table",
+        "Par habitude",
+        "Pour rien",
+    ],
+    "correct_index": 0,
+    "explanation": "Un index évite le parcours complet.",
+}
+BROKEN_QUIZ = {**QUIZ, "correct_index": 7}
+
+
+def test_a_long_right_answer_is_allowed_and_a_broken_block_dropped_alone(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    course = _course(client, fake_provider)
+    # Une bonne réponse plus longue, une fois : permis (comme les parenthèses).
+    fake_provider.responses.append(_step(blocks=[LONG_QUIZ]))
+    first = client.post(f"/api/courses/{course['id']}/coach", json={})
+    assert first.status_code == 201, first.text
+    coach = first.json()["session"]
+    url = f"/api/coach/{coach['id']}/turns"
+
+    # Deux fois la plus longue dans le tour : renvoyé à l'IA, puis accepté au dernier essai.
+    fake_provider.responses.extend([_step(blocks=[LONG_QUIZ, LONG_QUIZ])] * 2)
+    second = client.post(url, json={"message": "Suite"})
+    assert second.status_code == 200, second.text
+    assert len(second.json()["session"]["turns"][-1]["blocks"]) == 2
+    assert "nettement le plus long" in fake_provider.prompts[-1]
+
+    # Un QCM faux aux deux essais : retiré seul, le reste du tour est gardé.
+    fake_provider.responses.extend([_step(blocks=[BROKEN_QUIZ, QUIZ])] * 2)
+    third = client.post(url, json={"message": "Suite"})
+    assert third.status_code == 200, third.text
+    assert third.json()["session"]["turns"][-1]["blocks"] == [QUIZ]
+
+
 def test_scope_can_be_one_level(client: TestClient, fake_provider: FakeProvider) -> None:
     course = _course(client, fake_provider)
     level = course["levels"][0]
@@ -314,7 +353,10 @@ def test_open_answers_with_an_image_are_refused(
     image = {**OPEN, "image": {"query": "rue", "alt": "Une rue"}}
     fake_provider.responses.extend([_step(blocks=[image]), _step(blocks=[image])])
     sent = client.post(f"/api/courses/{course['id']}/coach", json={})
-    assert sent.status_code == 424
+    # Refusée aux deux essais : la question est retirée, le reste du tour est gardé.
+    assert sent.status_code == 201, sent.text
+    assert sent.json()["session"]["turns"][0]["blocks"] == []
+    assert "image et deep_work à null" in fake_provider.prompts[-1]
 
 
 SHEET = "# Fiche : circuits\n\n## La loi d'Ohm\n\n$U = RI$ : la tension est proportionnelle."
@@ -424,7 +466,9 @@ def test_mini_course_condenses_everything_then_tests_it(
     bad = {**MINI, "blocks": [*MINI["blocks"], QUIZ]}
     fake_provider.responses.extend([bad, {**MINI, "test": [QUIZ] * 3}])
     assert client.post(url).status_code == 424
-    fake_provider.responses.append(MINI)
+    # Une question fautive aux deux essais : retirée seule, il en reste assez.
+    telling = {**MINI, "test": [*MINI["test"], BROKEN_QUIZ]}
+    fake_provider.responses.extend([telling, telling])
     mini = client.post(url).json()["mini"]
     assert (mini["title"], len(mini["blocks"]), len(mini["test"]), mini["best"]) == (
         "Électricité en 5 minutes",

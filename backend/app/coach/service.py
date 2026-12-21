@@ -11,10 +11,18 @@ Le contenu du cours, les documents et le profil sont donnés à l'IA comme des d
 qu'elle renvoie est validé (blocs du schéma commun, leçons du périmètre seulement).
 """
 
+import logging
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -62,6 +70,8 @@ MAX_SUGGESTIONS = 4
 # Tours (élève et assistant) après lesquels le diagnostic doit finir par un plan.
 DIAGNOSTIC_TURNS = 7
 
+logger = logging.getLogger(__name__)
+
 SYSTEM = """Tu es l'assistant de révision de Cursus : l'outil principal pour travailler un
 cours ou préparer un examen. Tu conduis TOUTE la séance, comme un répétiteur particulier :
 c'est toi qui avances, l'élève suit, répond aux exercices et peut te demander d'aller plus
@@ -103,6 +113,8 @@ La séance a deux temps (la phase actuelle est donnée plus bas).
 - si ce que tu apprends change les priorités, renvoie un `plan` complet mis à jour ; sinon
   laisse `plan` vide.
 
+`quiz` : des choix de même forme et de longueur proche ; la bonne réponse ne doit se
+repérer ni à sa longueur, ni à sa précision, ni à ses mots repris de la question.
 `open_answer` : `image` et `deep_work` à null ; 2 à 6 éléments attendus.
 `lesson_ids` : les numéros [L…] des leçons que ce tour couvre (le test du diagnostic n'en
 couvre aucune).
@@ -155,6 +167,10 @@ class PlanItem(BaseModel):
 class CoachStep(BaseModel):
     """Un tour de l'assistant, tel que l'IA doit le produire."""
 
+    # Habitudes qui trahissent les réponses (la plus longue, la seule avec parenthèses),
+    # vérifiées sur les QCM du tour ; pas au dernier essai, où rien de sûr n'est en cause.
+    CUE_HABITS: ClassVar[bool] = True
+
     message: str = Field(description="Ce que dit l'assistant, en Markdown.")
     blocks: list[CoachBlock] = Field(description="0 à 3 blocs : exercices, formule, graphique.")
     lesson_ids: list[int] = Field(description="Numéros des leçons couvertes par ce tour.")
@@ -171,8 +187,40 @@ class CoachStep(BaseModel):
             raise ValueError("message vide")
         if len(self.blocks) > MAX_BLOCKS:
             raise ValueError(f"au plus {MAX_BLOCKS} blocs par tour")
-        _check_asides(self.blocks)
+        if self.CUE_HABITS:
+            _check_asides(self.blocks)
         return self
+
+
+_COACH_BLOCK: TypeAdapter[Any] = TypeAdapter(CoachBlock)
+
+
+def valid_only(items: Any, adapter: TypeAdapter[Any], what: str) -> Any:
+    """Garde seulement les éléments valides d'une liste (un QCM qui trahit sa réponse, par
+    exemple, est écarté seul au lieu de faire échouer toute la réponse de l'IA)."""
+    if not isinstance(items, list):
+        return items
+    kept = []
+    for item in items:
+        try:
+            adapter.validate_python(item)
+        except ValidationError as exc:
+            logger.warning("%s écarté : %s", what, exc.errors()[0].get("msg", exc))
+            continue
+        kept.append(item)
+    return kept
+
+
+class LenientCoachStep(CoachStep):
+    """Dernier essai d'un tour : un bloc fautif est retiré, le reste du tour est gardé ;
+    l'habitude de QCM trop parlants (vue sur un ou deux QCM) ne fait plus échouer le tour."""
+
+    CUE_HABITS: ClassVar[bool] = False
+
+    @field_validator("blocks", mode="before")
+    @classmethod
+    def _drop_invalid(cls, value: Any) -> Any:
+        return valid_only(value, _COACH_BLOCK, "Bloc de la séance")
 
 
 class Result(BaseModel):
@@ -460,7 +508,9 @@ async def step(
     last_id = coach.turns[-1].id if coach.turns else None
     prompt, lessons = _prompt(session, coach, course, level, message, results, finish)
     with meter.context(purpose="coach", **meter.of(course, level)):
-        result = await generate(provider, SYSTEM, prompt, CoachStep)
+        result: CoachStep = await generate(
+            provider, SYSTEM, prompt, CoachStep, lenient=LenientCoachStep
+        )
 
     # Deux envois du même tour (double clic, deux onglets) : seul le premier compte. La séance
     # est verrouillée jusqu'à l'enregistrement, puis on vérifie que rien n'a été joué entre-temps.

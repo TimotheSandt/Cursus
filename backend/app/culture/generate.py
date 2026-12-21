@@ -87,8 +87,9 @@ des élèves. On ne te donne pas la bonne réponse : pour chaque question,
   trop facile à deviner : une affirmation vraie chargée de détails précis (date, lieu, nom,
   chiffre), comme « La bataille de Hastings, où Guillaume a vaincu Harold, a eu lieu en
   1066 » ; false enfin pour un QCM dont la bonne réponse se devine sans connaître le sujet
-  (plus longue ou plus précise que les autres, seule avec des parenthèses ou une nuance,
-  seule à reprendre un mot de l'énoncé, distracteurs absurdes).
+  (seule à reprendre un mot de l'énoncé, seule nuancée, distracteurs absurdes). Être la plus
+  longue ou la seule avec des parenthèses ne suffit pas : c'est permis de temps en temps,
+  le lot entier est vérifié à part.
 Tu es exigeant sur l'exactitude."""
 
 

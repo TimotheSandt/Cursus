@@ -485,13 +485,13 @@ def test_explanation_starting_with_the_opposite_answer_is_a_contradiction() -> N
 
 
 def test_culture_quiz_with_a_cue_is_dropped(client: TestClient, writer: CultureFake) -> None:
-    """La bonne réponse est la seule avec des parenthèses : la question est écartée."""
+    """Un choix « toutes ces réponses » trahit la réponse : la question est écartée."""
     lot = batch("geographie")
     i = next(n for n, q in enumerate(lot["questions"]) if q["kind"] == "qcm")
     lot["questions"][i] = {
         **lot["questions"][i],
         "question": "Quelle est la capitale de l'Australie ?",
-        "choices": ["Sydney", "Melbourne", "Canberra (capitale fédérale)", "Perth"],
+        "choices": ["Sydney", "Melbourne", "Canberra", "Toutes ces réponses"],
     }
     writer.responses = [lot]
     client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "geographie"})
