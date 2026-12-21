@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   api,
   LEVEL_LABELS,
@@ -140,23 +140,33 @@ export function RolesForm({
   const [draft, setDraft] = useState<RolesDraft>(saved);
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState<Partial<Record<AIRoleName, ConnectionTest>>>({});
+  const [testing, setTesting] = useState<AIRoleName | null>(null);
+  const testRun = useRef<Record<AIRoleName, number>>({ main: 0, light: 0, review: 0 });
   const changed = JSON.stringify(rolesInput(draft)) !== JSON.stringify(rolesInput(saved));
   const levels = Object.keys(LEVEL_LABELS) as Level[];
 
-  const setRole = (name: AIRoleName, value: Partial<RoleDraft>) =>
+  // Un résultat de test ne vaut que pour la connexion et le modèle testés.
+  const setRole = (name: AIRoleName, value: Partial<RoleDraft>) => {
     setDraft((d) => ({ ...d, [name]: { ...d[name], ...value } }));
+    testRun.current[name] += 1;
+    setTest((t) => ({ ...t, [name]: undefined }));
+  };
 
   const runTest = async (name: AIRoleName) => {
     const { connection, model } = draft[name];
     if (!connection) return;
+    const run = ++testRun.current[name];
     setTest((t) => ({ ...t, [name]: { ok: true, message: "Test en cours…" } }));
+    setTesting(name);
     let result: ConnectionTest;
     try {
       result = await api.testConnection(Number(connection), model.trim() || undefined);
     } catch (e) {
       result = { ok: false, message: e instanceof Error ? e.message : String(e) };
     }
-    setTest((t) => ({ ...t, [name]: result }));
+    setTesting(null);
+    // Ignoré si la connexion ou le modèle a changé pendant le test.
+    if (run === testRun.current[name]) setTest((t) => ({ ...t, [name]: result }));
   };
 
   const options = (name: AIRoleName) => {
@@ -329,7 +339,12 @@ export function RolesForm({
                     onChange={(model) => setRole(name, { model })}
                     className={`${fieldBase} min-w-40 flex-1 basis-48 font-mono`}
                     actions={
-                      <button type="button" onClick={() => runTest(name)} className={secondaryButton}>
+                      <button
+                        type="button"
+                        disabled={testing === name}
+                        onClick={() => runTest(name)}
+                        className={secondaryButton}
+                      >
                         Tester
                       </button>
                     }
