@@ -254,24 +254,16 @@ function StartPanel({
   );
 }
 
-/** Niveau sur un point : trois cases, remplies selon ce que l'élève maîtrise. */
+/** Niveau sur un point : cinq cases, remplies selon ce que l'élève maîtrise. */
 function MasteryMeter({ level }: { level: CoachPlanItem["level"] }) {
   const m = MASTERY[level] ?? MASTERY.a_voir;
   return (
     <span className="inline-flex items-center gap-1" title={`Ton niveau : ${m.label}`}>
       <span className="inline-flex gap-0.5" aria-hidden>
-        {[1, 2, 3].map((i) => (
+        {[1, 2, 3, 4, 5].map((i) => (
           <span
             key={i}
-            className={`h-2 w-3 rounded-sm ${
-              i <= m.filled
-                ? level === "fragile"
-                  ? "bg-orange-500"
-                  : level === "acquis"
-                    ? "bg-emerald-500"
-                    : "bg-amber-400"
-                : "bg-zinc-300 dark:bg-zinc-700"
-            }`}
+            className={`h-2 w-2.5 rounded-sm ${i <= m.filled ? m.color : "bg-zinc-300 dark:bg-zinc-700"}`}
           />
         ))}
       </span>

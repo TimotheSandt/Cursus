@@ -5,6 +5,7 @@ import {
   exerciseIndexes,
   exercisePrompt,
   MASTERY,
+  MASTERY_ORDER,
   resultsAfter,
   scoreText,
   sheetTitle,
@@ -70,10 +71,8 @@ describe("révision avec l'assistant", () => {
 });
 
 describe("plan et fiche", () => {
-  it("classe les niveaux du moins au plus sûr", () => {
-    expect([MASTERY.a_voir, MASTERY.fragile, MASTERY.en_cours, MASTERY.acquis].map((m) => m.filled)).toEqual([
-      0, 1, 2, 3,
-    ]);
+  it("range les six niveaux du plus haut au plus bas", () => {
+    expect(MASTERY_ORDER.map((m) => MASTERY[m].filled)).toEqual([5, 4, 3, 2, 1, 0]);
   });
 
   it("nomme la fiche", () => {

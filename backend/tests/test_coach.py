@@ -314,12 +314,12 @@ def test_the_plan_follows_the_answers_and_shows_the_current_level(
     # Les réponses changent les priorités : le plan et le niveau se mettent à jour.
     fake_provider.responses.append(
         _step(
-            plan=[{"lesson_id": first, "priority": "acquis", "level": "acquis", "reason": "Ok."}],
+            plan=[{"lesson_id": first, "priority": "acquis", "level": "maitrise", "reason": "Ok."}],
             level_now="Progresse vite.",
         )
     )
     body = client.post(url, json={"message": "Facile"}).json()["session"]
-    assert [(p["priority"], p["level"]) for p in body["plan"]] == [("acquis", "acquis")]
+    assert [(p["priority"], p["level"]) for p in body["plan"]] == [("acquis", "maitrise")]
     assert body["level_now"] == "Progresse vite."
 
 

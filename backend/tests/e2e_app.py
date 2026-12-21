@@ -151,7 +151,7 @@ def _fake_commons(request: httpx2.Request) -> httpx2.Response:
     return httpx2.Response(200, content=b"\xff\xd8\xff\xe0e2e")
 
 
-IMPORTANCE = {"RI": "essentiel", "courant": "essentiel"}
+IMPORTANCE = {"RI": "essentiel", "courant": "important", "tension": "moyen"}
 
 
 def _coach_plan(
@@ -161,22 +161,27 @@ def _coach_plan(
     point d'après ce qui est déjà révisé (acquis), en cours ou raté (fragile)."""
     ordered = sorted(lessons, key=lambda t: 0 if "RI" in t[1] else 1 if "courant" in t[1] else 2)
     plan = []
-    for n, title, seen in ordered:
-        importance = next((v for k, v in IMPORTANCE.items() if k in title), "important")
+    weights = ("essentiel", "important", "moyen", "secondaire")
+    for i, (n, title, seen) in enumerate(ordered):
+        importance = next(
+            (v for k, v in IMPORTANCE.items() if k in title), weights[min(i, len(weights) - 1)]
+        )
         level = (
-            "fragile"
+            "rate"
             if n == shaky
             else "en_cours"
             if n == current
-            else "acquis"
+            else ("maitrise" if i % 2 == 0 else "acquis")
             if seen
+            else "fragile"
+            if i == 2
             else "a_voir"
         )
         priority = (
             "point_faible"
-            if level == "fragile"
+            if level in ("rate", "fragile")
             else "acquis"
-            if level == "acquis"
+            if level in ("acquis", "maitrise")
             else "essentiel"
             if importance == "essentiel"
             else "a_consolider"
@@ -184,8 +189,10 @@ def _coach_plan(
         reason = {
             "essentiel": "Tout le calcul de l'examen part de là.",
             "important": "Revient souvent dans les exercices.",
+            "moyen": "Utile pour comprendre le reste.",
+            "secondaire": "Tombe rarement : vérification éclair.",
         }[importance]
-        if level == "fragile":
+        if level == "rate":
             reason = "Raté juste avant : on y revient."
         plan.append(
             {

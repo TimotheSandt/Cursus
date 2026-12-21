@@ -78,18 +78,25 @@ export const PRIORITIES: Record<CoachPriority, { label: string; tag: string }> =
 
 /** Poids d'un point du plan dans le cours ou l'examen. */
 export const IMPORTANCES: Record<CoachImportance, { label: string; tag: string; rank: number }> = {
-  essentiel: { label: "Essentiel", tag: "tag tag-sun", rank: 3 },
-  important: { label: "Important", tag: "tag", rank: 2 },
-  secondaire: { label: "Secondaire", tag: "tag opacity-70", rank: 1 },
+  essentiel: { label: "Essentiel", tag: "tag tag-sun", rank: 4 },
+  important: { label: "Important", tag: "tag", rank: 3 },
+  moyen: { label: "Moyen", tag: "tag opacity-85", rank: 2 },
+  secondaire: { label: "Secondaire", tag: "tag opacity-65", rank: 1 },
 };
 
-/** Niveau actuel de l'élève sur un point du plan, mis à jour au fil de ses réponses. */
-export const MASTERY: Record<CoachMastery, { label: string; tag: string; filled: number }> = {
-  a_voir: { label: "À voir", tag: "tag", filled: 0 },
-  fragile: { label: "Fragile", tag: "tag tag-rust", filled: 1 },
-  en_cours: { label: "En cours", tag: "tag tag-sun", filled: 2 },
-  acquis: { label: "Acquis", tag: "tag tag-moss", filled: 3 },
+/** Niveau actuel de l'élève sur un point du plan, mis à jour au fil de ses réponses :
+ * `filled` cases pleines sur 5, de la couleur `color`. */
+export const MASTERY: Record<CoachMastery, { label: string; color: string; filled: number }> = {
+  maitrise: { label: "Maîtrisé", color: "bg-emerald-700", filled: 5 },
+  acquis: { label: "Acquis", color: "bg-emerald-500", filled: 4 },
+  en_cours: { label: "En cours", color: "bg-amber-400", filled: 3 },
+  fragile: { label: "Fragile", color: "bg-orange-500", filled: 2 },
+  rate: { label: "Raté", color: "bg-red-600", filled: 1 },
+  a_voir: { label: "À voir", color: "", filled: 0 },
 };
+
+/** Niveaux du plus haut au plus bas. */
+export const MASTERY_ORDER: CoachMastery[] = ["maitrise", "acquis", "en_cours", "fragile", "rate", "a_voir"];
 
 /** Nom du fichier PDF proposé par l'impression : « Fiche de révision – <titre> ». */
 export function sheetTitle(course: string, scope: string): string {

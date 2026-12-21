@@ -300,8 +300,8 @@ export type CoachSummary = {
   updated_at: string;
 };
 export type CoachPriority = "essentiel" | "point_faible" | "a_consolider" | "acquis";
-export type CoachImportance = "essentiel" | "important" | "secondaire";
-export type CoachMastery = "a_voir" | "fragile" | "en_cours" | "acquis";
+export type CoachImportance = "essentiel" | "important" | "moyen" | "secondaire";
+export type CoachMastery = "a_voir" | "rate" | "fragile" | "en_cours" | "acquis" | "maitrise";
 export type CoachPlanItem = {
   lesson_id: number;
   title: string;

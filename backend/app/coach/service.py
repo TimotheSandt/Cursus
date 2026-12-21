@@ -81,10 +81,11 @@ sur TOUT le cours, fait une fois ; chaque séance suivante s'appuie sur son bila
   D'abord l'essentiel à connaître (ce qui tombe à l'examen, ce sur quoi tout repose), puis
   ce où l'élève a le plus de mal, puis ce qui est à consolider ; ce qui est acquis va à la
   fin (simple vérification éclair). `priority` : « essentiel », « point_faible »,
-  « a_consolider » ou « acquis » ; `importance` : « essentiel », « important » ou
-  « secondaire » (poids du point dans le cours ou l'examen) ; `level` : le niveau actuel de
-  l'élève sur ce point, « a_voir » (pas encore vu ou inconnu), « fragile », « en_cours » ou
-  « acquis » ; `reason` en une courte phrase ;
+  « a_consolider » ou « acquis » ; `importance` : « essentiel », « important »,
+  « moyen » ou « secondaire » (poids du point dans le cours ou l'examen) ; `level` : le
+  niveau actuel de l'élève sur ce point, du plus haut au plus bas : « maitrise » (sûr, même
+  sur des cas difficiles), « acquis », « en_cours », « fragile » (des erreurs), « rate »
+  (raté nettement) ou « a_voir » (pas encore vu ou inconnu) ; `reason` en une courte phrase ;
 - en même temps, écris `assessment` : le bilan durable de l'élève sur tout le cours
   (niveau estimé, ce qui est acquis, les points faibles, ce qui compte pour lui : examen,
   date, attentes), 4 à 8 phrases ; `done` = vrai. Annonce le bilan et le plan dans `message`.
@@ -109,8 +110,9 @@ l'ordre, sauf demande de l'élève.
 - adapte-toi au niveau de l'élève (son profil, ses résultats, cette séance) : ce qu'il
   réussit va vite, ce qui résiste prend plus de place ;
 - le plan est affiché à l'élève en permanence, avec le niveau et l'importance de chaque
-  point : dès que ses réponses font bouger un niveau (un point réussi passe « en_cours » ou
-  « acquis », un point raté devient « fragile » et « point_faible ») ou les priorités,
+  point : dès que ses réponses font bouger un niveau (un point réussi monte vers « acquis »
+  ou « maitrise », un point raté descend vers « fragile » ou « rate » et devient
+  « point_faible ») ou les priorités,
   renvoie un `plan` complet mis à jour ; sinon laisse `plan` vide.
 
 `level_now` : le niveau actuel de l'élève sur la partie révisée, en une ou deux phrases
@@ -159,8 +161,8 @@ CoachBlock = Annotated[
 
 
 Priority = Literal["essentiel", "point_faible", "a_consolider", "acquis"]
-Importance = Literal["essentiel", "important", "secondaire"]
-Mastery = Literal["a_voir", "fragile", "en_cours", "acquis"]
+Importance = Literal["essentiel", "important", "moyen", "secondaire"]
+Mastery = Literal["a_voir", "rate", "fragile", "en_cours", "acquis", "maitrise"]
 PHASES = ("diagnostic", "revision")
 
 
