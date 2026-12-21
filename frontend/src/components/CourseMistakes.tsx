@@ -53,7 +53,7 @@ export function CourseMistakes({ courseId }: { courseId: number }) {
             </Link>
           </p>
           {[...data.due, ...data.later].map((m) => (
-            <MistakeCard key={m.id} mistake={m} today={today} />
+            <MistakeCard key={m.id} mistake={m} today={today} inCourse />
           ))}
         </>
       )}

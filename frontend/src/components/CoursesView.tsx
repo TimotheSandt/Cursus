@@ -52,9 +52,9 @@ export function CoursesView() {
           Aucun cours pour l&apos;instant. <Link href="/nouveau">Crée ton premier cours</Link>.
         </p>
       ) : (
-        <ul className="grid gap-3" aria-label="Mes parcours">
+        <ul className="grid gap-3 md:grid-cols-2" aria-label="Mes parcours">
           {sorted.map((c) => (
-            <CourseRow key={c.id} course={c} due={due.get(c.id) ?? 0} />
+            <CourseRow key={c.id} course={c} due={due.get(c.id) ?? 0} compact />
           ))}
         </ul>
       )}
