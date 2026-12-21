@@ -13,6 +13,7 @@ import {
   pageWidth,
   PRIMARY_NAV,
 } from "@/lib/nav";
+import { useCourseNavEntry } from "@/lib/navCourse";
 import { AssistantDock } from "./AssistantDock";
 import { LearningChips } from "./LearningChips";
 
@@ -38,6 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [checked, setChecked] = useState(false);
   const [unreachable, setUnreachable] = useState<string | null>(null);
   const pathname = usePathname();
+  const course = useCourseNavEntry();
   const router = useRouter();
   const isPublic = PUBLIC_PATHS.includes(pathname);
 
@@ -128,7 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               key={item.href}
               href={item.href}
               className="tab"
-              aria-current={isActive(item.href, pathname) ? "page" : undefined}
+              aria-current={isActive(item.href, pathname, course) ? "page" : undefined}
             >
               <span aria-hidden className="text-xl leading-none">
                 {item.icon}
@@ -149,11 +151,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 }
 
 function NavLink({ item, current }: { item: NavItem; current: string }) {
+  const course = useCourseNavEntry();
   return (
     <Link
       href={item.href}
       className="navlink"
-      aria-current={isActive(item.href, current) ? "page" : undefined}
+      aria-current={isActive(item.href, current, course) ? "page" : undefined}
     >
       {item.label}
     </Link>

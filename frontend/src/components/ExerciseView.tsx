@@ -23,6 +23,7 @@ import {
 } from "@/lib/exercises";
 import { uploadAll } from "@/lib/fileDrop";
 import { useResource } from "@/lib/useResource";
+import { useCourseNav } from "@/lib/navCourse";
 import { AIPicker } from "./AIPicker";
 import { Markdown } from "./blocks/Markdown";
 import { chapterOptions } from "./CourseExercises";
@@ -443,6 +444,7 @@ export function ExerciseView() {
     setData,
   } = useResource(useCallback(() => api.getExercise(exerciseId), [exerciseId]));
   const { data: course } = useResource(useCallback(() => api.getCourse(courseId), [courseId]));
+  useCourseNav(course);
   const { data: siblings } = useResource(useCallback(() => api.listExercises(courseId), [courseId]));
   const [role, setRole] = useState<ExerciseFileRole>("travail");
   const [uploading, setUploading] = useState<string | null>(null);

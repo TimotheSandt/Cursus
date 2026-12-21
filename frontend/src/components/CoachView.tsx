@@ -29,6 +29,7 @@ import {
 import { isChapters } from "@/lib/courseFormat";
 import { NOTE_LABELS } from "@/lib/profile";
 import { useResource } from "@/lib/useResource";
+import { useCourseNav } from "@/lib/navCourse";
 import { AIPicker } from "./AIPicker";
 import { BlockView } from "./blocks/BlockView";
 import { GraderProvider } from "./blocks/LessonContext";
@@ -643,6 +644,7 @@ export function CoachView({ point = false }: { point?: boolean }) {
   // point de départ) ne rouvre jamais la séance d'une autre partie.
   const [opened, setOpened] = useState<{ scope: string; session: CoachSession } | null>(null);
   const searchParams = useSearchParams();
+  useCourseNav(data?.[0]);
 
   if (!data)
     return error ? (

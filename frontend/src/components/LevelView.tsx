@@ -24,6 +24,7 @@ import { stepGlyph, stepNodeState, stepStatus } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 import { isChapters, PART_LABELS, REVISION_SECTIONS, unitWords } from "@/lib/courseFormat";
+import { useCourseNav } from "@/lib/navCourse";
 import { ErrorBox } from "./ErrorBox";
 import { type PathNode, PathView } from "./PathView";
 import { NotionsMastery } from "./NotionsMastery";
@@ -40,6 +41,7 @@ export function LevelView() {
   const [actionError, setError] = useState<string | null>(null);
   usePolling(course !== null && courseBusy(course), load);
   const error = loadError ?? actionError;
+  useCourseNav(course);
 
   if (!course)
     return error ? <ErrorBox message={error} onRetry={load} /> : <p className="text-zinc-500">Chargement…</p>;
