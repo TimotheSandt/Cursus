@@ -119,7 +119,9 @@ jobs:
       - name: Compose de développement valide
         run: docker compose config -q
       - name: Script d'installation (shellcheck)
-        run: shellcheck deploy/install.sh deploy/update.sh
+        run: shellcheck deploy/install.sh deploy/update.sh deploy/versions.sh deploy/tests/versions.test.sh
+      - name: Anciennes versions (versions.sh, faux docker)
+        run: bash deploy/tests/versions.test.sh
       - name: Choix du registre et option --keep (sans démarrage)
         env:
           CURSUS_DOMAIN: cursus.test
@@ -183,6 +185,9 @@ jobs:
         run: |
           ./deploy/update.sh --no-pull </dev/null
           grep -q '^CURSUS_DOMAIN=cursus.test$' deploy/.env
+          # Historique : une ligne par mise en service réussie ; réglage par défaut écrit.
+          test "$(wc -l <deploy/.versions)" -ge 2
+          grep -q '^VERSIONS_GARDEES=2$' deploy/.env
           grep -q '^HTTPS_PORT=8443$' deploy/.env
           R=(--resolve cursus.test:8443:127.0.0.1)
           # Mot de passe du site conservé.
@@ -340,6 +345,11 @@ jobs:
           (cd "$S" && ./deploy/update.sh essai | tee /tmp/branche.log)
           grep -q "Branche essai : dernier commit $SHA" /tmp/branche.log
           grep -q "Fichiers de déploiement : localhost:5000/cursus:deploy-$SHA" /tmp/branche.log
+          # Anciennes versions : la version en service est listée et jamais supprimée.
+          grep -q 'Anciennes versions :' /tmp/branche.log
+          (cd "$S" && ./deploy/versions.sh | tee /tmp/versions.log)
+          grep -q '^ci .*actuelle$' /tmp/versions.log
+          docker image inspect localhost:5000/cursus:backend-ci >/dev/null
           curl -skf "${R[@]}" https://cursus.test:8443/api/health | grep -q '"database":true'
           # Sans registre ni code source : refus clair.
           if (cd "$S" && REGISTRY_IMAGES=aucun ./deploy/install.sh --non-interactive); then exit 1; fi
