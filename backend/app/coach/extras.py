@@ -10,7 +10,7 @@ vite quand on a déjà tout révisé.
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, ValidationError, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -171,17 +171,26 @@ def _context(session: Session, coach: CoachSession) -> tuple[Course, CourseLevel
     return course, level, text
 
 
+def stored_sheet(coach: CoachSession) -> SheetDoc | None:
+    """La fiche enregistrée ; None si elle ne suit plus le schéma (la séance reste lisible et
+    la fiche se réécrit)."""
+    if not coach.sheet_doc:
+        return None
+    try:
+        return SheetDoc.model_validate(coach.sheet_doc)
+    except ValidationError:
+        return None
+
+
 async def write_sheet(
     session: Session, provider: Provider, coach: CoachSession, request: str
 ) -> CoachSession:
     """Écrit la fiche, ou la modifie selon la demande de l'élève."""
     course, level, context = _context(session, coach)
     parts = [context]
-    current = (
-        SheetDoc.model_validate(coach.sheet_doc).model_dump_json(indent=1)
-        if coach.sheet_doc
-        else coach.sheet  # ancienne fiche en Markdown : l'IA la remet en page
-    )
+    stored = stored_sheet(coach)
+    # Ancienne fiche en Markdown (ou fiche illisible) : l'IA la remet en page.
+    current = stored.model_dump_json(indent=1) if stored else coach.sheet
     if current:
         parts.append(f"<fiche_actuelle>\n{current}\n</fiche_actuelle>")
     if request:

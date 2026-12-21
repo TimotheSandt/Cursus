@@ -177,7 +177,9 @@ def pending(session: Session, user_id: int) -> list[OfferView]:
 
 def get_offer(session: Session, user_id: int, offer_id: int) -> CourseOffer | None:
     """L'offre en attente de ce compte (None si elle n'est pas à lui ou déjà répondue)."""
-    item = session.get(CourseOffer, offer_id)
+    # Verrou : un double clic sur « Accepter » ne fait pas deux copies (la seconde requête
+    # attend, puis voit l'offre déjà acceptée).
+    item = session.get(CourseOffer, offer_id, with_for_update=True)
     if item is None or item.user_id != user_id or item.status != PENDING:
         return None
     return item
@@ -229,7 +231,9 @@ def _sync_documents(session: Session, copy: Course, wanted: list[Document], now:
         ).first()
         if still_used is None:
             session.delete(doc)  # copie reçue avec le cours, utilisée nulle part ailleurs
-    copy.received_docs = sorted(now)
+    # Seulement ce que le receveur a vraiment reçu : un document retiré par l'auteur entre le
+    # partage et l'accord n'est pas compté (s'il revient, il sera copié).
+    copy.received_docs = sorted((before & now) | {d.id for d in wanted})
 
 
 def _copy_course(session: Session, source: Course, user_id: int, docs: list[Document]) -> Course:
@@ -248,7 +252,7 @@ def _copy_course(session: Session, source: Course, user_id: int, docs: list[Docu
         kept_modules=None,
         error=None,
         copied_from_id=source.id,
-        received_docs=sorted(new_docs),
+        received_docs=sorted(new_docs),  # documents vraiment copiés
     )
     copy.documents = list(new_docs.values())
     copy.papers = [CoursePaper(paper_id=p.paper_id, position=p.position) for p in source.papers]

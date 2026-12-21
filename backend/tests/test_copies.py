@@ -167,3 +167,26 @@ def test_only_the_owner_and_the_receiver_act_on_a_share(
         == 409
     )
     assert client.post(f"/api/courses/{parcours['id']}/sharing/reshare").status_code == 409
+
+
+def test_a_document_removed_before_acceptance_comes_back_when_re_added(
+    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+) -> None:
+    course = _cours(client, fake_provider, "a.md", "b.md")
+    other = new_client("ami@example.com")
+    client.post(f"/api/courses/{course['id']}/sharing/accounts", json={"email": "ami@example.com"})
+    own = {
+        d["filename"]: d["id"]
+        for d in client.get(f"/api/courses/{course['id']}").json()["documents"]
+    }
+    # L'auteur retire « b » avant que l'ami accepte : il ne le reçoit pas.
+    client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": [own["a.md"]]})
+    copy = other.post(f"/api/offers/{_the_offer(other)['id']}/accept").json()
+    assert _docs(other, copy["id"]) == ["a.md"]
+    # Il le remet et repartage : « b » arrive cette fois.
+    client.put(f"/api/courses/{course['id']}/documents", json={"document_ids": list(own.values())})
+    client.post(f"/api/courses/{course['id']}/sharing/reshare")
+    offer = _the_offer(other)
+    assert offer["added"] == ["b.md"] and offer["removed"] == []
+    other.post(f"/api/offers/{offer['id']}/accept")
+    assert _docs(other, copy["id"]) == ["a.md", "b.md"]

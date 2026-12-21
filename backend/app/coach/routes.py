@@ -272,7 +272,7 @@ def _out(session: Session, c: CoachSession) -> CoachOut:
         level_now=c.level_now,
         plan=plan,
         sheet=c.sheet,
-        sheet_doc=extras.SheetDoc.model_validate(c.sheet_doc) if c.sheet_doc else None,
+        sheet_doc=extras.stored_sheet(c),
         mini=mini,
         ai=(
             RoleOut(connection_id=c.ai_connection_id, model=c.ai_model)

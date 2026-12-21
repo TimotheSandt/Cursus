@@ -5,8 +5,10 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.coach import service as coach_service
+from app.models import CoachSession
 from tests.conftest import LESSON, PLAN, FakeProvider
 from tests.test_open_answer import OPEN, _grade
 
@@ -432,6 +434,28 @@ def test_revision_sheet_is_written_then_changed_on_request(
     kept = client.get(f"/api/coach/{coach['id']}").json()["sheet_doc"]
     assert kept["sections"][-1]["title"] == "Exemple"
     assert new_client("autre@exemple.fr").post(url, json={}).status_code == 404
+
+
+def test_an_old_or_broken_sheet_keeps_the_session_readable_and_is_laid_out_again(
+    client: TestClient, fake_provider: FakeProvider, session_factory: sessionmaker[Session]
+) -> None:
+    course = _course(client, fake_provider)
+    fake_provider.responses.append(_step(blocks=[QUIZ]))
+    coach = client.post(f"/api/courses/{course['id']}/coach", json={}).json()["session"]
+    with session_factory() as db:
+        row = db.get(CoachSession, coach["id"])
+        assert row is not None
+        row.sheet = "# Ancienne fiche\n\n- $U = RI$"
+        row.sheet_doc = {"title": "Cassée", "sections": []}  # ne suit plus le schéma
+        db.commit()
+    got = client.get(f"/api/coach/{coach['id']}")
+    assert got.status_code == 200
+    assert got.json()["sheet_doc"] is None and got.json()["sheet"].startswith("# Ancienne")
+
+    fake_provider.responses.append(SHEET)
+    written = client.post(f"/api/coach/{coach['id']}/sheet", json={}).json()
+    assert "<fiche_actuelle>\n# Ancienne fiche" in fake_provider.prompts[-1]
+    assert written["sheet_doc"]["title"] == "Circuits" and written["sheet"] is None
 
 
 def test_nothing_to_revise_is_a_conflict_not_a_crash(
