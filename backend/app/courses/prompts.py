@@ -612,8 +612,9 @@ Tu cherches :
   la réponse, formule ou expression de graphique incorrecte, curseurs mal bornés ;
 - ce qui gêne l'apprentissage : notion utilisée avant d'être expliquée, saut de difficulté,
   texte trop long, niveau inadapté, exercice ambigu ou trop facile, distracteurs absurdes,
-  QCM dont la bonne réponse se devine sans connaître le sujet (plus longue ou plus précise,
-  seule avec des parenthèses ou une nuance, seule à reprendre un mot de l'énoncé) ;
+  QCM dont la bonne réponse se devine sans connaître le sujet (seule nuancée, seule à
+  reprendre un mot de l'énoncé, ou presque toujours la plus longue ou la seule avec des
+  parenthèses ; une fois de temps en temps, c'est permis) ;
 - ce qui rendrait la leçon plus vivante et plus agréable : situation concrète, défi, jeu,
   manipulation, surprise, lien avec la vie réelle.
 
