@@ -199,3 +199,20 @@ def test_documents_and_chat_are_private(
     )
     assert chat.status_code == 404
     assert client.get("/api/documents").json()[0]["id"] == doc["id"]
+
+
+def test_ovh_ai_endpoints_is_offered_to_every_account(
+    new_client: Callable[[str], TestClient],
+) -> None:
+    """GPU-01 : IA open source d'OVH, avec la clé du compte, à adresse fixe."""
+    user = new_client("ovh@example.com")
+    kinds = {k["name"]: k for k in user.get("/api/settings").json()["kinds"]}
+    assert kinds["ovh_ai_endpoints"]["default_model"] == "gpt-oss-120b"
+    assert "Qwen3.5-397B-A17B" in kinds["ovh_ai_endpoints"]["models"]
+    conn = Connection("ovh_ai_endpoints", "gpt-oss-120b", None, "jeton-ovh")
+    provider = build_provider(conn, is_admin=False)
+    assert isinstance(provider, OpenAICompatibleProvider)
+    assert provider._base == "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1"
+    assert provider._label == "IA open source (OVH AI Endpoints)"
+    with pytest.raises(AIError, match="incomplète"):
+        build_provider(Connection("ovh_ai_endpoints", "gpt-oss-120b", None, None), False)

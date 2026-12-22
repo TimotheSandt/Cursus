@@ -7,9 +7,11 @@ import {
   type AppSettings,
   type ConnectionInput,
   type ConnectionTest,
+  type GpuOptions,
   type ProviderKind,
 } from "@/lib/api";
 import { connectionName, providerIcon, rolesUsing } from "@/lib/aiRoles";
+import { GpuProviderFields, GpuSessionControls } from "./GpuProvider";
 import { ModelPicker } from "./ModelPicker";
 import { field, fieldBase, secondaryButton } from "./RolesForm";
 
@@ -212,9 +214,13 @@ function ConnectionForm({
   const [model, setModel] = useState(connection?.model ?? kind.default_model);
   const [url, setUrl] = useState(connection?.base_url ?? "");
   const [secret, setSecret] = useState("");
+  const [gpuOptions, setGpuOptions] = useState<GpuOptions>(
+    connection?.options ?? { flavor: "auto", hours: 1 },
+  );
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState<ConnectionTest | null>(null);
   const id = `ia-${connection?.id ?? `nouvelle-${kind.name}`}`;
+  const gpu = kind.name === "ovh_gpu";
   const needsSecret = kind.secret === "required" && !connection?.secret_hint;
   const ready = model.trim() && (!kind.url_label || url.trim()) && (!needsSecret || secret.trim());
 
@@ -226,6 +232,7 @@ function ConnectionForm({
     const value: ConnectionInput = { label: label.trim(), model: model.trim() };
     if (kind.url_label) value.base_url = url.trim();
     if (secret.trim()) value.secret = secret.trim();
+    if (gpu) value.options = gpuOptions;
     if (await onSave(value)) setSecret("");
     setBusy(false);
   };
@@ -309,33 +316,47 @@ function ConnectionForm({
             className={field}
           />
         </label>
-        <label className="grid gap-1 text-sm" htmlFor={`${id}-secret`}>
-          {kind.secret_label}
-          <input
-            id={`${id}-secret`}
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={connection?.secret_hint ? "Laisser vide pour garder l'actuel" : ""}
-            value={secret}
-            disabled={disabled}
-            onChange={(e) => setSecret(e.target.value)}
-            className={`${field} font-mono`}
-          />
-        </label>
-        <div className="grid gap-1 text-sm sm:col-span-2">
-          <label htmlFor={`${id}-model`}>Modèle par défaut</label>
-          <ModelPicker
-            id={`${id}-model`}
-            known={kind.models}
-            connectionId={connection?.id}
-            placeholder={kind.name === "ollama" ? "ex. qwen3" : "nom du modèle"}
-            value={model}
-            disabled={disabled}
-            onChange={setModel}
-            className={`${fieldBase} min-w-40 flex-1 basis-48 font-mono`}
-          />
-        </div>
+        {!gpu && (
+          <label className="grid gap-1 text-sm" htmlFor={`${id}-secret`}>
+            {kind.secret_label}
+            <input
+              id={`${id}-secret`}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={connection?.secret_hint ? "Laisser vide pour garder l'actuel" : ""}
+              value={secret}
+              disabled={disabled}
+              onChange={(e) => setSecret(e.target.value)}
+              className={`${field} font-mono`}
+            />
+          </label>
+        )}
+        {gpu ? (
+          <div className="grid gap-2 sm:col-span-2">
+            <GpuProviderFields
+              model={model}
+              options={gpuOptions}
+              disabled={disabled}
+              onModel={setModel}
+              onOptions={setGpuOptions}
+            />
+          </div>
+        ) : (
+          <div className="grid gap-1 text-sm sm:col-span-2">
+            <label htmlFor={`${id}-model`}>Modèle par défaut</label>
+            <ModelPicker
+              id={`${id}-model`}
+              known={kind.models}
+              connectionId={connection?.id}
+              placeholder={kind.name === "ollama" ? "ex. qwen3" : "nom du modèle"}
+              value={model}
+              disabled={disabled}
+              onChange={setModel}
+              className={`${fieldBase} min-w-40 flex-1 basis-48 font-mono`}
+            />
+          </div>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button type="submit" disabled={disabled || busy || !ready} className="btn btn-sm">
@@ -388,6 +409,7 @@ function ConnectionForm({
           {test.ok ? "✅" : "❌"} {test.message}
         </p>
       )}
+      {gpu && connection && <GpuSessionControls connection={connection} />}
     </form>
   );
 }

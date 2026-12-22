@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
@@ -120,9 +120,29 @@ def _connections(session: Session, settings: Settings, user: User) -> dict[int, 
     """Connexions du compte par id, dans l'ordre de création. Une connexion devenue interdite
     (un abonnement sur un compte qui n'est plus administrateur) est ignorée."""
     allowed = {k.name for k in kinds_for(user.is_admin)}
-    return {
+    out = {
         row.id: _connection(settings, row) for row in _rows(session, user) if row.kind in allowed
     }
+    for conn_id, conn in out.items():
+        if conn.kind == "ovh_gpu":
+            out[conn_id] = _gpu_session(session, settings, conn_id, conn)
+    return out
+
+
+def _gpu_session(
+    session: Session, settings: Settings, conn_id: int, conn: Connection
+) -> Connection:
+    """Connexion « ovh_gpu » : adresse, clé et nom servi de sa session en cours (s'il y en a)."""
+    from app.cloud import service as cloud
+
+    job = cloud.live_session(session, conn_id)
+    if job is None or not job.secret or not job.model:
+        return replace(conn, base_url=None, secret=None)
+    try:
+        key = crypto.decrypt(settings.secret_key, job.secret)
+    except crypto.KeyStoreError:
+        return replace(conn, base_url=None, secret=None)
+    return replace(conn, base_url=job.endpoint, secret=key, model=cloud.served_name(job.model))
 
 
 def _labels(session: Session, user: User) -> dict[int, str]:
@@ -184,14 +204,28 @@ def _build(
     user: User,
     factory: Callable[[], Session] | None = None,
 ) -> LabeledProvider:
-    conn = replace(connections[choice.connection_id], model=choice.model)
+    conn = connections[choice.connection_id]
+    if conn.kind != "ovh_gpu":  # une session GPU ne sert que son modèle
+        conn = replace(conn, model=choice.model)
     name = _name(choice.connection_id, connections, labels, user)
     usage = (
-        Meter(factory, user.id, conn.kind, name, choice.model, choice.connection_id)
+        Meter(factory, user.id, conn.kind, name, conn.model, choice.connection_id)
         if factory
         else None
     )
-    return LabeledProvider(build_provider(conn, user.is_admin), f"{name} · {choice.model}", usage)
+    inner: Provider
+    if conn.kind == "ovh_gpu" and not conn.base_url and user.is_admin:
+        # Session pas prête : l'appel attend une session en démarrage, sinon échoue (GPU-03).
+        from app.cloud.ondemand import GpuOnDemandProvider
+        from app.config import get_settings
+        from app.db import get_sessionmaker
+
+        inner = GpuOnDemandProvider(
+            factory or get_sessionmaker(), user.id, choice.connection_id, get_settings()
+        )
+    else:
+        inner = build_provider(conn, user.is_admin)
+    return LabeledProvider(inner, f"{name} · {conn.model}", usage)
 
 
 @dataclass(frozen=True)
@@ -384,6 +418,8 @@ class ConnectionOut(BaseModel):
     base_url: str | None
     secret_hint: str | None  # 4 derniers caractères, pour reconnaître la clé
     complete: bool
+    # Réglages propres au type (session GPU : GPU choisi et durée).
+    options: dict[str, Any] | None = None
 
 
 class RoleOut(BaseModel):
@@ -477,6 +513,8 @@ class ConnectionIn(BaseModel):
     model: str = Field(min_length=1, max_length=200, pattern=r"^\S+$")
     base_url: str | None = Field(default=None, max_length=500)
     secret: str | None = Field(default=None, max_length=4000, pattern=r"^\S*$")
+    # Session GPU (ovh_gpu) : {"flavor": "auto" | nom OVH, "hours": n}.
+    options: dict[str, Any] | None = None
 
 
 class ConnectionCreate(ConnectionIn):
@@ -503,6 +541,7 @@ def _kind_out(kind: Kind) -> KindOut:
 def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
     connections = _connections(session, settings, user)
     labels = _labels(session, user)
+    rows = {row.id: row for row in _rows(session, user)}
     roles = _roles(session, user)
     stored = _user_settings(session, user)
     chosen = _resolve(roles, connections, user.is_admin)
@@ -515,10 +554,12 @@ def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
                 id=conn_id,
                 kind=c.kind,
                 label=labels.get(conn_id, ""),
-                model=c.model,
+                # Session GPU : le dépôt choisi (pas le nom servi par la session en cours).
+                model=rows[conn_id].model if c.kind == "ovh_gpu" else c.model,
                 base_url=c.base_url,
-                secret_hint=c.secret[-4:] if c.secret else None,
+                secret_hint=c.secret[-4:] if c.secret and c.kind != "ovh_gpu" else None,
                 complete=c.is_complete(user.is_admin),
+                options=rows[conn_id].options,
             )
             for conn_id, c in connections.items()
         ],
@@ -590,6 +631,15 @@ def check_use_choice(choice: RoleIn, session: Session, settings: Settings, user:
     return RoleIn(connection_id=pick.connection_id, model=pick.model)
 
 
+def _gpu_stopped(session: Session, connection_id: int, conn: Connection) -> bool:
+    """Connexion GPU sans session en démarrage ni en marche."""
+    if conn.kind != "ovh_gpu" or conn.base_url:
+        return False
+    from app.cloud import service as cloud
+
+    return not cloud.gpu_session_up(session, connection_id)
+
+
 def use_provider(
     main: Provider,
     uses: tuple[str, ...],
@@ -601,7 +651,9 @@ def use_provider(
 ) -> Provider:
     """IA d'un assistant : celle choisie dans la discussion, sinon la première IA par défaut
     réglée parmi `uses`, sinon l'IA principale (`main`, de get_provider). Une IA devenue
-    inutilisable (connexion supprimée ou incomplète, retirée de la liste) est sautée."""
+    inutilisable (connexion supprimée ou incomplète, retirée de la liste) est sautée, comme
+    une IA par défaut sur une session GPU arrêtée (GPU-03) : seul un choix fait dans la
+    discussion attend la session ou échoue."""
     stored = _uses(session, user)
     wanted: list[RoleIn] = [override] if override is not None else []
     wanted += [
@@ -613,12 +665,15 @@ def use_provider(
         return main
     connections = _connections(session, settings, user)
     ranking = _ranking(session, user, connections)
-    for choice in wanted:
+    for index, choice in enumerate(wanted):
         conn = connections.get(choice.connection_id)
         if conn is None or not conn.is_complete(user.is_admin):
             continue
         pick = _Choice(choice.connection_id, choice.model or conn.model)
         if pick not in ranking:
+            continue
+        explicit = override is not None and index == 0  # choisie dans la discussion
+        if not explicit and _gpu_stopped(session, choice.connection_id, conn):
             continue
         try:
             return _build_role(
@@ -833,6 +888,9 @@ def _apply(
     row.label = body.label.strip()
     row.model = body.model
     row.base_url = base_url
+    if kind.name == "ovh_gpu":
+        row.options = _gpu_options(body, settings)
+        return  # pas de secret : la clé est créée pour chaque session
     if body.secret == "":
         if kind.secret == "required":
             raise HTTPException(status_code=422, detail=f"{kind.secret_label} obligatoire.")
@@ -842,6 +900,25 @@ def _apply(
             row.secret = crypto.encrypt(settings.secret_key, body.secret)
         except crypto.KeyStoreError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+def _gpu_options(body: ConnectionIn, settings: Settings) -> dict[str, Any]:
+    from app.cloud import catalog
+
+    if not catalog.HF_REPO.match(body.model):
+        raise HTTPException(
+            status_code=422, detail="Modèle attendu sous la forme « organisation/nom »."
+        )
+    raw = body.options or {}
+    flavor = raw.get("flavor", "auto")
+    if flavor != "auto" and flavor not in catalog.FLAVOR_NAMES:
+        raise HTTPException(status_code=422, detail="GPU inconnu.")
+    hours = raw.get("hours", 1)
+    if not isinstance(hours, int) or not 1 <= hours <= settings.gpu_max_hours:
+        raise HTTPException(
+            status_code=422, detail=f"Durée entre 1 et {settings.gpu_max_hours} heures."
+        )
+    return {"flavor": flavor, "hours": hours}
 
 
 @router.post("/connections", response_model=SettingsOut, status_code=201)

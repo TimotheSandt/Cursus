@@ -77,6 +77,12 @@ class UserSettings(Base):
     review_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Tours « relecture → réécriture par l'IA qui a écrit la leçon » (0 : relecture seule).
     review_iterations: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # Sessions GPU (administrateur) : GPU d'OVH autorisés (None : liste par défaut).
+    gpu_flavors: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    # Instances demandées par l'IA : lancées sans demander si l'estimation reste sous
+    # `cloud_auto_max_eur` (et sous le plafond du mois).
+    cloud_auto_approve: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    cloud_auto_max_eur: Mapped[float] = mapped_column(Float, default=1.0, server_default="1.0")
     # Préparations approfondies d'exercices (atelier) lancées sans demander : non par défaut.
     workshop_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Ce que la revue lit d'un coup : lecon, section, niveau (défaut) ou cours ; elle part
@@ -108,6 +114,8 @@ class AIConnection(Base):
     model: Mapped[str] = mapped_column(String(200))
     base_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Réglages propres au type (session GPU : {"flavor": "auto" | nom OVH, "hours": n}).
+    options: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -964,6 +972,44 @@ class TriviaDaily(Base):
 
     day: Mapped[str] = mapped_column(String(10), primary_key=True)
     question_ids: Mapped[list[int]] = mapped_column(JSON)
+
+
+class CloudJob(Base):
+    """Script de l'IA lancé sur une instance OVH jetable (INS-*), réservé à l'administrateur.
+
+    États : pending (en attente), creating, running, done, failed. Le coût est le temps
+    d'instance active observé × le prix horaire (une minute au moins)."""
+
+    __tablename__ = "cloud_jobs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    purpose: Mapped[str] = mapped_column(String(40), default="script")
+    script: Mapped[str] = mapped_column(Text)
+    minutes: Mapped[int] = mapped_column(Integer)
+    packages: Mapped[list[str]] = mapped_column(JSON, default=list)
+    instance_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    eur_per_hour: Mapped[float] = mapped_column(Float)
+    estimate_eur: Mapped[float] = mapped_column(Float)
+    cost_eur: Mapped[float | None] = mapped_column(Float, nullable=True)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Session GPU (purpose « gpu ») : modèle servi, adresse, clé chiffrée, connexion d'IA créée.
+    model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    endpoint: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    connection_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # GPU d'OVH de la session (nom, « h100-380 »).
+    flavor: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # Démarrage prévu d'une session GPU (téléchargement et chargement des poids), en minutes.
+    start_minutes: Mapped[int] = mapped_column(Integer, default=45, server_default="45")
+    # Qui a demandé l'instance (« admin » : à la main ; « ia » : une IA) et pourquoi.
+    origin: Mapped[str] = mapped_column(String(20), default="admin", server_default="admin")
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Workshop(Base):

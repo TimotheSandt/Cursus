@@ -1,6 +1,10 @@
 """Point d'entrée de l'API FastAPI."""
 
-from collections.abc import Awaitable, Callable
+import asyncio
+import contextlib
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,13 +16,15 @@ from app.assistant.routes import router as assistant_router
 from app.auth.routes import router as auth_router
 from app.cards.routes import router as cards_router
 from app.chat.routes import router as chat_router
+from app.cloud import service as cloud
+from app.cloud.routes import router as cloud_router
 from app.coach.routes import router as coach_router
 from app.config import get_settings
 from app.courses.routes import router as courses_router
 from app.courses.saved_ideas import router as saved_ideas_router
 from app.courses.sharing_routes import router as sharing_router
 from app.culture.routes import router as culture_router
-from app.db import database_is_up
+from app.db import database_is_up, get_session_factory
 from app.documents.routes import router as documents_router
 from app.exercises.routes import router as exercises_router
 from app.learning.routes import router as learning_router
@@ -26,7 +32,31 @@ from app.profile.routes import router as profile_router
 from app.usage.routes import router as usage_router
 from app.workshop.routes import router as workshop_router
 
-app = FastAPI(title="Cursus API", version="0.2.0")
+
+async def _reaper() -> None:
+    """Toutes les minutes : supprime les instances OVH jetables oubliées (INS-04). L'API
+    tourne avec un seul worker (tâches de fond en mémoire) : un seul ramasse-miettes."""
+    while True:
+        be = cloud.backend(get_settings())
+        if be is not None:
+            try:
+                await cloud.reap(get_session_factory(), be)
+            except Exception:  # noqa: BLE001 : le ramasse-miettes ne doit jamais s'arrêter
+                logging.getLogger("cursus.cloud").exception("Ramasse-miettes")
+        await asyncio.sleep(60)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    task = asyncio.create_task(_reaper()) if get_settings().cloud_provider != "off" else None
+    yield
+    if task is not None:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+app = FastAPI(title="Cursus API", version="0.2.0", lifespan=lifespan)
 
 
 def _allowed_origins() -> set[str]:
@@ -70,6 +100,7 @@ app.include_router(usage_router)
 app.include_router(learning_router)
 app.include_router(culture_router)
 app.include_router(cards_router)
+app.include_router(cloud_router)
 app.include_router(workshop_router)
 app.include_router(exercises_router)
 app.include_router(saved_ideas_router)

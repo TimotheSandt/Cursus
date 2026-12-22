@@ -294,6 +294,25 @@ Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœu
 | MEM-07 | Page `/cartes` (tous les paquets, cours sans cartes) sous « Révisions » ; cartes à revoir sur l'accueil ; lien depuis la page du cours | cartes | ✅ |
 | MEM-08 | Autres modes de la maquette : Apprendre, Associer, Écrire, Test | plus tard | ⬜ |
 
+## Instances à la demande payantes (conception, voir `docs/INSTANCES-PAYANTES.md`)
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| PAY-02 | Solde prépayé et journal des mouvements (recharge, réserve, débit, remboursement) | instances-payantes | ⬜ |
+| PAY-03 | Recharge par un prestataire de paiement (page hébergée, webhook signé) | instances-payantes | ⬜ |
+| PAY-04 | Administrateur jamais facturé, usages notés « pris en charge par l'admin » | instances-payantes | ⬜ |
+| PAY-05 | Modes `off` / `sandbox` / `live`, crédit de test en staging | instances-payantes | ⬜ |
+| INS-01 | Fournisseur OVH Public Cloud (et faux fournisseur pour les tests et le staging) | instances-payantes | ✅ |
+| INS-02 | Instance jetable pour les scripts libres de l'IA : réseau coupé pour le script, pas d'accès au VPS, entrée/sortie par liens présignés de l'Object Storage | instances-payantes | 🟡 |
+| INS-03 | Estimation et coût réel (admin, sans paiement) ; réserve et débit sur un solde (après PAY-*) | instances-payantes | 🟡 |
+| INS-04 | Ramasse-miettes des instances et plafonds (durée, instances simultanées, dépense du mois) | instances-payantes | ✅ |
+| INS-05 | Atelier : exécuteur « instance OVH » à côté des outils fixes | instances-payantes | ⬜ |
+| GPU-01 | IA open source via OVH AI Endpoints : connexion avec la clé du compte (✅) ; payée en crédits Cursus sans clé (après PAY-*) | instances-payantes | 🟡 |
+| GPU-02 | Session GPU réservée (admin) : instance GPU avec vLLM derrière HTTPS, arrêt à la fin de la durée ou sur demande | instances-payantes | 🟡 |
+| GPU-03 | Fournisseur d'IA « Grand modèle open source sur GPU OVH » : modèle avec sa taille, GPU parmi ceux autorisés par l'admin ou choix automatique selon la taille, prix à l'heure et temps de mise en marche affichés | instances-payantes | 🟡 |
+| INS-06 | Instances de script demandées par l'IA elle-même : validation de l'utilisateur, sauf validation automatique sous un montant ; demande expirée au bout d'une heure. Les sessions de modèles sur GPU (GPU-03) se lancent seulement par l'utilisateur | instances-payantes | 🟡 |
+| INS-07 | Script de l'IA sur instance GPU pour un calcul en parallèle (rare) : GPU autorisés seulement, paquets GPU (torch, cupy, numba), à valider comme INS-06 | instances-payantes | 🟡 |
+
 ## Révision d'examen
 
 Demandée par Timothe le 2026-12-20 : réviser un cours pour un examen, pas devenir expert. L'essentiel d'abord sur tout le cours, puis les détails si on veut.
@@ -351,4 +370,4 @@ Demandée par Timothe le 2026-12-21 : un assistant pour faire des exercices, qui
 |---|---|---|---|
 | REV-01 | Aide à la révision (répétition espacée sur les exercices ratés) | plus tard | ⬜ |
 | REV-02 | Planning d'apprentissage / de révision | plus tard | ⬜ |
-| PAY-01 | Options de paiement | plus tard | ⬜ |
+| PAY-01 | Options de paiement (détaillé en PAY-02 à 05, voir `docs/INSTANCES-PAYANTES.md`) | plus tard | ⬜ |

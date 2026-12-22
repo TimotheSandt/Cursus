@@ -69,6 +69,7 @@ export const KIND_LABELS: Record<string, string> = {
   openai: "OpenAI",
   mistral: "Mistral",
   openrouter: "OpenRouter",
+  ovh_ai_endpoints: "OVH AI Endpoints",
   ollama: "Ollama (local)",
   openai_compatible: "Service compatible OpenAI",
 };

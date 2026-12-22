@@ -11,6 +11,18 @@ from dataclasses import dataclass
 
 from app.ai.base import AIError, Provider
 
+# Copie de app/cloud/catalog.MODELS (évite d'importer le cloud ici) ; un test les compare.
+GPU_MODELS = (
+    "openai/gpt-oss-20b",
+    "mistralai/Mistral-Small-3.2-24B-Instruct-2506",
+    "Qwen/Qwen3-30B-A3B-Instruct-2507",
+    "Qwen/Qwen3-32B",
+    "openai/gpt-oss-120b",
+    "Qwen/Qwen3-235B-A22B-Instruct-2507-FP8",
+    "deepseek-ai/DeepSeek-V3.1",
+    "Qwen/Qwen3.5-397B-A17B",
+)
+
 
 @dataclass(frozen=True)
 class Kind:
@@ -113,6 +125,43 @@ KINDS: tuple[Kind, ...] = (
         models=("openrouter/auto",),
     ),
     Kind(
+        "ovh_ai_endpoints",
+        "IA open source (OVH AI Endpoints)",
+        "required",
+        "Jeton d'accès",
+        None,
+        "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+        "gpt-oss-120b",
+        "https://www.ovhcloud.com/fr/public-cloud/ai-endpoints/catalog/",
+        hint="Gros modèles open source hébergés par OVH en Europe, payés au jeton (GPU-01). "
+        "Jeton à créer dans l'espace client OVH (Public Cloud > AI Endpoints).",
+        # Catalogue relevé le 2026-12-20 ; noms sensibles à la casse.
+        models=(
+            "gpt-oss-120b",
+            "Qwen3.5-397B-A17B",
+            "DeepSeek-V4.1-Flash-1017",
+            "qwen3.6-35b-a3b",
+            "gpt-oss-20b",
+            "Mistral-Small-3.2-24B-Instruct-2506",
+        ),
+    ),
+    Kind(
+        "ovh_gpu",
+        "Grand modèle open source sur GPU OVH",
+        "optional",
+        "",
+        None,
+        None,
+        "openai/gpt-oss-120b",
+        "https://huggingface.co/models?pipeline_tag=text-generation",
+        admin_only=True,
+        hint="Le modèle tourne sur une instance GPU d'OVH louée à l'heure (GPU-03), que tu "
+        "lances d'ici quand tu veux l'utiliser (une IA ne la lance jamais elle-même). Réservé "
+        "à l'administrateur tant que le paiement n'existe pas.",
+        # Dépôts Hugging Face du catalogue (app/cloud/catalog.py) ; un autre dépôt est accepté.
+        models=GPU_MODELS,
+    ),
+    Kind(
         "ollama",
         "Ollama (ton ordinateur, via un tunnel)",
         "optional",
@@ -190,6 +239,15 @@ def build_provider(conn: Connection, is_admin: bool) -> Provider:
 
     from app.ai.http import OllamaProvider, OpenAICompatibleProvider
 
+    if kind.name == "ovh_gpu":
+        # Adresse et clé de la session en cours (remplies par les routes) ; sinon arrêtée.
+        if not conn.base_url or not conn.secret:
+            raise AIError(
+                "Session GPU arrêtée : démarre-la dans Réglages > IA avant de l'utiliser."
+            )
+        return OpenAICompatibleProvider(
+            kind.label, conn.base_url, conn.model, conn.secret, public_only=True
+        )
     url = conn.base_url or kind.default_url or ""
     # Adresse saisie par un utilisateur : jamais vers le réseau interne du serveur.
     # L'administrateur peut viser sa machine ou son réseau local.

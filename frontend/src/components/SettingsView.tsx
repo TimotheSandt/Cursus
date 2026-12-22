@@ -7,6 +7,7 @@ import { aiFormKey } from "@/lib/aiRoles";
 import { useResource } from "@/lib/useResource";
 import { ApiStatus } from "./ApiStatus";
 import { useAuth } from "./AuthProvider";
+import { CloudSettingsSection } from "./CloudSettingsSection";
 import { ConnectionsSection } from "./ConnectionsSection";
 import { LearnerSettingsSection } from "./LearnerSettingsForm";
 import { WorkshopSettingsSection } from "./WorkshopSettingsSection";
@@ -103,6 +104,8 @@ export function SettingsView() {
       )}
 
       <LearnerSettingsSection />
+
+      {user?.is_admin && <CloudSettingsSection />}
 
       <WorkshopSettingsSection />
 

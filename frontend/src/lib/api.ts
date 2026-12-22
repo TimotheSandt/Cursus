@@ -793,13 +793,17 @@ export type AIConnection = {
   /** 4 derniers caractères du secret enregistré. */
   secret_hint: string | null;
   complete: boolean;
+  /** Session GPU (ovh_gpu) : GPU choisi (« auto » ou nom OVH) et durée en heures. */
+  options?: GpuOptions | null;
 };
+export type GpuOptions = { flavor: string; hours: number };
 /** Secret absent : inchangé ; chaîne vide : supprimé. */
 export type ConnectionInput = {
   label?: string;
   model: string;
   base_url?: string | null;
   secret?: string;
+  options?: GpuOptions;
 };
 /** Rôles : main (plan, examen, tuteur), light (leçons simples), review (relecture). */
 export type AIRoleName = "main" | "light" | "review";
@@ -987,6 +991,91 @@ export type ModelPrices = { prices_date: string; builtin: ModelPrice[]; custom: 
 export const UNAUTHORIZED_EVENT = "cursus:unauthorized";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+/** Tâche d'un script de l'IA sur une instance OVH jetable (INS-*, administrateur). */
+export type CloudJob = {
+  id: number;
+  purpose: "script" | "gpu";
+  status:
+    "proposed" | "pending" | "creating" | "running" | "stopping" | "done" | "failed" | "rejected" | "expired";
+  model: string | null;
+  endpoint: string | null;
+  minutes: number;
+  packages: string[];
+  estimate_eur: number;
+  cost_eur: number | null;
+  error: string | null;
+  created_at: string;
+  ended_at: string | null;
+  script: string;
+  result: {
+    exit_code: number;
+    stdout: string;
+    stderr: string;
+    error?: string;
+    files: Record<string, string>;
+  } | null;
+  /** GPU d'OVH d'une session (nom, « h100-380 »). */
+  flavor: string | null;
+  /** Démarrage prévu (minutes) d'une session GPU. */
+  start_minutes: number;
+  connection_id: number | null;
+  /** « admin » : lancée à la main ; « ia » : demandée par une IA. */
+  origin: string;
+  reason: string | null;
+};
+
+export type GpuFlavor = {
+  name: string;
+  label: string;
+  vram_gb: number;
+  eur_per_hour: number;
+  allowed: boolean;
+};
+export type GpuModel = {
+  repo: string;
+  label: string;
+  params_b: number;
+  weights_gb: number;
+  need_gb: number;
+  start_minutes: number;
+};
+/** GPU retenu pour un modèle, avec prix et démarrage estimés. */
+export type GpuPlan = {
+  model: string;
+  weights_gb: number | null;
+  need_gb: number | null;
+  flavor: string | null;
+  flavor_label: string | null;
+  auto: boolean;
+  eur_per_hour: number | null;
+  start_minutes: number;
+  start_eur: number | null;
+  error: string | null;
+};
+
+export type CloudOverview = {
+  provider: string;
+  ready: boolean;
+  region: string;
+  eur_per_hour: number;
+  month_spent_eur: number;
+  monthly_cap_eur: number;
+  max_minutes: number;
+  packages: string[];
+  /** Paquets en plus sur une instance GPU (calcul en parallèle). */
+  gpu_packages: string[];
+  gpu_setup_minutes: number;
+  gpu_ready: boolean;
+  gpu_max_hours: number;
+  gpu_flavors: GpuFlavor[];
+  gpu_models: GpuModel[];
+  prices_date: string;
+  /** Instances demandées par une IA lancées sans validation sous `auto_max_eur`. */
+  auto_approve: boolean;
+  auto_max_eur: number;
+  jobs: CloudJob[];
+};
 
 /** Correction d'une réponse ouverte par l'IA (backend `courses.grading.GradeOut`). */
 export type OpenAnswerGrade = {
@@ -1489,6 +1578,19 @@ export const api = {
   deleteNote: (id: number) => request<void>(`/api/profile/notes/${id}`, { method: "DELETE" }),
   /** Mémoire commune à tous les comptes (administrateur seulement). */
   globalMemory: () => request<MemoryNote[]>("/api/memory/global"),
+  cloud: () => request<CloudOverview>("/api/cloud"),
+  startCloudJob: (body: { script: string; minutes: number; packages: string[]; gpu_flavor?: string }) =>
+    request<CloudJob>("/api/cloud/jobs", { method: "POST", body: JSON.stringify(body) }),
+  startGpuSession: (body: { connection_id: number; hours: number }) =>
+    request<CloudJob>("/api/cloud/gpu", { method: "POST", body: JSON.stringify(body) }),
+  gpuPlan: (model: string, flavor: string) =>
+    request<GpuPlan>(`/api/cloud/gpu/plan?${new URLSearchParams({ model, flavor })}`),
+  cloudProposals: () => request<CloudJob[]>("/api/cloud/proposals"),
+  approveCloudJob: (id: number) => request<CloudJob>(`/api/cloud/jobs/${id}/approve`, { method: "POST" }),
+  rejectCloudJob: (id: number) => request<CloudJob>(`/api/cloud/jobs/${id}/reject`, { method: "POST" }),
+  saveCloudPreferences: (body: { gpu_flavors: string[]; auto_approve: boolean; auto_max_eur: number }) =>
+    request<CloudOverview>("/api/cloud/preferences", { method: "PUT", body: JSON.stringify(body) }),
+  stopCloudJob: (id: number) => request<CloudJob>(`/api/cloud/jobs/${id}/stop`, { method: "POST" }),
   deleteGlobalNote: (id: number) => request<void>(`/api/memory/global/${id}`, { method: "DELETE" }),
   /** Envoie une suggestion ; l'IA la relit en arrière-plan (suivre `status`). */
   suggest: ({ kind, text, lessonId, courseId }: SuggestionInput) =>

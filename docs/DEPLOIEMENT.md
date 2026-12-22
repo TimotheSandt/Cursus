@@ -305,6 +305,46 @@ Le script refuse de prendre le nom d'une instance qui tourne depuis un autre dos
 réponse `oui` à la question de remplacement) : une staging mal nommée ne peut pas écraser la
 prod.
 
+## Instances OVH jetables (facultatif, administrateur)
+
+Les scripts libres de l'IA tournent sur une instance OVH créée pour eux puis supprimée, jamais
+sur ce serveur (conception : `docs/INSTANCES-PAYANTES.md`). Réservé au compte administrateur.
+Sans réglage, la fonction est désactivée (`CLOUD_PROVIDER=off`).
+
+1. **Projet Public Cloud séparé** : dans l'espace client OVH, crée un projet dédié (par exemple
+   « cursus-jetables »), distinct de celui du VPS. Note son identifiant (`OVH_PROJECT_ID`).
+2. **Clés d'API limitées à ce projet** : sur la page de création de jeton de l'API OVH
+   (`createToken`), donne seulement les droits `GET`, `POST` et `DELETE` sur
+   `/cloud/project/<identifiant>/*`, et `GET` sur `/auth/time`. Reporte les trois valeurs
+   dans `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET` et `OVH_CONSUMER_KEY`.
+3. **Object Storage** : dans ce projet, crée un utilisateur S3 et un conteneur (Standard, même
+   région, par exemple GRA). Reporte `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`,
+   `S3_ENDPOINT` (`https://s3.gra.io.cloud.ovh.net`) et `S3_REGION` (`gra`).
+4. **Gamme et image** : dans la console de l'API, `GET /cloud/project/<id>/flavor?region=GRA11`
+   donne l'identifiant de `b3-8` (`OVH_FLAVOR_ID`), et
+   `GET /cloud/project/<id>/image?region=GRA11&osType=linux` celui d'Ubuntu 24.04
+   (`OVH_IMAGE_ID`). Garde `OVH_FLAVOR_EUR_PER_HOUR` égal au prix HT de la gamme.
+5. **Plafonds** : `CLOUD_MONTHLY_CAP_EUR` (5 € HT par défaut), `CLOUD_MAX_MINUTES`,
+   `CLOUD_MAX_RUNNING`.
+6. `CLOUD_PROVIDER=ovh`, puis redémarre le backend. Dans Réglages, la section « Instances OVH
+   jetables » lance un script d'essai et affiche son résultat et son coût.
+
+**Session GPU (grosse IA open source)** : ajoute `OVH_GPU_IMAGE_ID` (une image avec les
+pilotes NVIDIA), `GPU_MAX_HOURS`, et `HF_TOKEN` pour un modèle protégé sur Hugging Face.
+Monte `CLOUD_MONTHLY_CAP_EUR` en conséquence. Le quota GPU d'un compte OVH récent est souvent
+à demander au support. Les GPU proposés (L4, L40S, H100, 4 × H100, 8 × H200) et leurs prix
+sont dans `backend/app/cloud/catalog.py` ; l'identifiant OVH de chacun est lu par l'API dans
+la région. Dans Réglages > Instances OVH, coche les GPU autorisés ; dans Réglages > IA, ajoute
+le fournisseur « Grand modèle open source sur GPU OVH » (modèle, GPU ou choix automatique,
+durée). La session se lance seulement depuis ce fournisseur, par toi. Une IA peut en revanche
+demander une instance pour un script (sur processeur, ou sur un GPU autorisé pour un calcul en
+parallèle) : validation demandée, sauf validation automatique sous un montant choisi.
+
+Sur le **staging**, mets `CLOUD_PROVIDER=fake` : tout se déroule (estimation, suivi, résultat)
+sans créer d'instance ni rien payer. Le serveur supprime chaque minute toute instance
+« cursus-job-* » finie ou trop vieille ; vérifie quand même de temps en temps la liste des
+instances du projet dans l'espace client.
+
 ## Commandes utiles
 
 ```bash

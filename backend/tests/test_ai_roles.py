@@ -89,6 +89,7 @@ def test_connections_are_encrypted_masked_and_per_account(
             "base_url": None,
             "secret_hint": "1234",
             "complete": True,
+            "options": None,
         }
     ]
     # Aucun rôle choisi : la première connexion complète sert d'IA principale.
