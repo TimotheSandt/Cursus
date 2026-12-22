@@ -8,6 +8,8 @@
 #   ./deploy/versions.sh clean               # garde l'actuelle + les N plus récentes (N :
 #                                            # KEEP_VERSIONS de deploy/.env, 2 par défaut)
 #   ./deploy/versions.sh clean 0             # idem avec N donné ici (0 : l'actuelle seule)
+#   ./deploy/versions.sh clean --orphans     # supprime aussi les images qu'aucune instance n'a
+#                                            # mises en service (jamais fait sans cette option)
 #   ./deploy/versions.sh keep 3              # enregistre N (ou « all » : rien n'est supprimé)
 #                                            # puis nettoie
 #   ./deploy/versions.sh data                # taille des données de cette instance (volume de la
@@ -16,8 +18,12 @@
 #
 # Historique : deploy/.versions (date et version de chaque mise en service réussie), écrit par
 # install.sh, qui nettoie ensuite de lui-même (donc update.sh aussi).
-# Jamais supprimées : la version actuelle, une image utilisée par un conteneur (même arrêté) et
-# les versions qu'une autre instance de Cursus du serveur garde (ex. la staging à côté de la prod).
+# Chaque instance (prod, staging) a sa liste et son nombre gardé : les versions d'une autre
+# instance du serveur ne sont ni listées ni supprimées ici (une version mise en service par les
+# deux reste tant que l'une la garde). Les autres instances sont trouvées par leurs conteneurs
+# (même arrêtés) ; après un « docker compose down », leurs versions semblent n'appartenir à
+# personne : ces images-là ne sont supprimées qu'avec « clean --orphans » ou « remove ».
+# Jamais supprimées : la version actuelle et une image utilisée par un conteneur (même arrêté).
 # Pour revenir à une version gardée : ./deploy/update.sh <version>
 set -euo pipefail
 
@@ -148,10 +154,11 @@ load() {
 #   les garde aussi ou si un conteneur les utilise ;
 # - « other » : versions de l'historique d'une autre instance (ex. la prod vue depuis la
 #   staging) : ni listées ni touchées ici, elles se gèrent depuis le dossier de cette instance ;
-# - « orphan » : images qu'aucune instance n'a mises en service (téléchargées à la main,
-#   antérieures à l'historique) : supprimées au nettoyage, sauf avec « all ».
+# - « orphan » : images qu'aucune instance trouvée n'a mises en service (téléchargées à la
+#   main, antérieures à l'historique, instance arrêtée avec « down ») : supprimées seulement si
+#   $2 vaut 1 (« clean --orphans »).
 plan() {
-  local n="$1" version date kept=0
+  local n="$1" orphans="${2:-0}" version date kept=0
   declare -gA DECISION=() OWNER=()
   while read -r date version; do
     if [ "$version" = "$CURRENT" ]; then
@@ -176,10 +183,10 @@ plan() {
       OWNER[$version]=orphan
       if [ -n "${USED[$version]:-}" ]; then
         DECISION[$version]="kept (container ${USED[$version]% })"
-      elif [ "$n" = all ]; then
-        DECISION[$version]="kept"
-      else
+      elif [ "$orphans" -eq 1 ]; then
         DECISION[$version]="remove"
+      else
+        DECISION[$version]="kept (clean --orphans removes it)"
       fi
     fi
   done < <(for version in "${!PRESENT[@]}"; do
@@ -233,7 +240,8 @@ list() {
   orphans="$(count_owner orphan)"
   if [ "$orphans" -gt 0 ]; then
     echo
-    echo "Not deployed by any instance (downloaded by hand, or older than the history):"
+    echo "Not deployed by any running or stopped instance (downloaded by hand, older than the"
+    echo "history, or an instance taken down):"
     rows orphan
   fi
   others="$(count_owner other)"
@@ -261,7 +269,7 @@ remove_version() {
 
 clean() {
   local n="$1" version count=0
-  plan "$n"
+  plan "$n" "${2:-0}"
   for version in "${!DECISION[@]}"; do
     if [ "${DECISION[$version]}" = remove ]; then
       remove_version "$version"
@@ -284,9 +292,13 @@ remove() {
     elif [ "$version" = "$CURRENT" ]; then
       echo "  $version: current version, kept." >&2
       status=1
+    elif [ -n "${HDATE[$version]:-}" ] && [ -n "${OTHER[$version]:-}" ]; then
+      echo "  $version: also kept by instance ${OTHER[$version]% }, kept." >&2
+      status=1
     elif [ -n "${OTHER[$version]:-}" ] ||
       { [ -z "${HDATE[$version]:-}" ] && [ -n "${INHIST[$version]:-}" ]; }; then
-      echo "  $version: version of instance ${OTHER[$version]:-${INHIST[$version]}}(remove it from that instance's folder)." >&2
+      local owner="${OTHER[$version]:-${INHIST[$version]}}"
+      echo "  $version: version of instance ${owner% } (remove it from that instance's folder)." >&2
       status=1
     elif [ -n "${USED[$version]:-}" ]; then
       echo "  $version: used by ${USED[$version]% }, kept." >&2
@@ -350,13 +362,18 @@ main() {
       list "$(keep_of "$ROOT")"
       ;;
     clean)
+      local orphans=0
+      if [ "${1:-}" = --orphans ]; then
+        orphans=1
+        shift
+      fi
       n="${1:-$(keep_of "$ROOT")}"
       [[ "$n" =~ ^([0-9]+|all)$ ]] || {
         echo "Invalid number: '$n' (a number, or 'all')." >&2
         return 2
       }
       load
-      clean "$n"
+      clean "$n" "$orphans"
       ;;
     keep)
       [ "$#" -eq 1 ] || {
