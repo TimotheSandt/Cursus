@@ -1183,11 +1183,12 @@ export const api = {
       body: JSON.stringify({ request: ask }),
     }),
   newMini: (id: number) => request<CoachSession>(`/api/coach/${id}/mini`, { method: "POST" }),
-  miniResult: (id: number, correct: number, total: number) =>
-    request<{ best: boolean; session: CoachSession }>(`/api/coach/${id}/mini/result`, {
-      method: "POST",
-      body: JSON.stringify({ correct, total }),
-    }),
+  /** Réponses données au test du mini cours, dans l'ordre : le serveur les corrige. */
+  miniResult: (id: number, answers: string[]) =>
+    request<{ correct: number; total: number; best: boolean; session: CoachSession }>(
+      `/api/coach/${id}/mini/result`,
+      { method: "POST", body: JSON.stringify({ answers }) },
+    ),
   /** Crée le cours ; le plan est écrit en arrière-plan (suivre `status`). */
   createCourse: ({
     topic,

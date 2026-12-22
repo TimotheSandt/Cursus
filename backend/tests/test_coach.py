@@ -534,8 +534,27 @@ MINI = {
         {"type": "math", "latex": "U = R I", "caption": "La loi d'Ohm"},
         {"type": "text", "markdown": "**Piège** : l'ampèremètre se branche en série."},
     ],
-    "test": [QUIZ] * 6,
+    "test": [
+        *[QUIZ] * 4,
+        {
+            "type": "fill_blank",
+            "prompt": "La tension se mesure en ___.",
+            "answers": ["volts"],
+            "explanation": "Le volt.",
+        },
+        {
+            "type": "numeric",
+            "prompt": "U pour R = 10 Ω et I = 0,5 A ?",
+            "answer": 5,
+            "tolerance": 0.1,
+            "unit": "V",
+            "explanation": "U = RI = 5 V.",
+        },
+    ],
 }
+
+# Réponses au test de MINI : 4 justes sur 6 (QCM 1 et 3 faux).
+FOUR_RIGHT = ["Volt", "Ohm", "Volt", "Ampère", " Vôlts ", "5,05 V"]
 
 
 def test_mini_course_condenses_everything_then_tests_it(
@@ -546,14 +565,14 @@ def test_mini_course_condenses_everything_then_tests_it(
     coach = client.post(f"/api/courses/{course['id']}/coach", json={}).json()["session"]
     url = f"/api/coach/{coach['id']}/mini"
     assert coach["mini"] is None
-    assert client.post(f"{url}/result", json={"correct": 1, "total": 6}).status_code == 409
+    assert client.post(f"{url}/result", json={"answers": FOUR_RIGHT}).status_code == 409
 
     # Un exercice dans la partie cours, ou trop peu de questions : refusé.
     bad = {**MINI, "blocks": [*MINI["blocks"], QUIZ]}
     fake_provider.responses.extend([bad, {**MINI, "test": [QUIZ] * 3}])
     assert client.post(url).status_code == 424
     # Une question fautive aux deux essais : retirée seule, il en reste assez.
-    telling = {**MINI, "test": [*MINI["test"], BROKEN_QUIZ]}
+    telling = {**MINI, "test": [BROKEN_QUIZ, *MINI["test"]]}
     fake_provider.responses.extend([telling, telling])
     mini = client.post(url).json()["mini"]
     assert (mini["title"], len(mini["blocks"]), len(mini["test"]), mini["best"]) == (
@@ -564,24 +583,29 @@ def test_mini_course_condenses_everything_then_tests_it(
     )
     assert "<lecons>" in fake_provider.prompts[-1]
 
-    first = client.post(f"{url}/result", json={"correct": 4, "total": 6}).json()
-    assert first["best"] and first["session"]["mini"]["best"] == {"correct": 4, "total": 6}
-    worse = client.post(f"{url}/result", json={"correct": 3, "total": 6}).json()
-    assert not worse["best"]
-    assert client.post(f"{url}/result", json={"correct": 7, "total": 6}).status_code == 409
-    # Score d'un test qui n'est plus celui du mini cours (réécrit entre-temps) : refusé.
-    assert client.post(f"{url}/result", json={"correct": 5, "total": 8}).status_code == 409
+    # Le score est calculé par le serveur à partir des réponses choisies.
+    first = client.post(f"{url}/result", json={"answers": FOUR_RIGHT}).json()
+    assert (first["correct"], first["total"], first["best"]) == (4, 6, True)
+    assert first["session"]["mini"]["best"] == {"correct": 4, "total": 6}
+    three = ["Ohm", *FOUR_RIGHT[1:]]
+    worse = client.post(f"{url}/result", json={"answers": three}).json()
+    assert (worse["correct"], worse["best"]) == (3, False)
+    # Un score annoncé par le client n'est plus accepté.
+    assert client.post(f"{url}/result", json={"correct": 6, "total": 6}).status_code == 422
+    # Réponses d'un test qui n'est plus celui du mini cours (réécrit entre-temps) : refusé.
+    assert client.post(f"{url}/result", json={"answers": FOUR_RIGHT[:5]}).status_code == 409
     assert client.get("/api/learning").json()["total_xp"] == 4  # une fois par séance
 
     # Réécrit : le meilleur score reste, pas de nouvelles XP.
     fake_provider.responses.append(MINI)
     assert client.post(url).json()["mini"]["best"]["correct"] == 4
-    client.post(f"{url}/result", json={"correct": 6, "total": 6})
+    all_right = ["Volt"] * 4 + ["volts", "5"]
+    assert client.post(f"{url}/result", json={"answers": all_right}).json()["correct"] == 6
     assert client.get("/api/learning").json()["total_xp"] == 4
 
     other = new_client("autre@exemple.fr")
     assert other.post(url).status_code == 404
-    assert other.post(f"{url}/result", json={"correct": 1, "total": 6}).status_code == 404
+    assert other.post(f"{url}/result", json={"answers": FOUR_RIGHT}).status_code == 404
 
 
 def test_a_small_chapter_is_revised_alone_with_the_whole_course_in_view(
