@@ -142,27 +142,45 @@ load() {
   while read -r date version; do HDATE[$version]="$date"; done < <(history_of "$ROOT")
 }
 
-# Décision pour chaque version présente : « garder <raison> » ou « supprimer ».
-# Versions de cette instance (historique) et versions que personne n'a notées (images
-# antérieures à l'historique), de la plus récente à la plus ancienne ; les N premières après
-# l'actuelle sont gardées.
+# Décision pour chaque version présente, et à qui elle appartient (OWNER) :
+# - « own » : la version actuelle et celles de l'historique de cette instance ; les N plus
+#   récentes après l'actuelle sont gardées, les suivantes supprimées sauf si une autre instance
+#   les garde aussi ou si un conteneur les utilise ;
+# - « other » : versions de l'historique d'une autre instance (ex. la prod vue depuis la
+#   staging) : ni listées ni touchées ici, elles se gèrent depuis le dossier de cette instance ;
+# - « orphan » : images qu'aucune instance n'a mises en service (téléchargées à la main,
+#   antérieures à l'historique) : supprimées au nettoyage, sauf avec « all ».
 plan() {
   local n="$1" version date kept=0
-  declare -gA DECISION=()
+  declare -gA DECISION=() OWNER=()
   while read -r date version; do
     if [ "$version" = "$CURRENT" ]; then
+      OWNER[$version]=own
       DECISION[$version]="current"
-    elif [ -n "${OTHER[$version]:-}" ]; then
-      DECISION[$version]="kept by ${OTHER[$version]% }"
-    elif [ -n "${USED[$version]:-}" ]; then
-      DECISION[$version]="used by ${USED[$version]% }"
-    elif [ -z "${HDATE[$version]:-}" ] && [ -n "${INHIST[$version]:-}" ]; then
-      DECISION[$version]="in history of ${INHIST[$version]% }"
-    elif [ "$n" = all ] || [ "$kept" -lt "$n" ]; then
-      DECISION[$version]="kept"
-      kept=$((kept + 1))
+    elif [ -n "${HDATE[$version]:-}" ]; then
+      OWNER[$version]=own
+      if [ "$n" = all ] || [ "$kept" -lt "$n" ]; then
+        DECISION[$version]="kept"
+        kept=$((kept + 1))
+      elif [ -n "${OTHER[$version]:-}" ]; then
+        DECISION[$version]="kept (also used by ${OTHER[$version]% })"
+      elif [ -n "${USED[$version]:-}" ]; then
+        DECISION[$version]="kept (container ${USED[$version]% })"
+      else
+        DECISION[$version]="remove"
+      fi
+    elif [ -n "${INHIST[$version]:-}" ] || [ -n "${OTHER[$version]:-}" ]; then
+      OWNER[$version]=other
+      DECISION[$version]="other"
     else
-      DECISION[$version]="remove"
+      OWNER[$version]=orphan
+      if [ -n "${USED[$version]:-}" ]; then
+        DECISION[$version]="kept (container ${USED[$version]% })"
+      elif [ "$n" = all ]; then
+        DECISION[$version]="kept"
+      else
+        DECISION[$version]="remove"
+      fi
     fi
   done < <(for version in "${!PRESENT[@]}"; do
     echo "${HDATE[$version]:-${CREATED[$version]}} $version"
@@ -174,30 +192,61 @@ human() {
     while (b >= 1000 && i < 5) { b /= 1000; i++ } printf (i == 1 ? "%d %s" : "%.1f %s"), b, u[i] }'
 }
 
+# Lignes du tableau pour les versions d'un propriétaire (own / orphan), plus récentes d'abord.
+# Ajoute à FREED la taille de celles que le nettoyage supprimerait.
+rows() {
+  local owner="$1" version date when what
+  while read -r date version; do
+    [ "${OWNER[$version]}" = "$owner" ] || continue
+    when="${HDATE[$version]:-}"
+    if [ -n "$when" ]; then when="${when:0:16}"; else when="(built ${CREATED[$version]:0:10})"; fi
+    when="${when/T/ }"
+    what="${DECISION[$version]}"
+    if [ "$what" = remove ]; then
+      what="to remove"
+      FREED=$((FREED + SIZE[$version]))
+    fi
+    printf '%-16s %-20s %-10s %s\n' "$version" "$when" "$(human "${SIZE[$version]}")" "$what"
+  done < <(for version in "${!PRESENT[@]}"; do
+    echo "${HDATE[$version]:-${CREATED[$version]}} $version"
+  done | sort -r)
+}
+
+count_owner() {
+  local version count=0
+  for version in "${!OWNER[@]}"; do
+    if [ "${OWNER[$version]}" = "$1" ]; then count=$((count + 1)); fi
+  done
+  echo "$count"
+}
+
 list() {
-  local n="$1" version date total=0 freed=0
+  local n="$1" others orphans instances
+  FREED=0
   plan "$n"
   echo "Instance $INSTANCE, images $REPO, current version: ${CURRENT:-?}"
   echo "Versions kept besides the current one: $n (change: ./deploy/versions.sh keep N)"
   echo
   printf '%-16s %-20s %-10s %s\n' VERSION DEPLOYED SIZE "ON CLEAN"
-  while read -r date version; do
-    local when="${HDATE[$version]:-}" what="${DECISION[$version]}"
-    if [ -n "$when" ]; then when="${when:0:16}"; else when="(built ${CREATED[$version]:0:10})"; fi
-    when="${when/T/ }"
-    if [ "$what" = remove ]; then
-      what="to remove"
-      freed=$((freed + SIZE[$version]))
-    fi
-    total=$((total + SIZE[$version]))
-    printf '%-16s %-20s %-10s %s\n' "$version" "$when" "$(human "${SIZE[$version]}")" "$what"
-  done < <(for version in "${!PRESENT[@]}"; do
-    echo "${HDATE[$version]:-${CREATED[$version]}} $version"
-  done | sort -r)
-  [ "${#PRESENT[@]}" -gt 0 ] || echo "(no image of $REPO)"
+  rows own
+  [ "$(count_owner own)" -gt 0 ] || echo "(no version deployed by this instance yet)"
+  orphans="$(count_owner orphan)"
+  if [ "$orphans" -gt 0 ]; then
+    echo
+    echo "Not deployed by any instance (downloaded by hand, or older than the history):"
+    rows orphan
+  fi
+  others="$(count_owner other)"
+  if [ "$others" -gt 0 ]; then
+    instances="$(for version in "${!OWNER[@]}"; do
+      if [ "${OWNER[$version]}" = other ]; then echo "${INHIST[$version]:-${OTHER[$version]}}"; fi
+    done | tr ' ' '\n' | sed '/^$/d' | sort -u | paste -sd ' ')"
+    echo
+    echo "Not shown: $others version(s) of other instances ($instances), managed from their folder."
+  fi
   echo
   echo "Sizes include layers shared between versions: the space freed is smaller."
-  if [ "$freed" -gt 0 ]; then echo "Clean up: ./deploy/versions.sh clean"; fi
+  if [ "$FREED" -gt 0 ]; then echo "Clean up: ./deploy/versions.sh clean"; fi
   echo "Roll back to a kept version: ./deploy/update.sh <version>"
 }
 
@@ -235,8 +284,9 @@ remove() {
     elif [ "$version" = "$CURRENT" ]; then
       echo "  $version: current version, kept." >&2
       status=1
-    elif [ -n "${OTHER[$version]:-}" ]; then
-      echo "  $version: kept by instance ${OTHER[$version]% } (remove it from that instance's folder)." >&2
+    elif [ -n "${OTHER[$version]:-}" ] ||
+      { [ -z "${HDATE[$version]:-}" ] && [ -n "${INHIST[$version]:-}" ]; }; then
+      echo "  $version: version of instance ${OTHER[$version]:-${INHIST[$version]}}(remove it from that instance's folder)." >&2
       status=1
     elif [ -n "${USED[$version]:-}" ]; then
       echo "  $version: used by ${USED[$version]% }, kept." >&2
