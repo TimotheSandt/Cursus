@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -23,8 +23,8 @@ from app.auth.routes import UserDep
 from app.config import Settings
 from app.courses import framing, grading, ideas, jobs, saved_ideas, service, sources
 from app.courses.blocks import OpenAnswerBlock, exercise_count
+from app.courses.classify import Domain, clean_discipline
 from app.courses.schemas import (
-    ChapterCreate,
     CourseCreate,
     CourseOut,
     CourseReorient,
@@ -91,6 +91,7 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
         topic=course.topic,
         format=course.format,
         level=course.level,
+        level_auto=course.level_auto,
         level_end=service.level_end(course),
         description=course.description,
         domain=course.domain,
@@ -352,8 +353,16 @@ async def course_ideas(
     factory: FactoryDep,
     provider: Annotated[Provider | None, Depends(ideas_provider)],
     refresh: bool = False,
+    domain: Domain | None = None,
+    discipline: Annotated[str | None, Query(max_length=100)] = None,
 ) -> ideas.IdeasOut:
-    """Idées de sujets d'après les cours du compte : 2 proches, 1 un peu à côté, 1 très à côté."""
+    """Idées de sujets d'après les cours du compte : 2 proches, 1 un peu à côté, 1 très à côté.
+    Avec `domain` (venu de la carte du savoir) : idées de ce domaine, et de `discipline` si
+    elle est donnée, qui ne dépendent pas des cours du compte."""
+    if domain is not None:
+        return await ideas.domain_ideas_for(
+            factory, provider, user.id, domain, clean_discipline(discipline), refresh
+        )
     return await ideas.ideas_for(factory, provider, user.id, refresh)
 
 
@@ -458,6 +467,7 @@ def reorient_course(
             body.level,
             body.level_end or body.level,
             body.generate_all,
+            body.level_auto,
         )
     except service.ReorientRefused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -498,6 +508,7 @@ def create_course(
             body.brief,
             options,
             body.format,
+            body.level_auto,
         )
     except LookupError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -575,53 +586,16 @@ def generate_level(
     return course_out(session, course, user)
 
 
-@router.post("/courses/{course_id}/chapters", response_model=CourseOut, status_code=202)
-def add_chapter(
-    body: ChapterCreate,
-    course: OwnedCourseDep,
-    user: UserDep,
-    session: SessionDep,
-    ai: AIDep,
-    settings: SettingsDep,
-    factory: FactoryDep,
-    background: BackgroundTasks,
-) -> CourseOut:
-    """Complète un cours en chapitres par un nouveau chapitre, à la fin (en arrière-plan)."""
-    ai = _ai_of(ai, course, session, settings, user, factory)
-    if not service.is_chapters(course):
-        raise HTTPException(
-            status_code=409, detail="Seul un cours en chapitres peut recevoir un chapitre."
-        )
-    if course.visibility == "public":
-        # Le contenu public a été vérifié avant publication : un ajout le contournerait.
-        raise HTTPException(
-            status_code=409,
-            detail="Ce cours est dans le catalogue public : retire-le du catalogue pour "
-            "ajouter un chapitre.",
-        )
-    if course.id in jobs.jobs.courses:
-        raise HTTPException(status_code=409, detail="Une génération est déjà en cours.")
-    if course.status != "ready":
-        raise HTTPException(status_code=409, detail="Le cours n'est pas encore découpé.")
-    course.error = None
-    session.commit()
-    jobs.jobs.courses.add(course.id)
-    background.add_task(
-        jobs.run_chapter, factory, ai, course.id, body.subject.strip(), user.id, body.further
-    )
-    return course_out(session, course, user)
-
-
 @router.put("/courses/{course_id}/unlock", response_model=CourseOut)
 def set_unlock(
     course_id: int, body: CourseUnlockIn, user: UserDep, session: SessionDep
 ) -> CourseOut:
-    """Révision d'examen : lève (ou remet) l'ordre imposé, pour ce compte seulement (auteur ou
+    """Cours en chapitres : lève (ou remet) l'ordre imposé, pour ce compte seulement (auteur ou
     lecteur) ; utile quand on connaît déjà certaines parties."""
     course = get_course_or_404(session, user, course_id)
-    if not service.is_revision(course):
+    if not service.is_chapters(course):
         raise HTTPException(
-            status_code=409, detail="Seule une révision d'examen peut lever l'ordre imposé."
+            status_code=409, detail="Seul un cours en chapitres peut lever l'ordre imposé."
         )
     service.set_unlocked(session, user.id, course, body.unlocked)
     return course_out(session, course, user)
@@ -749,6 +723,11 @@ def generate_lesson(
     génération déjà en cours n'est pas relancée (double clic, deux onglets).
     `apply_review=true` : réécriture qui tient compte de la dernière relecture.
     """
+    if service.is_chapters(lesson.module.course):
+        raise HTTPException(
+            status_code=409,
+            detail="Un cours se révise avec l'assistant : ses points ne s'écrivent pas à l'avance.",
+        )
     ai = _ai_of(ai, lesson.module.course, session, settings, user, factory)
     if apply_review:
         if lesson.review is None:

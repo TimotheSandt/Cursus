@@ -36,6 +36,7 @@ from app.ai.roles import (
     MAX_REVIEW_ITERATIONS,
     REVIEW_SCOPES,
     ROLES,
+    USES,
     AISet,
     GenerationUnit,
     LabeledProvider,
@@ -149,6 +150,16 @@ def _labels(session: Session, user: User) -> dict[int, str]:
 
 
 def _roles(session: Session, user: User) -> dict[str, AIRole]:
+    """IA choisies pour les rôles (main, light, review)."""
+    return {name: row for name, row in _role_rows(session, user).items() if name in ROLES}
+
+
+def _uses(session: Session, user: User) -> dict[str, AIRole]:
+    """IA par défaut des assistants (roles.USES)."""
+    return {name: row for name, row in _role_rows(session, user).items() if name in USES}
+
+
+def _role_rows(session: Session, user: User) -> dict[str, AIRole]:
     rows = session.scalars(select(AIRole).where(AIRole.user_id == user.id))
     return {row.role: row for row in rows}
 
@@ -197,7 +208,11 @@ def _build(
     if conn.kind != "ovh_gpu":  # une session GPU ne sert que son modèle
         conn = replace(conn, model=choice.model)
     name = _name(choice.connection_id, connections, labels, user)
-    usage = Meter(factory, user.id, conn.kind, name, conn.model) if factory else None
+    usage = (
+        Meter(factory, user.id, conn.kind, name, conn.model, choice.connection_id)
+        if factory
+        else None
+    )
     inner: Provider
     if conn.kind == "ovh_gpu" and not conn.base_url and user.is_admin:
         # Session pas prête : l'appel attend une session en démarrage, sinon échoue (GPU-03).
@@ -418,6 +433,8 @@ class FallbackOut(BaseModel):
     model: str
     # « Connexion · modèle ».
     label: str
+    # Fournisseur (« Google Gemini », « Anthropic »…), affiché à côté du modèle.
+    provider: str
 
 
 class SettingsOut(BaseModel):
@@ -443,7 +460,17 @@ class SettingsOut(BaseModel):
     fallback_custom: bool
     fallback_enabled: bool
     fallback_up: bool
+    # IA par défaut des assistants (assistant, coach), prises dans `fallbacks`.
+    uses: dict[str, RoleOut]
     can_store_keys: bool
+
+
+class UsesIn(BaseModel):
+    """IA par défaut des assistants ; None : l'IA principale. `coach` sert aussi aux cours
+    « Révision d'examen »."""
+
+    assistant: RoleIn | None = None
+    coach: RoleIn | None = None
 
 
 class FallbacksIn(BaseModel):
@@ -560,6 +587,7 @@ def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
                 connection_id=c.connection_id,
                 model=c.model,
                 label=f"{_name(c.connection_id, connections, labels, user)} · {c.model}",
+                provider=_provider_name(connections[c.connection_id], user),
             )
             for c in _ranking(session, user, connections)
         ],
@@ -568,8 +596,83 @@ def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
         ),
         fallback_enabled=stored.fallback_enabled,
         fallback_up=stored.fallback_up,
+        uses={
+            name: RoleOut(connection_id=row.connection_id, model=row.model)
+            for name, row in _uses(session, user).items()
+            if row.connection_id in connections
+        },
         can_store_keys=bool(settings.secret_key),
     )
+
+
+def _provider_name(conn: Connection, user: User) -> str:
+    kind = get_kind(conn.kind, user.is_admin)
+    return kind.label if kind else conn.kind
+
+
+def _pick(
+    session: Session, user: User, connections: dict[int, Connection], choice: RoleIn
+) -> _Choice:
+    """IA choisie pour un assistant : une des IA de secours du compte (422 sinon)."""
+    conn = connections.get(choice.connection_id)
+    if conn is None:
+        raise HTTPException(status_code=422, detail="Configure d'abord cette connexion.")
+    pick = _Choice(choice.connection_id, choice.model or conn.model)
+    if pick not in _ranking(session, user, connections):
+        raise HTTPException(
+            status_code=422, detail="Choisis une IA de la liste des IA de secours (Réglages)."
+        )
+    return pick
+
+
+def check_use_choice(choice: RoleIn, session: Session, settings: Settings, user: User) -> RoleIn:
+    """Vérifie une IA choisie dans une discussion ; renvoie le choix complet (modèle)."""
+    pick = _pick(session, user, _connections(session, settings, user), choice)
+    return RoleIn(connection_id=pick.connection_id, model=pick.model)
+
+
+def use_provider(
+    main: Provider,
+    uses: tuple[str, ...],
+    override: RoleIn | None,
+    session: Session,
+    settings: Settings,
+    user: User,
+    factory: Callable[[], Session] | None = None,
+) -> Provider:
+    """IA d'un assistant : celle choisie dans la discussion, sinon la première IA par défaut
+    réglée parmi `uses`, sinon l'IA principale (`main`, de get_provider). Une IA devenue
+    inutilisable (connexion supprimée ou incomplète, retirée de la liste) est sautée."""
+    stored = _uses(session, user)
+    wanted: list[RoleIn] = [override] if override is not None else []
+    wanted += [
+        RoleIn(connection_id=stored[name].connection_id, model=stored[name].model)
+        for name in uses
+        if name in stored
+    ]
+    if not wanted:
+        return main
+    connections = _connections(session, settings, user)
+    ranking = _ranking(session, user, connections)
+    for choice in wanted:
+        conn = connections.get(choice.connection_id)
+        if conn is None or not conn.is_complete(user.is_admin):
+            continue
+        pick = _Choice(choice.connection_id, choice.model or conn.model)
+        if pick not in ranking:
+            continue
+        try:
+            return _build_role(
+                pick,
+                connections,
+                _labels(session, user),
+                user,
+                factory,
+                _fallbacks(session, user, connections),
+            )
+        except AIError as exc:
+            logger.warning("IA d'assistant inutilisable (compte %s) : %s", user.id, exc)
+    return main
 
 
 def _kind_or_404(name: str, user: User) -> Kind:
@@ -695,6 +798,31 @@ def update_roles(
     stored.review_iterations = body.review_iterations
     stored.review_scope = body.review_scope
     stored.generation_unit = body.generation_unit
+    session.commit()
+    return _out(session, settings, user)
+
+
+@router.put("/uses", response_model=SettingsOut)
+def update_uses(
+    body: UsesIn, user: UserDep, session: SessionDep, settings: SettingsDep
+) -> SettingsOut:
+    """Enregistre l'IA par défaut de chaque assistant, prise dans la liste des IA de
+    secours."""
+    connections = _connections(session, settings, user)
+    current = _uses(session, user)
+    for name in USES:
+        choice: RoleIn | None = getattr(body, name)
+        row = current.get(name)
+        if choice is None:
+            if row is not None:
+                session.delete(row)
+            continue
+        pick = _pick(session, user, connections, choice)
+        if row is None:
+            row = AIRole(user_id=user.id, role=name)
+            session.add(row)
+        row.connection_id = pick.connection_id
+        row.model = pick.model
     session.commit()
     return _out(session, settings, user)
 
@@ -825,7 +953,7 @@ def delete_connection(
 ) -> SettingsOut:
     row = _row_or_404(session, user, connection_id)
     # Les rôles et IA de secours qui visaient cette connexion disparaissent avec elle.
-    for role in _roles(session, user).values():
+    for role in _role_rows(session, user).values():
         if role.connection_id == row.id:
             session.delete(role)
     for fallback in _stored_ranking(session, user):

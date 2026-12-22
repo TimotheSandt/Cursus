@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import type { DiagramBlock } from "@/lib/blocks";
+import { repairMermaid } from "@/lib/mermaid";
 
 export function DiagramView({ block }: { block: DiagramBlock }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -14,8 +15,14 @@ export function DiagramView({ block }: { block: DiagramBlock }) {
       try {
         const mermaid = (await import("mermaid")).default;
         const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-        mermaid.initialize({ startOnLoad: false, theme: dark ? "dark" : "default", securityLevel: "strict" });
-        const { svg } = await mermaid.render(`mmd${id}`, block.mermaid);
+        // suppressErrorRendering : sans lui, Mermaid ajoute son message d'erreur en bas de la page.
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: dark ? "dark" : "default",
+          securityLevel: "strict",
+          suppressErrorRendering: true,
+        });
+        const { svg } = await mermaid.render(`mmd${id}`, repairMermaid(block.mermaid));
         if (!cancelled) setSvg(svg);
       } catch {
         if (!cancelled) setError(true);

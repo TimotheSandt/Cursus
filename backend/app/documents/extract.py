@@ -4,7 +4,25 @@ import io
 import re
 from dataclasses import dataclass
 
-SUPPORTED = {"pdf", "docx", "txt", "md"}
+# Formats lus tels quels comme du texte (code, données, notes…), en plus de PDF et DOCX.
+TEXT_KINDS = {
+    "txt", "md", "markdown", "rst", "tex", "bib", "log", "csv", "tsv", "json", "jsonl",
+    "xml", "yaml", "yml", "toml", "ini", "cfg", "conf", "env", "properties",
+    "html", "htm", "css", "scss", "svg",
+    "sql", "c", "h", "cpp", "cc", "cxx", "hpp", "hh", "hxx", "ino", "cs", "java", "kt",
+    "kts", "scala", "groovy", "gradle", "py", "pyi", "r", "rmd", "jl", "m", "mat", "f90",
+    "f", "for", "js", "mjs", "cjs", "jsx", "ts", "tsx", "vue", "svelte", "php", "rb", "go",
+    "rs", "swift", "dart", "lua", "pl", "pm", "hs", "ml", "mli", "fs", "ex", "exs", "erl",
+    "clj", "lisp", "scm", "rkt", "pro", "asm", "s", "v", "sv", "vhd", "vhdl", "sh", "bash",
+    "zsh", "fish", "ps1", "bat", "cmd", "makefile", "mk", "cmake", "dockerfile", "tf",
+    "proto", "graphql", "gql", "prisma", "sol", "nim", "zig", "pas", "adb", "ads", "cob",
+    "st", "smt2", "lean", "coq", "agda", "pde", "glsl", "hlsl", "wgsl", "cu", "ipynb",
+}  # fmt: skip
+# Fichiers sans extension reconnus par leur nom.
+NAMED_KINDS = {"makefile": "makefile", "dockerfile": "dockerfile", "cmakelists.txt": "cmake"}
+SUPPORTED = {"pdf", "docx", *TEXT_KINDS}
+# Texte suivi : espaces réduits, mots coupés recollés. Le reste (code…) est gardé tel quel.
+PROSE_KINDS = {"pdf", "docx", "txt", "md", "markdown", "rst"}
 
 
 class ExtractionError(ValueError):
@@ -17,13 +35,55 @@ class Page:
     text: str
 
 
+def extension(filename: str) -> str:
+    """Extension en minuscules (« cpp »), ou le type d'un fichier nommé (Makefile…), ou ""."""
+    base = filename.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if base in NAMED_KINDS:
+        return NAMED_KINDS[base]
+    return base.rsplit(".", 1)[-1] if "." in base else ""
+
+
 def file_kind(filename: str) -> str:
-    kind = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    kind = extension(filename)
     if kind not in SUPPORTED:
         raise ExtractionError(
-            f"Format non pris en charge : .{kind or '?'} (formats acceptés : PDF, DOCX, TXT, MD)"
+            f"Format non pris en charge : .{kind or '?'} (formats acceptés : PDF, DOCX, "
+            "texte, Markdown, code source et données : .sql, .cpp, .py, .csv, .json…)"
         )
     return kind
+
+
+def notebook_text(data: bytes) -> str:
+    """Cellules d'un carnet Jupyter (.ipynb), dans l'ordre, sans les sorties."""
+    import json
+
+    try:
+        cells = json.loads(data.decode("utf-8", errors="replace")).get("cells", [])
+    except (ValueError, AttributeError):
+        return data.decode("utf-8", errors="replace")
+    parts: list[str] = []
+    for cell in cells if isinstance(cells, list) else []:
+        if not isinstance(cell, dict):
+            continue
+        source = cell.get("source", "")
+        text = "".join(source) if isinstance(source, list) else str(source)
+        label = "Code" if cell.get("cell_type") == "code" else "Texte"
+        parts.append(f"[{label}]\n{text}")
+    return "\n\n".join(parts)
+
+
+def decode_text(data: bytes) -> str | None:
+    """Texte d'un fichier s'il en est un (UTF-8, ou Latin-1 sans caractère de contrôle),
+    None pour un fichier binaire."""
+    if b"\x00" in data[:8192]:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    text = data.decode("latin-1")
+    controls = sum(1 for c in text[:8192] if ord(c) < 32 and c not in "\n\r\t\f")
+    return None if controls > 8 else text
 
 
 def extract_pages(filename: str, data: bytes) -> list[Page]:
@@ -39,19 +99,28 @@ def extract_pages(filename: str, data: bytes) -> list[Page]:
 
             doc = Document(io.BytesIO(data))
             pages = [Page(None, "\n\n".join(p.text for p in doc.paragraphs))]
+        elif kind == "ipynb":
+            pages = [Page(None, notebook_text(data))]
         else:
             pages = [Page(None, data.decode("utf-8", errors="replace"))]
     except ExtractionError:
         raise
     except Exception as exc:  # les bibliothèques lèvent des erreurs variées sur un fichier abîmé
         raise ExtractionError(f"Impossible de lire {filename} : {exc}") from exc
-    pages = [Page(p.number, _clean(p.text)) for p in pages]
+    prose = kind in PROSE_KINDS
+    pages = [Page(p.number, _clean(p.text) if prose else _clean_code(p.text)) for p in pages]
     if not any(p.text for p in pages):
         raise ExtractionError(
             f"Aucun texte trouvé dans {filename} (PDF scanné ? La reconnaissance de texte "
             "n'est pas encore prise en charge.)"
         )
     return pages
+
+
+def _clean_code(text: str) -> str:
+    """Code et données : indentation et espaces gardés (ils ont un sens)."""
+    text = text.replace("\x00", "").replace("\r\n", "\n")
+    return re.sub(r"\n{4,}", "\n\n\n", text).strip("\n")
 
 
 def _clean(text: str) -> str:

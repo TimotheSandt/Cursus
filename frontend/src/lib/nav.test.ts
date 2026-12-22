@@ -1,17 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { ACCOUNT_NAV, assistantContext, inAccountMenu, isActive, pageWidth, PRIMARY_NAV } from "./nav";
+import { courseNavHref } from "./navCourse";
 
 describe("navigation", () => {
   it("garde 5 entrées principales, dont la culture G", () => {
-    expect(PRIMARY_NAV.map((i) => i.href)).toEqual(["/", "/carte", "/erreurs", "/culture", "/catalogue"]);
+    expect(PRIMARY_NAV.map((i) => i.href)).toEqual([
+      "/",
+      "/parcours",
+      "/revisions",
+      "/culture",
+      "/catalogue",
+    ]);
   });
 
   it("n'oublie aucune page : chaque page du menu d'avant reste accessible", () => {
     const all = [...PRIMARY_NAV, ...ACCOUNT_NAV].map((i) => i.href);
     for (const page of [
       "/",
-      "/carte",
-      "/erreurs",
+      "/parcours",
+      "/revisions",
       "/catalogue",
       "/documents",
       "/assistant",
@@ -26,16 +33,31 @@ describe("navigation", () => {
 
   it("marque l'accueil seulement sur /", () => {
     expect(isActive("/", "/")).toBe(true);
-    expect(isActive("/", "/carte")).toBe(false);
+    expect(isActive("/", "/parcours")).toBe(false);
   });
 
   it("marque une page et ses sous-pages, pas une page au nom voisin", () => {
-    expect(isActive("/carte", "/carte")).toBe(true);
     expect(isActive("/catalogue", "/catalogue/3")).toBe(true);
     // Les cartes de mémorisation sont rangées sous « Révisions ».
-    expect(isActive("/erreurs", "/cartes")).toBe(true);
-    expect(isActive("/carte", "/cartes")).toBe(false);
+    expect(isActive("/revisions", "/cartes")).toBe(true);
+    expect(isActive("/revisions", "/erreurs")).toBe(true);
+    expect(isActive("/parcours", "/parcoursX")).toBe(false);
     expect(isActive("/couts", "/coutsX")).toBe(false);
+  });
+
+  it("sur un cours, allume « Révisions » pour un cours/examen et « Parcours » pour un parcours", () => {
+    const cours = { courseId: 3, href: courseNavHref("cours") };
+    const parcours = { courseId: 3, href: courseNavHref("parcours") };
+    expect(isActive("/revisions", "/courses/3", cours)).toBe(true);
+    expect(isActive("/parcours", "/courses/3", cours)).toBe(false);
+    expect(isActive("/revisions", "/courses/3/reviser", cours)).toBe(true);
+    expect(isActive("/parcours", "/courses/3/niveaux/2", parcours)).toBe(true);
+    expect(isActive("/revisions", "/courses/3", parcours)).toBe(false);
+    // Forme pas encore chargée, ou celle d'un autre cours : rien d'allumé.
+    expect(isActive("/parcours", "/courses/3")).toBe(false);
+    expect(isActive("/revisions", "/courses/4", cours)).toBe(false);
+    // Les cartes d'un cours vont avec « Révisions ».
+    expect(isActive("/revisions", "/courses/4/cartes")).toBe(true);
   });
 
   it("repère les pages du menu du compte", () => {
@@ -49,7 +71,9 @@ describe("navigation", () => {
     expect(pageWidth("/courses/1")).toBe("max-w-6xl");
     expect(pageWidth("/carte")).toBe("max-w-6xl");
     expect(pageWidth("/erreurs")).toBe("max-w-5xl");
-    expect(pageWidth("/settings")).toBe("max-w-3xl");
+    expect(pageWidth("/revisions")).toBe("max-w-5xl");
+    expect(pageWidth("/settings")).toBe("max-w-5xl");
+    expect(pageWidth("/profil")).toBe("max-w-5xl");
   });
 });
 

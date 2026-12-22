@@ -15,15 +15,14 @@ export type UnitWords = {
 const WORDS: Record<CourseFormat, UnitWords> = {
   parcours: { one: "niveau", many: "niveaux", One: "Niveau", this: "ce niveau" },
   cours: { one: "chapitre", many: "chapitres", One: "Chapitre", this: "ce chapitre" },
-  revision: { one: "chapitre", many: "chapitres", One: "Chapitre", this: "ce chapitre" },
 };
 
-/** Cours en chapitres (cours classique ou révision d'examen), et non parcours en niveaux. */
+/** Cours en chapitres (pour travailler un cours ou réviser un examen), et non parcours en niveaux. */
 export function isChapters(format: CourseFormat | undefined): boolean {
-  return format === "cours" || format === "revision";
+  return format === "cours";
 }
 
-/** Parties d'un chapitre de révision : l'essentiel, puis les détails facultatifs. */
+/** Parties d'un chapitre de cours : l'essentiel, puis les détails facultatifs. */
 export const REVISION_SECTIONS = {
   essentiel: "L'essentiel",
   details: "Pour aller dans le détail (facultatif)",
@@ -47,13 +46,10 @@ export const FORMAT_LABELS: Record<CourseFormat, { title: string; help: string }
   },
   cours: {
     title: "Cours",
-    help: "Un seul niveau, en chapitres comme un vrai cours ; tu ajoutes des chapitres quand tu veux.",
-  },
-  revision: {
-    title: "Révision d'examen",
     help:
-      "Pour réviser un cours : le niveau suit celui du cours, l'essentiel de chaque chapitre d'abord " +
-      "(tout le cours vite), puis les détails si tu veux. Tu peux lever l'ordre imposé.",
+      "Pour travailler un cours ou réviser un examen, avec l'assistant : quelques grands chapitres, " +
+      "chacun en petits chapitres. Tu fais le point une fois, puis tu révises tout le cours, un grand " +
+      "ou un petit chapitre ; l'assistant s'adapte à ton niveau. Tu peux ajouter des chapitres.",
   },
 };
 
@@ -63,6 +59,7 @@ export const IDEA_LABELS: Record<CourseIdea["kind"], string | null> = {
   proche: "dans la lignée",
   a_cote: "un pas de côté",
   loin: "pour changer",
+  domaine: null,
 };
 
 /** Mini-niveaux d'un cours en chapitres, et la partie facultative. */

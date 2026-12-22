@@ -26,6 +26,7 @@ from app.courses.sharing_routes import router as sharing_router
 from app.culture.routes import router as culture_router
 from app.db import database_is_up, get_session_factory
 from app.documents.routes import router as documents_router
+from app.exercises.routes import router as exercises_router
 from app.learning.routes import router as learning_router
 from app.profile.routes import router as profile_router
 from app.usage.routes import router as usage_router
@@ -101,6 +102,7 @@ app.include_router(culture_router)
 app.include_router(cards_router)
 app.include_router(cloud_router)
 app.include_router(workshop_router)
+app.include_router(exercises_router)
 app.include_router(saved_ideas_router)
 
 

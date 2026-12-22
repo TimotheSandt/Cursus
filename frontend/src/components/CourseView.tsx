@@ -15,11 +15,15 @@ import {
   validatedLabel,
 } from "@/lib/levels";
 import { usePolling, useResource } from "@/lib/useResource";
-import { AddChapterForm } from "./AddChapterForm";
+import { useCourseNav } from "@/lib/navCourse";
 import { buttonClass } from "./blocks/Feedback";
+import { CourseExercises } from "./CourseExercises";
 import { CourseSources } from "./CourseSources";
 import { ErrorBox } from "./ErrorBox";
 import { PaperCard } from "./PaperCard";
+import { CourseChapters } from "./CourseChapters";
+import { CourseDocuments } from "./CourseDocuments";
+import { CourseMistakes } from "./CourseMistakes";
 import { type PathNode, PathView } from "./PathView";
 import { MapPlacement } from "./MapPlacement";
 import { ReorientPanel } from "./ReorientPanel";
@@ -39,6 +43,7 @@ export function CourseView() {
   const busy = course !== null && courseBusy(course);
   usePolling(busy, load);
   const error = loadError ?? actionError;
+  useCourseNav(course);
 
   if (!course)
     return error ? <ErrorBox message={error} onRetry={load} /> : <p className="text-zinc-500">Chargement…</p>;
@@ -79,21 +84,10 @@ export function CourseView() {
   const owner = course.role === "owner";
   const unit = unitWords(course.format);
   const chapters = isChapters(course.format);
-  const revision = course.format === "revision";
-  // Un cours en chapitres : un seul niveau ; un parcours : la plage de niveaux.
-  const levelsText = revision
-    ? `Révision d'examen · ${LEVEL_LABELS[course.level]}`
-    : chapters
-      ? `Cours · ${LEVEL_LABELS[course.level]}`
-      : levelRange(course.level, course.level_end);
-  // Révision : l'élève peut lever l'ordre imposé (il connaît déjà certaines parties).
-  const toggleUnlock = async (unlocked: boolean) => {
-    try {
-      setData(await api.setUnlocked(course.id, unlocked));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
+  // Un cours n'a pas de niveau (l'assistant le voit en révisant) ; un parcours : la plage.
+  const levelsText = chapters
+    ? "Cours · à réviser avec l'assistant"
+    : levelRange(course.level, course.level_end);
   const leave = async () => {
     if (!window.confirm(`Retirer « ${course.title} » de tes cours ? Ta progression sera gardée.`)) return;
     try {
@@ -111,6 +105,8 @@ export function CourseView() {
     }
   };
 
+  // L'assistant est l'outil principal pour travailler le cours ; le parcours est une option.
+  const coach = course.role !== "visitor" && course.levels.some((lv) => lv.status === "ready");
   const deleteLink = owner ? (
     <button type="button" onClick={remove} className="w-fit text-sm text-red-600 hover:underline">
       Supprimer ce cours
@@ -200,14 +196,17 @@ export function CourseView() {
           <h1 className="text-4xl leading-tight font-bold">{course.title}</h1>
           <p className="reading text-zinc-600 dark:text-zinc-400">{course.description}</p>
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            {course.next_lesson_id && (
-              <Link href={`/lessons/${course.next_lesson_id}`} className="btn btn-rust">
-                {course.lessons_completed ? "Reprendre" : "Commencer"}
+            {coach && (
+              <Link href={`/courses/${course.id}/reviser`} className="btn btn-rust">
+                🎓 Réviser avec l&apos;assistant
               </Link>
             )}
-            {revision && course.role !== "visitor" && course.levels.length > 0 && (
-              <Link href={`/courses/${course.id}/reviser`} className="btn btn-ghost">
-                🎓 Réviser avec l&apos;assistant
+            {course.next_lesson_id && !chapters && (
+              <Link
+                href={`/lessons/${course.next_lesson_id}`}
+                className={coach ? "btn btn-ghost" : "btn btn-rust"}
+              >
+                {course.lessons_completed ? "Reprendre le parcours" : "Suivre le parcours"}
               </Link>
             )}
             {course.role === "visitor" && (
@@ -215,24 +214,13 @@ export function CourseView() {
                 Ajouter à mes cours
               </button>
             )}
-            {owner && (missing > 0 || failedLevels) && !course.generating && (
+            {owner && !chapters && (missing > 0 || failedLevels) && !course.generating && (
               <button type="button" onClick={generateAll} className="btn btn-ghost">
                 {course.error ? "Reprendre la génération" : "Tout générer"}
               </button>
             )}
           </div>
-          {revision && course.role !== "visitor" && (
-            <label className="flex w-fit items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={course.unlocked ?? false}
-                onChange={(e) => void toggleUnlock(e.target.checked)}
-                className="accent-indigo-600"
-              />
-              Lever l&apos;ordre imposé : je connais déjà certaines parties, tout est ouvert
-            </label>
-          )}
-          {course.generating && (
+          {course.generating && !chapters && (
             <div className="grid gap-1 text-sm" role="status">
               <p>
                 ✨ Génération du cours : {course.lessons_generated}/{course.lessons_total} étapes écrites
@@ -255,28 +243,28 @@ export function CourseView() {
           </h2>
           {course.levels.length === 0 ? (
             <p className="text-zinc-500">✨ L&apos;IA prépare les {unit.many} du cours…</p>
+          ) : chapters ? (
+            <CourseChapters course={course} onChange={setData} />
           ) : (
             <div className="relative xl:min-h-56">
               <PathView nodes={nodes} label={chapters ? "Chapitres du cours" : "Niveaux du parcours"} />
               <p className="note-hand absolute top-24 right-0 hidden w-56 rotate-[-3deg] xl:block">
-                {revision
+                {chapters
                   ? "L'essentiel de chaque chapitre d'abord, pour faire vite le tour du cours ; les détails ensuite, si tu veux."
-                  : chapters
-                    ? "Chaque chapitre se valide par son résumé express ou son examen. Ajoute-en quand tu veux."
-                    : "Chaque niveau est un cours complet : son résumé express ou son examen le valide."}
+                  : "Chaque niveau est un cours complet : son résumé express ou son examen le valide."}
               </p>
             </div>
           )}
         </section>
-        {owner && chapters && course.visibility === "private" && (
-          <AddChapterForm course={course} onChange={setData} />
-        )}
+        <CourseMistakes courseId={course.id} />
         <CourseSources courseId={course.id} owner={owner} version={course.lessons_generated} />
         {deleteLink}
       </div>
 
+      {/* Du plus utile au moins utile : où j'en suis, ce que je travaille, puis les outils. */}
       <aside className="grid content-start gap-4" aria-label="À propos de ce cours">
-        {current && current.status === "ready" && (
+        {owner && chapters && <CourseDocuments course={course} onChange={setData} />}
+        {current && current.status === "ready" && !chapters && (
           <div className="card grid gap-2">
             <p className="eyebrow">
               En cours · {unit.one} {course.levels.indexOf(current) + 1}
@@ -288,43 +276,25 @@ export function CourseView() {
             </Link>
           </div>
         )}
-        {current && current.notions.length > 0 && (
-          <div className="card grid gap-2">
-            <h2 className="font-sans text-base font-bold">Notions du {unit.one}</h2>
-            <NotionsMastery level={current} />
-          </div>
-        )}
-        {course.role !== "visitor" && course.levels.length > 0 && (
-          <div className="card grid gap-2">
-            <h2 className="font-sans text-base font-bold">Réviser avec l&apos;assistant</h2>
-            <p className="text-sm text-zinc-500">
-              Il mène la révision pour toi : rappels, exercices, à ton rythme et à ton niveau.
-            </p>
-            <Link href={`/courses/${course.id}/reviser`} className="btn btn-ghost btn-sm w-fit">
-              🎓 Lancer une séance
-            </Link>
-          </div>
-        )}
-        {course.role !== "visitor" && (
-          <div className="card grid gap-2">
-            <h2 className="font-sans text-base font-bold">Cartes de mémorisation</h2>
-            <p className="text-sm text-zinc-500">
-              Question au recto, réponse au verso : quelques minutes par jour pour retenir l&apos;essentiel.
-            </p>
-            <Link href={`/courses/${course.id}/cartes`} className="btn btn-ghost btn-sm w-fit">
-              🃏 Ouvrir le paquet
-            </Link>
-          </div>
-        )}
         <div className="card grid gap-2">
           <h2 className="font-sans text-base font-bold">Ce cours</h2>
-          <p className="text-sm text-zinc-500">
-            {progress.validated}/{countUnits(course.format, progress.total)} validés ·{" "}
-            {course.lessons_completed}/{course.lessons_total} étapes terminées
-          </p>
-          <div className="bar" aria-hidden>
-            <span style={{ width: `${coursePct}%` }} />
-          </div>
+          {chapters ? (
+            <p className="text-sm text-zinc-500">
+              {countUnits(course.format, course.levels.length)} ·{" "}
+              {course.levels.reduce((n, lv) => n + lv.modules.filter((m) => m.kind === "module").length, 0)}{" "}
+              petits chapitres · {course.lessons_total} points à réviser avec l&apos;assistant
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-zinc-500">
+                {progress.validated}/{countUnits(course.format, progress.total)} validés ·{" "}
+                {course.lessons_completed}/{course.lessons_total} étapes terminées
+              </p>
+              <div className="bar" aria-hidden>
+                <span style={{ width: `${coursePct}%` }} />
+              </div>
+            </>
+          )}
           {course.brief && (
             <details className="text-sm">
               <summary className="cursor-pointer text-zinc-500">Ce que tu as demandé (cadrage)</summary>
@@ -332,7 +302,7 @@ export function CourseView() {
             </details>
           )}
           {canReorient(course) && <ReorientPanel key={course.id} course={course} onChange={setData} />}
-          {course.documents.length > 0 && (
+          {!(owner && chapters) && course.documents.length > 0 && (
             <p className="text-sm text-zinc-500">
               📚 D&apos;après : {course.documents.map((d) => d.filename).join(", ")}
             </p>
@@ -351,6 +321,24 @@ export function CourseView() {
             </details>
           )}
         </div>
+        {current && current.notions.length > 0 && !chapters && (
+          <div className="card grid gap-2">
+            <h2 className="font-sans text-base font-bold">Notions du {unit.one}</h2>
+            <NotionsMastery level={current} />
+          </div>
+        )}
+        {course.role !== "visitor" && (
+          <div className="card grid gap-2">
+            <h2 className="font-sans text-base font-bold">Cartes de mémorisation</h2>
+            <p className="text-sm text-zinc-500">
+              Question au recto, réponse au verso : quelques minutes par jour pour retenir l&apos;essentiel.
+            </p>
+            <Link href={`/courses/${course.id}/cartes`} className="btn btn-ghost btn-sm w-fit">
+              🃏 Ouvrir le paquet
+            </Link>
+          </div>
+        )}
+        <CourseExercises course={course} />
         <MapPlacement course={course} onChange={setData} />
         {owner && <SharePanel course={course} onChange={setData} />}
       </aside>

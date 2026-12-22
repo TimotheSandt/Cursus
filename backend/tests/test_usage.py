@@ -11,10 +11,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.ai import claude, http
+from app.ai import routes as ai_routes
 from app.ai.base import AIError
 from app.ai.roles import LabeledProvider
 from app.ai.routes import get_ai, get_provider
+from app.config import Settings
 from app.main import app
+from app.models import User
 from app.usage import meter
 from app.usage.pricing import Price, find_price
 from tests.conftest import LEVEL_CONTENT, PLAN, FakeProvider
@@ -150,6 +153,50 @@ def test_summary_by_provider_model_course_level_and_purpose(
     [line] = client.get("/api/usage").json()["courses"]
     assert not line["exists"] and line["totals"]["calls"] == 9
     assert client.get("/api/usage?days=7").json()["total"]["calls"] == 9
+
+
+def test_renamed_connection_keeps_its_costs(
+    client: TestClient, session_factory: sessionmaker[Session], settings: Settings
+) -> None:
+    """Renommer une connexion ne crée pas un nouveau fournisseur dans les coûts : ses appels
+    passés restent sur la même ligne, affichée sous son nom actuel (CST-06)."""
+    body = {"label": "Gemini perso", "model": "gemini-3.5-flash", "secret": "k"}
+    created = client.post("/api/settings/connections", json={"kind": "gemini", **body})
+    conn_id = created.json()["connections"][-1]["id"]
+
+    def call() -> None:
+        with session_factory() as session:
+            user = session.query(User).one()
+            ai = ai_routes._ai_set(session, settings, user, session_factory)
+        assert ai is not None and isinstance(ai.main, LabeledProvider)
+        assert ai.main.usage is not None
+        ai.main.usage.save([meter.Report(1000, 2000)])
+
+    call()
+    assert (
+        client.put(
+            f"/api/settings/connections/{conn_id}", json={**body, "label": "Gemini école"}
+        ).status_code
+        == 200
+    )
+    call()
+    [provider] = client.get("/api/usage").json()["providers"]
+    assert provider["connection"] == "Gemini école" and provider["totals"]["calls"] == 2
+    assert provider["connection_id"] == conn_id
+
+    # Connexion supprimée : ses coûts restent, sous son dernier nom. Sans nom choisi, la
+    # ligne prend le nom du fournisseur ; un appel enregistré avant le suivi par connexion
+    # (sans connection_id) reste regroupé par nom.
+    created = client.post("/api/settings/connections", json={"kind": "gemini", **body, "label": ""})
+    second = created.json()["connections"][-1]["id"]
+    assert client.delete(f"/api/settings/connections/{conn_id}").status_code == 200
+    call()
+    meter.Meter(session_factory, 1, "gemini", "Ancien nom", "m").save([meter.Report(1, 1)])
+    names = {p["connection"]: p for p in client.get("/api/usage").json()["providers"]}
+    assert set(names) == {"Gemini école", "Gemini", "Ancien nom"}
+    assert names["Gemini"]["connection_id"] == second
+    assert names["Gemini école"]["totals"]["calls"] == 2
+    assert names["Ancien nom"]["connection_id"] is None
 
 
 def test_subscription_is_included_and_local_is_free(

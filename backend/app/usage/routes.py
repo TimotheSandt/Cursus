@@ -12,7 +12,7 @@ from app.ai.base import Provider
 from app.ai.roles import AISet, LabeledProvider, label_of
 from app.ai.routes import get_ai
 from app.auth.routes import UserDep
-from app.courses.schemas import LEVEL_ORDER, CourseFormat, Level
+from app.courses.schemas import LEVEL_ORDER, CourseFormatIn, Level
 from app.db import get_session
 from app.models import AIPrice
 from app.usage import carbon, service
@@ -62,6 +62,8 @@ class ModelOut(BaseModel):
 class ProviderOut(BaseModel):
     kind: str
     connection: str
+    # Connexion du compte (None : appels anciens, regroupés par nom).
+    connection_id: int | None = None
     # Abonnement : coût affiché à titre indicatif (équivalent API), déjà payé.
     subscription: bool
     totals: TotalsOut
@@ -140,6 +142,7 @@ def read_summary(
             ProviderOut(
                 kind=p.kind,
                 connection=p.connection,
+                connection_id=p.connection_id,
                 subscription=p.kind in SUBSCRIPTION_KINDS,
                 totals=_totals(p.totals),
                 models=[
@@ -180,7 +183,7 @@ CHAPTERS_ESTIMATE = 5
 
 
 class EstimateIn(BaseModel):
-    format: CourseFormat = "parcours"
+    format: CourseFormatIn = "parcours"
     level: Level = "debutant"
     level_end: Level | None = None
     generate_all: bool = False
@@ -269,7 +272,7 @@ def estimate(body: EstimateIn, user: UserDep, session: SessionDep, ai: AIDep) ->
     """Coût probable d'un cours avant sa création, avec les IA du compte."""
     end = body.level_end or body.level
     levels = LEVEL_ORDER[LEVEL_ORDER.index(body.level) : LEVEL_ORDER.index(end) + 1]
-    if body.format in ("cours", "revision"):
+    if body.format == "cours":
         # Un seul niveau, en chapitres : chaque chapitre compte comme une étape de ce niveau.
         levels = [body.level] * CHAPTERS_ESTIMATE
     result = service.estimate(
@@ -286,6 +289,10 @@ def estimate(body: EstimateIn, user: UserDep, session: SessionDep, ai: AIDep) ->
         use_papers=body.use_papers,
     )
     plan, full = _estimate_out(result.plan), _estimate_out(result.full)
+    if body.format == "cours":
+        # Rien ne s'écrit à l'avance dans un cours : il se révise avec l'assistant, séance
+        # après séance (coût des séances à part, selon l'usage).
+        full = plan
     return EstimateResultOut(
         prices_date=PRICES_DATE,
         plan=plan,

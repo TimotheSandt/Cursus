@@ -112,7 +112,7 @@ function Summary({ data }: { data: CostSummary }) {
       <section className="sheet">
         <h2 className="sheet-title">Par fournisseur et modèle</h2>
         {data.providers.map((p) => (
-          <div key={`${p.kind}/${p.connection}`} className={card}>
+          <div key={p.connection_id ?? `${p.kind}/${p.connection}`} className={card}>
             <p className="font-medium">
               {p.connection || KIND_LABELS[p.kind] || p.kind}
               <span className="text-sm font-normal text-zinc-500">

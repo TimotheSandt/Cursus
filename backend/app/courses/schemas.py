@@ -1,9 +1,9 @@
 """Schémas d'entrée / sortie de l'API des cours."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 from app.ai.options import CourseAIOptions
 from app.learning.rules import Difficulty
@@ -23,22 +23,32 @@ CourseStatus = Literal["planning", "ready", "failed"]
 # ouvert sans le suivre.
 Role = Literal["owner", "reader", "visitor"]
 Visibility = Literal["private", "public"]
-# « parcours » : de débutant à expert en niveaux séparés ; « cours » : un seul niveau, en
-# chapitres comme un cours classique, complétable par de nouveaux chapitres ; « revision » :
-# révision d'examen, en chapitres au niveau du cours révisé (choisi par l'IA), chacun avec
-# l'essentiel puis des détails facultatifs.
-CourseFormat = Literal["parcours", "cours", "revision"]
+# « parcours » : de débutant à expert en niveaux séparés ; « cours » : un seul niveau (choisi
+# par l'élève ou par l'IA), en chapitres comme un cours classique, pour travailler un cours ou
+# réviser un examen : chaque chapitre a l'essentiel puis des détails facultatifs. Complétable
+# par de nouveaux chapitres.
+CourseFormat = Literal["parcours", "cours"]
+
+
+def _legacy_format(value: object) -> object:
+    """L'ancienne forme « revision » (révision d'examen) est devenue « cours » : les anciens
+    clients (app mobile) l'envoient encore."""
+    return "cours" if value == "revision" else value
+
+
+CourseFormatIn = Annotated[CourseFormat, BeforeValidator(_legacy_format)]
 # Façons dont un niveau (ou un chapitre) est validé.
 ValidatedBy = Literal["exam", "recap", "essentiel"]
 
 
 class CourseCreate(BaseModel):
     topic: str = Field(min_length=2, max_length=300)
-    format: CourseFormat = "parcours"
-    # Plage de niveaux : de `level` à `level_end` (même niveau si absent). Révision d'examen :
-    # ignorée, l'IA prend le niveau du cours révisé.
+    format: CourseFormatIn = "parcours"
+    # Plage de niveaux : de `level` à `level_end` (même niveau si absent).
     level: Level = "debutant"
     level_end: Level | None = None
+    # Cours en chapitres : toujours vrai (l'IA choisit le niveau, `level` est ignoré).
+    level_auto: bool = False
     document_ids: list[int] = []
     # Générer tout le cours (leçons, tests, examen) en arrière-plan, sans attendre l'élève.
     generate_all: bool = False
@@ -50,22 +60,36 @@ class CourseCreate(BaseModel):
     # (absent : réglages du compte).
     ai_options: CourseAIOptions | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_revision(cls, data: Any) -> Any:
+        # L'ancienne « révision d'examen » laissait toujours l'IA choisir le niveau.
+        if isinstance(data, dict) and data.get("format") == "revision":
+            return {**data, "level_auto": data.get("level_auto", True)}
+        return data
+
     @model_validator(mode="after")
     def _check_range(self) -> "CourseCreate":
         if self.level_end is not None and LEVEL_ORDER.index(self.level_end) < LEVEL_ORDER.index(
             self.level
         ):
             raise ValueError("le niveau d'arrivée doit être au moins le niveau de départ")
+        if self.format != "cours":
+            self.level_auto = False
+        else:
+            # Un cours n'a pas de niveau à choisir : l'IA le déduit du sujet et des documents,
+            # et l'assistant s'adapte à l'élève pendant la révision. Rien n'est écrit à
+            # l'avance (le niveau et « tout générer » envoyés par un ancien client sont
+            # ignorés).
+            self.level_auto, self.generate_all = True, False
+            self.level, self.level_end = "intermediaire", None
         if self.format == "cours" and self.level_end not in (None, self.level):
             raise ValueError("un cours en chapitres a un seul niveau (level_end = level)")
-        if self.format == "revision":
-            # Pas de niveau à choisir : l'IA le déduit du sujet et des documents.
-            self.level, self.level_end = "intermediaire", None
         return self
 
 
 class CourseUnlockIn(BaseModel):
-    """Révision d'examen : lever (ou remettre) l'ordre imposé, pour ce compte."""
+    """Cours en chapitres : lever (ou remettre) l'ordre imposé, pour ce compte."""
 
     unlocked: bool
 
@@ -76,6 +100,8 @@ class CourseReorient(BaseModel):
     brief: str = Field(min_length=1, max_length=3000)
     level: Level = "debutant"
     level_end: Level | None = None
+    # Cours en chapitres : l'IA choisit le niveau (None : ne change pas).
+    level_auto: bool | None = None
     # Générer tout le nouveau cours en arrière-plan.
     generate_all: bool = False
 
@@ -88,14 +114,6 @@ class CourseReorient(BaseModel):
         ):
             raise ValueError("le niveau d'arrivée doit être au moins le niveau de départ")
         return self
-
-
-class ChapterCreate(BaseModel):
-    """Nouveau chapitre d'un cours en chapitres : ce qu'il doit traiter, en quelques mots."""
-
-    subject: str = Field(min_length=2, max_length=300)
-    # Dans la partie « pour aller plus loin » (hors du cours), et non dans le cours.
-    further: bool = False
 
 
 class DocumentRef(BaseModel):
@@ -195,7 +213,7 @@ class ModuleOut(BaseModel):
     branch: str | None = None
     # facile, moyen ou difficile : multiplie les XP (examen : difficile).
     difficulty: Difficulty = "moyen"
-    # Révision d'examen : « détails » du chapitre (facultatifs, jamais bloquants).
+    # Cours en chapitres : « détails » du chapitre (facultatifs, jamais bloquants).
     detail: bool = False
     title: str
     level: Level | None
@@ -212,6 +230,8 @@ class CourseSummary(BaseModel):
     format: CourseFormat = "parcours"
     level: Level
     level_end: Level
+    # Cours en chapitres dont l'IA choisit le niveau.
+    level_auto: bool = False
     description: str
     # Carte du savoir (None : pas encore classé).
     domain: str | None = None
@@ -229,7 +249,7 @@ class CourseSummary(BaseModel):
     levels_total: int
     levels_validated: int
     next_lesson_id: int | None
-    # Révision d'examen : ce compte a levé l'ordre imposé (toutes les étapes ouvertes).
+    # Cours en chapitres : ce compte a levé l'ordre imposé (toutes les étapes ouvertes).
     unlocked: bool = False
 
 
@@ -341,12 +361,51 @@ class ReaderOut(BaseModel):
     # E-mail seulement pour les comptes ajoutés par l'auteur (il le connaît déjà).
     email: str | None
     via: Literal["account", "link", "public"]
+    # Cours en chapitres (partagé par copie) : où en est le dernier partage avec ce compte.
+    state: Literal["pending", "accepted", "declined"] | None = None
 
 
 class SharingOut(BaseModel):
     link_token: str | None
     visibility: Visibility
     readers: list[ReaderOut]
+    # Cours en chapitres : partagé par copie (le receveur accepte, puis a la sienne).
+    by_copy: bool = False
+
+
+class OfferOut(BaseModel):
+    """Cours en chapitres partagé avec le compte, en attente de son accord."""
+
+    id: int
+    via: Literal["account", "link"]
+    title: str
+    description: str
+    # E-mail de l'auteur seulement s'il a partagé avec ce compte (pas pour un lien transmis).
+    author_email: str | None
+    chapters: int
+    documents: int
+    # Le compte a déjà sa copie : accepter met à jour ses documents (added, removed).
+    copy_id: int | None
+    added: list[str]
+    removed: list[str]
+    # Chapitres ajoutés par l'auteur, que la copie n'a pas encore (« Grand › Petit »).
+    new_chapters: list[str] = []
+    created_at: datetime
+
+
+class SharedOut(BaseModel):
+    """Lien de partage ouvert : le cours suivi (parcours) ou l'offre à accepter (cours)."""
+
+    course: CourseOut | None = None
+    offer: OfferOut | None = None
+
+
+class ReshareOut(BaseModel):
+    receivers: int
+
+
+class CourseDocumentsIn(BaseModel):
+    document_ids: list[int] = Field(max_length=50)
 
 
 class ShareAccountIn(BaseModel):

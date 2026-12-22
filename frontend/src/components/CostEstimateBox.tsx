@@ -32,25 +32,35 @@ export function CostEstimateBox({ format = "parcours", level, levelEnd, generate
   // Sans IA configurée (503), rien à estimer : le formulaire le dira à la création.
   if (error || !data) return null;
   const unpriced = data.full.unpriced_models;
+  // Un cours n'écrit rien à l'avance : seuls les plans se paient à la création.
+  const whole = generateAll || isChapters(format);
   return (
     <details className="rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
       <summary className="cursor-pointer">
         💰 Coût estimé en jetons d&apos;IA : <strong>{amount(data.now)}</strong>
         {generateAll ? " pour tout le cours" : " maintenant (plans)"}
-        {!generateAll && <> · cours complet {amount(data.full)}</>}
+        {!whole && <> · cours complet {amount(data.full)}</>}
+        {isChapters(format) && " · puis les séances avec l'assistant, au fil des révisions"}
         <span className="block text-xs text-zinc-500">
           🌱 Impact carbone estimé : ≈ {formatCo2(data.now.co2_g)}
-          {!generateAll && <> maintenant, ≈ {formatCo2(data.full.co2_g)} pour le cours complet</>}
+          {!whole && <> maintenant, ≈ {formatCo2(data.full.co2_g)} pour le cours complet</>}
         </span>
       </summary>
       <div className="mt-2 grid gap-2 text-zinc-600 dark:text-zinc-400">
-        <p>
-          Estimation {basisLabel(data.basis)}, pour {countUnits(format, data.levels)}
-          {isChapters(format) && " (nombre supposé : l'IA en choisit 3 à 8)"} d&apos;environ{" "}
-          {Math.round(data.steps_per_level.lesson ?? 0)} leçons, {Math.round(data.steps_per_level.test ?? 0)}{" "}
-          tests, un résumé express et un examen chacun. Le vrai coût dépend de la longueur des réponses de
-          l&apos;IA.
-        </p>
+        {isChapters(format) ? (
+          <p>
+            Estimation {basisLabel(data.basis)} : le découpage du cours et le plan de{" "}
+            {countUnits(format, data.levels)} (nombre supposé : l&apos;IA en choisit 2 à 5). Rien n&apos;est
+            écrit à l&apos;avance ; chaque séance avec l&apos;assistant coûte ensuite selon sa longueur.
+          </p>
+        ) : (
+          <p>
+            Estimation {basisLabel(data.basis)}, pour {countUnits(format, data.levels)} d&apos;environ{" "}
+            {Math.round(data.steps_per_level.lesson ?? 0)} leçons,{" "}
+            {Math.round(data.steps_per_level.test ?? 0)} tests, un résumé express et un examen chacun. Le vrai
+            coût dépend de la longueur des réponses de l&apos;IA.
+          </p>
+        )}
         <table className="w-full text-left">
           <thead>
             <tr className="text-xs text-zinc-500">

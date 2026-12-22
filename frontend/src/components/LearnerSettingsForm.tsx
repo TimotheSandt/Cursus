@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useRef, useState, type KeyboardEvent } from "react";
+import { TYPING_DELAY, useAutoSave } from "@/lib/autosave";
 import { api, type LearnerSettings, type TimezoneMatch } from "@/lib/api";
 import {
   cityLabel,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/timezones";
 import { notifyLearning } from "@/lib/learning";
 import { useResource } from "@/lib/useResource";
+import { SaveStatusLine } from "./SaveStatusLine";
 
 /** Réglages d'apprentissage : objectif du jour (XP) et fuseau horaire (jour de la série). */
 export function LearnerSettingsSection() {
@@ -38,36 +40,38 @@ function Form({ initial }: { initial: LearnerSettings }) {
   const [goalText, setGoalText] = useState(String(initial.daily_goal));
   const [timezone, setTimezone] = useState(initial.timezone);
   const [chosen, setChosen] = useState<TimezoneMatch | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const detected = browserTimezone();
   const goal = parseGoal(goalText);
+  // Dernier objectif valide : un changement de fuseau part avec lui si le champ est invalide.
+  const [lastGoal, setLastGoal] = useState(initial.daily_goal);
+  const saver = useAutoSave(async (value: { daily_goal: number; timezone: string }) => {
+    await api.saveLearnerSettings(value);
+    notifyLearning();
+    return true;
+  });
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (goal === null) return;
-    setSaving(true);
-    setMessage(null);
-    api.saveLearnerSettings({ daily_goal: goal, timezone }).then(
-      () => {
-        setSaving(false);
-        setMessage("Enregistré ✓");
-        notifyLearning();
-      },
-      (err: unknown) => {
-        setSaving(false);
-        setMessage(err instanceof Error ? err.message : String(err));
-      },
-    );
+  /** Enregistre l'objectif et le fuseau ; un objectif invalide annule l'envoi en attente. */
+  const save = (nextGoal: number | null, zone: string, delay = 0) => {
+    if (nextGoal === null) saver.cancel();
+    else saver.schedule({ daily_goal: nextGoal, timezone: zone }, delay);
   };
 
   const pickZone = (zone: string, match: TimezoneMatch | null) => {
     setTimezone(zone);
     setChosen(match);
+    save(goal ?? lastGoal, zone);
+  };
+
+  const setGoal = (text: string, delay: number) => {
+    setGoalText(text);
+    const parsed = parseGoal(text);
+    if (parsed !== null) setLastGoal(parsed);
+    save(parseGoal(text), timezone, delay);
   };
 
   return (
-    <form onSubmit={submit} className="card grid gap-3">
+    <div className="card grid gap-3">
+      <SaveStatusLine status={saver.status} />
       <div className="grid gap-1 text-sm">
         <label htmlFor="daily-goal" className="font-semibold">
           Objectif du jour (XP)
@@ -82,7 +86,7 @@ function Form({ initial }: { initial: LearnerSettings }) {
             max={MAX_DAILY_GOAL}
             step={1}
             value={goalText}
-            onChange={(e) => setGoalText(e.target.value)}
+            onChange={(e) => setGoal(e.target.value, TYPING_DELAY)}
             aria-invalid={goal === null}
           />
           {GOAL_PRESETS.map((n) => (
@@ -91,7 +95,7 @@ function Form({ initial }: { initial: LearnerSettings }) {
               type="button"
               className="chip"
               aria-pressed={goal === n}
-              onClick={() => setGoalText(String(n))}
+              onClick={() => setGoal(String(n), 0)}
             >
               {n}
             </button>
@@ -132,13 +136,7 @@ function Form({ initial }: { initial: LearnerSettings }) {
           )}
         </span>
       </div>
-      <div className="flex items-center gap-3">
-        <button type="submit" className="btn btn-sm" disabled={saving || goal === null}>
-          {saving ? "Enregistrement…" : "Enregistrer"}
-        </button>
-        {message && <span className="text-sm">{message}</span>}
-      </div>
-    </form>
+    </div>
   );
 }
 

@@ -11,6 +11,8 @@ export function BadgesSection() {
   if (!data) return null;
   const earned = data.badges.filter((b) => b.earned_at).length;
   const notions = data.notions_mastered ?? 0;
+  // Obtenus d'abord (dans leur ordre), puis ceux à gagner.
+  const badges = [...data.badges.filter((b) => b.earned_at), ...data.badges.filter((b) => !b.earned_at)];
   return (
     <section id="badges" className="sheet">
       <h2 className="sheet-title">🏅 Badges et tampons</h2>
@@ -20,8 +22,8 @@ export function BadgesSection() {
         {data.streak.best > 1 ? "s" : ""} · {notions} notion{notions > 1 ? "s" : ""} maîtrisée
         {notions > 1 ? "s" : ""}
       </p>
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {data.badges.map((b) => (
+      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {badges.map((b) => (
           <li
             key={b.code}
             className={`card flex items-center gap-3 !p-3 ${b.earned_at ? "" : "opacity-50 grayscale"}`}

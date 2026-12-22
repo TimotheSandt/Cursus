@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { CoachSession, CoachTurn } from "./api";
 import type { Block } from "./blocks";
-import { exerciseIndexes, exercisePrompt, resultsAfter, scoreText, userTurnText, waitingTurn } from "./coach";
+import {
+  exerciseIndexes,
+  exercisePrompt,
+  MASTERY,
+  MASTERY_ORDER,
+  resultsAfter,
+  scoreText,
+  sheetTitle,
+  userTurnText,
+  waitingTurn,
+} from "./coach";
 
 const quiz: Block = {
   type: "quiz",
@@ -57,5 +67,16 @@ describe("révision avec l'assistant", () => {
     ];
     expect(userTurnText(turn("user", { results, content: "Plus vite" }))).toBe("✔ 1/2 juste · Plus vite");
     expect(userTurnText(turn("user"))).toBe("Continuer");
+  });
+});
+
+describe("plan et fiche", () => {
+  it("range les six niveaux du plus haut au plus bas", () => {
+    expect(MASTERY_ORDER.map((m) => MASTERY[m].filled)).toEqual([5, 4, 3, 2, 1, 0]);
+  });
+
+  it("nomme la fiche", () => {
+    expect(sheetTitle("Électricité", "Tout le cours")).toBe("Fiche de révision – Électricité");
+    expect(sheetTitle("Électricité", "Chapitre 2")).toBe("Fiche de révision – Électricité – Chapitre 2");
   });
 });

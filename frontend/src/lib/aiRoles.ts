@@ -138,3 +138,42 @@ export function courseAIOptions(draft: CourseAIDraft): CourseAIOptions | null {
   if (draft.generationUnit) out.generation_unit = draft.generationUnit;
   return Object.keys(out).length ? out : null;
 }
+
+/** État d'un rôle tel qu'enregistré : prêt (avec l'IA utilisée), désactivé ou inutilisable. */
+export type RoleStatus = { tone: "ok" | "off" | "error"; text: string };
+
+export function roleStatus(settings: Pick<AppSettings, "active" | "errors">, name: AIRoleName): RoleStatus {
+  const error = settings.errors[name];
+  if (error) return { tone: "error", text: `Inutilisable : ${error}` };
+  const active = settings.active[name];
+  if (active) return { tone: "ok", text: active };
+  return { tone: "off", text: name === "main" ? "Aucune IA prête" : "Désactivée" };
+}
+
+/** Rôles qui utilisent cette connexion (choix enregistrés). */
+export function rolesUsing(settings: Pick<AppSettings, "roles">, connectionId: number): AIRoleName[] {
+  return ROLE_NAMES.filter((name) => settings.roles[name]?.connection_id === connectionId);
+}
+
+/** Pictogramme d'un fournisseur, pour le repérer d'un coup d'œil. */
+export function providerIcon(kind: string): string {
+  if (kind.startsWith("claude") || kind === "anthropic") return "✳️";
+  if (kind === "gemini") return "✨";
+  if (kind === "openai") return "⚪";
+  if (kind === "mistral") return "🌬️";
+  if (kind === "openrouter") return "🔀";
+  if (kind === "ollama") return "🦙";
+  if (kind.startsWith("ovh")) return "☁️";
+  return "🔌";
+}
+
+/**
+ * Clé du formulaire des IA : il repart des réglages enregistrés seulement quand les choix
+ * possibles changent (connexions, liste des IA de secours), jamais après son propre
+ * enregistrement, pour ne pas couper la saisie.
+ */
+export function aiFormKey(settings: Pick<AppSettings, "connections" | "fallbacks">): string {
+  const conns = settings.connections.map((c) => `${c.id}${c.complete ? "" : "?"}`).join(",");
+  const list = settings.fallbacks.map((f) => `${f.connection_id}:${f.model}`).join(",");
+  return `${conns}|${list}`;
+}

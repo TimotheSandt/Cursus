@@ -4,14 +4,17 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session, sessionmaker
 
 from app.courses.plan import ChaptersOutline
 from app.courses.prompts import chapters_outline_prompt
 from app.courses.routes import ideas_provider
 from app.main import app
-from app.models import CourseReader
-from tests.conftest import LESSON, LEVEL_CONTENT, LEVEL_PLAN, PLAN, FakeProvider, finish_course
+from tests.conftest import (
+    CHAPTER_PLAN,
+    LESSON,
+    PLAN,
+    FakeProvider,
+)
 
 
 def _chapter(title: str, part: str = "coeur", document: str = "") -> dict[str, Any]:
@@ -28,6 +31,7 @@ def _chapters(*titles: str, further: list[str] | None = None) -> dict[str, Any]:
     return {
         "title": "Les couleurs",
         "description": "Un cours sur les couleurs.",
+        "level": "avance",
         "domain": "arts",
         "discipline": "Peinture",
         "chapters": [_chapter(t) for t in titles],
@@ -38,7 +42,7 @@ def _chapters(*titles: str, further: list[str] | None = None) -> dict[str, Any]:
 
 
 def _create_chapters(client: TestClient, fake: FakeProvider, *titles: str) -> dict[str, Any]:
-    fake.responses.extend([_chapters(*titles), *([LEVEL_PLAN] * len(titles))])
+    fake.responses.extend([_chapters(*titles), *([CHAPTER_PLAN] * len(titles))])
     response = client.post(
         "/api/courses", json={"topic": "théorie des couleurs", "format": "cours", "level": "avance"}
     )
@@ -58,8 +62,10 @@ def test_chapter_course_is_split_in_chapters_at_one_level(
     assert [lv["title"] for lv in course["levels"]] == ["Le cercle chromatique", "Les contrastes"]
     assert {lv["level"] for lv in course["levels"]} == {"avance"}
     assert all(lv["status"] == "ready" for lv in course["levels"])
-    exam = course["levels"][0]["modules"][-1]
-    assert exam["title"] == "Examen du chapitre"
+    # Ni test ni examen : des petits chapitres de points à réviser avec l'assistant.
+    modules = course["levels"][0]["modules"]
+    assert {m["kind"] for m in modules} == {"module"}
+    assert all(le["kind"] == "lesson" for m in modules for le in m["lessons"])
     assert "comme un vrai cours" in fake_provider.prompts[0]
     assert "pas de progression" in fake_provider.prompts[0]
     assert "Chapitre à planifier : 1 sur 2" in fake_provider.prompts[1]
@@ -71,89 +77,44 @@ def test_chapter_notions_lose_their_source_markers(
 ) -> None:
     outline = _chapters("Un", "Deux")
     outline["chapters"][0]["notions"] = ["Vulkan [S1]", "Shaders [S2, S3]"]
-    fake_provider.responses.extend([outline, LEVEL_PLAN, LEVEL_PLAN])
+    fake_provider.responses.extend([outline, CHAPTER_PLAN, CHAPTER_PLAN])
     created = client.post("/api/courses", json={"topic": "3D", "format": "cours"}).json()
     course = client.get(f"/api/courses/{created['id']}").json()
     assert course["levels"][0]["notions"] == ["Vulkan", "Shaders"]
 
 
-def test_chapter_course_has_a_single_level(client: TestClient) -> None:
+def test_a_course_has_no_level_to_choose(client: TestClient, fake_provider: FakeProvider) -> None:
+    # Pas de système de niveau pour un cours : une plage envoyée est ignorée, l'IA choisit.
+    fake_provider.responses.extend([_chapters("Un", "Deux"), CHAPTER_PLAN, CHAPTER_PLAN])
     response = client.post(
         "/api/courses",
         json={"topic": "couleurs", "format": "cours", "level": "debutant", "level_end": "expert"},
     )
-    assert response.status_code == 422
+    assert response.status_code == 201, response.text
+    course = client.get(f"/api/courses/{response.json()['id']}").json()
+    assert course["level_auto"] is True
+    assert (course["level"], course["level_end"]) == ("avance", "avance")
 
 
 def test_too_few_chapters_are_refused_then_retried(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
-    fake_provider.responses.extend([_chapters("Seul"), _chapters("Un", "Deux"), *[LEVEL_PLAN] * 2])
+    fake_provider.responses.extend(
+        [_chapters("Seul"), _chapters("Un", "Deux"), *[CHAPTER_PLAN] * 2]
+    )
     created = client.post("/api/courses", json={"topic": "couleurs", "format": "cours"}).json()
     course = client.get(f"/api/courses/{created['id']}").json()
     assert course["status"] == "ready" and len(course["levels"]) == 2
-    assert "de 2 à 10 chapitres" in fake_provider.prompts[1]
+    assert "de 2 à 12 chapitres" in fake_provider.prompts[1]
 
 
-def test_a_chapter_is_added_at_the_end(client: TestClient, fake_provider: FakeProvider) -> None:
-    course = _create_chapters(client, fake_provider, "Le cercle chromatique", "Les contrastes")
-    fake_provider.prompts.clear()
-    new = {
-        "title": "Les couleurs à l'écran",
-        "description": "RVB.",
-        "notions": ["RVB", "gamma"],
-        "part": "approfondi",
-    }
-    fake_provider.responses.extend([new, LEVEL_PLAN])
-
-    response = client.post(
-        f"/api/courses/{course['id']}/chapters", json={"subject": "les couleurs <b>sur écran</b>"}
-    )
-
-    assert response.status_code == 202, response.text
-    course = client.get(f"/api/courses/{course['id']}").json()
-    assert [lv["title"] for lv in course["levels"]][-1] == "Les couleurs à l'écran"
-    last = course["levels"][-1]
-    assert last["status"] == "ready" and last["level"] == "avance" and last["modules"]
-    assert last["part"] == "approfondi"
-    assert last["position"] > course["levels"][-2]["position"]
-    prompt = fake_provider.prompts[0]
-    assert "Le cercle chromatique" in prompt and "Les contrastes" in prompt
-    assert "<souhait>\nles couleurs ‹b›sur écran‹/b›\n</souhait>" in prompt
-    assert "Chapitre à planifier : 3 sur 3" in fake_provider.prompts[1]
-
-
-def test_chapter_failure_is_shown_on_the_course(
+def test_no_button_adds_a_chapter_documents_do_it(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
+    # Un chapitre ne s'ajoute plus sur demande : un document ajouté au cours le fait (doc_fit).
     course = _create_chapters(client, fake_provider, "Un", "Deux")
     response = client.post(f"/api/courses/{course['id']}/chapters", json={"subject": "la suite"})
-    assert response.status_code == 202
-    course = client.get(f"/api/courses/{course['id']}").json()
-    assert len(course["levels"]) == 2
-    assert course["error"].startswith("Nouveau chapitre « la suite »")
-
-
-def test_only_the_author_adds_chapters_to_a_chapter_course(
-    client: TestClient,
-    fake_provider: FakeProvider,
-    new_client: Callable[[str], TestClient],
-    session_factory: sessionmaker[Session],
-) -> None:
-    fake_provider.responses.extend(PLAN)
-    parcours = client.post("/api/courses", json={"topic": "électricité"}).json()
-    url = f"/api/courses/{parcours['id']}/chapters"
-    assert client.post(url, json={"subject": "la suite"}).status_code == 409
-
-    course = _create_chapters(client, fake_provider, "Un", "Deux")
-    url = f"/api/courses/{course['id']}/chapters"
-    other = new_client("autre@example.com")
-    assert other.post(url, json={"subject": "la suite"}).status_code == 404
-    other_id = other.get("/api/auth/me").json()["id"]
-    with session_factory() as session:
-        session.add(CourseReader(course_id=course["id"], user_id=other_id, via="link"))
-        session.commit()
-    assert other.post(url, json={"subject": "la suite"}).status_code == 403
+    assert response.status_code in (404, 405)
 
 
 def test_estimate_of_a_chapter_course_counts_several_chapters(client: TestClient) -> None:
@@ -170,7 +131,7 @@ def test_chapters_have_mini_levels_in_order(
     wrong["chapters"] = [_chapter("Un", "approfondi"), _chapter("Deux", "bases")]
     right = _chapters("Un", "Deux")
     right["chapters"] = [_chapter("Un", "bases"), _chapter("Deux", "approfondi")]
-    fake_provider.responses.extend([wrong, right, LEVEL_PLAN, LEVEL_PLAN])
+    fake_provider.responses.extend([wrong, right, CHAPTER_PLAN, CHAPTER_PLAN])
 
     created = client.post("/api/courses", json={"topic": "couleurs", "format": "cours"}).json()
 
@@ -184,7 +145,11 @@ def test_further_chapters_wait_and_do_not_count(
     client: TestClient, fake_provider: FakeProvider
 ) -> None:
     fake_provider.responses.extend(
-        [_chapters("Un", "Deux", further=["La lumière", "Les pigments"]), LEVEL_PLAN, LEVEL_PLAN]
+        [
+            _chapters("Un", "Deux", further=["La lumière", "Les pigments"]),
+            CHAPTER_PLAN,
+            CHAPTER_PLAN,
+        ]
     )
     created = client.post("/api/courses", json={"topic": "couleurs", "format": "cours"}).json()
     course = client.get(f"/api/courses/{created['id']}").json()
@@ -199,71 +164,21 @@ def test_further_chapters_wait_and_do_not_count(
     assert course["levels_total"] == 2
     assert "pour aller plus loin" in fake_provider.prompts[0]
 
-    # « Tout générer » n'écrit que le cours.
-    fake_provider.responses.extend([*LEVEL_CONTENT, *LEVEL_CONTENT])
-    assert client.post(f"/api/courses/{course['id']}/generate").status_code == 202
-    course = client.get(f"/api/courses/{course['id']}").json()
-    assert course["lessons_generated"] == course["lessons_total"] == 14
+    # Rien ne s'écrit à l'avance : les points se révisent avec l'assistant.
+    assert course["lessons_generated"] == 0 and course["lessons_total"] == 6
     assert course["levels"][2]["status"] == "todo"
     steps = course["author_steps_left"]
 
-    # Ouvert par l'élève : préparé et écrit à la demande.
+    # Ouvert par l'élève : préparé à la demande (plan seulement).
     further = course["levels"][2]
-    fake_provider.responses.extend([LEVEL_PLAN, *LEVEL_CONTENT])
+    fake_provider.responses.append(CHAPTER_PLAN)
     url = f"/api/courses/{course['id']}/levels/{further['id']}/generate"
     assert client.post(url).status_code == 202
     course = client.get(f"/api/courses/{course['id']}").json()
     assert course["levels"][2]["status"] == "ready"
     assert course["levels"][3]["status"] == "todo"
-    assert course["lessons_total"] == 14  # toujours le cours seul
+    assert course["lessons_total"] == 6  # toujours le cours seul
     assert course["author_steps_left"] == steps  # pas exigé avant de publier
-
-
-def test_an_unfinished_further_chapter_is_named_when_publishing(
-    client: TestClient, fake_provider: FakeProvider
-) -> None:
-    fake_provider.responses.extend(
-        [_chapters("Un", "Deux", further=["La lumière", "Les pigments"]), LEVEL_PLAN, LEVEL_PLAN]
-    )
-    course = client.post("/api/courses", json={"topic": "couleurs", "format": "cours"}).json()
-    fake_provider.responses.extend([*LEVEL_CONTENT, *LEVEL_CONTENT])
-    assert client.post(f"/api/courses/{course['id']}/generate").status_code == 202
-    finish_course(client, course["id"])
-    # Préparé, mais l'écriture des leçons échoue : la publication nomme ce chapitre.
-    further = client.get(f"/api/courses/{course['id']}").json()["levels"][2]
-    fake_provider.responses.append(LEVEL_PLAN)
-    client.post(f"/api/courses/{course['id']}/levels/{further['id']}/generate")
-
-    refused = client.post(f"/api/courses/{course['id']}/publish")
-
-    assert refused.status_code == 422, refused.text
-    assert "« La lumière »" in refused.json()["detail"]
-    assert "Les pigments" not in refused.json()["detail"]  # pas préparé : ne bloque pas
-
-
-def test_a_further_chapter_is_added_after_everything_and_a_core_one_before_it(
-    client: TestClient, fake_provider: FakeProvider
-) -> None:
-    fake_provider.responses.extend([_chapters("Un", "Deux", further=["Loin"]), *[LEVEL_PLAN] * 2])
-    created = client.post("/api/courses", json={"topic": "couleurs", "format": "cours"}).json()
-    url = f"/api/courses/{created['id']}/chapters"
-    fake_provider.prompts.clear()
-
-    fake_provider.responses.extend([{**_chapter("Encore plus loin"), "part": "bases"}, LEVEL_PLAN])
-    assert client.post(url, json={"subject": "la suite", "further": True}).status_code == 202
-    assert "pour aller plus loin" in fake_provider.prompts[0]
-    fake_provider.responses.extend([{**_chapter("Trois"), "part": "approfondi"}, LEVEL_PLAN])
-    assert client.post(url, json={"subject": "trois"}).status_code == 202
-
-    course = client.get(f"/api/courses/{created['id']}").json()
-    assert [(lv["title"], lv["part"]) for lv in course["levels"]] == [
-        ("Un", "coeur"),
-        ("Deux", "coeur"),
-        ("Trois", "approfondi"),
-        ("Loin", "plus_loin"),
-        ("Encore plus loin", "plus_loin"),
-    ]
-    assert [lv["position"] for lv in course["levels"]] == [0, 1, 2, 3, 4]
 
 
 def test_several_documents_keep_their_own_chapters(
@@ -286,7 +201,7 @@ def test_several_documents_keep_their_own_chapters(
         _chapter("Optique 2", "coeur", "optique.md"),
         _chapter("Peinture 1", "bases", "peinture.md"),
     ]
-    fake_provider.responses.extend([mixed, right, *[LEVEL_PLAN] * 3])
+    fake_provider.responses.extend([mixed, right, *[CHAPTER_PLAN] * 3])
 
     created = client.post(
         "/api/courses", json={"topic": "couleurs", "format": "cours", "document_ids": ids}
@@ -456,19 +371,19 @@ def test_chapter_course_can_be_reoriented_at_one_level(
 ) -> None:
     course = _create_chapters(client, fake_provider, "Le cercle chromatique", "Les contrastes")
     fake_provider.responses.extend(
-        [_chapters("Peindre", "Mélanger", "Éclairer"), *[LEVEL_PLAN] * 3]
+        [_chapters("Peindre", "Mélanger", "Éclairer"), *[CHAPTER_PLAN] * 3]
     )
     body = {"brief": "- Plus de pratique", "level": "debutant", "level_end": "expert"}
     started = client.post(f"/api/courses/{course['id']}/reorient", json=body)
     assert started.status_code == 202, started.text
     after = client.get(f"/api/courses/{course['id']}").json()
-    # Toujours un cours en chapitres, à un seul niveau (celui choisi).
+    # Toujours un cours en chapitres, au niveau vu par l'IA (la plage envoyée est ignorée).
     assert after["format"] == "cours" and (after["level"], after["level_end"]) == (
-        "debutant",
-        "debutant",
+        "avance",
+        "avance",
     )
     assert [lv["title"] for lv in after["levels"]] == ["Peindre", "Mélanger", "Éclairer"]
-    assert {lv["level"] for lv in after["levels"]} == {"debutant"}
+    assert {lv["level"] for lv in after["levels"]} == {"avance"}
 
 
 def test_chapter_course_reorientation_keeps_a_chapter_part(
@@ -479,11 +394,111 @@ def test_chapter_course_reorientation_keeps_a_chapter_part(
     fake_provider.responses.append(LESSON)
     client.post(f"/api/lessons/{kept['lessons'][0]['id']}/generate")
     fake_provider.responses.extend(
-        [{"keep": [1]}, _chapters("Peindre", "Mélanger", "Éclairer"), *[LEVEL_PLAN] * 3]
+        [{"keep": [1]}, _chapters("Peindre", "Mélanger", "Éclairer"), *[CHAPTER_PLAN] * 3]
     )
     body = {"brief": "- Plus de pratique", "level": "avance"}
     assert client.post(f"/api/courses/{course['id']}/reorient", json=body).status_code == 202
     after = client.get(f"/api/courses/{course['id']}").json()
-    # Gardé dans le chapitre de même rang (le 2e), juste après le résumé express.
-    assert after["levels"][1]["modules"][1]["id"] == kept["id"]
+    # Gardé dans le chapitre de même rang (le 2e), en tête (pas de résumé express).
+    assert after["levels"][1]["modules"][0]["id"] == kept["id"]
     assert all(kept["id"] not in [m["id"] for m in lv["modules"]] for lv in after["levels"][::2])
+
+
+# --- Idées d'un domaine de la carte (CRS-13) ----------------------------------------------
+
+DOMAIN_IDEAS = {
+    "domain_ideas": [
+        {"topic": "Les fractales", "reason": "Des formes infinies."},
+        {"topic": "La relativité restreinte", "reason": "Temps et vitesse."},
+        {"topic": "Électricité", "reason": "Déjà suivi : écarté."},
+        {"topic": "Les volcans", "reason": "La Terre qui bouge."},
+    ]
+}
+
+
+def test_domain_ideas_ignore_the_courses_of_the_account(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    fake_provider.responses.extend(PLAN)
+    client.post("/api/courses", json={"topic": "électricité"})
+    _with_ideas_ai(fake_provider)
+    fake_provider.prompts.clear()
+    fake_provider.responses.append(DOMAIN_IDEAS)
+
+    out = client.get("/api/courses/ideas?domain=sciences").json()
+
+    assert out["domain"] == "sciences" and out["personalized"] is True
+    assert [i["kind"] for i in out["ideas"]] == ["domaine"] * 3
+    # Un sujet déjà suivi est écarté, mais l'état des cours n'entre pas dans la consigne.
+    assert [i["topic"] for i in out["ideas"]] == [
+        "Les fractales", "La relativité restreinte", "Les volcans",
+    ]  # fmt: skip
+    prompt = fake_provider.prompts[0]
+    assert "Domaine : Sciences" in prompt and "pas commencé" not in prompt
+    # Gardées : pas de nouvel appel ; les idées d'après les cours restent à part.
+    assert client.get("/api/courses/ideas?domain=sciences").json() == out
+    assert len(fake_provider.prompts) == 1
+
+    # « D'autres idées » : sans reproposer les mêmes.
+    fake_provider.responses.append(DOMAIN_IDEAS)
+    client.get("/api/courses/ideas?domain=sciences&refresh=true")
+    assert "Les fractales" in fake_provider.prompts[1]
+
+
+def test_domain_ideas_of_a_discipline_keep_it_as_data(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    _with_ideas_ai(fake_provider)
+    fake_provider.responses.append(DOMAIN_IDEAS)
+    out = client.get(
+        "/api/courses/ideas", params={"domain": "sciences", "discipline": "physique <b>"}
+    ).json()
+    assert out["discipline"] == "Physique <b>"
+    assert "<discipline>Physique ‹b›</discipline>" in fake_provider.prompts[0]
+
+
+def test_domain_ideas_without_ai_or_on_failure_are_the_domain_list(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    app.dependency_overrides[ideas_provider] = lambda: None
+    out = client.get("/api/courses/ideas?domain=programmation").json()
+    assert out["personalized"] is False and out["error"] is None
+    assert out["ideas"][0]["topic"] == "Les bases de Python"
+    assert out["ideas"][0]["kind"] == "domaine"
+
+    _with_ideas_ai(fake_provider)  # aucune réponse préparée : l'IA échoue
+    failed = client.get("/api/courses/ideas?domain=arts").json()
+    assert failed["domain"] == "arts" and failed["error"].startswith("Idées de ce domaine")
+    assert failed["ideas"][0]["topic"] == "La théorie des couleurs"
+
+
+def test_domain_ideas_refuse_an_unknown_domain(client: TestClient) -> None:
+    assert client.get("/api/courses/ideas?domain=cuisine").status_code == 422
+
+
+def test_domain_ideas_only_set_aside_the_subjects_of_this_account(
+    client: TestClient, fake_provider: FakeProvider, new_client: Callable[[str], TestClient]
+) -> None:
+    fake_provider.responses.extend(PLAN)
+    client.post("/api/courses", json={"topic": "électricité"})
+    app.dependency_overrides[ideas_provider] = lambda: None
+    other = new_client("autre@exemple.fr")
+    # Le cours du premier compte n'écarte rien pour l'autre.
+    mine = client.get("/api/courses/ideas?domain=sciences").json()
+    theirs = other.get("/api/courses/ideas?domain=sciences").json()
+    assert mine == theirs  # « électricité » n'est pas dans la liste de départ des sciences
+    fake_provider.responses.append(DOMAIN_IDEAS)
+    _with_ideas_ai(fake_provider)
+    topics = [i["topic"] for i in other.get("/api/courses/ideas?domain=sciences").json()["ideas"]]
+    assert "Électricité" in topics
+
+
+def test_the_ideas_cache_keeps_a_bounded_number_of_entries() -> None:
+    from app.courses import ideas
+
+    kept = ideas._Cache()
+    out = ideas.defaults()
+    for n in range(ideas.MAX_CACHED + 10):
+        kept.put((1, "sciences", f"discipline {n}"), (), out)
+    assert kept.get((1, "sciences", "discipline 0"), ()) is None
+    assert kept.get((1, "sciences", f"discipline {ideas.MAX_CACHED + 9}"), ()) is out
