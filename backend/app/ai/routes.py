@@ -665,14 +665,15 @@ def use_provider(
         return main
     connections = _connections(session, settings, user)
     ranking = _ranking(session, user, connections)
-    for choice in wanted:
+    for index, choice in enumerate(wanted):
         conn = connections.get(choice.connection_id)
         if conn is None or not conn.is_complete(user.is_admin):
             continue
         pick = _Choice(choice.connection_id, choice.model or conn.model)
         if pick not in ranking:
             continue
-        if choice is not override and _gpu_stopped(session, choice.connection_id, conn):
+        explicit = override is not None and index == 0  # choisie dans la discussion
+        if not explicit and _gpu_stopped(session, choice.connection_id, conn):
             continue
         try:
             return _build_role(
