@@ -23,8 +23,9 @@ export function CoachMini({
   // Score en cours d'envoi : pas de réécriture du mini cours pendant ce temps.
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Réponses du test en cours (index → juste ?) ; `round` remet le test à zéro.
-  const [answers, setAnswers] = useState<Record<number, boolean>>({});
+  // Réponses du test en cours (index → réponse donnée) ; `round` remet le test à zéro. Le score
+  // est calculé par le serveur à partir de ces réponses.
+  const [answers, setAnswers] = useState<Record<number, string>>({});
   const [round, setRound] = useState(0);
   const [score, setScore] = useState<Score | null>(null);
 
@@ -43,19 +44,20 @@ export function CoachMini({
     }
   };
 
-  const answered = async (index: number, correct: boolean) => {
+  const answered = async (index: number, given: string) => {
     if (!mini || index in answers) return;
-    const next = { ...answers, [index]: correct };
+    const next = { ...answers, [index]: given };
     setAnswers(next);
     if (Object.keys(next).length < mini.test.length) return;
-    const good = Object.values(next).filter(Boolean).length;
     setSaving(true);
     try {
-      const out = await api.miniResult(session.id, good, mini.test.length);
-      setScore({ correct: good, total: mini.test.length, record: out.best });
+      const out = await api.miniResult(
+        session.id,
+        mini.test.map((_, i) => next[i] ?? ""),
+      );
+      setScore({ correct: out.correct, total: out.total, record: out.best });
       onChange(out.session);
     } catch (e) {
-      setScore({ correct: good, total: mini.test.length, record: false });
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setSaving(false);
@@ -63,6 +65,7 @@ export function CoachMini({
   };
 
   const retry = () => {
+    setError(null);
     setAnswers({});
     setScore(null);
     setRound((r) => r + 1);
@@ -109,7 +112,7 @@ export function CoachMini({
             className="grid gap-2 border-t border-[var(--line)] pt-4 first:border-0 first:pt-0"
           >
             <span className="text-xs font-semibold text-zinc-500">Question {i + 1}</span>
-            <BlockView block={question} onAnswered={(correct) => void answered(i, correct)} />
+            <BlockView block={question} onAnswered={(_, given) => void answered(i, given ?? "")} />
           </div>
         ))}
         {score && (
@@ -129,7 +132,7 @@ export function CoachMini({
           </div>
         )}
         <div className="flex flex-wrap gap-2">
-          {score && (
+          {done === mini.test.length && !saving && (
             <button type="button" className="btn btn-sm" onClick={retry}>
               Refaire le test
             </button>

@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -102,9 +102,9 @@ class SheetIn(BaseModel):
 
 
 class MiniResultIn(BaseModel):
-    correct: int = Field(ge=0)
-    # Nombre de questions du test joué (un test réécrit entre-temps est refusé).
-    total: int = Field(ge=1)
+    # Réponse choisie à chaque question du test, dans l'ordre (texte du choix pour un QCM) : le
+    # serveur corrige lui-même. Un nombre de réponses différent (test réécrit) est refusé.
+    answers: list[Annotated[str, StringConstraints(max_length=500)]] = Field(max_length=50)
 
 
 class PlanItemOut(BaseModel):
@@ -177,7 +177,9 @@ class CoachOut(CoachSummaryOut):
     turns: list[CoachTurnOut]
 
 
-class RaceResultOut(BaseModel):
+class MiniResultOut(BaseModel):
+    correct: int
+    total: int
     best: bool
     session: CoachOut
 
@@ -434,16 +436,16 @@ async def new_mini(coach_id: int, user: UserDep, session: SessionDep, ai: CoachA
     return _out(session, coach)
 
 
-@router.post("/coach/{coach_id}/mini/result", response_model=RaceResultOut)
+@router.post("/coach/{coach_id}/mini/result", response_model=MiniResultOut)
 def mini_result(
     coach_id: int, body: MiniResultIn, user: UserDep, session: SessionDep
-) -> RaceResultOut:
+) -> MiniResultOut:
     coach = _owned(session, user.id, coach_id)
     try:
-        best = extras.mini_result(session, coach, body.correct, body.total)
+        correct, total, best = extras.mini_result(session, coach, body.answers)
     except CoachError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return RaceResultOut(best=best, session=_out(session, coach))
+    return MiniResultOut(correct=correct, total=total, best=best, session=_out(session, coach))
 
 
 @router.put("/coach/{coach_id}/ai", response_model=CoachOut)
