@@ -806,6 +806,20 @@ def live_session(session: Session, connection_id: int) -> CloudJob | None:
     ).first()
 
 
+def gpu_session_up(session: Session, connection_id: int) -> bool:
+    """Session de cette connexion en démarrage ou en marche (pas arrêtée ni en arrêt)."""
+    return (
+        session.scalars(
+            select(CloudJob.id).where(
+                CloudJob.purpose == "gpu",
+                CloudJob.connection_id == connection_id,
+                CloudJob.status.in_(("pending", "creating", "running")),
+            )
+        ).first()
+        is not None
+    )
+
+
 def stop_gpu(session: Session, job: CloudJob) -> None:
     """Demande l'arrêt, en une seule requête conditionnelle : une session qui vient de finir
     n'est pas remise à « stopping »."""

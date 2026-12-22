@@ -1049,3 +1049,51 @@ def test_gpu_request_checks_model_and_hours(
     monkeypatch.setattr(service, "run_gpu", deferred)
     started = admin.post("/api/cloud/gpu", json={"connection_id": conn_id})
     assert started.status_code == 202 and started.json()["minutes"] == 120  # durée enregistrée
+
+
+def test_assistant_default_on_a_stopped_gpu_session_falls_back_to_the_main_ai(
+    cloud_settings: Settings, session_factory: sessionmaker[Session]
+) -> None:
+    """IA par défaut d'un assistant sur une session GPU arrêtée : l'IA principale répond ;
+    choisie dans la discussion, elle attend la session (GPU-03)."""
+    from app.ai import routes as ai_routes
+    from app.ai.options import RoleIn
+    from app.cloud.ondemand import GpuOnDemandProvider
+    from app.models import AIRole
+    from tests.conftest import FakeProvider
+
+    user_id = _admin_settings(session_factory)
+    with session_factory() as s:
+        conn = AIConnection(
+            user_id=user_id,
+            kind="ovh_gpu",
+            model="openai/gpt-oss-20b",
+            options={"flavor": "auto", "hours": 1},
+        )
+        s.add(conn)
+        s.commit()
+        s.add(AIRole(user_id=user_id, role="assistant", connection_id=conn.id, model=None))
+        s.commit()
+        user = s.get(User, user_id)
+        assert user is not None
+        main = FakeProvider()
+        chosen = ai_routes.use_provider(main, ("assistant",), None, s, cloud_settings, user)
+        assert chosen is main
+        override = RoleIn(connection_id=conn.id, model=None)
+        picked = ai_routes.use_provider(main, ("assistant",), override, s, cloud_settings, user)
+        assert isinstance(getattr(picked, "inner", None), GpuOnDemandProvider)
+        s.add(
+            CloudJob(
+                user_id=user_id,
+                purpose="gpu",
+                status="creating",
+                connection_id=conn.id,
+                script="",
+                minutes=60,
+                eur_per_hour=0.75,
+                estimate_eur=1.0,
+            )
+        )
+        s.commit()
+        started = ai_routes.use_provider(main, ("assistant",), None, s, cloud_settings, user)
+        assert isinstance(getattr(started, "inner", None), GpuOnDemandProvider)

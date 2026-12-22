@@ -631,6 +631,15 @@ def check_use_choice(choice: RoleIn, session: Session, settings: Settings, user:
     return RoleIn(connection_id=pick.connection_id, model=pick.model)
 
 
+def _gpu_stopped(session: Session, connection_id: int, conn: Connection) -> bool:
+    """Connexion GPU sans session en démarrage ni en marche."""
+    if conn.kind != "ovh_gpu" or conn.base_url:
+        return False
+    from app.cloud import service as cloud
+
+    return not cloud.gpu_session_up(session, connection_id)
+
+
 def use_provider(
     main: Provider,
     uses: tuple[str, ...],
@@ -642,7 +651,9 @@ def use_provider(
 ) -> Provider:
     """IA d'un assistant : celle choisie dans la discussion, sinon la première IA par défaut
     réglée parmi `uses`, sinon l'IA principale (`main`, de get_provider). Une IA devenue
-    inutilisable (connexion supprimée ou incomplète, retirée de la liste) est sautée."""
+    inutilisable (connexion supprimée ou incomplète, retirée de la liste) est sautée, comme
+    une IA par défaut sur une session GPU arrêtée (GPU-03) : seul un choix fait dans la
+    discussion attend la session ou échoue."""
     stored = _uses(session, user)
     wanted: list[RoleIn] = [override] if override is not None else []
     wanted += [
@@ -660,6 +671,8 @@ def use_provider(
             continue
         pick = _Choice(choice.connection_id, choice.model or conn.model)
         if pick not in ranking:
+            continue
+        if choice is not override and _gpu_stopped(session, choice.connection_id, conn):
             continue
         try:
             return _build_role(
