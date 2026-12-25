@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api, type CourseLevel, LEVEL_LABELS, levelRange } from "@/lib/api";
-import { canReorient } from "@/lib/publish";
+import { canRegenerate } from "@/lib/publish";
 import { countUnits, isChapters, unitWords } from "@/lib/courseFormat";
 import {
   courseBusy,
@@ -31,7 +31,8 @@ import { CourseDocuments } from "./CourseDocuments";
 import { CourseMistakes } from "./CourseMistakes";
 import { type PathNode, PathView } from "./PathView";
 import { MapPlacement } from "./MapPlacement";
-import { ReorientPanel } from "./ReorientPanel";
+import { RegeneratePanel } from "./RegeneratePanel";
+import { AlreadySeen } from "./AlreadySeen";
 import { SharePanel } from "./SharePanel";
 import { NotionsMastery } from "./NotionsMastery";
 
@@ -72,7 +73,7 @@ export function CourseView() {
     }
   };
 
-  // Plan raté après une réorientation : l'ancien contenu (et la progression) est encore là, et
+  // Plan raté après une régénération : l'ancien contenu (et la progression) est encore là, et
   // le nouveau plan va le remplacer.
   const replan = () => {
     const done = course.lessons_completed;
@@ -184,6 +185,8 @@ export function CourseView() {
             : level.status === "failed"
               ? "⚠️ préparation échouée"
               : `${chapters ? `${unit.One} ${i + 1}` : LEVEL_LABELS[level.level]} · ${validated ?? `${level.lessons_completed}/${level.lessons_total} étapes`}${
+                  level.already_seen ? " · 👀 presque déjà fait" : ""
+                }${
                   level.generating ? ` · ✨ écriture ${level.lessons_generated}/${level.lessons_total}` : ""
                 }`,
     };
@@ -284,7 +287,7 @@ export function CourseView() {
                 ) : (
                   <PathView nodes={tree.levels.map(nodeOf)} label="Niveaux du parcours" />
                 )}
-                {tree.children.length === 0 && (
+                {tree.children.length === 0 && !course.levels.some((l) => l.already_seen) && (
                   <p className="note-hand absolute top-24 right-0 hidden w-56 rotate-[-3deg] xl:block">
                     Tu connais déjà un niveau ? Son résumé express puis son examen le valident vite.
                   </p>
@@ -320,6 +323,7 @@ export function CourseView() {
             <Link href={`/courses/${course.id}/niveaux/${current.id}`} className="btn btn-rust btn-sm w-fit">
               Ouvrir {unit.this}
             </Link>
+            {current.already_seen && <AlreadySeen />}
             {current.recap_lesson_id && (
               <Link
                 href={`/lessons/${current.recap_lesson_id}`}
@@ -380,7 +384,7 @@ export function CourseView() {
               <p className="mt-1 whitespace-pre-line text-zinc-600 dark:text-zinc-400">{course.brief}</p>
             </details>
           )}
-          {canReorient(course) && <ReorientPanel key={course.id} course={course} onChange={setData} />}
+          {canRegenerate(course) && <RegeneratePanel key={course.id} course={course} onChange={setData} />}
           {!(owner && chapters) && course.documents.length > 0 && (
             <p className="text-sm text-zinc-500">
               📚 D&apos;après : {course.documents.map((d) => d.filename).join(", ")}

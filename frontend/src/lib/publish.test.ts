@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canReorient, publishBlocker } from "./publish";
+import { canRegenerate, publishBlocker } from "./publish";
 
 const ready = { status: "ready", lessons_generated: 10, lessons_total: 10, author_steps_left: 0 } as const;
 
@@ -19,13 +19,13 @@ describe("publishBlocker", () => {
   });
 });
 
-describe("canReorient", () => {
+describe("canRegenerate", () => {
   const course = { role: "owner", visibility: "private", status: "ready", generating: false } as const;
   it("seulement l'auteur, avant de publier, sans génération en cours", () => {
-    expect(canReorient(course)).toBe(true);
-    expect(canReorient({ ...course, visibility: "public" })).toBe(false);
-    expect(canReorient({ ...course, role: "reader" })).toBe(false);
-    expect(canReorient({ ...course, generating: true })).toBe(false);
-    expect(canReorient({ ...course, status: "planning" })).toBe(false);
+    expect(canRegenerate(course)).toBe(true);
+    expect(canRegenerate({ ...course, visibility: "public" })).toBe(false);
+    expect(canRegenerate({ ...course, role: "reader" })).toBe(false);
+    expect(canRegenerate({ ...course, generating: true })).toBe(false);
+    expect(canRegenerate({ ...course, status: "planning" })).toBe(false);
   });
 });

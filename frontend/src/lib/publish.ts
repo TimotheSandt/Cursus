@@ -17,8 +17,10 @@ export function publishBlocker(
   return null;
 }
 
-/** On réoriente un cours seulement avant de le publier, et quand rien ne tourne. */
-export function canReorient(course: Pick<Course, "role" | "visibility" | "status" | "generating">): boolean {
+/** On régénère un cours seulement avant de le publier, et quand rien ne tourne. */
+export function canRegenerate(
+  course: Pick<Course, "role" | "visibility" | "status" | "generating">,
+): boolean {
   return (
     course.role === "owner" &&
     course.visibility === "private" &&

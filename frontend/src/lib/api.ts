@@ -213,6 +213,11 @@ export type CourseLevel = {
   next_lesson_id: number | null;
   /** Maîtrise de chaque notion du niveau, pour toi. */
   mastery: NotionState[];
+  /**
+   * Cours régénéré : tu avais déjà fait presque la même chose dans l'ancienne version ; le résumé
+   * express puis l'examen suffisent (simple indication, rien n'est validé).
+   */
+  already_seen?: boolean;
   /** Branche que tu as commencée (null : aucune, ou niveau sans branche). */
   chosen_branch?: string | null;
   /** Dans l'ordre : le résumé express, les modules de leçons, l'examen. */
@@ -331,6 +336,24 @@ export type DocumentInfo = {
   created_at: string;
   /** Nombre de cours qui s'appuient déjà sur ce document. */
   course_count: number;
+};
+/** Page web d'un cours, comparée à sa version importée. */
+export type SourceCheck = {
+  document_id: number;
+  filename: string;
+  url: string;
+  state: "same" | "changed" | "very_different" | "unreachable";
+};
+/** Ce qu'on garde de l'ancien cours : des parties entières, seulement des idées, ou rien. */
+export type KeepChoice = "parts" | "ideas" | "none";
+export type RegenerateBody = {
+  /** Attentes après la discussion ; vide : celles du cours ne changent pas. */
+  brief: string;
+  keep: KeepChoice;
+  modernize: boolean;
+  /** Nouvelle liste des documents du cours (absente : ne change pas). */
+  document_ids?: number[];
+  generate_all: boolean;
 };
 /** Révision menée par l'assistant (ASR-*). */
 export type CoachPace = "rapide" | "normal" | "approfondi";
@@ -1231,14 +1254,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ topic, messages, finish, document_ids: documentIds }),
     }),
-  /** Un tour de la discussion pour réorienter un cours existant (rien n'est enregistré). */
+  /** Un tour de la discussion pour régénérer un cours : tu écris en premier (rien n'est enregistré). */
   reframeCourse: (id: number, messages: FramingMessage[], finish = false) =>
     request<FramingTurn>(`/api/courses/${id}/reframe`, {
       method: "POST",
       body: JSON.stringify({ messages, finish }),
     }),
-  /** Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées. */
-  reorientCourse: (id: number, body: { brief: string; generate_all: boolean }) =>
+  /** Relit les pages web du cours et dit lesquelles ont changé depuis leur import. */
+  checkSources: (id: number) =>
+    request<SourceCheck[]>(`/api/courses/${id}/sources/check`, { method: "POST" }),
+  /** Régénère le cours : leçons et progressions sont remplacées, sauf ce que l'IA garde. */
+  regenerateCourse: (id: number, body: RegenerateBody) =>
     request<Course>(`/api/courses/${id}/reorient`, { method: "POST", body: JSON.stringify(body) }),
   /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
   generateCourse: (id: number) => request<Course>(`/api/courses/${id}/generate`, { method: "POST" }),

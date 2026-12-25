@@ -222,7 +222,7 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
                   Seul un cours généré en entier, que tu as fait toi-même jusqu&apos;au bout, sur un sujet
                   général, peut être public. Les sujets sur une personne ou avec des informations personnelles
                   sont refusés ; l&apos;IA vérifie avant de publier. Un cours publié ne peut plus être
-                  réorienté.
+                  régénéré.
                 </p>
                 {blocker && <p className="text-amber-700 dark:text-amber-400">{blocker}</p>}
                 <button

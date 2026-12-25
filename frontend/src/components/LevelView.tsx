@@ -23,6 +23,7 @@ import {
 } from "@/lib/levels";
 import { stepGlyph, stepNodeState, stepStatus } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
+import { AlreadySeen } from "./AlreadySeen";
 import { BranchingPath } from "./BranchingPath";
 import { buttonClass } from "./blocks/Feedback";
 import { isChapters, PART_LABELS, REVISION_SECTIONS, unitWords } from "@/lib/courseFormat";
@@ -249,6 +250,7 @@ export function LevelView() {
                 <h2 id="resume-express" className="text-xl font-bold">
                   Résumé express
                 </h2>
+                {level.already_seen && <AlreadySeen />}
                 <p className="text-sm">
                   Tu connais déjà {unit.this} ? Le résumé express le reprend en accéléré, avec une fiche de
                   rappel à la fin, puis tu passes directement l&apos;examen : réussi (70 %), il valide{" "}
