@@ -21,6 +21,8 @@
 
 - **Q24. Aide aux exercices** (2026-12-21, EXE-*) : choix faits seul, à valider : « demande explicite » = le bouton « Voir la solution » confirmé (si l'élève la demande dans un message, l'assistant propose de confirmer) ; un exercice de l'auteur est partagé avec ceux qui ont reçu le cours par lien ou par compte, pas avec ceux qui l'ont trouvé dans le catalogue public ; un lecteur peut ajouter ses propres exercices au cours (privés) ; partage à part par e-mail, en lecture seule, retiré quand le cours ne l'est plus ; outils préfaits = SQLite et outils d'image (pas de compilation sur le VPS) ; IA = celle de l'assistant (Réglages), changeable dans la discussion ; branche partie de `dev` (pas de `milestone/ovh`), outils OVH ensuite. Réglé par Timothe le 2026-12-21 : outils OVH (compiler du C++, lancer des scripts) ajoutés une fois `milestone/ovh` fusionnée ; avec le partage par copie, les exercices de l'auteur suivent la copie.
 
+- **Q25. Chemins d'un parcours** (2026-12-25, NIV-07/08) : choix faits seul, à valider : l'IA décide de séparer ou non (l'élève l'y pousse en citant ses directions) ; 2 ou 3 chemins au plus, une seule séparation ; un chemin fini suffit pour finir le parcours ; les parcours déjà créés gardent leur plage de niveaux, sauf réorientation.
+
 ## Réglées
 
 - **Q9. Réorienter et publier** (réglée le 2026-12-19 par Timothe) : réorienter refait le cours, mais l'IA qui le réécrit garde les parties qui servent encore (CAD-04) ; la progression hors de ces parties est effacée (l'XP reste) ; « complété par l'auteur » = chaque leçon, test et examen fait, de chaque branche, sans obligation de réussite (résumés express non comptés) ; un cours publié ne se réoriente pas.
