@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { layoutPath, type NodeState } from "@/lib/path";
+import { layoutPath, type NodeState, type PathSegment } from "@/lib/path";
 
 export type PathNode = {
   key: string | number;
@@ -28,26 +28,53 @@ const STATE_CLASS: Record<NodeState, string> = {
 
 const HEADING_SPACE = 44;
 
+/** Diamètre du nœud, en pixels. */
+export function nodeSize(state: NodeState): number {
+  return state === "now" ? 64 : 56;
+}
+
+/** Le nœud lui-même (rond, carré ou coffre), avec son lien s'il est ouvert. */
+export function PathNodeMark({ node: n }: { node: PathNode }) {
+  const cls = `node ${STATE_CLASS[n.state]} ${n.shape === "test" ? "node-test" : ""} ${
+    n.shape === "chest" && n.state !== "done" && n.state !== "now" ? "node-chest" : ""
+  }`;
+  return n.href ? (
+    <Link href={n.href} className={cls} aria-label={n.ariaLabel}>
+      {n.glyph}
+    </Link>
+  ) : (
+    <span className={cls} role="img" aria-label={n.ariaLabel}>
+      {n.glyph}
+    </span>
+  );
+}
+
+/** Le trait, sous les nœuds : plein là où on est passé, en pointillés ensuite. */
+export function PathLine({ segments }: { segments: PathSegment[] }) {
+  return segments.map((s, i) => (
+    <path
+      key={i}
+      d={s.d}
+      fill="none"
+      strokeLinecap="round"
+      style={{ stroke: s.walked ? "var(--ink-line)" : "var(--lock)" }}
+      strokeWidth={s.walked ? 5 : 4}
+      strokeDasharray={s.walked ? undefined : "2 12"}
+    />
+  ));
+}
+
 /**
  * Chemin visible du cours (maquette M05) : nœuds en zigzag reliés par une ligne ondulée, pleine
  * jusqu'à l'étape en cours puis en pointillés ondulés.
  */
-export function PathView({
-  nodes,
-  label,
-  compact = false,
-}: {
-  nodes: PathNode[];
-  label: string;
-  /** Colonne étroite (une branche) : zigzag plus serré, étapes plus espacées. */
-  compact?: boolean;
-}) {
+export function PathView({ nodes, label }: { nodes: PathNode[]; label: string }) {
   const layout = layoutPath(
     nodes.map((n) => n.state),
     {
-      center: compact ? 40 : 80,
-      amplitude: compact ? 12 : 44,
-      step: compact ? 104 : 92,
+      center: 80,
+      amplitude: 44,
+      step: 92,
       gaps: nodes.map((n, i) => (n.heading && i > 0 ? HEADING_SPACE : 0)),
     },
   );
@@ -61,34 +88,12 @@ export function PathView({
         viewBox={`0 ${-top} ${layout.width} ${layout.height + top}`}
         aria-hidden
       >
-        {layout.segments.map((s, i) => (
-          <path
-            key={i}
-            d={s.d}
-            fill="none"
-            strokeLinecap="round"
-            style={{ stroke: s.walked ? "var(--ink-line)" : "var(--lock)" }}
-            strokeWidth={s.walked ? 5 : 4}
-            strokeDasharray={s.walked ? undefined : "2 12"}
-          />
-        ))}
+        <PathLine segments={layout.segments} />
       </svg>
       <ol aria-label={label}>
         {nodes.map((n, i) => {
           const p = layout.points[i];
-          const size = n.state === "now" ? 64 : 56;
-          const cls = `node ${STATE_CLASS[n.state]} ${n.shape === "test" ? "node-test" : ""} ${
-            n.shape === "chest" && n.state !== "done" && n.state !== "now" ? "node-chest" : ""
-          }`;
-          const node = n.href ? (
-            <Link href={n.href} className={cls} aria-label={n.ariaLabel}>
-              {n.glyph}
-            </Link>
-          ) : (
-            <span className={cls} role="img" aria-label={n.ariaLabel}>
-              {n.glyph}
-            </span>
-          );
+          const size = nodeSize(n.state);
           return (
             <li
               key={n.key}
@@ -112,7 +117,7 @@ export function PathView({
                   )}
                 </p>
               )}
-              {node}
+              <PathNodeMark node={n} />
               <span className="min-w-0">
                 {n.href ? (
                   <Link href={n.href} className="block leading-tight font-semibold">

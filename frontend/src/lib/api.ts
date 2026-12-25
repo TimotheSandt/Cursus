@@ -114,11 +114,14 @@ export type CourseSummary = {
   /** Étapes à suivre, et faites : sans les chemins pas commencés d'un parcours qui se sépare. */
   steps_total: number;
   steps_completed: number;
-  /** Parcours qui se sépare après un tronc commun : noms de ses chemins (vide : un seul tenant). */
-  paths?: string[];
-  /** Chemin où tu en es (null : aucun commencé). */
-  chosen_path?: string | null;
-  /** Tronc commun validé, aucun chemin commencé : c'est le moment de choisir. */
+  /**
+   * Parcours qui se sépare : ses routes complètes, chacune par les noms des chemins pris à chaque
+   * séparation (vide : un seul tenant).
+   */
+  paths?: string[][];
+  /** Chemin où tu en es (vide : aucun commencé). */
+  chosen_path?: string[];
+  /** Tout est validé jusqu'à une séparation : c'est le moment de choisir. */
   path_choice?: boolean;
   /** Prochaine étape à faire, en sautant les niveaux validés et les résumés express. */
   next_lesson_id: number | null;
@@ -188,8 +191,8 @@ export type CourseLevel = {
   level: Level;
   /** Cours en chapitres : mini-niveau ou « plus_loin » ; null pour un parcours. */
   part?: LevelPart | null;
-  /** Chemin du niveau dans un parcours qui se sépare ; null : tronc commun. */
-  path?: string | null;
+  /** Chemin du niveau dans un parcours qui se sépare : noms pris à chaque séparation (vide : tronc). */
+  path?: string[];
   title: string;
   description: string;
   /** Notions clés couvertes par ce niveau. */
@@ -476,7 +479,7 @@ export type Lesson = {
   /** Pour un résumé express : null, et la suivante est la première leçon du niveau suivant. */
   previous_lesson_id: number | null;
   next_lesson_id: number | null;
-  /** Dernière étape du tronc commun : la suite est un chemin à choisir, sur la page du cours. */
+  /** Dernière étape avant une séparation : la suite est un chemin à choisir, sur la page du cours. */
   choose_path?: boolean;
   /** Version réécrite pour ce compte (« Adapter pour moi »), null s'il n'en a pas. */
   adaptation: Adaptation | null;

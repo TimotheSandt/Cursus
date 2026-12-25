@@ -6,6 +6,7 @@ import { api, type CourseSummary, levelRange } from "@/lib/api";
 import { isChapters } from "@/lib/courseFormat";
 import { homeCourses, homeStats, resumeCourse } from "@/lib/home";
 import { usePolling, useResource } from "@/lib/useResource";
+import { routeLabel } from "@/lib/levels";
 import { CourseRow } from "./CourseRow";
 import { ErrorBox } from "./ErrorBox";
 import { KnowledgeMapView } from "./KnowledgeMapView";
@@ -214,7 +215,7 @@ function ResumeCard({ course }: { course: CourseSummary }) {
         <span className="text-sm text-zinc-500">
           {course.steps_completed}/{course.steps_total} étapes · {course.levels_validated}/
           {course.levels_total} niveaux validés
-          {course.chosen_path && ` · chemin « ${course.chosen_path} »`}
+          {!!course.chosen_path?.length && ` · chemin « ${routeLabel(course.chosen_path)} »`}
         </span>
       </div>
       <Link

@@ -9,7 +9,9 @@ import {
   missingInLevel,
   splitBranches,
   splitModules,
-  splitPaths,
+  levelsInProgress,
+  pathTree,
+  routeLabel,
   validatedLabel,
 } from "./levels";
 
@@ -105,36 +107,66 @@ describe("findLevel", () => {
 });
 
 describe("parcours qui se sépare en chemins", () => {
-  const split = (trunkDone: boolean) => [
-    level(1, { validated: trunkDone }),
-    level(2, { path: "Images" }),
-    level(3, { path: "Images" }),
-    level(4, { path: "Texte" }),
-  ];
+  // Tronc, puis Images ou Texte ; Texte se sépare encore en Agents ou Code.
+  const split = (done: number[], begun: number[] = []) =>
+    [
+      level(1),
+      level(2, { path: ["Images"] }),
+      level(3, { path: ["Images"] }),
+      level(4, { path: ["Texte"] }),
+      level(5, { path: ["Texte", "Agents"] }),
+      level(6, { path: ["Texte", "Code"] }),
+    ].map((l) => ({
+      ...l,
+      validated: done.includes(l.id),
+      lessons_completed: begun.includes(l.id) ? 1 : 0,
+    }));
+  const ids = (levels: { id: number }[]) => levels.map((l) => l.id);
 
-  it("range le tronc commun, puis chaque chemin", () => {
-    const { trunk, paths } = splitPaths(split(false));
-    expect(trunk.map((l) => l.id)).toEqual([1]);
-    expect(paths.map((p) => [p.name, p.levels.map((l) => l.id)])).toEqual([
+  it("range les niveaux en arbre", () => {
+    const tree = pathTree(split([]));
+    expect(ids(tree.levels)).toEqual([1]);
+    expect(tree.children.map((c) => [routeLabel(c.path), ids(c.levels)])).toEqual([
       ["Images", [2, 3]],
       ["Texte", [4]],
     ]);
-    expect(splitPaths([level(1), level(2)]).paths).toEqual([]);
+    expect(tree.children[1].children.map((c) => routeLabel(c.path))).toEqual([
+      "Texte › Agents",
+      "Texte › Code",
+    ]);
+    expect(pathTree([level(1), level(2)]).children).toEqual([]);
+  });
+
+  it("un chemin est fini avec une de ses suites", () => {
+    const tree = pathTree(split([1, 4, 6]));
+    expect(tree.children.map((c) => [c.started, c.done])).toEqual([
+      [false, false],
+      [true, true],
+    ]);
+    expect(pathTree(split([1, 4])).children[1].done).toBe(false);
   });
 
   it("suit le tronc commun, puis le chemin commencé, sans en choisir un d'office", () => {
-    expect(currentLevel(split(false), null)?.id).toBe(1);
-    expect(currentLevel(split(true), null)).toBeNull();
-    expect(currentLevel(split(true), "Texte")?.id).toBe(4);
+    expect(currentLevel(split([]))?.id).toBe(1);
+    expect(currentLevel(split([1]), [])).toBeNull();
+    expect(currentLevel(split([1]), ["Texte"])?.id).toBe(4);
+    expect(currentLevel(split([1, 4]), ["Texte"])).toBeNull();
+    expect(currentLevel(split([1, 4]), ["Texte", "Code"])?.id).toBe(6);
   });
 
-  it("les voisins d'un niveau restent sur son chemin", () => {
-    const text = findLevel(split(true), 4);
+  it("garde une place sur chaque chemin commencé", () => {
+    expect(ids(levelsInProgress(pathTree(split([]))))).toEqual([1]);
+    expect(ids(levelsInProgress(pathTree(split([1]))))).toEqual([]);
+    expect(ids(levelsInProgress(pathTree(split([1, 2, 4], [5]))))).toEqual([3, 5]);
+  });
+
+  it("les voisins d'un niveau restent sur sa route", () => {
+    const text = findLevel(split([1]), 4);
     expect([text?.index, text?.total, text?.previous?.id, text?.next]).toEqual([1, 2, 1, null]);
-    expect(findLevel(split(true), 2)?.next?.id).toBe(3);
-    // Fin du tronc commun : pas de « suivant », un chemin à choisir.
-    const trunk = findLevel(split(true), 1);
-    expect([trunk?.next, trunk?.fork, text?.fork]).toEqual([null, true, false]);
+    expect(findLevel(split([1]), 2)?.next?.id).toBe(3);
+    expect(findLevel(split([1]), 6)?.previous?.id).toBe(4);
+    // Avant une séparation : pas de « suivant », un chemin à choisir.
+    expect([1, 3, 4, 6].map((id) => findLevel(split([1]), id)?.fork)).toEqual([true, false, true, false]);
   });
 });
 
@@ -192,12 +224,12 @@ describe("KIND_LABELS", () => {
 describe("levelNodeState", () => {
   it("validé, en cours, prêt, en préparation", () => {
     const current = level(2);
-    expect(levelNodeState(level(1, { validated: true }), current)).toBe("done");
-    expect(levelNodeState(current, current)).toBe("now");
-    expect(levelNodeState(level(3), current)).toBe("open");
-    expect(levelNodeState(level(4, { status: "planning" }), current)).toBe("lock");
-    expect(levelNodeState(level(5, { status: "failed" }), null)).toBe("lock");
-    expect(levelNodeState(level(6, { status: "todo", part: "plus_loin" }), null)).toBe("open");
+    expect(levelNodeState(level(1, { validated: true }), [current])).toBe("done");
+    expect(levelNodeState(current, [current])).toBe("now");
+    expect(levelNodeState(level(3), [current])).toBe("open");
+    expect(levelNodeState(level(4, { status: "planning" }), [current])).toBe("lock");
+    expect(levelNodeState(level(5, { status: "failed" }), [])).toBe("lock");
+    expect(levelNodeState(level(6, { status: "todo", part: "plus_loin" }), [])).toBe("open");
   });
 });
 
