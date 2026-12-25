@@ -66,7 +66,7 @@ export function LevelView() {
     );
   }
 
-  const { level, index, previous, next } = found;
+  const { level, index, total, previous, next, fork } = found;
   const owner = course.role === "owner";
   const missing = missingInLevel(level);
   const validated = validatedLabel(level);
@@ -100,8 +100,9 @@ export function LevelView() {
         </nav>
         <p className="flex flex-wrap items-center gap-2 text-sm text-zinc-500">
           <span className="font-semibold">
-            {unit.One} {index + 1} sur {course.levels.length}
+            {unit.One} {index + 1} sur {total}
           </span>
+          {level.path && <span className="tag">🔀 {level.path}</span>}
           <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
             {level.part ? PART_LABELS[level.part] : LEVEL_LABELS[level.level]}
           </span>
@@ -332,6 +333,11 @@ export function LevelView() {
             className="ml-auto text-indigo-600 hover:underline"
           >
             {unit.One} suivant : {next.title} →
+          </Link>
+        )}
+        {fork && (
+          <Link href={`/courses/${course.id}#chemins`} className="ml-auto text-indigo-600 hover:underline">
+            Ensuite : choisis ton chemin →
           </Link>
         )}
       </nav>

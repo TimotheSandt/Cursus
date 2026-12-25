@@ -232,6 +232,10 @@ export function LessonPlayer({
                 <Link href={`/lessons/${saved.next_lesson_id}`} className={buttonClass}>
                   {saved.kind === "recap" ? "Passer l'examen →" : "Étape suivante →"}
                 </Link>
+              ) : saved.choose_path ? (
+                <Link href={`/courses/${saved.course_id}#chemins`} className={buttonClass}>
+                  Choisir mon chemin →
+                </Link>
               ) : (
                 <p className="font-semibold">Tu as fini le cours ! 🏆</p>
               )}

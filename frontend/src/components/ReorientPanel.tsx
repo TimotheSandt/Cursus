@@ -2,12 +2,10 @@
 
 import { useState } from "react";
 import { isChapters } from "@/lib/courseFormat";
-import { api, type Course, type FramingTurn, LEVEL_LABELS, type Level, levelRange } from "@/lib/api";
+import { api, type Course, type FramingTurn } from "@/lib/api";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
 import { FramingChat } from "./FramingChat";
-
-const LEVELS = Object.keys(LEVEL_LABELS) as Level[];
 
 /**
  * Réorienter un cours qui ne plaît pas (CAD-03) : discussion avec l'IA, qui voit le plan actuel,
@@ -17,14 +15,11 @@ const LEVELS = Object.keys(LEVEL_LABELS) as Level[];
 export function ReorientPanel({ course, onChange }: { course: Course; onChange: (c: Course) => void }) {
   const [open, setOpen] = useState(false);
   const [brief, setBrief] = useState<string | null>(null);
-  const [level, setLevel] = useState<Level>(course.level);
-  const [levelEnd, setLevelEnd] = useState<Level>(course.level_end);
   const [generateAll, setGenerateAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Un cours n'a pas de niveau à choisir (l'assistant le voit en révisant) ni rien à écrire.
+  // Un cours en chapitres n'a rien d'écrit à l'avance.
   const chapters = isChapters(course.format);
-  const levelAuto = chapters;
 
   if (!open) {
     return (
@@ -40,11 +35,6 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
 
   const ready = (turn: FramingTurn) => {
     setBrief(turn.brief ?? "");
-    // Niveau d'arrivée jamais avant le départ (l'IA peut n'en proposer qu'un des deux).
-    const start = turn.level ?? level;
-    const end = turn.level_end ?? levelEnd;
-    setLevel(start);
-    setLevelEnd(LEVELS.indexOf(end) < LEVELS.indexOf(start) ? start : end);
   };
 
   const apply = async () => {
@@ -62,9 +52,6 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
       onChange(
         await api.reorientCourse(course.id, {
           brief,
-          level,
-          level_end: chapters ? level : levelEnd,
-          level_auto: levelAuto,
           generate_all: generateAll,
         }),
       );
@@ -106,56 +93,6 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
             />
           </label>
           {!chapters && (
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-2">
-                De
-                <select
-                  aria-label="Niveau de départ"
-                  value={level}
-                  disabled={busy}
-                  onChange={(e) => {
-                    const start = e.target.value as Level;
-                    setLevel(start);
-                    if (LEVELS.indexOf(levelEnd) < LEVELS.indexOf(start)) setLevelEnd(start);
-                  }}
-                  className="input"
-                >
-                  {LEVELS.map((value) => (
-                    <option key={value} value={value}>
-                      {LEVEL_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center gap-2">
-                à
-                <select
-                  aria-label="Niveau d'arrivée"
-                  value={levelEnd}
-                  disabled={busy}
-                  onChange={(e) => setLevelEnd(e.target.value as Level)}
-                  className="input"
-                >
-                  {LEVELS.map((value) => (
-                    <option
-                      key={value}
-                      value={value}
-                      disabled={LEVELS.indexOf(value) < LEVELS.indexOf(level)}
-                    >
-                      {LEVEL_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          )}
-          {!levelAuto && (level !== course.level || (!chapters && levelEnd !== course.level_end)) && (
-            <p className="text-zinc-500">
-              Avant : {levelRange(course.level, course.level_end)} · après :{" "}
-              {levelRange(level, chapters ? level : levelEnd)}
-            </p>
-          )}
-          {!chapters && (
             <label className="flex items-center gap-2">
               <input
                 type="checkbox"
@@ -170,6 +107,8 @@ export function ReorientPanel({ course, onChange }: { course: Course; onChange: 
             Le plan et les leçons sont refaits dans cette direction. L&apos;IA garde les parties qui la
             servent encore (avec ta progression) et les replace dans le niveau qui leur correspond. Si le
             nouveau plan échoue, l&apos;ancien cours reste en place.
+            {!chapters &&
+              " Le nouveau parcours part des bases et va jusqu'au niveau expert ; dis à l'IA si tu veux plusieurs chemins."}
           </p>
           {error && <ErrorBox message={error} />}
           <button

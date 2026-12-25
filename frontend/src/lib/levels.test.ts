@@ -6,10 +6,10 @@ import {
   levelNodeState,
   findLevel,
   KIND_LABELS,
-  levelsProgress,
   missingInLevel,
   splitBranches,
   splitModules,
+  splitPaths,
   validatedLabel,
 } from "./levels";
 
@@ -70,13 +70,8 @@ describe("validatedLabel", () => {
   });
 });
 
-describe("levelsProgress et currentLevel", () => {
+describe("currentLevel", () => {
   const levels = [level(1, { validated: true, validated_by: "recap" }), level(2), level(3)];
-
-  it("compte les niveaux validés", () => {
-    expect(levelsProgress(levels)).toEqual({ validated: 1, total: 3 });
-    expect(levelsProgress([])).toEqual({ validated: 0, total: 0 });
-  });
 
   it("renvoie le premier niveau pas encore validé", () => {
     expect(currentLevel(levels)?.id).toBe(2);
@@ -85,7 +80,6 @@ describe("levelsProgress et currentLevel", () => {
 
   it("laisse de côté la partie « pour aller plus loin »", () => {
     const withFurther = [level(1, { validated: true }), level(2, { part: "plus_loin", status: "todo" })];
-    expect(levelsProgress(withFurther)).toEqual({ validated: 1, total: 1 });
     expect(currentLevel(withFurther)).toBeNull();
   });
 });
@@ -107,6 +101,40 @@ describe("findLevel", () => {
 
   it("renvoie null pour un niveau inconnu", () => {
     expect(findLevel(levels, 99)).toBeNull();
+  });
+});
+
+describe("parcours qui se sépare en chemins", () => {
+  const split = (trunkDone: boolean) => [
+    level(1, { validated: trunkDone }),
+    level(2, { path: "Images" }),
+    level(3, { path: "Images" }),
+    level(4, { path: "Texte" }),
+  ];
+
+  it("range le tronc commun, puis chaque chemin", () => {
+    const { trunk, paths } = splitPaths(split(false));
+    expect(trunk.map((l) => l.id)).toEqual([1]);
+    expect(paths.map((p) => [p.name, p.levels.map((l) => l.id)])).toEqual([
+      ["Images", [2, 3]],
+      ["Texte", [4]],
+    ]);
+    expect(splitPaths([level(1), level(2)]).paths).toEqual([]);
+  });
+
+  it("suit le tronc commun, puis le chemin commencé, sans en choisir un d'office", () => {
+    expect(currentLevel(split(false), null)?.id).toBe(1);
+    expect(currentLevel(split(true), null)).toBeNull();
+    expect(currentLevel(split(true), "Texte")?.id).toBe(4);
+  });
+
+  it("les voisins d'un niveau restent sur son chemin", () => {
+    const text = findLevel(split(true), 4);
+    expect([text?.index, text?.total, text?.previous?.id, text?.next]).toEqual([1, 2, 1, null]);
+    expect(findLevel(split(true), 2)?.next?.id).toBe(3);
+    // Fin du tronc commun : pas de « suivant », un chemin à choisir.
+    const trunk = findLevel(split(true), 1);
+    expect([trunk?.next, trunk?.fork, text?.fork]).toEqual([null, true, false]);
   });
 });
 

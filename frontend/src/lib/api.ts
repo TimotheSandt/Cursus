@@ -111,6 +111,15 @@ export type CourseSummary = {
   /** Niveaux (étapes) du parcours, et combien sont validés (examen ou résumé express réussi). */
   levels_total: number;
   levels_validated: number;
+  /** Étapes à suivre, et faites : sans les chemins pas commencés d'un parcours qui se sépare. */
+  steps_total: number;
+  steps_completed: number;
+  /** Parcours qui se sépare après un tronc commun : noms de ses chemins (vide : un seul tenant). */
+  paths?: string[];
+  /** Chemin où tu en es (null : aucun commencé). */
+  chosen_path?: string | null;
+  /** Tronc commun validé, aucun chemin commencé : c'est le moment de choisir. */
+  path_choice?: boolean;
   /** Prochaine étape à faire, en sautant les niveaux validés et les résumés express. */
   next_lesson_id: number | null;
   /** Cours en chapitres : ordre imposé levé par ce compte (toutes les étapes ouvertes). */
@@ -179,6 +188,8 @@ export type CourseLevel = {
   level: Level;
   /** Cours en chapitres : mini-niveau ou « plus_loin » ; null pour un parcours. */
   part?: LevelPart | null;
+  /** Chemin du niveau dans un parcours qui se sépare ; null : tronc commun. */
+  path?: string | null;
   title: string;
   description: string;
   /** Notions clés couvertes par ce niveau. */
@@ -207,12 +218,11 @@ export type CourseLevel = {
 
 export type CourseInput = {
   topic: string;
-  /** « parcours » par défaut. Un cours en chapitres a un seul niveau (levelEnd = level). */
+  /**
+   * « parcours » par défaut. Pas de niveau à choisir : un parcours va des bases à l'expert, et
+   * l'IA choisit celui d'un cours en chapitres.
+   */
   format?: CourseFormat;
-  level: Level;
-  levelEnd: Level;
-  /** Cours en chapitres : l'IA choisit le niveau (`level` est alors ignoré). */
-  levelAuto?: boolean;
   documentIds?: number[];
   generateAll?: boolean;
   usePapers?: boolean;
@@ -252,8 +262,6 @@ export type FramingTurn = {
   choices: string[];
   ready: boolean;
   brief: string | null;
-  level: Level | null;
-  level_end: Level | null;
 };
 
 /** Papier scientifique réel (Semantic Scholar ou arXiv), jamais inventé par l'IA. */
@@ -468,6 +476,8 @@ export type Lesson = {
   /** Pour un résumé express : null, et la suivante est la première leçon du niveau suivant. */
   previous_lesson_id: number | null;
   next_lesson_id: number | null;
+  /** Dernière étape du tronc commun : la suite est un chemin à choisir, sur la page du cours. */
+  choose_path?: boolean;
   /** Version réécrite pour ce compte (« Adapter pour moi »), null s'il n'en a pas. */
   adaptation: Adaptation | null;
   notions: string[];
@@ -1193,9 +1203,6 @@ export const api = {
   createCourse: ({
     topic,
     format = "parcours",
-    level,
-    levelEnd,
-    levelAuto = false,
     documentIds = [],
     generateAll = false,
     usePapers = false,
@@ -1207,9 +1214,6 @@ export const api = {
       body: JSON.stringify({
         topic,
         format,
-        level,
-        level_end: levelEnd,
-        level_auto: levelAuto,
         document_ids: documentIds,
         generate_all: generateAll,
         use_papers: usePapers,
@@ -1231,10 +1235,8 @@ export const api = {
       body: JSON.stringify({ messages, finish }),
     }),
   /** Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées. */
-  reorientCourse: (
-    id: number,
-    body: { brief: string; level: Level; level_end: Level; level_auto?: boolean; generate_all: boolean },
-  ) => request<Course>(`/api/courses/${id}/reorient`, { method: "POST", body: JSON.stringify(body) }),
+  reorientCourse: (id: number, body: { brief: string; generate_all: boolean }) =>
+    request<Course>(`/api/courses/${id}/reorient`, { method: "POST", body: JSON.stringify(body) }),
   /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
   generateCourse: (id: number) => request<Course>(`/api/courses/${id}/generate`, { method: "POST" }),
   /** Génère tout ce qui manque dans un niveau (ou relance son plan raté), en arrière-plan. */
@@ -1524,7 +1526,7 @@ export const api = {
     levelEnd,
     generateAll = false,
     usePapers = false,
-  }: Pick<CourseInput, "format" | "level" | "levelEnd" | "generateAll" | "usePapers">) =>
+  }: Pick<CourseInput, "format" | "generateAll" | "usePapers"> & { level: Level; levelEnd: Level }) =>
     request<CostEstimate>("/api/usage/estimate", {
       method: "POST",
       body: JSON.stringify({

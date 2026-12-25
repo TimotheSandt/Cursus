@@ -15,7 +15,7 @@ export function CourseRow({
   due?: number;
   compact?: boolean;
 }) {
-  const pct = c.lessons_total ? Math.round((c.lessons_completed / c.lessons_total) * 100) : 0;
+  const pct = c.steps_total ? Math.round((c.steps_completed / c.steps_total) * 100) : 0;
   const status =
     c.status === "planning"
       ? "✨ l'IA prépare le plan…"
@@ -25,7 +25,7 @@ export function CourseRow({
           ? `✨ génération ${c.lessons_generated}/${c.lessons_total}`
           : isChapters(c.format)
             ? `${c.lessons_total} points à réviser`
-            : `${c.lessons_completed}/${c.lessons_total} étapes`;
+            : `${c.steps_completed}/${c.steps_total} étapes`;
   const chapters = isChapters(c.format);
   return (
     <li>
@@ -36,6 +36,7 @@ export function CourseRow({
         <span className="grid min-w-48 flex-1 gap-1.5">
           <span className="flex flex-wrap items-center gap-2">
             <span className="tag">{chapters ? "Cours" : levelRange(c.level, c.level_end)}</span>
+            {!!c.paths?.length && <span className="tag">🔀 {c.paths.length} chemins</span>}
             {c.visibility === "public" && <span className="tag tag-teal">public</span>}
             {c.role === "reader" && <span className="tag">partagé avec toi</span>}
             {due > 0 && <span className="tag tag-rust">🔁 {due} à réviser</span>}

@@ -21,8 +21,8 @@ export function homeStats(courses: CourseSummary[]) {
   return {
     courses: courses.length,
     inProgress: courses.filter((c) => c.lessons_completed > 0 && c.next_lesson_id !== null).length,
-    lessonsCompleted: sum((c) => c.lessons_completed),
-    lessonsTotal: sum((c) => c.lessons_total),
+    lessonsCompleted: sum((c) => c.steps_completed),
+    lessonsTotal: sum((c) => c.steps_total),
     levelsValidated: sum((c) => c.levels_validated),
     levelsTotal: sum((c) => c.levels_total),
   };
@@ -30,7 +30,7 @@ export function homeStats(courses: CourseSummary[]) {
 
 /** Part faite d'un parcours (0 à 1) ; un cours (en chapitres) ne se « finit » pas : 0. */
 function doneRatio(c: CourseSummary): number {
-  return !isChapters(c.format) && c.lessons_total ? c.lessons_completed / c.lessons_total : 0;
+  return !isChapters(c.format) && c.steps_total ? c.steps_completed / c.steps_total : 0;
 }
 
 /**

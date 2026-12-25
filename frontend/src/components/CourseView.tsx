@@ -3,15 +3,15 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
-import { api, LEVEL_LABELS, levelRange } from "@/lib/api";
+import { api, type CourseLevel, LEVEL_LABELS, levelRange } from "@/lib/api";
 import { canReorient } from "@/lib/publish";
-import { countUnits, isChapters, partHeading, unitWords } from "@/lib/courseFormat";
+import { countUnits, isChapters, unitWords } from "@/lib/courseFormat";
 import {
   courseBusy,
   currentLevel,
   isFurther,
   levelNodeState,
-  levelsProgress,
+  splitPaths,
   validatedLabel,
 } from "@/lib/levels";
 import { usePolling, useResource } from "@/lib/useResource";
@@ -23,6 +23,7 @@ import { ErrorBox } from "./ErrorBox";
 import { PaperCard } from "./PaperCard";
 import { CourseChapters } from "./CourseChapters";
 import { CourseDocuments } from "./CourseDocuments";
+import { CourseForks } from "./CourseForks";
 import { CourseMistakes } from "./CourseMistakes";
 import { type PathNode, PathView } from "./PathView";
 import { MapPlacement } from "./MapPlacement";
@@ -153,11 +154,12 @@ export function CourseView() {
 
   const missing = course.lessons_total - course.lessons_generated;
   const failedLevels = course.levels.some((l) => l.status === "failed");
-  const progress = levelsProgress(course.levels);
-  const current = currentLevel(course.levels);
+  const current = currentLevel(course.levels, course.chosen_path);
+  const { trunk, paths } = splitPaths(course.levels);
   const pct = course.lessons_total ? Math.round((course.lessons_generated / course.lessons_total) * 100) : 0;
 
-  const nodes: PathNode[] = course.levels.map((level, i) => {
+  // `i` : rang du niveau sur la route de l'élève (tronc commun, puis son chemin).
+  const nodeOf = (level: CourseLevel, i: number): PathNode => {
     const state = levelNodeState(level, current);
     const validated = validatedLabel(level);
     return {
@@ -165,7 +167,6 @@ export function CourseView() {
       state,
       glyph: state === "done" ? "✓" : state === "now" ? "▶" : isFurther(level) ? "✦" : String(i + 1),
       href: `/courses/${course.id}/niveaux/${level.id}`,
-      heading: partHeading(course.levels, i),
       ariaLabel: `${unit.One} ${i + 1} : ${level.title}`,
       label: level.title,
       detail:
@@ -179,10 +180,8 @@ export function CourseView() {
                   level.generating ? ` · ✨ écriture ${level.lessons_generated}/${level.lessons_total}` : ""
                 }`,
     };
-  });
-  const coursePct = course.lessons_total
-    ? Math.round((course.lessons_completed / course.lessons_total) * 100)
-    : 0;
+  };
+  const coursePct = course.steps_total ? Math.round((course.steps_completed / course.steps_total) * 100) : 0;
 
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -203,10 +202,14 @@ export function CourseView() {
             )}
             {course.next_lesson_id && !chapters && (
               <Link
-                href={`/lessons/${course.next_lesson_id}`}
+                href={course.path_choice ? "#chemins" : `/lessons/${course.next_lesson_id}`}
                 className={coach ? "btn btn-ghost" : "btn btn-rust"}
               >
-                {course.lessons_completed ? "Reprendre le parcours" : "Suivre le parcours"}
+                {course.path_choice
+                  ? "Choisir mon chemin"
+                  : course.lessons_completed
+                    ? "Reprendre le parcours"
+                    : "Suivre le parcours"}
               </Link>
             )}
             {course.role === "visitor" && (
@@ -246,14 +249,25 @@ export function CourseView() {
           ) : chapters ? (
             <CourseChapters course={course} onChange={setData} />
           ) : (
-            <div className="relative xl:min-h-56">
-              <PathView nodes={nodes} label={chapters ? "Chapitres du cours" : "Niveaux du parcours"} />
-              <p className="note-hand absolute top-24 right-0 hidden w-56 rotate-[-3deg] xl:block">
-                {chapters
-                  ? "L'essentiel de chaque chapitre d'abord, pour faire vite le tour du cours ; les détails ensuite, si tu veux."
-                  : "Chaque niveau est un cours complet : son résumé express ou son examen le valide."}
-              </p>
-            </div>
+            <>
+              <div className="relative xl:min-h-56">
+                <PathView
+                  nodes={trunk.map(nodeOf)}
+                  label={paths.length > 0 ? "Tronc commun du parcours" : "Niveaux du parcours"}
+                />
+                <p className="note-hand absolute top-24 right-0 hidden w-56 rotate-[-3deg] xl:block">
+                  Tu connais déjà un niveau ? Son résumé express puis son examen le valident vite.
+                </p>
+              </div>
+              {paths.length > 0 && (
+                <CourseForks
+                  paths={paths}
+                  chosen={course.chosen_path ?? null}
+                  choosing={course.path_choice ?? false}
+                  nodes={(p) => p.levels.map((lv, i) => nodeOf(lv, trunk.length + i))}
+                />
+              )}
+            </>
           )}
         </section>
         <CourseMistakes courseId={course.id} />
@@ -267,13 +281,23 @@ export function CourseView() {
         {current && current.status === "ready" && !chapters && (
           <div className="card grid gap-2">
             <p className="eyebrow">
-              En cours · {unit.one} {course.levels.indexOf(current) + 1}
+              En cours · {unit.one}{" "}
+              {course.levels.filter((lv) => !lv.path || lv.path === current.path).indexOf(current) + 1}
+              {current.path && ` · ${current.path}`}
             </p>
             <h2 className="text-xl font-bold">{current.title}</h2>
             {current.description && <p className="text-sm text-zinc-500">{current.description}</p>}
             <Link href={`/courses/${course.id}/niveaux/${current.id}`} className="btn btn-rust btn-sm w-fit">
               Ouvrir {unit.this}
             </Link>
+            {current.recap_lesson_id && (
+              <Link
+                href={`/lessons/${current.recap_lesson_id}`}
+                className="w-fit text-sm text-indigo-600 hover:underline"
+              >
+                ⚡ Je connais déjà : résumé express puis examen
+              </Link>
+            )}
           </div>
         )}
         <div className="card grid gap-2">
@@ -287,8 +311,9 @@ export function CourseView() {
           ) : (
             <>
               <p className="text-sm text-zinc-500">
-                {progress.validated}/{countUnits(course.format, progress.total)} validés ·{" "}
-                {course.lessons_completed}/{course.lessons_total} étapes terminées
+                {course.levels_validated}/{countUnits(course.format, course.levels_total)} validés ·{" "}
+                {course.steps_completed}/{course.steps_total} étapes terminées
+                {paths.length > 0 && " (tronc commun et un chemin ; les autres restent au choix)"}
               </p>
               <div className="bar" aria-hidden>
                 <span style={{ width: `${coursePct}%` }} />

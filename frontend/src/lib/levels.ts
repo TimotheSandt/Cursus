@@ -23,30 +23,60 @@ export function isFurther(level: Pick<CourseLevel, "part">): boolean {
   return level.part === "plus_loin";
 }
 
-/** Niveaux (ou chapitres) validés sur le total, sans la partie « pour aller plus loin ». */
-export function levelsProgress(levels: CourseLevel[]): { validated: number; total: number } {
-  const core = levels.filter((l) => !isFurther(l));
-  return { validated: core.filter((l) => l.validated).length, total: core.length };
+/**
+ * Premier niveau pas encore validé (celui où en est l'élève), ou null si tout est validé. Parcours
+ * qui se sépare : dans le tronc commun, puis sur le chemin commencé (null s'il reste à choisir).
+ */
+export function currentLevel(levels: CourseLevel[], chosenPath?: string | null): CourseLevel | null {
+  return (
+    levels.find((l) => !l.validated && !isFurther(l) && (!l.path || l.path === (chosenPath ?? null))) ?? null
+  );
 }
 
-/** Premier niveau du cours pas encore validé (celui où en est l'élève), ou null si tout est validé. */
-export function currentLevel(levels: CourseLevel[]): CourseLevel | null {
-  return levels.find((l) => !l.validated && !isFurther(l)) ?? null;
-}
-
-/** Le niveau demandé, avec ses voisins dans l'ordre du parcours. */
+/**
+ * Le niveau demandé, avec ses voisins dans l'ordre du parcours. Parcours qui se sépare : on reste
+ * dans le tronc commun et le chemin du niveau ; `fork` : dernier niveau du tronc commun, la suite
+ * est un chemin à choisir.
+ */
 export function findLevel(
   levels: CourseLevel[],
   levelId: number,
-): { level: CourseLevel; index: number; previous: CourseLevel | null; next: CourseLevel | null } | null {
-  const index = levels.findIndex((l) => l.id === levelId);
-  if (index < 0) return null;
+): {
+  level: CourseLevel;
+  index: number;
+  total: number;
+  previous: CourseLevel | null;
+  next: CourseLevel | null;
+  fork: boolean;
+} | null {
+  const level = levels.find((l) => l.id === levelId);
+  if (!level) return null;
+  const route = levels.filter((l) => !l.path || l.path === level.path);
+  const index = route.indexOf(level);
+  const next = route[index + 1] ?? null;
   return {
-    level: levels[index],
+    level,
     index,
-    previous: levels[index - 1] ?? null,
-    next: levels[index + 1] ?? null,
+    total: route.length,
+    previous: route[index - 1] ?? null,
+    next,
+    fork: !level.path && next === null && levels.some((l) => l.path),
   };
+}
+
+export type CoursePath = { name: string; levels: CourseLevel[] };
+
+/** Niveaux d'un parcours : le tronc commun, puis ses chemins (aucun : tout est dans le tronc). */
+export function splitPaths(levels: CourseLevel[]): { trunk: CourseLevel[]; paths: CoursePath[] } {
+  const trunk = levels.filter((l) => !l.path);
+  const paths: CoursePath[] = [];
+  for (const level of levels) {
+    if (!level.path) continue;
+    const found = paths.find((p) => p.name === level.path);
+    if (found) found.levels.push(level);
+    else paths.push({ name: level.path, levels: [level] });
+  }
+  return { trunk, paths };
 }
 
 /** Étapes du niveau pas encore écrites par l'IA. */

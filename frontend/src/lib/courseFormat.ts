@@ -42,7 +42,9 @@ export function countUnits(format: CourseFormat | undefined, count: number): str
 export const FORMAT_LABELS: Record<CourseFormat, { title: string; help: string }> = {
   parcours: {
     title: "Parcours",
-    help: "De débutant à expert, en niveaux séparés.",
+    help:
+      "Des toutes premières bases jusqu'au niveau expert, en niveaux séparés. Si le sujet mène à " +
+      "plusieurs directions, il se sépare en chemins après un tronc commun.",
   },
   cours: {
     title: "Cours",
