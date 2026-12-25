@@ -10,6 +10,53 @@ from google.genai import types
 from app.ai.base import AIError, Image
 from app.usage import meter
 
+# Bornes de schéma, dites en clair à l'IA (None : retirées sans rien dire).
+_BOUNDS: dict[str, str | None] = {
+    "minLength": "{} caractères au moins",
+    "maxLength": "{} caractères au plus",
+    "minItems": "{} éléments au moins",
+    "maxItems": "{} éléments au plus",
+    "minimum": "{} au moins",
+    "exclusiveMinimum": "plus de {}",
+    "maximum": "{} au plus",
+    "exclusiveMaximum": "moins de {}",
+    "multipleOf": "multiple de {}",
+    "pattern": "au format {}",
+    "format": None,
+}
+
+
+def without_bounds(schema: dict[str, Any]) -> dict[str, Any]:
+    """Schéma sans bornes (longueurs, nombre d'éléments, minimum…), dites dans la description.
+
+    Gemini compile le schéma en automate et refuse la demande quand des bornes sont imbriquées
+    (« too many states for serving », vu avec la relecture d'un niveau : 8 avis de 15 problèmes
+    de 800 caractères). La réponse reste vérifiée avec toutes ses bornes par `base.generate`."""
+
+    def walk(node: Any) -> Any:
+        if isinstance(node, list):
+            return [walk(v) for v in node]
+        if not isinstance(node, dict):
+            return node
+        out: dict[str, Any] = {}
+        for key, value in node.items():
+            if key == "properties":
+                # Noms de champs, pas mots-clés : un champ « pattern » est gardé.
+                out[key] = {name: walk(sub) for name, sub in value.items()}
+            elif key not in _BOUNDS:
+                out[key] = walk(value)
+        told = [
+            text.format(node[key])
+            for key, text in _BOUNDS.items()
+            if text and key in node and (key, node[key]) != ("minLength", 1)
+        ]
+        if told:
+            out["description"] = f"{node.get('description', '')} ({', '.join(told)})".strip()
+        return out
+
+    result: dict[str, Any] = walk(schema)
+    return result
+
 
 class GeminiProvider:
     name = "gemini"
@@ -49,7 +96,7 @@ class GeminiProvider:
         config = types.GenerateContentConfig(
             system_instruction=system,
             response_mime_type="application/json",
-            response_json_schema=schema,
+            response_json_schema=without_bounds(schema),
         )
         try:
             response = await self._client.aio.models.generate_content(
