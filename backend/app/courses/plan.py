@@ -375,6 +375,11 @@ class ModulePlan(BaseModel):
         text = re.sub(r"[^a-z]", "", unicodedata.normalize("NFKD", str(value or "")).lower())
         return text if text in ("facile", "moyen", "difficile") else "moyen"
 
+    like_old: list[int] = Field(
+        default_factory=list,
+        description="Seulement si la consigne liste des parties déjà faites de l'ancien cours : "
+        "numéros de celles dont ce module reprend presque tout le contenu. Vide sinon.",
+    )
     simple: bool = Field(
         default=False,
         description="true si ce module est assez simple pour être bien écrit par une IA moins "

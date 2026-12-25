@@ -195,6 +195,9 @@ class Course(Base):
     # ou None avant le découpage en niveaux} ; {} : l'IA n'a rien gardé. None : choix à faire
     # (ou tous replacés).
     kept_modules: Mapped[dict[str, int | None] | None] = mapped_column(JSON, nullable=True)
+    # Régénération (CAD-06..08) : ce qu'on garde de l'ancien cours, et ses parties déjà faites par
+    # chacun (voir courses/regenerate.py). None : jamais régénéré.
+    regeneration: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # Carte du savoir : grand domaine (liste fixe, voir courses/classify.py) et discipline
     # (texte libre, choisi par l'IA au découpage ; modifiable par l'auteur). None : non classé.
     domain: Mapped[str | None] = mapped_column(String(30), nullable=True)
@@ -298,6 +301,9 @@ class Module(Base):
     # Cours en chapitres : module « détails » d'un chapitre (facultatif, après l'essentiel ;
     # il ne bloque jamais la suite). False : l'essentiel, ou un module d'un autre format.
     detail: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Cours régénéré : parties de l'ancienne version dont ce module reprend presque tout le
+    # contenu, selon l'IA (numéros dans Course.regeneration).
+    similar_to: Mapped[list[int] | None] = mapped_column(JSON, nullable=True)
     # Copie d'un cours partagé : petit chapitre d'origine.
     copied_from_id: Mapped[int | None] = mapped_column(
         ForeignKey("modules.id", ondelete="SET NULL"), nullable=True

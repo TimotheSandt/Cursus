@@ -6,6 +6,7 @@ Ne sert qu'aux tests manuels ou automatisés de l'interface, sans clé d'IA.
 
 import asyncio
 import copy
+import itertools
 import json
 import os
 import re
@@ -662,6 +663,14 @@ class ScriptedProvider:
     async def _answer(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         await asyncio.sleep(DELAY)
         properties = schema.get("properties", {})
+        if "ready" in properties and "<cours_actuel>" in prompt:  # régénération : l'élève commence
+            return {
+                "reply": "D'accord : je mets plus de projets dès le premier niveau, et je garde "
+                "la partie qui te plaît.",
+                "choices": [],
+                "ready": True,
+                "brief": "- Un projet par niveau\n- Moins de théorie\n- Garder les bases",
+            }
         if "ready" in properties:  # discussion de cadrage : deux questions puis le résumé
             asked = prompt.count("\nToi : ")
             if asked >= 2 or "Termine maintenant" in prompt:
@@ -890,7 +899,19 @@ class ScriptedProvider:
             # Sujet qui contient « branche » : tronc commun puis deux spécialisations.
             if re.search(r"Sujet : [^\n]*branche", prompt):
                 return BRANCHED_PLAN
-            return LEVEL_PLAN
+            # Parcours régénéré : modules du même nom que des parties déjà faites (CAD-08).
+            done = dict(
+                re.findall(r"^(\d+)\. « ([^»]+) » : ", prompt.split("<deja_fait>")[-1], re.M)
+            )
+            numbers = (
+                {title: int(n) for n, title in done.items()} if "<deja_fait>" in prompt else {}
+            )
+            return {
+                "modules": [
+                    {**m, "like_old": [numbers[m["title"]]] if m["title"] in numbers else []}
+                    for m in LEVEL_PLAN["modules"]
+                ]
+            }
         if "verdict" in properties:  # relecture d'une suggestion
             wrong = "ampère" in prompt.lower()
             return {
@@ -996,11 +1017,23 @@ async def _resolve(url: str) -> str:
 
 
 web.resolve_public = _resolve
-web.Fetcher.transport = httpx2.MockTransport(
-    lambda _: httpx2.Response(
-        200, content=_WEB_PAGE.encode(), headers={"content-type": "text/html; charset=utf-8"}
-    )
-)
+_visits = itertools.count()
+
+
+def _page(request: httpx2.Request) -> httpx2.Response:
+    """La page d'exemple ; une adresse qui contient « changeante » est réécrite à chaque visite."""
+    html = _WEB_PAGE
+    if "changeante" in request.url.path:
+        visit = next(_visits)
+        words = " ".join(f"mot{visit}n{i}" for i in range(80))
+        html = (
+            f"<html><head><title>Page changeante</title></head><body><p>{words}</p></body></html>"
+        )
+    headers = {"content-type": "text/html; charset=utf-8"}
+    return httpx2.Response(200, stream=httpx2.ByteStream(html.encode()), headers=headers)
+
+
+web.Fetcher.transport = httpx2.MockTransport(_page)
 
 
 FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]

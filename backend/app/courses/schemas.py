@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 from app.ai.options import CourseAIOptions
+from app.courses.regenerate import Keep
 from app.learning.rules import Difficulty
 from app.learning.schemas import AnswerIn, NotionState, Reward
 from app.profile.schemas import AdaptationOut
@@ -96,9 +97,16 @@ class CourseUnlockIn(BaseModel):
 
 
 class CourseReorient(BaseModel):
-    """Nouvelles attentes après la discussion de réorientation (CAD-03) : nouveau plan."""
+    """Régénérer un cours (CAD-03, CAD-06) : au moins une raison parmi de nouvelles attentes, les
+    nouveautés de Cursus et des sources qui ont changé."""
 
-    brief: str = Field(min_length=1, max_length=3000)
+    # Attentes après la discussion ; vide : celles du cours ne changent pas.
+    brief: str = Field(default="", max_length=3000)
+    keep: Keep = "parts"
+    # Profiter de ce que Cursus sait faire maintenant (chemins, exercices plus variés…).
+    modernize: bool = False
+    # Nouvelle liste des documents du cours (None : ne change pas).
+    document_ids: list[int] | None = Field(default=None, max_length=50)
     # Ignorés, comme à la création (`service.level_bounds`).
     level: Level = "debutant"
     level_end: Level | None = None
@@ -109,8 +117,8 @@ class CourseReorient(BaseModel):
 
     @model_validator(mode="after")
     def _check_range(self) -> "CourseReorient":
-        if not self.brief.strip():
-            raise ValueError("attentes vides")
+        if not self.brief.strip() and not self.modernize and self.document_ids is None:
+            raise ValueError("dis ce qui doit changer")
         if self.level_end is not None and LEVEL_ORDER.index(self.level_end) < LEVEL_ORDER.index(
             self.level
         ):
@@ -295,6 +303,9 @@ class LevelOut(BaseModel):
     next_lesson_id: int | None
     # Maîtrise de chaque notion du niveau pour ce compte.
     mastery: list[NotionState] = []
+    # Cours régénéré : ce compte avait déjà fait presque la même chose dans l'ancienne version ;
+    # le résumé express puis l'examen suffisent (simple indication).
+    already_seen: bool = False
     # Branche commencée par ce compte (None : aucune, ou niveau sans branche).
     chosen_branch: str | None = None
     # Dans l'ordre : résumé express, modules, examen du niveau.

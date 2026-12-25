@@ -21,7 +21,7 @@ from app.ai.routes import (
 )
 from app.auth.routes import UserDep
 from app.config import Settings
-from app.courses import framing, grading, ideas, jobs, saved_ideas, service, sources
+from app.courses import framing, grading, ideas, jobs, regenerate, saved_ideas, service, sources
 from app.courses.blocks import OpenAnswerBlock, exercise_count
 from app.courses.classify import Domain, clean_discipline
 from app.courses.schemas import (
@@ -163,13 +163,14 @@ def course_out(session: Session, course: Course, user: User) -> CourseOut:
     role = service.role(session, course, user.id)
     progress = service.progress_of(session, user.id, course)
     mastery = learning.course_mastery(session, user.id, course, progress)
+    seen = regenerate.seen_parts(course, user.id)
     return CourseOut(
         **_summary(course, role, progress).model_dump(),
         provider=course.provider,
         documents=[DocumentRef(id=d.id, filename=d.filename) for d in course.documents],
         brief=course.brief,
         papers=[paper_out(cp.paper) for cp in course.papers],
-        levels=[_level_out(lv, role, progress, mastery[lv.id]) for lv in course.levels],
+        levels=[_level_out(lv, role, progress, mastery[lv.id], seen) for lv in course.levels],
         author_steps_left=service.author_steps_left(course, progress) if role == "owner" else None,
     )
 
@@ -179,6 +180,7 @@ def _level_out(
     role: str,
     progress: service.Progress,
     mastery: list[NotionState],
+    seen: set[int],
 ) -> LevelOut:
     lessons = service.level_lessons(level)
     status, error = _level_status(level)
@@ -209,6 +211,7 @@ def _level_out(
         exam_lesson_id=first("exam"),
         next_lesson_id=following.id if following else None,
         mastery=mastery,
+        already_seen=service.already_seen(level, progress, seen),
         chosen_branch=service.chosen_branch(level, progress),
         modules=[
             ModuleOut(
@@ -420,7 +423,7 @@ def _check_reorientable(course: Course) -> None:
     if course.visibility == "public":
         raise HTTPException(
             status_code=409,
-            detail="Ce cours est dans le catalogue : réoriente-le avant de le publier "
+            detail="Ce cours est dans le catalogue : régénère-le avant de le publier "
             "(ou retire-le d'abord du catalogue).",
         )
 
@@ -436,11 +439,10 @@ async def reframe_course(
     """Un tour de la discussion pour réorienter un cours qui ne plaît pas (rien n'est
     enregistré ; le nouveau plan se lance avec POST …/reorient)."""
     _check_reorientable(course)
-    if body.finish and not any(m.role == "user" for m in body.messages):
-        raise HTTPException(
-            status_code=422, detail="Réponds à au moins une question avant de terminer"
-        )
-    if body.messages and body.messages[-1].role != "user" and not body.finish:
+    # C'est l'élève qui commence : il dit ce qui doit changer, l'IA répond.
+    if not any(m.role == "user" for m in body.messages):
+        raise HTTPException(status_code=422, detail="Dis d'abord ce que tu veux changer")
+    if body.messages[-1].role != "user" and not body.finish:
         raise HTTPException(status_code=422, detail="Le dernier message doit venir de l'élève")
     current = service.outline_text(course) + (
         f"\n\nAttentes notées jusqu'ici :\n{course.brief}" if course.brief else ""
@@ -451,7 +453,13 @@ async def reframe_course(
             provider, course.topic, body, current, meter.of(course), sources=sources
         )
     except AIError as exc:
-        raise ai_failure(exc, provider, user, "réorientation du cours") from exc
+        raise ai_failure(exc, provider, user, "régénération du cours") from exc
+
+
+@router.post("/courses/{course_id}/sources/check", response_model=list[regenerate.SourceCheck])
+async def check_course_sources(course: OwnedCourseDep) -> list[regenerate.SourceCheck]:
+    """Relit les pages web du cours et dit lesquelles ont changé depuis leur import."""
+    return await regenerate.check_sources(list(course.documents))
 
 
 @router.post("/courses/{course_id}/reorient", response_model=CourseOut, status_code=202)
@@ -465,8 +473,9 @@ def reorient_course(
     factory: FactoryDep,
     background: BackgroundTasks,
 ) -> CourseOut:
-    """Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées,
-    sauf les modules que l'IA choisit de garder, replacés tels quels dans le nouveau plan.
+    """Régénère le cours (nouvelles attentes, nouveautés de Cursus ou sources changées) : leçons
+    et progressions sont remplacées, sauf les modules que l'IA choisit de garder si on le lui
+    permet (`keep`), replacés tels quels dans le nouveau plan.
 
     Seulement avant la publication. Si le nouveau plan échoue, l'ancien contenu reste
     (« Relancer » refait le plan avec les nouvelles attentes)."""
@@ -478,6 +487,12 @@ def reorient_course(
             detail="Une génération ou une relecture est en cours : attends qu'elle finisse.",
         )
     level, end = service.level_bounds(course.format, body.level, body.level_end)
+    docs = None
+    if body.document_ids is not None:
+        try:
+            docs = service.owned_documents(session, user.id, body.document_ids)
+        except LookupError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
         service.reorient(
             session,
@@ -487,6 +502,9 @@ def reorient_course(
             end,
             body.generate_all,
             body.level_auto,
+            body.keep,
+            body.modernize,
+            docs,
         )
     except service.ReorientRefused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

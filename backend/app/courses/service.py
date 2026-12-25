@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.ai.base import AIError, Provider, generate
 from app.ai.roles import label_of
-from app.courses import context, framing, prompts
+from app.courses import context, framing, prompts, regenerate
 from app.courses.blocks import ExamContent, LessonContent, RecapContent, TestContent
 from app.courses.classify import clean_discipline
 from app.courses.plan import (
@@ -129,21 +129,33 @@ def reorient(
     level_end_: str,
     generate_all: bool,
     level_auto: bool | None = None,
+    keep: regenerate.Keep = "parts",
+    modernize: bool = False,
+    docs: list[Document] | None = None,
 ) -> None:
-    """Prépare un nouveau plan selon les nouvelles attentes (CAD-03).
+    """Prépare un nouveau plan (CAD-03, CAD-06) : nouvelles attentes (`brief` vide : celles d'avant
+    restent), nouveautés de Cursus (`modernize`) ou nouvelles sources (`docs`).
 
     Le plan, les leçons et la progression de tous sur ce cours sont remplacés au prochain
-    plan (lancé par la route, en arrière-plan), sauf les modules que l'IA choisit de garder :
-    ils sont replacés tels quels (contenu et progression) dans le nouveau plan. Interdit sur un
+    plan (lancé par la route, en arrière-plan). Avec `keep` = « parts », l'IA choisit des modules
+    à garder, replacés tels quels (contenu et progression) dans le nouveau plan. Interdit sur un
     cours public : la réorientation se fait avant de publier."""
     if course.visibility == "public":
         raise ReorientRefused(
-            "Ce cours est dans le catalogue : réoriente-le avant de le publier (ou retire-le "
+            "Ce cours est dans le catalogue : régénère-le avant de le publier (ou retire-le "
             "d'abord du catalogue)."
         )
     # Choix des parties à garder : fait par l'IA au début du nouveau plan (None : à faire).
-    course.kept_modules = None
-    course.brief = brief.strip() or None
+    course.kept_modules = None if keep == "parts" else {}
+    # Les parties faites dans une version encore plus ancienne restent connues.
+    course.regeneration = {
+        **(course.regeneration or {}),
+        "keep": keep,
+        "modernize": modernize,
+    }
+    course.brief = brief.strip() or course.brief
+    if docs is not None:
+        course.documents = docs
     course.level = level
     # Cours en chapitres : l'IA choisit toujours le niveau au nouveau plan.
     course.level_auto = is_chapters(course)
@@ -189,11 +201,16 @@ async def _choose_kept(session: Session, provider: Provider, course: Course) -> 
         for n, m in enumerate(candidates, 1)
     ]
     levels = level_range_text(course)
+    modern = bool((course.regeneration or {}).get("modernize"))
+    blocks = {n: regenerate.block_names(m) for n, m in enumerate(candidates, 1)} if modern else None
+    keep = prompts.keep_prompt(
+        course.topic, levels, parts, blocks, regenerate.BLOCK_NAMES.values() if modern else ()
+    )
     with meter.context(purpose="plan", **meter.of(course)):
         choice = await generate(
             provider,
             prompts.PLAN_SYSTEM,
-            prompts.with_brief(prompts.keep_prompt(course.topic, levels, parts), course.brief),
+            prompts.with_brief(keep, course.brief),
             KeepChoice,
         )
     chosen = [candidates[n - 1] for n in dict.fromkeys(choice.keep) if 1 <= n <= len(candidates)]
@@ -260,6 +277,7 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
                     prompts.outline_prompt(
                         course.topic, start, end, extracts, papers.format_for_prompt(course)
                     )
+                    + _regeneration_part(course)
                     + prompts.kept_part(_kept_outline(kept)),
                     course.brief,
                 ),
@@ -267,6 +285,7 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
             ),
             CourseOutline.for_range(start, end),
         )
+    _remember_done_parts(session, course, kept)
     _drop_old_plan(session, course, kept)
     course.levels = [
         CourseLevel(
@@ -288,6 +307,62 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
     course.status = "ready"
     course.error = None
     session.commit()
+
+
+def _regeneration_part(course: Course) -> str:
+    """Pour l'IA : ce qu'on reprend de l'ancien cours en le régénérant (vide : cours neuf)."""
+    choice = course.regeneration or {}
+    if not choice:
+        return ""
+    text = prompts.MODERNIZE_PART if choice.get("modernize") else ""
+    # Un nouveau plan relancé après un échec voit toujours l'ancien cours, encore en place.
+    if choice.get("keep") != "none" and course.modules:
+        text = prompts.ideas_part(outline_text(course)) + text
+    return text
+
+
+def _remember_done_parts(session: Session, course: Course, kept: list[Module]) -> None:
+    """Avant de remplacer le plan d'un parcours régénéré : qui avait fait quoi, pour signaler les
+    niveaux du nouveau qui s'en rapprochent."""
+    if course.regeneration is None or not course.modules:
+        return
+    ids = [le.id for le in ordered_lessons(course)]
+    users = session.scalars(
+        select(LessonProgress.user_id).where(LessonProgress.lesson_id.in_(ids)).distinct()
+    )
+    kept_ids = {m.id for m in kept}
+    modules = [
+        m for lv in course.levels for m in lv.modules if m.kind == "module" and m.id not in kept_ids
+    ]
+    done: dict[int, set[int]] = {m.id: set() for m in modules}
+    before = (course.regeneration.get("done") or {}).keys()
+    for user_id in {*users, *(int(u) for u in before)}:
+        progress = progress_of(session, user_id, course)
+        seen = regenerate.seen_parts(course, user_id)
+        for m in modules:
+            level = m.course_level
+            if (
+                module_cleared(m, progress)
+                or (level is not None and validated_by(level, progress) is not None)
+                or regenerate.was_seen(m, seen)
+            ):
+                done[m.id].add(user_id)
+    course.regeneration = {
+        **course.regeneration,
+        **regenerate.old_parts((m, done[m.id]) for m in modules),
+    }
+
+
+def already_seen(level: CourseLevel, progress: "Progress", seen: set[int]) -> bool:
+    """Niveau d'un parcours régénéré presque identique à ce que ce compte avait déjà fait : le
+    résumé express puis l'examen suffisent. Simple indication, rien n'est validé d'office."""
+    modules = [m for m in level.modules if m.kind == "module"]
+    if is_chapters(level.course) or not any(regenerate.was_seen(m, seen) for m in modules):
+        return False
+    if validated_by(level, progress) is not None:
+        return False
+    known = [m for m in modules if regenerate.was_seen(m, seen) or module_cleared(m, progress)]
+    return len(known) >= regenerate.SEEN_RATIO * len(modules)
 
 
 def _drop_old_plan(session: Session, course: Course, kept: list[Module]) -> None:
@@ -431,6 +506,7 @@ async def _plan_chapters(
                         papers.format_for_prompt(course),
                         names,
                     )
+                    + _regeneration_part(course)
                     + prompts.kept_part(_kept_outline(kept)),
                     course.brief,
                 ),
@@ -575,7 +651,13 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
                         path_text=path_text,
                     )
                     + prompts.kept_part(_kept_outline(kept), in_level=True)
-                    + _map_for_plan(course, level),
+                    + _map_for_plan(course, level)
+                    + prompts.already_done_part(
+                        [
+                            (p["n"], p["title"], p["lessons"])
+                            for p in (course.regeneration or {}).get("parts", [])
+                        ]
+                    ),
                     course.brief,
                 ),
                 memory_prompt(session, course.user_id, course.topic),
@@ -635,6 +717,7 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
         regular.difficulty = m.difficulty
         # Déjà nettoyée par ModulePlan. Pas de branche en plus dans un parcours à chemins.
         regular.branch = None if path_text else m.branch
+        regular.similar_to = regenerate.known_numbers(course, m.like_old)
         regular.lessons = [
             *(
                 Lesson(
