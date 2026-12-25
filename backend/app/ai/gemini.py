@@ -1,14 +1,17 @@
 """Gemini via le SDK google-genai (clé API, offre gratuite possible)."""
 
 import json
+import logging
 from collections.abc import Sequence
 from typing import Any
 
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 from app.ai.base import AIError, Image
 from app.usage import meter
+
+logger = logging.getLogger("cursus.ai")
 
 # Bornes de schéma, dites en clair à l'IA (None : retirées sans rien dire).
 _BOUNDS: dict[str, str | None] = {
@@ -26,12 +29,16 @@ _BOUNDS: dict[str, str | None] = {
 }
 
 
-def without_bounds(schema: dict[str, Any]) -> dict[str, Any]:
-    """Schéma sans bornes (longueurs, nombre d'éléments, minimum…), dites dans la description.
+def gemini_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Schéma que Gemini sait suivre : sans bornes (longueurs, nombre d'éléments, minimum…),
+    dites dans la description, et « enum » au lieu de « const ».
 
     Gemini compile le schéma en automate et refuse la demande quand des bornes sont imbriquées
     (« too many states for serving », vu avec la relecture d'un niveau : 8 avis de 15 problèmes
-    de 800 caractères). La réponse reste vérifiée avec toutes ses bornes par `base.generate`."""
+    de 800 caractères). La réponse reste vérifiée avec toutes ses bornes par `base.generate`.
+
+    « const » n'est pas dans les mots-clés que Gemini applique : il inventait le type des blocs
+    d'une leçon (« markdown » au lieu de « text »)."""
 
     def walk(node: Any) -> Any:
         if isinstance(node, list):
@@ -43,6 +50,8 @@ def without_bounds(schema: dict[str, Any]) -> dict[str, Any]:
             if key == "properties":
                 # Noms de champs, pas mots-clés : un champ « pattern » est gardé.
                 out[key] = {name: walk(sub) for name, sub in value.items()}
+            elif key == "const":
+                out["enum"] = [value]
             elif key not in _BOUNDS:
                 out[key] = walk(value)
         told = [
@@ -56,6 +65,11 @@ def without_bounds(schema: dict[str, Any]) -> dict[str, Any]:
 
     result: dict[str, Any] = walk(schema)
     return result
+
+
+def _schema_refused(exc: Exception) -> bool:
+    """Gemini refuse le schéma lui-même (trop complexe), pas la demande."""
+    return isinstance(exc, errors.ClientError) and exc.code == 400 and "schema" in str(exc).lower()
 
 
 class GeminiProvider:
@@ -96,12 +110,26 @@ class GeminiProvider:
         config = types.GenerateContentConfig(
             system_instruction=system,
             response_mime_type="application/json",
-            response_json_schema=without_bounds(schema),
+            response_json_schema=gemini_schema(schema),
         )
         try:
-            response = await self._client.aio.models.generate_content(
-                model=self._model, contents=contents, config=config
-            )
+            try:
+                response = await self._client.aio.models.generate_content(
+                    model=self._model, contents=contents, config=config
+                )
+            except errors.ClientError as exc:
+                if not _schema_refused(exc):
+                    raise
+                # Schéma trop complexe pour lui : JSON simple, schéma donné dans la consigne.
+                logger.warning("Gemini refuse le schéma, essai en JSON simple : %s", exc)
+                config = types.GenerateContentConfig(
+                    system_instruction=f"{system}\n\nRéponds uniquement par un objet JSON qui "
+                    f"respecte ce schéma :\n{json.dumps(schema, ensure_ascii=False)}",
+                    response_mime_type="application/json",
+                )
+                response = await self._client.aio.models.generate_content(
+                    model=self._model, contents=contents, config=config
+                )
         except Exception as exc:  # erreurs réseau, quota (429), clé invalide…
             raise AIError(f"Gemini : échec de l'appel ({exc})") from exc
         usage = response.usage_metadata

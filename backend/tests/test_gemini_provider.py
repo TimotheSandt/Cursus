@@ -6,10 +6,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from google.genai import errors
 from pydantic import BaseModel, Field, ValidationError
 
 from app.ai.base import AIError, generate, to_json_schema
-from app.ai.gemini import GeminiProvider, without_bounds
+from app.ai.gemini import GeminiProvider, gemini_schema
 from app.courses.blocks import LessonContent
 from app.courses.review import ScopeReview
 
@@ -99,7 +100,7 @@ def test_bounds_are_told_in_the_description() -> None:
         minimum: int = Field(ge=1, le=9, description="Une note")
         names: list[str] = Field(min_length=2, max_length=3)
 
-    schema = without_bounds(to_json_schema(Item))
+    schema = gemini_schema(to_json_schema(Item))
     assert bounds_in(schema) == set()
     props = schema["properties"]
     assert set(props) == {"pattern", "minimum", "names"} == set(schema["required"])
@@ -110,6 +111,46 @@ def test_bounds_are_told_in_the_description() -> None:
         Item(pattern="abcdef", minimum=1, names=["a", "b"])
 
 
-def test_schema_without_bounds_is_unchanged() -> None:
-    schema = to_json_schema(LessonContent)
-    assert without_bounds(schema) == schema
+def test_block_types_are_given_as_enum() -> None:
+    """Gemini n'applique pas « const » : il écrivait des blocs de type « markdown »."""
+    schema = gemini_schema(to_json_schema(LessonContent))
+    kinds = [b["properties"]["type"] for b in schema["properties"]["blocks"]["items"]["anyOf"]]
+    assert {"type": "string", "enum": ["text"]} in kinds
+    assert '"const"' not in json.dumps(schema)
+
+
+class RefusesSchemas(FakeModels):
+    """Refuse tout schéma, avec l'erreur du SDK."""
+
+    def __init__(self, answer: dict[str, Any], message: str) -> None:
+        super().__init__(answer)
+        self.message = message
+        self.systems: list[str] = []
+
+    async def generate_content(self, *, model: str, contents: Any, config: Any) -> Any:
+        self.systems.append(config.system_instruction)
+        if config.response_json_schema:
+            error = {"code": 400, "message": self.message, "status": "INVALID_ARGUMENT"}
+            raise errors.ClientError(400, {"error": error})
+        return await super().generate_content(model=model, contents=contents, config=config)
+
+
+def refusing(message: str) -> tuple[GeminiProvider, RefusesSchemas]:
+    provider, _ = gemini(REVIEW)
+    models = RefusesSchemas(REVIEW, message)
+    provider._client = SimpleNamespace(aio=SimpleNamespace(models=models))  # type: ignore[assignment]
+    return provider, models
+
+
+def test_refused_schema_is_given_in_the_prompt() -> None:
+    provider, models = refusing("The specified schema … too many states for serving")
+    result = asyncio.run(generate(provider, "système", "consigne", ScopeReview))
+    assert result.overview == "Bon niveau."
+    assert len(models.systems) == 2 and "exercise_ideas" in models.systems[1]
+
+
+def test_other_errors_are_not_retried() -> None:
+    provider, models = refusing("API key not valid")
+    with pytest.raises(AIError, match="API key not valid"):
+        asyncio.run(generate(provider, "système", "consigne", ScopeReview))
+    assert len(models.systems) == 1
