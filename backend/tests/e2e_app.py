@@ -580,6 +580,33 @@ def _exercise_reply(prompt: str) -> dict[str, Any]:
     }
 
 
+def _split_level(level: str, title: str, path: str | None, *notions: str) -> dict[str, Any]:
+    return {
+        "level": level,
+        "title": title,
+        "description": f"{title} : comprendre et pratiquer.",
+        "notions": list(notions),
+        "path": path,
+    }
+
+
+# Parcours qui se sépare en deux chemins après un tronc commun (NIV-07).
+SPLIT_OUTLINE = {
+    "title": "L'IA générative, des bases aux modèles",
+    "description": "Un socle commun, puis la génération d'images ou de texte, au choix.",
+    "domain": "programmation",
+    "discipline": "Intelligence artificielle",
+    "levels": [
+        _split_level("debutant", "Comment une machine apprend", None, "données", "erreur"),
+        _split_level("intermediaire", "Réseaux de neurones", None, "couche", "gradient"),
+        _split_level("avance", "Diffusion", "Génération d'images", "bruit", "débruitage"),
+        _split_level("expert", "Guidage et ControlNet", "Génération d'images", "CFG", "LoRA"),
+        _split_level("avance", "Attention", "Génération de texte", "jeton", "attention"),
+        _split_level("expert", "Alignement et RLHF", "Génération de texte", "RLHF", "DPO"),
+    ],
+}
+
+
 class ScriptedProvider:
     name = "e2e"
     vision = True
@@ -606,8 +633,6 @@ class ScriptedProvider:
                     "choices": [],
                     "ready": True,
                     "brief": "- Objectif : réparer ses montages\n- Privilégier la pratique",
-                    "level": "intermediaire",
-                    "level_end": "avance",
                 }
             question = ["Pourquoi veux-tu apprendre ce sujet ?", "Que sais-tu déjà ?"][asked]
             choices = [["Un projet", "Un examen"], ["Rien", "Les bases"]][asked]
@@ -806,6 +831,9 @@ class ScriptedProvider:
             found = re.search(r"de « (\w+) » à « (\w+) »", prompt)
             start, end = found.groups() if found else ("debutant", "debutant")
             levels = LEVEL_ORDER[LEVEL_ORDER.index(start) : LEVEL_ORDER.index(end) + 1]
+            # Sujet qui contient « chemins » : tronc commun puis deux chemins (NIV-07).
+            if re.search(r"Sujet : [^\n]*chemins", prompt):
+                return SPLIT_OUTLINE
             return {
                 "title": "Les circuits électriques",
                 "description": "Comprendre tension, courant et résistance.",

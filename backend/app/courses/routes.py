@@ -82,6 +82,8 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
     core = service.core_levels(course)
     lessons = [le for lv in core for le in service.level_lessons(lv)]
     next_lesson = service.course_next_lesson(course, progress)
+    followed = service.followed_levels(course, progress)
+    steps = [le for lv in followed for le in service.level_lessons(lv)]
     status, error = _status(course)
     return CourseSummary(
         id=course.id,
@@ -105,8 +107,15 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
         lessons_total=len(lessons),
         lessons_generated=sum(1 for le in lessons if le.blocks is not None),
         lessons_completed=sum(1 for le in lessons if le.id in progress),
-        levels_total=len(core),
-        levels_validated=sum(1 for lv in core if service.validated_by(lv, progress) is not None),
+        levels_total=len(followed),
+        levels_validated=sum(
+            1 for lv in followed if service.validated_by(lv, progress) is not None
+        ),
+        steps_total=len(steps),
+        steps_completed=sum(1 for le in steps if le.id in progress),
+        paths=list(service.paths_of(course)),
+        chosen_path=service.chosen_path(course, progress),
+        path_choice=service.path_choice(course, progress),
         next_lesson_id=next_lesson.id if next_lesson else None,
         unlocked=progress.unlocked,
     )
@@ -184,6 +193,7 @@ def _level_out(
         position=level.position,
         level=level.level,
         part=level.part,
+        path=level.path,
         title=level.title,
         description=level.description,
         notions=level.notions,
@@ -227,7 +237,14 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
     progress = service.progress_of(session, user.id, course)
     done = progress.get(lesson.id)
     step = service.lesson_level(lesson)
-    lessons = service.path_lessons(course)
+    # Parcours qui se sépare : on reste sur le tronc commun, ou sur le chemin de cette étape
+    # (au bout du tronc, l'élève choisit son chemin sur la page du cours).
+    split = bool(service.paths_of(course))
+    lessons = [
+        le
+        for le in service.path_lessons(course)
+        if not split or service.lesson_level(le).path in (None, step.path)
+    ]
     if lesson.kind == "recap":
         # Résumé express : à part du parcours ; ensuite, l'examen du niveau, directement.
         exam = next((le for le in service.level_lessons(step) if le.kind == "exam"), None)
@@ -276,6 +293,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         passed=service.passed(lesson, progress),
         previous_lesson_id=previous_id,
         next_lesson_id=next_id,
+        choose_path=split and step.path is None and next_id is None,
         # Test raté : on peut refaire la section depuis sa première leçon, ou retenter.
         section_first_lesson_id=next(
             (le.id for le in lesson.module.lessons if le.kind == "lesson"), None
@@ -459,13 +477,14 @@ def reorient_course(
             status_code=409,
             detail="Une génération ou une relecture est en cours : attends qu'elle finisse.",
         )
+    level, end = service.level_bounds(course.format, body.level, body.level_end)
     try:
         service.reorient(
             session,
             course,
             body.brief,
-            body.level,
-            body.level_end or body.level,
+            level,
+            end,
             body.generate_all,
             body.level_auto,
         )
@@ -494,14 +513,15 @@ def create_course(
         ai = course_ai(ai, options, session, settings, user, factory)
     except AIError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    level, end = service.level_bounds(body.format, body.level, body.level_end)
     try:
         course = service.new_course(
             session,
             ai.main.name,
             user.id,
             body.topic.strip(),
-            body.level,
-            body.level_end or body.level,
+            level,
+            end,
             body.document_ids,
             body.generate_all,
             body.use_papers,

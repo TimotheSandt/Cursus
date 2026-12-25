@@ -28,20 +28,17 @@ def test_framing_asks_questions_then_gives_a_brief(
         "choices": ["Un projet", "Un examen"],  # réponse vide écartée
         "ready": False,
         "brief": None,
-        "level": None,
-        "level_end": None,
     }
     assert "électricité" in fake_provider.prompts[-1]
     assert "première question" in fake_provider.prompts[-1]
 
-    # Niveaux inversés : l'arrivée est ramenée au départ.
+    # Aucun niveau proposé : un parcours va toujours des bases à l'expert.
     fake_provider.responses.append(
         {
             "reply": "Voici ce que je retiens.",
             "ready": True,
             "brief": BRIEF,
             "level": "intermediaire",
-            "level_end": "debutant",
         }
     )
     messages = [
@@ -50,7 +47,7 @@ def test_framing_asks_questions_then_gives_a_brief(
     ]
     done = client.post(URL, json={"topic": "électricité", "messages": messages}).json()
     assert done["ready"] and done["brief"] == BRIEF
-    assert (done["level"], done["level_end"]) == ("intermediaire", "intermediaire")
+    assert "level" not in done
     assert "Élève : Un projet Arduino" in fake_provider.prompts[-1]
 
 
@@ -61,11 +58,11 @@ def test_brief_is_required_when_ready_and_dropped_otherwise(
     fake_provider.responses.extend(
         [
             {"reply": "Fini", "ready": True, "brief": " "},
-            {**question("Et ensuite ?"), "brief": "trop tôt", "level": "expert"},
+            {**question("Et ensuite ?"), "brief": "trop tôt"},
         ]
     )
     turn = client.post(URL, json={"topic": "électricité"}).json()
-    assert (turn["ready"], turn["brief"], turn["level"]) == (False, None, None)
+    assert (turn["ready"], turn["brief"]) == (False, None)
 
 
 def test_finish_now_and_question_limit(client: TestClient, fake_provider: FakeProvider) -> None:

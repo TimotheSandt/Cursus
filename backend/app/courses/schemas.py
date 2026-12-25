@@ -44,7 +44,8 @@ ValidatedBy = Literal["exam", "recap", "essentiel"]
 class CourseCreate(BaseModel):
     topic: str = Field(min_length=2, max_length=300)
     format: CourseFormatIn = "parcours"
-    # Plage de niveaux : de `level` à `level_end` (même niveau si absent).
+    # Ignorés (anciens clients) : un parcours va toujours des bases à l'expert, et l'IA choisit
+    # le niveau d'un cours. Voir `service.level_bounds`.
     level: Level = "debutant"
     level_end: Level | None = None
     # Cours en chapitres : toujours vrai (l'IA choisit le niveau, `level` est ignoré).
@@ -98,6 +99,7 @@ class CourseReorient(BaseModel):
     """Nouvelles attentes après la discussion de réorientation (CAD-03) : nouveau plan."""
 
     brief: str = Field(min_length=1, max_length=3000)
+    # Ignorés, comme à la création (`service.level_bounds`).
     level: Level = "debutant"
     level_end: Level | None = None
     # Cours en chapitres : l'IA choisit le niveau (None : ne change pas).
@@ -246,9 +248,19 @@ class CourseSummary(BaseModel):
     lessons_total: int
     lessons_generated: int
     lessons_completed: int
+    # Niveaux à suivre : tout le cours, ou le tronc commun et les chemins commencés d'un
+    # parcours qui se sépare (le premier chemin tant qu'aucun n'est commencé).
     levels_total: int
     levels_validated: int
+    # Étapes de ces niveaux (`lessons_*` compte tout le cours, chemins non suivis compris).
+    steps_total: int
+    steps_completed: int
     next_lesson_id: int | None
+    # Parcours qui se sépare : noms des chemins, celui où en est ce compte, et si c'est le
+    # moment d'en choisir un (tronc commun validé, aucun chemin commencé).
+    paths: list[str] = []
+    chosen_path: str | None = None
+    path_choice: bool = False
     # Cours en chapitres : ce compte a levé l'ordre imposé (toutes les étapes ouvertes).
     unlocked: bool = False
 
@@ -261,6 +273,8 @@ class LevelOut(BaseModel):
     level: Level
     # Cours en chapitres : mini-niveau ou « plus_loin » ; None pour un parcours.
     part: LevelPart | None = None
+    # Chemin du niveau dans un parcours qui se sépare (None : tronc commun).
+    path: str | None = None
     title: str
     description: str
     notions: list[str]
@@ -338,6 +352,8 @@ class LessonOut(BaseModel):
     # Test de section : sa première leçon (pour refaire la section après un échec).
     section_first_lesson_id: int | None = None
     next_lesson_id: int | None
+    # Dernière étape du tronc commun : la suite est un chemin à choisir (page du cours).
+    choose_path: bool = False
     # Version réécrite pour ce compte (« Adapter pour moi »), None s'il n'en a pas.
     adaptation: AdaptationOut | None = None
     notions: list[str] = []
