@@ -256,10 +256,11 @@ class CourseSummary(BaseModel):
     steps_total: int
     steps_completed: int
     next_lesson_id: int | None
-    # Parcours qui se sépare : noms des chemins, celui où en est ce compte, et si c'est le
-    # moment d'en choisir un (tronc commun validé, aucun chemin commencé).
-    paths: list[str] = []
-    chosen_path: str | None = None
+    # Parcours qui se sépare : ses routes complètes (noms des chemins pris à chaque
+    # séparation), le chemin où en est ce compte (vide : aucun commencé), et si c'est le
+    # moment d'en choisir un (tout est validé jusqu'à une séparation).
+    paths: list[list[str]] = []
+    chosen_path: list[str] = []
     path_choice: bool = False
     # Cours en chapitres : ce compte a levé l'ordre imposé (toutes les étapes ouvertes).
     unlocked: bool = False
@@ -273,8 +274,9 @@ class LevelOut(BaseModel):
     level: Level
     # Cours en chapitres : mini-niveau ou « plus_loin » ; None pour un parcours.
     part: LevelPart | None = None
-    # Chemin du niveau dans un parcours qui se sépare (None : tronc commun).
-    path: str | None = None
+    # Chemin du niveau dans un parcours qui se sépare : noms pris à chaque séparation (vide :
+    # tronc commun).
+    path: list[str] = []
     title: str
     description: str
     notions: list[str]
@@ -352,7 +354,7 @@ class LessonOut(BaseModel):
     # Test de section : sa première leçon (pour refaire la section après un échec).
     section_first_lesson_id: int | None = None
     next_lesson_id: int | None
-    # Dernière étape du tronc commun : la suite est un chemin à choisir (page du cours).
+    # Dernière étape avant une séparation : la suite est un chemin à choisir (page du cours).
     choose_path: bool = False
     # Version réécrite pour ce compte (« Adapter pour moi »), None s'il n'en a pas.
     adaptation: AdaptationOut | None = None

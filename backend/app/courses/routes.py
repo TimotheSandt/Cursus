@@ -113,8 +113,8 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
         ),
         steps_total=len(steps),
         steps_completed=sum(1 for le in steps if le.id in progress),
-        paths=list(service.paths_of(course)),
-        chosen_path=service.chosen_path(course, progress),
+        paths=[list(p) for p in service.full_routes(course)],
+        chosen_path=list(service.chosen_path(course, progress)),
         path_choice=service.path_choice(course, progress),
         next_lesson_id=next_lesson.id if next_lesson else None,
         unlocked=progress.unlocked,
@@ -237,13 +237,13 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
     progress = service.progress_of(session, user.id, course)
     done = progress.get(lesson.id)
     step = service.lesson_level(lesson)
-    # Parcours qui se sépare : on reste sur le tronc commun, ou sur le chemin de cette étape
-    # (au bout du tronc, l'élève choisit son chemin sur la page du cours).
-    split = bool(service.paths_of(course))
+    # Parcours qui se sépare : on reste sur la route de cette étape (à une séparation, l'élève
+    # choisit son chemin sur la page du cours).
+    here = service.path_of(step)
     lessons = [
         le
         for le in service.path_lessons(course)
-        if not split or service.lesson_level(le).path in (None, step.path)
+        if service.leads_to(service.path_of(service.lesson_level(le)), here)
     ]
     if lesson.kind == "recap":
         # Résumé express : à part du parcours ; ensuite, l'examen du niveau, directement.
@@ -293,7 +293,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         passed=service.passed(lesson, progress),
         previous_lesson_id=previous_id,
         next_lesson_id=next_id,
-        choose_path=split and step.path is None and next_id is None,
+        choose_path=next_id is None and bool(service.next_paths(service.paths_of(course), here)),
         # Test raté : on peut refaire la section depuis sa première leçon, ou retenter.
         section_first_lesson_id=next(
             (le.id for le in lesson.module.lessons if le.kind == "lesson"), None

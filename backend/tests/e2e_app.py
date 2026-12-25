@@ -580,7 +580,7 @@ def _exercise_reply(prompt: str) -> dict[str, Any]:
     }
 
 
-def _split_level(level: str, title: str, path: str | None, *notions: str) -> dict[str, Any]:
+def _split_level(level: str, title: str, path: list[str], *notions: str) -> dict[str, Any]:
     return {
         "level": level,
         "title": title,
@@ -590,21 +590,58 @@ def _split_level(level: str, title: str, path: str | None, *notions: str) -> dic
     }
 
 
-# Parcours qui se sépare en deux chemins après un tronc commun (NIV-07).
-SPLIT_OUTLINE = {
-    "title": "L'IA générative, des bases aux modèles",
-    "description": "Un socle commun, puis la génération d'images ou de texte, au choix.",
-    "domain": "programmation",
-    "discipline": "Intelligence artificielle",
-    "levels": [
-        _split_level("debutant", "Comment une machine apprend", None, "données", "erreur"),
-        _split_level("intermediaire", "Réseaux de neurones", None, "couche", "gradient"),
-        _split_level("avance", "Diffusion", "Génération d'images", "bruit", "débruitage"),
-        _split_level("expert", "Guidage et ControlNet", "Génération d'images", "CFG", "LoRA"),
-        _split_level("avance", "Attention", "Génération de texte", "jeton", "attention"),
-        _split_level("expert", "Alignement et RLHF", "Génération de texte", "RLHF", "DPO"),
+# Parcours qui se sépare après un tronc commun (NIV-07) : en deux chemins ; en deux, dont un se
+# sépare encore plus loin ; puis pareil avec trop de chemins pour tout montrer.
+_IMAGES = [
+    _split_level("avance", "Diffusion", ["Images"], "bruit", "débruitage"),
+    _split_level("expert", "Guidage et ControlNet", ["Images"], "CFG", "LoRA"),
+]
+_ATTENTION = _split_level("avance", "Attention", ["Texte"], "jeton", "attention")
+_TUNING = _split_level("avance", "Affiner un modèle", ["Texte"], "réglage", "jeu de données")
+SPLIT_LEVELS = {
+    "chemins": [
+        *_IMAGES,
+        _ATTENTION,
+        _split_level("expert", "Alignement et RLHF", ["Texte"], "RLHF", "DPO"),
+    ],
+    "fourches": [
+        *_IMAGES,
+        _ATTENTION,
+        _TUNING,
+        *(
+            _split_level("expert", f"{name} en pratique", ["Texte", name], f"{name} 1", f"{name} 2")
+            for name in ("Agents", "Documents")
+        ),
+    ],
+    "arbre": [
+        *_IMAGES,
+        _ATTENTION,
+        _TUNING,
+        *(
+            _split_level("expert", f"{name} en pratique", ["Texte", name], f"{name} 1", f"{name} 2")
+            for name in ("Agents", "Documents", "Code", "Traduction")
+        ),
+        *(
+            _split_level(level, f"{name} : {title}", [name], f"{name} {title}", f"{name} {level}")
+            for name in ("Voix", "Vidéo", "Robots")
+            for level, title in (("avance", "les modèles"), ("expert", "aller au bout"))
+        ),
     ],
 }
+
+
+def split_outline(kind: str) -> dict[str, Any]:
+    return {
+        "title": "L'IA générative, des bases aux modèles",
+        "description": "Un socle commun, puis la direction de ton choix.",
+        "domain": "programmation",
+        "discipline": "Intelligence artificielle",
+        "levels": [
+            _split_level("debutant", "Comment une machine apprend", [], "données", "erreur"),
+            _split_level("intermediaire", "Réseaux de neurones", [], "couche", "gradient"),
+            *SPLIT_LEVELS[kind],
+        ],
+    }
 
 
 class ScriptedProvider:
@@ -831,9 +868,9 @@ class ScriptedProvider:
             found = re.search(r"de « (\w+) » à « (\w+) »", prompt)
             start, end = found.groups() if found else ("debutant", "debutant")
             levels = LEVEL_ORDER[LEVEL_ORDER.index(start) : LEVEL_ORDER.index(end) + 1]
-            # Sujet qui contient « chemins » : tronc commun puis deux chemins (NIV-07).
-            if re.search(r"Sujet : [^\n]*chemins", prompt):
-                return SPLIT_OUTLINE
+            # Sujet qui contient « chemins », « fourches » ou « arbre » : NIV-07.
+            if split := re.search(r"Sujet : [^\n]*(chemins|fourches|arbre)", prompt):
+                return split_outline(split[1])
             return {
                 "title": "Les circuits électriques",
                 "description": "Comprendre tension, courant et résistance.",

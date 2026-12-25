@@ -1,6 +1,8 @@
 """Consignes données à l'IA pour générer plans et leçons."""
 
-from app.courses.plan import document_label
+from collections.abc import Sequence
+
+from app.courses.plan import document_label, route_label
 from app.mcq import RULES as MCQ_RULES
 
 LEVELS = {
@@ -150,37 +152,49 @@ BRANCHES_RULES = (
 PATHS_RULES = (
     "Chemins : si le sujet mène à plusieurs grandes directions qui s'apprennent séparément "
     "(par exemple, pour l'IA : la génération d'images d'un côté, la génération de texte de "
-    "l'autre), ou si l'élève en cite plusieurs, sépare le parcours en 2 ou 3 chemins. "
-    "Commence alors par un tronc commun, avec tout ce qui sert à tous les chemins (`path` à "
-    "null), puis donne les étapes de chaque chemin à la suite, avec le nom court du chemin "
-    "dans `path` (exactement le même pour toutes ses étapes). L'élève suit le tronc puis le "
-    "chemin de son choix : chaque chemin se comprend sans les autres et va jusqu'au bout, donc "
-    "le tronc et ce chemin couvrent à eux deux tous les niveaux de base, et chaque chemin a au "
-    "moins une étape du dernier niveau. Une notion utile à plusieurs chemins va dans le tronc. "
-    "Au plus 14 étapes en tout. Si le sujet forme un tout, ne sépare rien : `path` à null "
-    "partout. Ne force pas une séparation artificielle."
+    "l'autre), ou si l'élève en cite plusieurs, sépare le parcours en chemins : 2 ou 3 le plus "
+    "souvent, 6 au plus si le sujet le demande vraiment. Commence alors par un tronc commun, "
+    "avec tout ce qui sert à tous les chemins (`path` vide), puis donne les étapes de chaque "
+    'chemin à la suite, avec son nom court dans `path` (["Texte"], exactement le même pour '
+    "toutes ses étapes). Un chemin peut se séparer à son tour plus loin, si la suite se divise "
+    'vraiment : donne ses étapes communes (["Texte"]), puis chacune de ses suites '
+    '(["Texte", "Agents"], ["Texte", "Traduction"]), avant de passer au chemin suivant. Au '
+    "plus 3 séparations à la suite. L'élève suit le tronc puis le chemin de son choix : chaque "
+    "chemin se comprend sans les autres et va jusqu'au bout, donc le tronc et ce chemin "
+    "couvrent à eux deux tous les niveaux de base, et chaque bout de chemin a au moins une "
+    "étape du dernier niveau. Une notion utile à plusieurs chemins va dans la partie qui leur "
+    "est commune. Au plus 24 étapes en tout, tous chemins compris. Si le sujet forme un tout, "
+    "ne sépare rien : `path` vide partout. Ne force pas une séparation artificielle."
 )
 
 # Plan d'un niveau d'un parcours déjà séparé en chemins : pas de branche en plus.
 NO_BRANCH_RULE = "Mets `branch` à null partout : ce parcours se sépare déjà en chemins."
 
 
-def path_part(path: str | None, others: list[str]) -> str:
-    """Place d'une étape dans un parcours séparé en chemins ; `others` : les autres chemins
-    (tous les chemins pour une étape du tronc commun)."""
-    if not others:
-        return ""
-    names = ", ".join(f"« {n} »" for n in others)
-    if path is None:
-        return (
-            "\n\nCette étape est dans le tronc commun : ensuite, le parcours se sépare en "
-            f"chemins ({names}) et l'élève en choisit un. Elle doit servir à tous."
+def _quoted(names: list[str]) -> str:
+    return ", ".join(f"« {n} »" for n in names)
+
+
+def path_part(path: Sequence[str], others: list[str], following: list[str]) -> str:
+    """Place d'une étape dans un parcours séparé en chemins : sa route (`path`, vide pour le
+    tronc commun), les chemins que l'élève a laissés de côté pour y arriver (`others`) et ceux
+    où il choisira ensuite (`following`)."""
+    text = ""
+    if path:
+        text = (
+            f"\n\nCette étape est sur le chemin « {route_label(path)} », choisi par l'élève "
+            f"après la partie commune. Il n'a peut-être pas suivi les autres chemins "
+            f"({_quoted(others)}) : ne suppose rien de ce qu'ils enseignent, et reste dans la "
+            "direction de ce chemin."
         )
-    return (
-        f"\n\nCette étape est sur le chemin « {path} », choisi par l'élève après le tronc "
-        f"commun. Il n'a peut-être pas suivi les autres chemins ({names}) : ne suppose rien de "
-        "ce qu'ils enseignent, et reste dans la direction de ce chemin."
-    )
+    elif following:
+        text = "\n\nCette étape est dans le tronc commun."
+    if following:
+        text += (
+            f" Ensuite, le parcours se sépare en chemins ({_quoted(following)}) et l'élève en "
+            "choisit un : cette étape doit servir à tous."
+        )
+    return text
 
 
 def outline_prompt(
@@ -459,12 +473,11 @@ def level_plan_prompt(
     extracts: str = "",
     papers: str = "",
     chapters: bool = False,
-    path: str | None = None,
-    other_paths: list[str] | None = None,
+    path_text: str = "",
 ) -> str:
     """Plan détaillé d'une étape (ou d'un chapitre si `chapters`) ; `steps` : (niveau,
-    titre, notions) de toutes les étapes que suit l'élève. Parcours séparé en chemins : `path`,
-    celui de l'étape (None : tronc commun), et `other_paths`, les autres."""
+    titre, notions) de toutes les étapes que suit l'élève. `path_text` : place de l'étape dans un
+    parcours séparé en chemins (voir `path_part` ; vide : pas de séparation)."""
     level, title, notions = steps[index]
     unit = "Chapitre" if chapters else "Étape"
     others = "\n".join(
@@ -482,7 +495,7 @@ def level_plan_prompt(
         f"{LEVELS[level]}\nNotions de {this} :\n{own}\n\n"
         f"Autres {unit.lower()}s du cours (à ne pas traiter ici) :\n{others or '(aucune)'}\n\n"
         f"{CHAPTER_SEPARATION if chapters else LEVEL_SEPARATION}"
-        f"{path_part(path, other_paths or [])}{documents}\n\n"
+        f"{path_text}{documents}\n\n"
         f"Propose le plan de {this} : {size}, "
         "chacun avec 2 à 5 leçons, dans un "
         "ordre progressif, qui couvrent toutes ses notions. Pour chaque module, 2 à 4 "
@@ -493,7 +506,7 @@ def level_plan_prompt(
         "true s'il est assez simple pour être bien écrit par une IA moins puissante. "
         "Indique aussi sa `difficulty` (« facile », « moyen » ou « difficile ») par rapport "
         "aux autres modules de l'étape : elle règle les points gagnés par l'élève. "
-        f"{NO_BRANCH_RULE if other_paths else BRANCHES_RULES}" + _papers_part(papers)
+        f"{NO_BRANCH_RULE if path_text else BRANCHES_RULES}" + _papers_part(papers)
     )
 
 

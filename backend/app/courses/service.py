@@ -25,6 +25,7 @@ from app.courses.plan import (
     ModulePlan,
     NewChapter,
     RevisionPlan,
+    route_label,
 )
 from app.courses.schemas import LEVEL_ORDER
 from app.documents import service as documents
@@ -343,25 +344,67 @@ def core_levels(course: Course) -> list[CourseLevel]:
 # --- Parcours qui se sépare en plusieurs chemins (NIV-07) ---------------------------------
 
 
-def paths_of(course: Course) -> dict[str, list[CourseLevel]]:
-    """Niveaux de chaque chemin, dans l'ordre (vide : le parcours ne se sépare pas)."""
-    out: dict[str, list[CourseLevel]] = {}
+# Route d'un chemin : les noms pris à chaque séparation ; () : le tronc commun.
+Path = tuple[str, ...]
+
+
+def path_of(level: CourseLevel) -> Path:
+    return tuple(level.path or ())
+
+
+def leads_to(path: Path, other: Path) -> bool:
+    """On passe par `path` pour suivre `other` (ou c'est le même chemin)."""
+    return other[: len(path)] == path
+
+
+def paths_of(course: Course) -> dict[Path, list[CourseLevel]]:
+    """Niveaux propres à chaque chemin, dans l'ordre (vide : le parcours ne se sépare pas). Un
+    chemin qui se sépare à son tour y est, avec ses niveaux d'avant la séparation."""
+    out: dict[Path, list[CourseLevel]] = {}
     for lv in core_levels(course):
         if lv.path:
-            out.setdefault(lv.path, []).append(lv)
+            out.setdefault(path_of(lv), []).append(lv)
     return out
 
 
-def trunk_levels(course: Course) -> list[CourseLevel]:
-    """Niveaux communs à tous (tout le cours s'il ne se sépare pas)."""
-    return [lv for lv in core_levels(course) if not lv.path]
+def next_paths(paths: Mapping[Path, Any], path: Path) -> list[Path]:
+    """Chemins entre lesquels choisir au bout de `path`."""
+    return [p for p in paths if p[:-1] == path]
+
+
+def full_routes(course: Course) -> list[Path]:
+    """Routes complètes du parcours : un bout de chemin chacune."""
+    paths = paths_of(course)
+    return [p for p in paths if not next_paths(paths, p)]
+
+
+def levels_to(course: Course, path: Path) -> list[CourseLevel]:
+    """Niveaux d'une route, du début du tronc commun au bout de `path`."""
+    return [lv for lv in core_levels(course) if leads_to(path_of(lv), path)]
 
 
 def route_levels(level: CourseLevel) -> list[CourseLevel]:
-    """Niveaux que connaît l'élève d'un niveau : le tronc commun et le chemin de ce niveau.
-    Depuis le tronc commun, tout le cours."""
-    levels = level.course.levels
-    return [lv for lv in levels if lv.path in (None, level.path)] if level.path else list(levels)
+    """Niveaux liés à un niveau : ceux par où on y arrive, et tous ceux où il mène (les autres
+    chemins n'y sont pas : l'élève ne les a peut-être pas suivis)."""
+    here = path_of(level)
+    return [
+        lv
+        for lv in level.course.levels
+        if leads_to(path_of(lv), here) or leads_to(here, path_of(lv))
+    ]
+
+
+def _path_text(level: CourseLevel) -> str:
+    """Pour l'IA : place du niveau dans un parcours qui se sépare (vide sinon)."""
+    paths = paths_of(level.course)
+    here = path_of(level)
+    others = [
+        route_label(p)
+        for i in range(len(here))
+        for p in next_paths(paths, here[:i])
+        if p != here[: i + 1]
+    ]
+    return prompts.path_part(here, others, [p[-1] for p in next_paths(paths, here)])
 
 
 async def _plan_chapters(
@@ -514,7 +557,7 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
         await _plan_chapter(session, provider, level, kept, extracts)
         return
     route = route_levels(level)
-    other_paths = [name for name in paths_of(course) if name != level.path]
+    path_text = _path_text(level)
     with meter.context(purpose="plan", **meter.of(course, level)):
         plan = await generate(
             provider,
@@ -529,8 +572,7 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
                         extracts,
                         papers.format_for_prompt(course),
                         chapters=is_chapters(course),
-                        path=level.path,
-                        other_paths=other_paths,
+                        path_text=path_text,
                     )
                     + prompts.kept_part(_kept_outline(kept), in_level=True)
                     + _map_for_plan(course, level),
@@ -592,7 +634,7 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
         regular.simple = m.simple
         regular.difficulty = m.difficulty
         # Déjà nettoyée par ModulePlan. Pas de branche en plus dans un parcours à chemins.
-        regular.branch = None if other_paths else m.branch
+        regular.branch = None if path_text else m.branch
         regular.lessons = [
             *(
                 Lesson(
@@ -813,7 +855,7 @@ def outline_text(course: Course) -> str:
     """Plan du cours en texte : niveaux, modules et leçons (pour l'IA)."""
     lines = [f"Sujet : {course.topic}", f"Titre : {course.title}", course.description]
     for lv in course.levels:
-        where = f", chemin « {lv.path} »" if lv.path else ""
+        where = f", chemin « {route_label(lv.path)} »" if lv.path else ""
         lines.append(f"Niveau « {lv.title} » ({lv.level}{where})")
         for m in lv.modules:
             lines.append(f"- {m.title} : " + " ; ".join(le.title for le in m.lessons))
@@ -981,7 +1023,8 @@ def _level_lock(level: CourseLevel, progress: Progress) -> str | None:
     reason = None
     if not is_further(level):
         unit = "chapitre" if is_chapters(level.course) else "niveau"
-        # Sur un chemin : le tronc commun et les niveaux d'avant de ce chemin seulement.
+        # Sur un chemin : seulement les niveaux par où on y arrive. Les autres chemins, commencés
+        # ou non, ne bloquent jamais celui-ci.
         core = [lv for lv in route_levels(level) if not is_further(lv)]
         before = core[: core.index(level)]
         if any(lv.status != "ready" for lv in before):
@@ -1111,51 +1154,60 @@ def _started(levels: list[CourseLevel], progress: Progress) -> bool:
     )
 
 
-def chosen_path(course: Course, progress: Progress) -> str | None:
-    """Chemin où en est le compte : parmi ceux commencés et pas finis, celui de sa dernière
-    étape ; sinon un chemin fini ; None s'il n'en a commencé aucun."""
-    paths = paths_of(course)
-    started = [name for name, levels in paths.items() if _started(levels, progress)]
-    current = [name for name in started if not _all_validated(paths[name], progress)]
+def _started_paths(course: Course, progress: Progress) -> list[Path]:
+    """Chemins commencés, là où en est le compte sur chacun : un chemin dont on a déjà pris une
+    suite n'y est plus."""
+    started = [p for p, levels in paths_of(course).items() if _started(levels, progress)]
+    return [p for p in started if not any(q != p and leads_to(p, q) for q in started)]
 
-    def last_step(name: str) -> float:
-        done = [progress.get(le.id) for lv in paths[name] for le in level_lessons(lv)]
+
+def chosen_path(course: Course, progress: Progress) -> Path:
+    """Chemin où en est le compte (() : aucun commencé). Plusieurs chemins peuvent être en
+    cours en même temps, chacun à son rythme : c'est celui de la dernière étape faite, parmi
+    ceux qui ne sont pas finis (sinon, parmi les finis)."""
+    paths = paths_of(course)
+    started = _started_paths(course, progress)
+    current = [p for p in started if next_paths(paths, p) or not _all_validated(paths[p], progress)]
+
+    def last_step(path: Path) -> float:
+        done = [progress.get(le.id) for lv in paths[path] for le in level_lessons(lv)]
         return max((p.completed_at.timestamp() for p in done if p is not None), default=0.0)
 
-    if current:
-        return max(current, key=last_step)
-    return started[0] if started else None
+    return max(current or started, key=last_step, default=())
+
+
+def _full_route(course: Course, path: Path) -> Path:
+    """`path` prolongé jusqu'au bout d'un chemin (par défaut : le premier à chaque fois)."""
+    paths = paths_of(course)
+    while following := next_paths(paths, path):
+        path = following[0]
+    return path
 
 
 def followed_levels(course: Course, progress: Progress) -> list[CourseLevel]:
     """Niveaux que suit le compte : tout le cours ; si le parcours se sépare, le tronc commun
-    et les chemins commencés (le premier tant qu'aucun ne l'est)."""
-    paths = paths_of(course)
-    if not paths:
-        return core_levels(course)
-    names = [name for name, levels in paths.items() if _started(levels, progress)]
-    followed = names or [next(iter(paths))]
-    return [lv for lv in core_levels(course) if not lv.path or lv.path in followed]
+    et les chemins commencés, chacun jusqu'à un bout (le premier tant que rien n'est choisi)."""
+    started = _started_paths(course, progress)
+    routes = [_full_route(course, p) for p in started or [()]]
+    return [lv for lv in core_levels(course) if any(leads_to(path_of(lv), r) for r in routes)]
 
 
 def path_choice(course: Course, progress: Progress) -> bool:
-    """C'est le moment de choisir un chemin : tronc commun validé, aucun chemin commencé."""
-    return (
-        bool(paths_of(course))
-        and _all_validated(trunk_levels(course), progress)
-        and chosen_path(course, progress) is None
+    """C'est le moment de choisir un chemin : là où en est le compte, tout est validé jusqu'à
+    une séparation, et aucune de ses suites n'est commencée."""
+    here = chosen_path(course, progress)
+    return bool(next_paths(paths_of(course), here)) and _all_validated(
+        levels_to(course, here), progress
     )
 
 
 def is_finished(course: Course, progress: Progress) -> bool:
-    """Cours terminé : tous ses niveaux validés ; si le parcours se sépare, le tronc commun et
-    un chemin."""
-    paths = paths_of(course)
-    if not paths:
+    """Cours terminé : tous ses niveaux validés ; si le parcours se sépare, ceux d'une route
+    complète (le tronc commun et un chemin jusqu'au bout)."""
+    routes = full_routes(course)
+    if not routes:
         return _all_validated(course.levels, progress)
-    return _all_validated(trunk_levels(course), progress) and any(
-        _all_validated(levels, progress) for levels in paths.values()
-    )
+    return any(_all_validated(levels_to(course, r), progress) for r in routes)
 
 
 def next_lesson(lessons: list[Lesson], progress: Progress) -> Lesson | None:
@@ -1187,12 +1239,9 @@ def course_next_lesson(course: Course, progress: Progress) -> Lesson | None:
     cours, sans la partie « pour aller plus loin », facultative). Cours en chapitres : le tour
     de l'essentiel de tout le cours d'abord, puis les examens et les détails.
 
-    Parcours qui se sépare : le tronc commun, puis le chemin commencé (sinon le premier). Un
-    chemin fini suffit : les autres restent ouverts, sans être proposés d'office."""
-    levels = core_levels(course)
-    if paths := paths_of(course):
-        name = chosen_path(course, progress) or next(iter(paths))
-        levels = trunk_levels(course) + paths[name]
+    Parcours qui se sépare : le tronc commun, puis le chemin où en est le compte (sinon le
+    premier). Un chemin fini suffit : les autres restent ouverts, sans être proposés d'office."""
+    levels = levels_to(course, _full_route(course, chosen_path(course, progress)))
     core = {lv.id for lv in levels}
     if is_chapters(course):
         return next_lesson(
@@ -1298,7 +1347,7 @@ async def generate_lesson(
         # des leçons déjà écrites, pour ne pas les refaire.
         course_map = context.map_part(
             context.course_map(route_levels(step), _unit(course), step, lesson)
-        ) + prompts.path_part(step.path, [name for name in paths_of(course) if name != step.path])
+        ) + _path_text(step)
         passages = documents.search(
             session,
             doc_ids,

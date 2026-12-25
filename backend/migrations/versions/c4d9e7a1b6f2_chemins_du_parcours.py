@@ -20,7 +20,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Upgrade schema."""
-    op.add_column('course_levels', sa.Column('path', sa.String(length=100), nullable=True))
+    op.add_column('course_levels', sa.Column('path', sa.JSON(), nullable=False, server_default='[]'))
 
 
 def downgrade() -> None:

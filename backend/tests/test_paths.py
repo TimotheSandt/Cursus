@@ -21,13 +21,13 @@ from tests.conftest import (
 IMAGES, TEXT = "Génération d'images", "Génération de texte"
 
 
-def _step(level: str, path: str | None = None, *notions: str) -> dict[str, Any]:
+def _step(level: str, path: str = "", *notions: str) -> dict[str, Any]:
     return {
         "level": level,
         "title": f"{path or 'Tronc'} {level}",
         "description": "…",
         "notions": list(notions) or ["a", "b"],
-        "path": path,
+        "path": path.split("/") if path else [],
     }
 
 
@@ -85,7 +85,11 @@ def test_outline_with_paths_is_checked_route_by_route() -> None:
         _step("expert", TEXT),
     )
     parsed = model.model_validate(good)
-    assert [lv.path for lv in parsed.levels] == [None, None, IMAGES, IMAGES, TEXT, TEXT]
+    assert [lv.path for lv in parsed.levels] == [[], [], [IMAGES], [IMAGES], [TEXT], [TEXT]]
+    # Tolérance : null ou un nom seul au lieu d'une liste.
+    steps = good["levels"]
+    loose = _split({**steps[0], "path": None}, steps[1], {**steps[2], "path": IMAGES}, *steps[3:])
+    assert model.model_validate(loose).levels[2].path == [IMAGES]
 
     bad = {
         "un chemin s'arrête avant l'expert": [
@@ -111,11 +115,25 @@ def test_outline_with_paths_is_checked_route_by_route() -> None:
         ],
         "trop de chemins": [
             *FULL,
-            *[_step(lv, f"c{i}") for i in range(4) for lv in ("avance", "expert")],
+            *[_step(lv, f"c{i}") for i in range(7) for lv in ("avance", "expert")],
         ],
         "trop d'étapes": [
             *FULL,
-            *[_step(lv, f"c{i}") for i in range(3) for lv in ("avance",) * 4 + ("expert",)],
+            *[_step(lv, f"c{i}") for i in range(6) for lv in ("avance",) * 3 + ("expert",)],
+        ],
+    }
+    texts = [*FULL, _step("avance", IMAGES), _step("expert", IMAGES), _step("avance", "Texte")]
+    ends = [_step("expert", "Texte/Agents"), _step("expert", "Texte/Code")]
+    assert model.model_validate(_split(*texts, *ends))
+    bad |= {
+        "une seule suite": [*texts, ends[0]],
+        "suite avant les étapes de son chemin": [*FULL, *ends, *texts[2:]],
+        "suite loin de son chemin": [*FULL, texts[4], *texts[2:4], *ends],
+        "suite qui ne va pas à l'expert": [*texts, ends[0], _step("avance", "Texte/Code")],
+        "trop de séparations": [
+            *texts,
+            *ends,
+            *[_step("expert", f"Texte/Code/{p}") for p in ("a", "a/b", "a/b/c", "a/b/d", "e")],
         ],
     }
     for why, steps in bad.items():
@@ -127,9 +145,9 @@ def test_outline_with_paths_is_checked_route_by_route() -> None:
 def test_trunk_then_the_chosen_path(client: TestClient, fake_provider: FakeProvider) -> None:
     course = _write(client, fake_provider, _create(client, fake_provider))
     trunk, images, text = course["levels"]
-    assert [lv["path"] for lv in course["levels"]] == [None, IMAGES, TEXT]
-    assert course["paths"] == [IMAGES, TEXT]
-    assert (course["chosen_path"], course["path_choice"]) == (None, False)
+    assert [lv["path"] for lv in course["levels"]] == [[], [IMAGES], [TEXT]]
+    assert course["paths"] == [[IMAGES], [TEXT]]
+    assert (course["chosen_path"], course["path_choice"]) == ([], False)
     # Sans choix : le tronc commun et un seul chemin comptent.
     assert course["levels_total"] == 2
     assert course["steps_total"] == 2 * len(LEVEL_CONTENT)
@@ -140,14 +158,14 @@ def test_trunk_then_the_chosen_path(client: TestClient, fake_provider: FakeProvi
     end = _pass(client, trunk)
     assert (end["next_lesson_id"], end["choose_path"]) == (None, True)
     course = _get(client, course["id"])
-    assert (course["chosen_path"], course["path_choice"]) == (None, True)
+    assert (course["chosen_path"], course["path_choice"]) == ([], True)
     assert not _locked(client, images) and not _locked(client, text)
 
     # Le second chemin d'abord, sans passer par le premier.
     first = text["modules"][1]["lessons"][0]
     client.post(f"/api/lessons/{first['id']}/progress", json={"correct": 1, "total": 1})
     course = _get(client, course["id"])
-    assert (course["chosen_path"], course["path_choice"]) == (TEXT, False)
+    assert (course["chosen_path"], course["path_choice"]) == ([TEXT], False)
     assert course["next_lesson_id"] == text["modules"][1]["lessons"][1]["id"]
 
     # Un chemin fini suffit : rien d'autre n'est proposé, l'autre chemin reste ouvert.
@@ -161,7 +179,7 @@ def test_trunk_then_the_chosen_path(client: TestClient, fake_provider: FakeProvi
     first = images["modules"][1]["lessons"][0]
     client.post(f"/api/lessons/{first['id']}/progress", json={"correct": 1, "total": 1})
     course = _get(client, course["id"])
-    assert course["chosen_path"] == IMAGES
+    assert course["chosen_path"] == [IMAGES]
     assert (course["levels_validated"], course["levels_total"]) == (2, 3)
     assert course["next_lesson_id"] == images["modules"][1]["lessons"][1]["id"]
 
@@ -195,7 +213,7 @@ def test_ai_does_not_rely_on_the_other_path(
     course = _create(client, fake_provider)
     outline_prompt, trunk_plan, _, text_plan = fake_provider.prompts[-4:]
     assert "plusieurs grandes directions" in outline_prompt
-    assert "tronc commun : ensuite" in trunk_plan and "jeton" in trunk_plan
+    assert "tronc commun. Ensuite" in trunk_plan and "jeton" in trunk_plan
     assert f"chemin « {TEXT} »" in text_plan and "ne suppose rien" in text_plan
     assert "pixel" not in text_plan  # notions de l'autre chemin : pas vues par l'élève
     assert "Mets `branch` à null partout" in text_plan
@@ -241,7 +259,7 @@ def test_kept_module_goes_to_the_path_that_uses_it(
         for le in m["lessons"]
         if le["id"] == lesson["id"]
     ]
-    assert where == [TEXT]
+    assert where == [[TEXT]]
 
 
 @pytest.mark.usefixtures("full_range")
@@ -267,3 +285,96 @@ def test_a_new_course_always_goes_from_the_basics_to_expert(
     assert client.post(f"/api/courses/{course['id']}/reorient", json=new).status_code < 300
     course = _get(client, course["id"])
     assert (course["level"], course["level_end"]) == ("debutant", "expert")
+
+
+# Tronc, puis Images ou Texte ; Texte se sépare encore en Agents ou Code.
+NESTED = _split(
+    _step("debutant"),
+    _step("intermediaire", "Images", "pixel", "bruit"),
+    _step("debutant", "Texte", "jeton", "attention"),
+    _step("intermediaire", "Texte/Agents", "outil", "boucle"),
+    _step("intermediaire", "Texte/Code", "syntaxe", "test"),
+)
+
+
+def _nested(client: TestClient, fake: FakeProvider) -> Any:
+    fake.responses.extend([NESTED, *[LEVEL_PLAN] * 5])
+    body = {"topic": "IA", "level": "debutant", "level_end": "intermediaire"}
+    created = client.post("/api/courses", json=body).json()
+    fake.responses.extend(LEVEL_CONTENT * 5)
+    assert client.post(f"/api/courses/{created['id']}/generate").status_code == 202
+    return _get(client, created["id"])
+
+
+def test_a_path_splits_again_further_on(client: TestClient, fake_provider: FakeProvider) -> None:
+    course = _nested(client, fake_provider)
+    trunk, images, text, agents, code = course["levels"]
+    assert course["paths"] == [["Images"], ["Texte", "Agents"], ["Texte", "Code"]]
+    assert course["levels_total"] == 2
+
+    _pass(client, trunk)
+    assert not _locked(client, text) and _locked(client, agents) and _locked(client, code)
+    # Au bout de Texte : une nouvelle séparation, un nouveau choix.
+    end = _pass(client, text)
+    assert (end["next_lesson_id"], end["choose_path"]) == (None, True)
+    course = _get(client, course["id"])
+    assert (course["chosen_path"], course["path_choice"]) == (["Texte"], True)
+    assert course["levels_total"] == 3
+    assert not _locked(client, agents) and not _locked(client, code)
+
+    end = _pass(client, code)
+    assert (end["next_lesson_id"], end["choose_path"]) == (None, False)
+    course = _get(client, course["id"])
+    assert (course["chosen_path"], course["path_choice"]) == (["Texte", "Code"], False)
+    assert (course["levels_validated"], course["levels_total"]) == (3, 3)
+    # L'étape d'avant une suite est la fin de son chemin, pas l'autre suite.
+    first = code["modules"][1]["lessons"][0]["id"]
+    previous = client.get(f"/api/lessons/{first}").json()["previous_lesson_id"]
+    assert previous == text["exam_lesson_id"]
+    assert not _locked(client, images)
+
+
+def test_two_paths_go_on_side_by_side(client: TestClient, fake_provider: FakeProvider) -> None:
+    """Un chemin commencé n'en bloque aucun autre : chacun avance à son rythme."""
+    course = _nested(client, fake_provider)
+    trunk, images, text, agents, _ = course["levels"]
+    _pass(client, trunk)
+
+    def step(level: dict[str, Any], i: int) -> None:
+        lesson = level["modules"][1]["lessons"][i]["id"]
+        done = client.post(f"/api/lessons/{lesson}/progress", json={"correct": 1, "total": 1})
+        assert done.status_code == 200, done.text
+
+    step(images, 0)
+    step(text, 0)  # Images n'est pas fini.
+    now = _get(client, course["id"])
+    assert now["chosen_path"] == ["Texte"]
+    # Les deux comptent : tronc, Images, Texte et une de ses suites.
+    assert now["levels_total"] == 4
+    _pass(client, text)
+    step(agents, 0)
+    step(images, 1)  # Et retour sur Images, sans avoir fini Texte.
+    now = _get(client, course["id"])
+    assert now["chosen_path"] == ["Images"]
+    states = {lv["id"]: lv for lv in now["levels"]}
+    # Chaque chemin garde sa prochaine étape.
+    assert states[images["id"]]["next_lesson_id"] == images["modules"][1]["lessons"][2]["id"]
+    assert states[agents["id"]]["next_lesson_id"] == agents["modules"][1]["lessons"][1]["id"]
+    # Finir l'un ramène à l'autre, encore en cours.
+    _pass(client, images)
+    assert _get(client, course["id"])["chosen_path"] == ["Texte", "Agents"]
+
+
+def test_ai_knows_the_route_of_a_nested_path(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    fake_provider.responses.extend([NESTED, *[LEVEL_PLAN] * 5])
+    body = {"topic": "IA", "level": "debutant", "level_end": "intermediaire"}
+    client.post("/api/courses", json=body)
+    trunk, _, text, _, code = fake_provider.prompts[-5:]
+    assert "« Images », « Texte »" in trunk and "syntaxe" in trunk
+    assert "autres chemins (« Images »)" in text
+    assert "se sépare en chemins (« Agents », « Code »)" in text
+    assert "« Texte › Code »" in code
+    assert "autres chemins (« Images », « Texte › Agents »)" in code
+    assert "jeton" in code and "outil" not in code and "pixel" not in code

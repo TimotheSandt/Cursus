@@ -256,9 +256,9 @@ class CourseLevel(Base):
     # Cours en chapitres : mini-niveau du chapitre (« bases », « coeur », « approfondi ») ou
     # « plus_loin » (partie facultative hors du cours). None : niveau d'un parcours.
     part: Mapped[str | None] = mapped_column(String(12), nullable=True)
-    # Parcours qui se sépare : nom du chemin auquel appartient ce niveau (« Génération
-    # d'images »). None : tronc commun, ou parcours sans séparation.
-    path: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Parcours qui se sépare : noms des chemins pris à chaque séparation pour arriver à ce
+    # niveau (["Texte", "Agents"]). Vide : tronc commun, ou parcours sans séparation.
+    path: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     # Copie d'un cours partagé : grand chapitre d'origine (un repartage n'ajoute que les
     # chapitres que la copie n'a pas encore).
     copied_from_id: Mapped[int | None] = mapped_column(

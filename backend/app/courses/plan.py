@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from typing import ClassVar, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -23,9 +24,11 @@ def _clean_notions(notions: list[str]) -> list[str]:
 MAX_EXTRA_STEPS = 3
 # Spécialisations possibles à la fin d'un niveau, après le tronc commun.
 MAX_BRANCHES = 3
-# Chemins possibles d'un parcours qui se sépare, et étapes au plus en tout (tronc et chemins).
-MAX_PATHS = 3
-MAX_SPLIT_STEPS = 14
+# Parcours qui se sépare : chemins possibles à une séparation, séparations à la suite sur une
+# même route, et étapes au plus en tout (tronc et chemins).
+MAX_PATHS = 6
+MAX_SPLITS = 3
+MAX_SPLIT_STEPS = 24
 
 
 def _clean_name(value: str | None) -> str | None:
@@ -33,22 +36,55 @@ def _clean_name(value: str | None) -> str | None:
     return " ".join((value or "").split())[:100] or None
 
 
-def _check_split(names: list[str | None], kind: str, most: int) -> list[str]:
-    """Tronc commun d'abord, puis 2 à `most` directions (`kind` : « branche » ou « chemin »),
-    chacune d'un seul tenant. Renvoie leurs noms (vide : pas de séparation)."""
+def _check_branches(names: list[str | None]) -> None:
+    """Niveau : tronc commun d'abord, puis 2 à MAX_BRANCHES branches, chacune d'un seul tenant
+    (ou aucune)."""
     if names[0] is not None:
-        raise ValueError(f"commence par le tronc commun, avant tout {kind} séparé")
+        raise ValueError("commence par le tronc commun, avant toute branche séparée")
     runs = [n for i, n in enumerate(names) if i == 0 or names[i - 1] != n][1:]
     if None in runs:
-        raise ValueError(f"le tronc commun vient en entier avant la première {kind}")
+        raise ValueError("le tronc commun vient en entier avant la première branche")
     found = [n for n in runs if n is not None]
     if len(set(found)) != len(found):
-        raise ValueError(f"les parties d'une même direction ({kind}) doivent se suivre")
+        raise ValueError("les modules d'une même branche doivent se suivre")
     if len(found) == 1:
-        raise ValueError(f"une seule direction ({kind}) : mets tout dans le tronc commun")
-    if len(found) > most:
-        raise ValueError(f"au plus {most} directions ({kind}), {len(found)} trouvées")
-    return found
+        raise ValueError("une seule branche : mets tout dans le tronc commun")
+    if len(found) > MAX_BRANCHES:
+        raise ValueError(f"au plus {MAX_BRANCHES} branches, {len(found)} trouvées")
+
+
+def route_label(path: Sequence[str]) -> str:
+    """Route lisible : « Texte › Agents »."""
+    return " › ".join(path)
+
+
+def _check_paths(steps: list[tuple[str, ...]]) -> list[tuple[str, ...]]:
+    """Arbre des chemins, dans l'ordre où on le dessine : le tronc commun, puis chaque chemin
+    en entier (ses étapes, puis les chemins où il se sépare à son tour) avant le suivant.
+    Renvoie les routes complètes, une par bout de chemin (vide : pas de séparation)."""
+    runs = [p for i, p in enumerate(steps) if i == 0 or steps[i - 1] != p]
+    if runs[0]:
+        raise ValueError("commence par le tronc commun (`path` vide), avant tout chemin séparé")
+    if len(set(runs)) != len(runs):
+        raise ValueError("les étapes d'un même chemin doivent se suivre")
+    children: dict[tuple[str, ...], int] = {}
+    for before, path in zip(runs, runs[1:], strict=False):
+        parent = path[:-1]
+        if before[: len(parent)] != parent:
+            raise ValueError(
+                f"chemin « {route_label(path)} » mal placé : donne d'abord les étapes de "
+                f"« {route_label(parent)} », puis tous les chemins qui en partent"
+            )
+        if len(path) > MAX_SPLITS:
+            raise ValueError(f"au plus {MAX_SPLITS} séparations à la suite")
+        children[parent] = children.get(parent, 0) + 1
+    for parent, count in children.items():
+        where = f"après « {route_label(parent)} »" if parent else "après le tronc commun"
+        if count == 1:
+            raise ValueError(f"un seul chemin {where} : ne le sépare pas")
+        if count > MAX_PATHS:
+            raise ValueError(f"au plus {MAX_PATHS} chemins {where}, {count} trouvés")
+    return [p for p in runs if p and p not in children]
 
 
 class LevelOutline(BaseModel):
@@ -61,10 +97,11 @@ class LevelOutline(BaseModel):
         min_length=2,
         description="Notions courtes (quelques mots chacune), sans renvoi aux sources [S1].",
     )
-    path: str | None = Field(
-        default=None,
-        description="null pour une étape du tronc commun (ou un parcours sans séparation) ; "
-        "sinon le nom court du chemin auquel elle appartient, identique pour toutes ses étapes.",
+    path: list[str] = Field(
+        default_factory=list,
+        description="Vide pour une étape du tronc commun (ou un parcours sans séparation) ; "
+        'sinon les noms courts des chemins pris pour y arriver, dans l\'ordre : ["Texte"], '
+        'puis ["Texte", "Agents"] si ce chemin se sépare à son tour.',
     )
 
     @field_validator("notions")
@@ -72,10 +109,14 @@ class LevelOutline(BaseModel):
     def _clean(cls, notions: list[str]) -> list[str]:
         return _clean_notions(notions)
 
-    @field_validator("path")
+    @field_validator("path", mode="before")
     @classmethod
-    def _clean_path(cls, value: str | None) -> str | None:
-        return _clean_name(value)
+    def _clean_path(cls, value: object) -> object:
+        """null → tronc commun ; un nom seul → un chemin ; noms sans espaces superflus."""
+        names = [value] if isinstance(value, str) else [] if value is None else value
+        if not isinstance(names, list):
+            return names  # Refusé par le type du champ.
+        return [n for v in names if (n := _clean_name(v) if isinstance(v, str) else v)]
 
 
 class CourseOutline(BaseModel):
@@ -100,16 +141,16 @@ class CourseOutline(BaseModel):
     def _check(self) -> "CourseOutline":
         if not self.levels:
             raise ValueError("le cours doit contenir au moins un niveau")
-        paths = _check_split([lv.path for lv in self.levels], "chemin", MAX_PATHS)
-        if not paths:
+        routes = _check_paths([tuple(lv.path) for lv in self.levels])
+        if not routes:
             self._check_route(self.levels, "")
             return self
         if len(self.levels) > MAX_SPLIT_STEPS:
             raise ValueError(f"au plus {MAX_SPLIT_STEPS} étapes en tout, tous chemins compris")
         # Le tronc puis un chemin doit former un parcours complet, quel que soit le chemin.
-        for name in paths:
-            route = [lv for lv in self.levels if lv.path in (None, name)]
-            self._check_route(route, f" (tronc commun puis chemin « {name} »)")
+        for path in routes:
+            route = [lv for lv in self.levels if path[: len(lv.path)] == tuple(lv.path)]
+            self._check_route(route, f" (tronc commun puis chemin « {route_label(path)} »)")
         return self
 
     def _check_route(self, levels: list[LevelOutline], where: str) -> None:
@@ -352,7 +393,7 @@ class LevelPlan(BaseModel):
             raise ValueError("le niveau doit contenir au moins un module")
         if any(not m.lessons for m in self.modules):
             raise ValueError("chaque module doit contenir au moins une leçon")
-        _check_split([m.branch for m in self.modules], "branche", MAX_BRANCHES)
+        _check_branches([m.branch for m in self.modules])
         return self
 
 
