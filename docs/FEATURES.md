@@ -185,6 +185,9 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 | CAD-03 | Réorienter un cours qui ne plaît pas : discussion avec l'IA (qui voit le plan actuel), nouvelles attentes modifiables, puis nouveau plan et nouvelles leçons ; seulement avant la publication (demande du 2026-12-19) | 12 | ✅ |
 | CAD-05 | La discussion avec l'IA (avant la création et pour réorienter) lit les sources fournies (documents importés, pages web, papiers déjà trouvés pour le cours) : ses questions partent de leur contenu, sans supposer de connaissances qu'elles n'exigent pas (demande du 2026-12-19) | 12 | ✅ |
 | CAD-04 | Garder des parties en réorientant : l'IA qui refait le cours choisit les modules déjà écrits qui servent encore la nouvelle direction ; ils restent tels quels (leçons, tests, progression), replacés dans le niveau du nouveau plan le plus proche (cours en chapitres : chapitre de même rang), et l'IA planifie le reste autour (demande du 2026-12-19) | 12 | ✅ |
+| CAD-06 | Bouton « Régénérer » : l'élève écrit d'abord ce qui lui déplaît et l'IA lui répond (elle ne commence pas par une question) ; case « Profiter des nouveautés de Cursus », avec ou sans discussion ; au choix, garder ce qui va bien, reprendre seulement des idées de l'ancien cours, ou repartir de zéro (demande du 2026-12-25 ; remplace la réorientation, CAD-03) | 12 | ✅ |
+| CAD-07 | Régénérer quand les sources ont changé : les pages web du cours sont relues et comparées à la version importée ; reprendre la version actuelle, ajouter ou retirer des documents (demande du 2026-12-25) | 12 | ✅ |
+| CAD-08 | Après une régénération, signaler les niveaux très proches de ce qu'on avait déjà fait, pour passer directement par le résumé express et l'examen ; simple indication, rien n'est validé (demande du 2026-12-25) | 12 | ✅ |
 
 ## Profil d'apprenant
 
