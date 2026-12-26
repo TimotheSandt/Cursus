@@ -39,6 +39,7 @@ from app.courses.blocks import (
     OpenAnswerBlock,
     OrderingBlock,
     QuizBlock,
+    RealType,
     TextBlock,
     _check_asides,
 )
@@ -169,6 +170,7 @@ CoachBlock = Annotated[
     | FillBlankBlock
     | CoachOpenAnswer,
     Field(discriminator="type"),
+    RealType,
 ]
 
 

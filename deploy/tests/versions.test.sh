@@ -85,23 +85,32 @@ $R:frontend-c343a02 cursus-staging-frontend-1 $S
 pgvector/pgvector:pg16 autre-db-1 /opt/autre
 C
 printf '2026-12-18T11:05:00Z\tv0.1.0\n2026-12-19T10:05:00Z\tv0.2.0\n' >"$P/deploy/.versions"
-printf '2026-12-20T10:05:00Z\tddddddd\n2026-12-21T05:05:00Z\tc343a02\n' >"$S/deploy/.versions"
+# La staging a essayé v0.2.0 avant la prod : version des deux instances.
+printf '%s\t%s\n' 2026-12-19T09:00:00Z v0.2.0 2026-12-19T12:05:00Z ccccccc \
+  2026-12-20T10:05:00Z ddddddd 2026-12-20T12:05:00Z eeeeeee \
+  2026-12-21T05:05:00Z c343a02 >"$S/deploy/.versions"
 
-# Liste : rien n'est supprimé, ce que ferait le nettoyage est dit.
+# Liste de la staging : ses versions seulement, les images que personne n'a mises en service
+# à part, celles de la prod ni listées ni touchées.
 out="$("$S/deploy/versions.sh" list)"
 echo "$out"
 grep -q '^c343a02 .*current$' <<<"$out" || fail "actuelle"
-grep -q '^v0.2.0 .*kept by cursus$' <<<"$out" || fail "version de la prod protégée"
-grep -q '^v0.1.0 .*kept by cursus$' <<<"$out" || fail "ancienne version gardée par la prod"
 grep -q '^eeeeeee .*kept$' <<<"$out" || fail "plus récente gardée"
 grep -q '^ddddddd .*kept$' <<<"$out" || fail "deuxième plus récente gardée"
 grep -q '^ccccccc .*to remove$' <<<"$out" || fail "trop ancienne"
+grep -q '^v0.2.0 .*kept (also used by cursus)$' <<<"$out" || fail "version partagée protégée"
+if grep -q '^v0.1.0 ' <<<"$out"; then fail "version de la prod listée dans la staging"; fi
+grep -q '^Not shown: 1 version(s) of other instances (cursus)' <<<"$out" || fail "prod résumée"
+grep -q '^aaaaaaa .*kept (clean --orphans removes it)$' <<<"$out" || fail "image orpheline"
 [ ! -e "$T/rmi" ] || fail "la liste ne supprime rien"
 
-# Nettoyage de la staging (2 gardées par défaut).
+# Nettoyage de la staging (2 gardées par défaut) : les images orphelines restent (elles
+# peuvent être celles d'une instance arrêtée avec « down ») ; --orphans les supprime.
 "$S/deploy/versions.sh" clean
-for v in c343a02 eeeeeee ddddddd v0.2.0 v0.1.0; do present "$v" || fail "$v supprimée"; done
-for v in ccccccc bbbbbbb aaaaaaa; do ! present "$v" || fail "$v gardée"; done
+for v in c343a02 eeeeeee ddddddd v0.2.0 v0.1.0 bbbbbbb aaaaaaa; do present "$v" || fail "$v supprimée"; done
+! present ccccccc || fail "ccccccc gardée"
+"$S/deploy/versions.sh" clean --orphans
+for v in bbbbbbb aaaaaaa; do ! present "$v" || fail "$v gardée avec --orphans"; done
 grep -qx "$R:deploy-aaaaaaa" "$T/rmi" || fail "image deploy supprimée aussi"
 grep -q '^other:latest ' "$T/images" || fail "autre projet touché"
 
@@ -110,23 +119,31 @@ grep -q '^other:latest ' "$T/images" || fail "autre projet touché"
 grep -q '^KEEP_VERSIONS=1$' "$S/deploy/.env" || fail "réglage enregistré"
 present eeeeeee || fail "eeeeeee (la plus récente) supprimée"
 ! present ddddddd || fail "ddddddd gardée avec 1"
+present v0.2.0 || fail "v0.2.0 (prod) supprimée par la staging"
 
-# Suppression à la main : refus pour l'actuelle et ce que la prod garde.
+# Suppression à la main : refus pour l'actuelle, une version de la prod et une version
+# commune que la prod garde (message propre à ce cas).
 if "$S/deploy/versions.sh" remove c343a02 v0.1.0 2>/dev/null; then fail "refus attendu"; fi
 { present c343a02 && present v0.1.0; } || fail "version protégée supprimée"
+err="$("$S/deploy/versions.sh" remove v0.2.0 2>&1)" && fail "refus attendu (version commune)"
+grep -q 'also kept by instance cursus' <<<"$err" || fail "message version commune : $err"
 "$S/deploy/versions.sh" remove eeeeeee
 ! present eeeeeee || fail "suppression à la main"
 
-# « tout » : plus rien n'est supprimé ; nombre invalide refusé.
+# « all » : plus rien n'est supprimé ; nombre invalide refusé.
 images fffffff 2026-12-10T00:00:00Z
 "$S/deploy/versions.sh" keep all
 present fffffff || fail "tout garder"
 if "$S/deploy/versions.sh" keep many 2>/dev/null; then fail "nombre invalide accepté"; fi
 
-# Prod, 0 gardée : sa précédente et l'image que personne n'a notée partent ; la version
-# actuelle de la staging reste.
+# Prod, 0 gardée : ses versions seulement ; celles de la staging ne sont ni listées ni touchées.
+out="$("$P/deploy/versions.sh" list)"
+echo "$out"
+if grep -q '^c343a02 ' <<<"$out"; then fail "version de la staging listée dans la prod"; fi
 "$P/deploy/versions.sh" clean 0
+present fffffff || fail "prod : image orpheline supprimée sans --orphans"
+"$P/deploy/versions.sh" clean --orphans 0
 ! present v0.1.0 || fail "prod : v0.1.0 gardée avec 0"
-! present fffffff || fail "prod : image hors historique gardée avec 0"
+! present fffffff || fail "prod : image orpheline gardée avec 0"
 present c343a02 || fail "prod a supprimé la version de la staging"
 echo "versions.sh : OK"

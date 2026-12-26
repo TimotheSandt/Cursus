@@ -7,7 +7,7 @@ par type. Les blocs sont des données : rien n'est exécuté côté serveur.
 import re
 from typing import Annotated, Any, ClassVar, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 from app.mcq import aside_problems, cue_problems
 
@@ -383,6 +383,23 @@ def _check_unique_names(params: list[PlotParam], reserved: set[str]) -> None:
         raise ValueError(f"noms de paramètres réservés : {sorted(clash)}")
 
 
+# Type inventé par une IA d'après le champ principal du bloc -> vrai type.
+_TYPE_ALIASES = {"markdown": "text", "latex": "math", "mermaid": "diagram"}
+
+
+def _real_type(value: Any) -> Any:
+    """Bloc {"type": "markdown", "markdown": …} : c'est un bloc « text ». Le corriger évite de
+    faire réécrire toute la leçon pour un nom ; le reste du bloc est validé comme d'habitude."""
+    if isinstance(value, dict):
+        name = value.get("type")
+        if isinstance(name, str) and name in _TYPE_ALIASES and name in value:
+            return {**value, "type": _TYPE_ALIASES[name]}
+    return value
+
+
+# À mettre sur chaque union de blocs écrite par une IA.
+RealType = BeforeValidator(_real_type)
+
 Block = Annotated[
     TextBlock
     | MathBlock
@@ -398,6 +415,7 @@ Block = Annotated[
     | SimulationBlock
     | SandboxBlock,
     Field(discriminator="type"),
+    RealType,
 ]
 
 INTERACTIVE_TYPES = {

@@ -32,6 +32,7 @@ from app.courses.blocks import (
     MathBlock,
     NumericBlock,
     QuizBlock,
+    RealType,
     TextBlock,
     _check_asides,
 )
@@ -133,7 +134,9 @@ _TEST_QUESTION: TypeAdapter[Any] = TypeAdapter(RaceBlock)
 
 
 MiniBlock = Annotated[
-    TextBlock | MathBlock | FunctionPlotBlock | DiagramBlock, Field(discriminator="type")
+    TextBlock | MathBlock | FunctionPlotBlock | DiagramBlock,
+    Field(discriminator="type"),
+    RealType,
 ]
 
 

@@ -2,9 +2,11 @@ import json
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from app.ai.base import to_json_schema
+from app.coach.extras import MiniBlock
+from app.coach.service import CoachBlock
 from app.courses.blocks import LessonContent, Scene3DBlock, exercise_count
 from tests.conftest import LESSON
 
@@ -290,3 +292,24 @@ def test_notions_drop_source_markers() -> None:
     assert level.notions == ["Installer avec install.sh", "Une scène : start et update", "Vulkan"]
     plan = LessonPlan(title="t", summary="s", notions=["Vulkan [S1]"])
     assert plan.notions == ["Vulkan"]
+
+
+def test_type_named_after_its_field_is_corrected() -> None:
+    """Vu avec Gemini : {"type": "markdown", "markdown": …} faisait refaire toute la leçon."""
+    blocks = [
+        {"type": "markdown", "markdown": "Intro"},
+        {"type": "mermaid", "mermaid": "flowchart LR; A-->B"},
+        {"type": "latex", "latex": "E = mc^2"},
+    ]
+    content = LessonContent.model_validate({"blocks": [*blocks, *LESSON["blocks"]]})
+    assert [b.type for b in content.blocks[:3]] == ["text", "diagram", "math"]
+    assert content.model_dump()["blocks"][0] == {"type": "text", "markdown": "Intro"}
+    # Sans le champ du même nom, on ne devine pas.
+    with pytest.raises(ValidationError, match="does not match"):
+        LessonContent.model_validate(_lesson_with({"type": "markdown", "text": "Intro"}))
+
+
+@pytest.mark.parametrize("union", [MiniBlock, CoachBlock])
+def test_coach_blocks_correct_the_type_too(union: Any) -> None:
+    block: Any = TypeAdapter(union).validate_python({"type": "markdown", "markdown": "a"})
+    assert block.type == "text"
