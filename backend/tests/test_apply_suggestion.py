@@ -78,6 +78,17 @@ def test_partial_is_applied_and_rejected_is_not(
     assert client.post(f"/api/suggestions/{refused['id']}/apply").status_code == 409
 
 
+def test_block_type_invented_by_gemini_is_corrected(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    """Comme pour une leçon entière (AIP-18) : « markdown » est un bloc « text »."""
+    lesson_id = _lesson(client, fake_provider)
+    named = {**TEXT, "type": "markdown"}
+    fake_provider.responses += [_review("accepted"), _edits(("insert_after", 1, named))]
+    assert _send(client, lesson_id)["apply_status"] == "applied"
+    assert _get(client, lesson_id)["blocks"][1]["type"] == "text"
+
+
 def test_nothing_to_change_says_so(client: TestClient, fake_provider: FakeProvider) -> None:
     lesson_id = _lesson(client, fake_provider)
     fake_provider.responses += [_review("accepted"), _edits(summary="C'est déjà dit au début.")]

@@ -342,10 +342,15 @@ def retry_review(
         raise HTTPException(status_code=409, detail="La relecture est déjà en cours.")
     if suggestion.status not in ("pending", "failed"):
         raise HTTPException(status_code=409, detail="Cette suggestion a déjà été relue.")
-    suggestion.status, suggestion.reason = "pending", None
-    session.commit()
     writer = _writer(session, suggestion, ai, settings, user, factory)
-    jobs.reviews.add(suggestion.id)
+    if not jobs.claim(suggestion.id):
+        raise HTTPException(status_code=409, detail="La relecture est déjà en cours.")
+    try:
+        suggestion.status, suggestion.reason = "pending", None
+        session.commit()
+    except Exception:
+        jobs.reviews.discard(suggestion.id)
+        raise
     background.add_task(run_review, factory, _reviewer(ai), suggestion.id, user.id, writer)
     return suggestion_out(session, suggestion)
 

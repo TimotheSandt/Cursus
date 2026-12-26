@@ -243,7 +243,9 @@ class SceneObject(BaseModel):
 # Noms d'une expression math.js qui ne sont ni un nombre (1e3) ni une fonction (« sin( »).
 _VARIABLE = re.compile(r"(?<![\w.])[A-Za-z_]\w*\b(?!\s*\()")
 # Constantes et opérateurs de math.js écrits en lettres.
-MATH_WORDS = {"pi", "PI", "e", "E", "tau", "phi", "mod", "and", "or", "xor", "not", "true", "false"}
+MATH_WORDS = set(
+    "pi PI e E tau phi SQRT2 SQRT1_2 LN2 LN10 LOG2E LOG10E mod and or xor not true false".split()
+)
 
 
 class SceneSurface(BaseModel):
