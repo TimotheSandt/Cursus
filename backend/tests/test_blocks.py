@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.ai.base import to_json_schema
-from app.courses.blocks import LessonContent, exercise_count
+from app.courses.blocks import LessonContent, Scene3DBlock, exercise_count
 from tests.conftest import LESSON
 
 
@@ -95,6 +95,34 @@ SCENE = {
     "camera": [0, 6, 10],
     "caption": "Change le rayon de l'orbite.",
 }
+
+SURFACE = {
+    "expr": "a*(x^2+z^2)",
+    "x_min": -3,
+    "x_max": 3,
+    "z_min": -3,
+    "z_max": 3,
+    "color_low": "#22c55e",
+    "color_high": "#ef4444",
+    "label": "Perte",
+    "opacity": 1,
+}
+
+
+def test_scene_with_a_real_surface() -> None:
+    a = {"name": "a", "label": "Creux", "min": 0.1, "max": 1, "step": 0.1, "default": 0.3}
+    only = {**SCENE, "objects": [], "surfaces": [SURFACE], "params": [a]}
+    assert Scene3DBlock.model_validate(only).surfaces[0].label == "Perte"
+    assert Scene3DBlock.model_validate(SCENE).surfaces == []  # scènes d'avant : inchangées
+    for bad in (
+        {**only, "surfaces": []},
+        {**only, "surfaces": [{**SURFACE, "x_max": -3}]},
+        {**only, "surfaces": [SURFACE] * 5},
+        {**only, "params": [{**a, "name": "z"}]},
+    ):
+        with pytest.raises(ValidationError):
+            Scene3DBlock.model_validate(bad)
+
 
 SIMULATION = {
     "type": "simulation",
