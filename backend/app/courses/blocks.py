@@ -240,10 +240,47 @@ class SceneObject(BaseModel):
         return self
 
 
+# Noms d'une expression math.js qui ne sont ni un nombre (1e3) ni une fonction (« sin( »).
+_VARIABLE = re.compile(r"(?<![\w.])[A-Za-z_]\w*\b(?!\s*\()")
+# Constantes et opérateurs de math.js écrits en lettres.
+MATH_WORDS = set(
+    "pi PI e E tau phi SQRT2 SQRT1_2 LN2 LN10 LOG2E LOG10E mod and or xor not true false".split()
+)
+
+
+class SceneSurface(BaseModel):
+    """Vraie surface en relief y = f(x, z), dessinée avec une maille (y est la hauteur)."""
+
+    expr: str = Field(
+        description="Hauteur y, expression math.js en x, z, paramètres et t, ex. 0.3*(x^2+z^2)."
+    )
+    x_min: float
+    x_max: float
+    z_min: float
+    z_max: float
+    color_low: str = Field(description="Couleur CSS des points bas, ex. #22c55e.")
+    color_high: str = Field(description="Couleur CSS des points hauts, ex. #ef4444.")
+    label: str | None = Field(default=None, description="Nom de la surface dans la légende.")
+    opacity: float = 1.0
+
+    @model_validator(mode="after")
+    def _check(self) -> "SceneSurface":
+        if not self.expr.strip():
+            raise ValueError("surface sans expression")
+        if not (self.x_min < self.x_max and self.z_min < self.z_max):
+            raise ValueError("surface : min doit être < max sur x et z")
+        if not 0 < self.opacity <= 1:
+            raise ValueError("opacity doit être dans ]0, 1]")
+        return self
+
+
 class Scene3DBlock(BaseModel):
     type: Literal["scene3d"]
     title: str
     objects: list[SceneObject]
+    surfaces: list[SceneSurface] = Field(
+        default_factory=list, description="Surfaces en relief (4 au plus) ; vide si inutile."
+    )
     params: list[PlotParam] = Field(description="Curseurs ; utilisables dans les expressions.")
     animate: bool = Field(description="True si des expressions utilisent t (temps).")
     camera: list[float] = Field(description="Position de la caméra [x, y, z].")
@@ -251,13 +288,20 @@ class Scene3DBlock(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> "Scene3DBlock":
-        if not self.objects:
-            raise ValueError("scène 3D sans objet")
+        if not self.objects and not self.surfaces:
+            raise ValueError("scène 3D sans objet ni surface")
+        if len(self.surfaces) > 4:
+            raise ValueError("scène 3D trop chargée (4 surfaces max)")
         if len(self.camera) != 3:
             raise ValueError("camera doit contenir 3 nombres")
         if len(self.objects) > 60:
             raise ValueError("scène 3D trop chargée (60 objets max)")
-        _check_unique_names(self.params, reserved={"t"})
+        known = {"x", "z", "t", *(p.name for p in self.params)} | MATH_WORDS
+        for surface in self.surfaces:
+            unknown = sorted(set(_VARIABLE.findall(surface.expr)) - known)
+            if unknown:
+                raise ValueError(f"surface : noms inconnus dans l'expression : {unknown}")
+        _check_unique_names(self.params, reserved={"t", *(("x", "z") if self.surfaces else ())})
         return self
 
 

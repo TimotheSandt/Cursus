@@ -49,7 +49,7 @@ from app.models import Course, CourseLevel, Lesson, Mistake, Paper, User
 from app.papers import service as papers
 from app.papers.client import PaperSearchError
 from app.profile import service as profile
-from app.profile.routes import adaptation_out
+from app.profile.routes import adaptation_out, suggestion_updating
 from app.usage import meter
 
 router = APIRouter(prefix="/api")
@@ -273,6 +273,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         title=lesson.title,
         summary=lesson.summary,
         blocks=None if locked else lesson.blocks,
+        updating=owner and suggestion_updating(session, user.id, lesson.id),
         generating=jobs.jobs.lesson_running(lesson.id),
         generation_error=lesson.generation_error,
         locked=locked,

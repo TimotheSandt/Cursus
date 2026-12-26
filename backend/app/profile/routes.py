@@ -10,13 +10,14 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import Provider
 from app.ai.roles import AISet
-from app.ai.routes import get_ai, get_provider
+from app.ai.routes import course_ai, get_ai, get_provider
 from app.auth.routes import UserDep
+from app.config import Settings, get_settings
 from app.courses import service as courses
 from app.db import get_session, get_session_factory
 from app.models import Lesson, LessonAdaptation, MemoryNote, Suggestion, User
-from app.profile import memory, service
-from app.profile.jobs import jobs, run_adaptation, run_review
+from app.profile import apply, memory, service
+from app.profile.jobs import jobs, run_adaptation, run_apply, run_review
 from app.profile.schemas import AdaptationOut
 
 router = APIRouter(prefix="/api")
@@ -31,6 +32,7 @@ def _reviewer(ai: AISet) -> Provider:
     return ai.review or ai.main
 
 
+SettingsDep = Annotated[Settings, Depends(get_settings)]
 FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]
 
 INTERRUPTED = "Interrompu (redémarrage du serveur) : relance."
@@ -72,6 +74,12 @@ class SuggestionOut(BaseModel):
     status: str
     reason: str | None
     created_at: datetime
+    # Mise à jour de la leçon : running, applied, unchanged (rien à changer), failed, ou None.
+    apply_status: str | None = None
+    # Ce qui a changé dans la leçon, ou l'erreur.
+    apply_note: str | None = None
+    # Acceptée, sur une leçon que ce compte peut modifier (sinon : retenue seulement).
+    can_apply: bool = False
 
 
 class TrustOut(BaseModel):
@@ -125,10 +133,13 @@ def note_out(note: MemoryNote) -> NoteOut:
     )
 
 
-def suggestion_out(s: Suggestion) -> SuggestionOut:
+def suggestion_out(session: Session, s: Suggestion) -> SuggestionOut:
     status, reason = s.status, s.reason
     if status == "pending" and s.id not in jobs.reviews:
         status, reason = "failed", INTERRUPTED
+    apply_status, apply_note = s.apply_status, s.apply_note
+    if apply_status == "running" and s.id not in jobs.reviews:
+        apply_status, apply_note = "failed", INTERRUPTED
     return SuggestionOut(
         id=s.id,
         kind=s.kind,
@@ -139,6 +150,9 @@ def suggestion_out(s: Suggestion) -> SuggestionOut:
         status=status,
         reason=reason,
         created_at=s.created_at,
+        apply_status=apply_status,
+        apply_note=apply_note,
+        can_apply=apply.can_apply(session, s),
     )
 
 
@@ -193,7 +207,7 @@ def get_profile(user: UserDep, session: SessionDep) -> ProfileOut:
         ],
         trust=[_trust_out(t) for t in service.trust_by_domain(session, user.id)],
         trust_overall=_trust_out(service.trust(session, user.id)),
-        suggestions=[suggestion_out(s) for s in service.suggestions_of(session, user.id)],
+        suggestions=[suggestion_out(session, s) for s in service.suggestions_of(session, user.id)],
     )
 
 
@@ -249,12 +263,37 @@ def _checked_suggestion(body: SuggestionIn, user: UserDep, session: SessionDep) 
     return body
 
 
+def _writer(
+    session: Session,
+    suggestion: Suggestion,
+    ai: AISet,
+    settings: Settings,
+    user: User,
+    factory: Callable[[], Session],
+) -> AISet | None:
+    """IA qui appliquera la suggestion à sa leçon (celles du cours) ; None si ce compte ne peut
+    pas modifier la leçon : la suggestion est alors seulement retenue."""
+    lesson = apply.target(session, suggestion)
+    if lesson is None:
+        return None
+    return course_ai(ai, lesson.module.course.ai_options, session, settings, user, factory)
+
+
+def suggestion_updating(session: Session, user_id: int, lesson_id: int) -> bool:
+    """Une suggestion acceptée de ce compte est en train de modifier cette leçon."""
+    return bool(jobs.reviews) and any(
+        s.apply_status == "running" and s.id in jobs.reviews
+        for s in service.suggestions_of(session, user_id, lesson_id)
+    )
+
+
 @router.post("/suggestions", response_model=SuggestionOut, status_code=202)
 def create_suggestion(
     body: Annotated[SuggestionIn, Depends(_checked_suggestion)],
     user: UserDep,
     session: SessionDep,
     ai: AIDep,
+    settings: SettingsDep,
     factory: FactoryDep,
     background: BackgroundTasks,
 ) -> SuggestionOut:
@@ -268,16 +307,17 @@ def create_suggestion(
         else None
     )
     suggestion = service.new_suggestion(session, user.id, body.kind, body.text, lesson, course)
+    writer = _writer(session, suggestion, ai, settings, user, factory)
     jobs.reviews.add(suggestion.id)
-    background.add_task(run_review, factory, _reviewer(ai), suggestion.id, user.id)
-    return suggestion_out(suggestion)
+    background.add_task(run_review, factory, _reviewer(ai), suggestion.id, user.id, writer)
+    return suggestion_out(session, suggestion)
 
 
 @router.get("/suggestions", response_model=list[SuggestionOut])
 def list_suggestions(
     user: UserDep, session: SessionDep, lesson_id: int | None = None
 ) -> list[SuggestionOut]:
-    return [suggestion_out(s) for s in service.suggestions_of(session, user.id, lesson_id)]
+    return [suggestion_out(session, s) for s in service.suggestions_of(session, user.id, lesson_id)]
 
 
 def _own_suggestion(suggestion_id: int, user: UserDep, session: SessionDep) -> Suggestion:
@@ -293,6 +333,7 @@ def retry_review(
     user: UserDep,
     session: SessionDep,
     ai: AIDep,
+    settings: SettingsDep,
     factory: FactoryDep,
     background: BackgroundTasks,
 ) -> SuggestionOut:
@@ -301,11 +342,61 @@ def retry_review(
         raise HTTPException(status_code=409, detail="La relecture est déjà en cours.")
     if suggestion.status not in ("pending", "failed"):
         raise HTTPException(status_code=409, detail="Cette suggestion a déjà été relue.")
-    suggestion.status, suggestion.reason = "pending", None
-    session.commit()
-    jobs.reviews.add(suggestion.id)
-    background.add_task(run_review, factory, _reviewer(ai), suggestion.id, user.id)
-    return suggestion_out(suggestion)
+    writer = _writer(session, suggestion, ai, settings, user, factory)
+    if not jobs.claim(suggestion.id):
+        raise HTTPException(status_code=409, detail="La relecture est déjà en cours.")
+    try:
+        suggestion.status, suggestion.reason = "pending", None
+        session.commit()
+    except Exception:
+        jobs.reviews.discard(suggestion.id)
+        raise
+    background.add_task(run_review, factory, _reviewer(ai), suggestion.id, user.id, writer)
+    return suggestion_out(session, suggestion)
+
+
+def _applicable(
+    suggestion: Annotated[Suggestion, Depends(_own_suggestion)], session: SessionDep
+) -> Suggestion:
+    """Suggestion acceptée sur une leçon modifiable (vérifié avant de chercher l'IA)."""
+    if suggestion.id in jobs.reviews:
+        raise HTTPException(status_code=409, detail="La mise à jour est déjà en cours.")
+    if not apply.can_apply(session, suggestion):
+        raise HTTPException(
+            status_code=409, detail="Cette suggestion ne peut pas modifier de leçon."
+        )
+    if suggestion.apply_status in ("applied", "unchanged"):
+        raise HTTPException(status_code=409, detail="Cette suggestion a déjà été appliquée.")
+    return suggestion
+
+
+@router.post("/suggestions/{suggestion_id}/apply", response_model=SuggestionOut, status_code=202)
+def apply_suggestion(
+    suggestion: Annotated[Suggestion, Depends(_applicable)],
+    user: UserDep,
+    session: SessionDep,
+    ai: AIDep,
+    settings: SettingsDep,
+    factory: FactoryDep,
+    background: BackgroundTasks,
+) -> SuggestionOut:
+    """Met à jour la leçon d'après une suggestion déjà acceptée (acceptée avant que ce soit
+    automatique, ou mise à jour échouée), en arrière-plan."""
+    writer = _writer(session, suggestion, ai, settings, user, factory)
+    if writer is None:
+        raise HTTPException(
+            status_code=409, detail="Cette suggestion ne peut pas modifier de leçon."
+        )
+    if not jobs.claim(suggestion.id):
+        raise HTTPException(status_code=409, detail="La mise à jour est déjà en cours.")
+    try:
+        suggestion.apply_status, suggestion.apply_note = "running", None
+        session.commit()
+    except Exception:
+        jobs.reviews.discard(suggestion.id)
+        raise
+    background.add_task(run_apply, factory, writer, suggestion.id, user.id)
+    return suggestion_out(session, suggestion)
 
 
 @router.delete("/suggestions/{suggestion_id}", status_code=204)

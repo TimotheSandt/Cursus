@@ -1,26 +1,42 @@
 "use client";
 
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Suggestion, type SuggestionKind } from "@/lib/api";
-import { STATUS_LABELS } from "@/lib/profile";
+import { APPLY_LABELS, STATUS_LABELS } from "@/lib/profile";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
 
-const KINDS: { kind: SuggestionKind; label: string; hint: string }[] = [
+/** `applied` : indice quand la leçon peut être mise à jour (celle de l'élève). */
+const KINDS: { kind: SuggestionKind; label: string; hint: string; applied: string }[] = [
   {
     kind: "content",
     label: "Le contenu",
     hint: "Une erreur, un oubli, une imprécision… L'IA vérifie avant de la retenir.",
+    applied: "Une erreur, un oubli, une imprécision… L'IA vérifie, puis met à jour la partie concernée.",
   },
   {
     kind: "pedagogy",
     label: "La façon d'apprendre",
     hint: "Plus d'exemples, moins de texte, une idée d'exercice sympa… Retenu pour tes prochains cours.",
+    applied:
+      "Plus d'exemples, moins de texte, une idée d'exercice sympa… Appliqué à cette leçon et retenu pour tes prochains cours.",
   },
 ];
 
 /** Suggestions de l'élève, relues par l'IA, avec leur verdict. Sur une leçon ou en général. */
-export function SuggestPanel({ lessonId, compact = false }: { lessonId?: number; compact?: boolean }) {
+export function SuggestPanel({
+  lessonId,
+  compact = false,
+  editable = false,
+  onApply,
+}: {
+  lessonId?: number;
+  compact?: boolean;
+  /** La leçon est à ce compte : une suggestion acceptée la met à jour. */
+  editable?: boolean;
+  /** Une suggestion commence ou finit de modifier la leçon. */
+  onApply?: (suggestion: Suggestion) => void;
+}) {
   const [open, setOpen] = useState(!compact);
   const [kind, setKind] = useState<SuggestionKind>("content");
   const [text, setText] = useState("");
@@ -29,7 +45,15 @@ export function SuggestPanel({ lessonId, compact = false }: { lessonId?: number;
   const fetcher = useCallback(() => api.listSuggestions(lessonId), [lessonId]);
   const { data: suggestions, reload } = useResource(fetcher);
   const mine = lessonId ? suggestions : suggestions?.filter((s) => s.lesson_id === null);
-  usePolling(Boolean(mine?.some((s) => s.status === "pending")), reload);
+  usePolling(Boolean(mine?.some((s) => s.status === "pending" || s.apply_status === "running")), reload);
+  const seen = useRef(new Map<number, Suggestion["apply_status"]>());
+  useEffect(() => {
+    for (const s of suggestions ?? []) {
+      const before = seen.current.get(s.id);
+      seen.current.set(s.id, s.apply_status);
+      if (before !== undefined && before !== s.apply_status) onApply?.(s);
+    }
+  }, [suggestions, onApply]);
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
@@ -90,7 +114,9 @@ export function SuggestPanel({ lessonId, compact = false }: { lessonId?: number;
             </label>
           ))}
         </fieldset>
-        <p className="text-xs text-zinc-500">{KINDS.find((k) => k.kind === kind)?.hint}</p>
+        <p className="text-xs text-zinc-500">
+          {KINDS.find((k) => k.kind === kind)?.[editable ? "applied" : "hint"]}
+        </p>
         <textarea
           aria-label="Ta suggestion"
           value={text}
@@ -116,6 +142,7 @@ export function SuggestPanel({ lessonId, compact = false }: { lessonId?: number;
               key={s.id}
               suggestion={s}
               onRetry={() => act(() => api.retrySuggestion(s.id))}
+              onApply={() => act(() => api.applySuggestion(s.id))}
               onDelete={() => act(() => api.deleteSuggestion(s.id))}
             />
           ))}
@@ -128,10 +155,12 @@ export function SuggestPanel({ lessonId, compact = false }: { lessonId?: number;
 export function SuggestionItem({
   suggestion: s,
   onRetry,
+  onApply,
   onDelete,
 }: {
   suggestion: Suggestion;
   onRetry?: () => void;
+  onApply?: () => void;
   onDelete?: () => void;
 }) {
   return (
@@ -145,13 +174,29 @@ export function SuggestionItem({
         {s.domain && <span className="text-zinc-500"> · {s.domain}</span>}
         {s.reason && <span> — {s.reason}</span>}
       </p>
+      {s.apply_status && (
+        <p
+          role={s.apply_status === "running" ? "status" : undefined}
+          className={`text-xs ${s.apply_status === "failed" ? "text-red-600" : ""}`}
+        >
+          <strong className={s.apply_status === "running" ? "animate-pulse" : ""}>
+            {APPLY_LABELS[s.apply_status]}
+          </strong>
+          {s.apply_note && <span> : {s.apply_note}</span>}
+        </p>
+      )}
       <p className="flex gap-3 text-xs">
+        {s.can_apply && onApply && (s.apply_status === null || s.apply_status === "failed") && (
+          <button type="button" className="font-semibold text-indigo-600 hover:underline" onClick={onApply}>
+            {s.apply_status === "failed" ? "Relancer la mise à jour" : "Mettre à jour la leçon"}
+          </button>
+        )}
         {s.status === "failed" && onRetry && (
           <button type="button" className="text-indigo-600 hover:underline" onClick={onRetry}>
             Relancer la relecture
           </button>
         )}
-        {s.status !== "pending" && onDelete && (
+        {s.status !== "pending" && s.apply_status !== "running" && onDelete && (
           <button type="button" className="text-zinc-500 hover:underline" onClick={onDelete}>
             Retirer
           </button>

@@ -579,6 +579,11 @@ class Suggestion(Base):
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Mise à jour de la leçon d'après la suggestion acceptée (profile/apply.py) : « running »,
+    # « applied », « unchanged » (rien à changer) ou « failed » ; vide si pas demandée.
+    apply_status: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    # Ce qui a changé dans la leçon, ou l'erreur.
+    apply_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class MemoryNote(Base):

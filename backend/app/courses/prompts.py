@@ -63,7 +63,13 @@ Règles :
 - `scene3d` dès que le sujet est spatial (géométrie, molécules, mécanique, modélisation 3D,
   astronomie…) : formes simples (box, sphere, cylinder, cone, torus, plane, arrow) dont
   position / rotation / scale sont des expressions math.js des paramètres et de t (temps).
-  L'élève tourne autour de la scène à la souris et bouge les curseurs. Étiquette les objets.
+  L'élève tourne autour de la scène à la souris et bouge les curseurs. Étiquette les objets
+  importants en 1 à 4 mots (les explications vont dans la légende).
+  Pour un relief, une cuvette, une vallée ou toute fonction de deux variables, utilise
+  `surfaces` : une vraie surface y = f(x, z) (y est la hauteur, x et z le sol), jamais des
+  disques ou des anneaux empilés. Un point posé dessus a pour hauteur la même expression, où x
+  et z sont remplacés par sa position (ajoute un petit décalage pour qu'il reste visible).
+  Garde des hauteurs de l'ordre de la largeur de la scène (multiplie par un facteur au besoin).
 - `simulation` pour un phénomène qui évolue dans le temps (chute, pendule, ressort, circuit
   RC, populations…) : variables avec valeur initiale et dérivée d/dt, paramètres en
   curseurs, courbes en fonction du temps et/ou point animé 2D (`trajectory`).

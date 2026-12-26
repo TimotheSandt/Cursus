@@ -340,6 +340,8 @@ class LessonOut(BaseModel):
     # None tant que la leçon n'est pas générée, ou tant que l'étape est fermée.
     blocks: list[dict[str, Any]] | None
     generating: bool
+    # Une suggestion acceptée modifie la leçon en ce moment (elle reste lisible).
+    updating: bool = False
     generation_error: str | None
     locked: bool
     lock_reason: str | None = None
