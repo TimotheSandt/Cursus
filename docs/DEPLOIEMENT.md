@@ -128,10 +128,16 @@ restent, pour pouvoir revenir en arrière avec `./deploy/update.sh <version>`.
 ./deploy/versions.sh data            # taille des données : volume de la base, base, plus grosses tables
 ```
 
-Jamais supprimées : la version actuelle, une image utilisée par un conteneur (même arrêté) et
-les versions qu'une autre instance du serveur garde (la prod protège les siennes du nettoyage
-de la staging, et inversement). Les images d'avant l'historique sont rangées par date de
-création. Seules les images du dépôt `REGISTRY_IMAGES` sont touchées : les autres projets du
+Chaque instance (prod, staging) a sa propre liste et son propre nombre de versions gardées :
+`list` dans `/opt/cursus-staging` ne montre que les versions mises en service par la staging,
+et celles de la prod ne sont ni listées ni touchées (une ligne dit combien il y en a). Une
+version mise en service par les deux reste tant que l'une la garde. Les autres instances sont
+trouvées par leurs conteneurs (même arrêtés) : après un `docker compose down`, leurs versions
+semblent n'appartenir à personne. Ces images qu'aucune instance trouvée n'a mises en service
+(téléchargées à la main, antérieures à l'historique, instance arrêtée) sont listées à part et
+supprimées seulement par `./deploy/versions.sh clean --orphans` ou `remove`, jamais par le
+nettoyage automatique. Jamais supprimées : la version actuelle et une image utilisée par un
+conteneur (même arrêté). Seules les images du dépôt `REGISTRY_IMAGES` sont touchées : les autres projets du
 serveur, et les données (volumes), jamais. Le cache de construction (`docker builder prune`)
 ne concerne que les images construites sur le serveur. Les messages du script sont en anglais.
 
