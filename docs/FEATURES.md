@@ -128,7 +128,7 @@
 
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
-| LVL-01 | Plage de niveaux à la création : de (débutant, intermédiaire, avancé, expert) à (idem), ex. « débutant → avancé » ; depuis le jalon 11, débutant → expert par défaut, une étape par niveau (NIV-01) | 7 | ✅ |
+| LVL-01 | Plage de niveaux à la création : de (débutant, intermédiaire, avancé, expert) à (idem), ex. « débutant → avancé » ; depuis le jalon 11, débutant → expert par défaut, une étape par niveau (NIV-01) ; choix retiré le 2026-12-25 (NIV-08) | 7 | ✅ |
 | LVL-02 | Niveau expert (contenu, exigences et exercices adaptés) | 7 | ✅ |
 | TST-01 | Test de fin de module (questions notées, score, corrigé expliqué) | 7 | ✅ |
 | TST-02 | Examen déblocable une fois les modules faits ; depuis le jalon 11, un examen par niveau (NIV-01) au lieu d'un examen final du cours | 7 | ✅ |
@@ -172,6 +172,8 @@ Demande de Timothe (2026-12-17) : chaque cours va de débutant à expert par dé
 | NIV-04 | On avance dans l'ordre : leçon après leçon, section après section, niveau (ou chapitre) après niveau validé ; une étape déjà faite reste ouverte ; la raison du verrou est affichée (demande de Timothe 2026-12-19) | 11 | ✅ |
 | NIV-05 | Le test d'une section, ouvert dès qu'on arrive à la section, la valide s'il est réussi (70 %) : la section suivante s'ouvre sans faire ses leçons. Un test raté ne valide rien, même toutes les leçons faites : on le retente tout de suite ou on refait la section | 11 | ✅ |
 | NIV-06 | L'examen d'un niveau permet de le passer directement : il s'ouvre quand le tronc commun et une branche sont faits, ou dès que le résumé express a été vu (minimum pour sauter des parties) ; réussi, il valide le niveau | 11 | ✅ |
+| NIV-07 | Parcours qui se sépare en chemins après un tronc commun (ex. l'IA : bases communes, puis images ou texte), quand le sujet mène à plusieurs directions ou que l'élève les cite ; un chemin peut se séparer encore plus loin ; chaque bout va jusqu'à l'expert. Un chemin suffit pour finir, et on peut en suivre plusieurs en même temps, chacun à son rythme, sans en finir un avant l'autre. Un seul tracé qui oscille et se sépare ; trop de branches : seuls les départs se voient, puis la branche suivie, les autres rangées sur le côté et rouvrables (demandes et maquettes validées par Timothe, 2026-12-25) | — | ✅ |
+| NIV-08 | Plus de niveau à choisir à la création ni en réorientant : un parcours part toujours des bases et finit au niveau expert ; on s'arrête quand on veut, ou on passe un niveau par son résumé express puis son examen (demande de Timothe 2026-12-25) | — | ✅ |
 
 ## Cadrage du cours (jalon 12)
 Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un sujet large.
@@ -180,9 +182,12 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 |---|---|---|---|
 | CAD-01 | Discussion facultative avec l'IA avant de créer un cours : questions sur le but, ce que l'élève sait déjà, ce qu'il veut (ou pas) voir | 12 | ✅ |
 | CAD-02 | Résumé du cadrage, modifiable, transmis au plan et aux leçons | 12 | ✅ |
-| CAD-03 | Réorienter un cours qui ne plaît pas : discussion avec l'IA (qui voit le plan actuel), nouvelles attentes et niveaux modifiables, puis nouveau plan et nouvelles leçons ; seulement avant la publication (demande du 2026-12-19) | 12 | ✅ |
+| CAD-03 | Réorienter un cours qui ne plaît pas : discussion avec l'IA (qui voit le plan actuel), nouvelles attentes modifiables, puis nouveau plan et nouvelles leçons ; seulement avant la publication (demande du 2026-12-19) | 12 | ✅ |
 | CAD-05 | La discussion avec l'IA (avant la création et pour réorienter) lit les sources fournies (documents importés, pages web, papiers déjà trouvés pour le cours) : ses questions partent de leur contenu, sans supposer de connaissances qu'elles n'exigent pas (demande du 2026-12-19) | 12 | ✅ |
 | CAD-04 | Garder des parties en réorientant : l'IA qui refait le cours choisit les modules déjà écrits qui servent encore la nouvelle direction ; ils restent tels quels (leçons, tests, progression), replacés dans le niveau du nouveau plan le plus proche (cours en chapitres : chapitre de même rang), et l'IA planifie le reste autour (demande du 2026-12-19) | 12 | ✅ |
+| CAD-06 | Bouton « Régénérer » : l'élève écrit d'abord ce qui lui déplaît et l'IA lui répond (elle ne commence pas par une question) ; case « Profiter des nouveautés de Cursus », avec ou sans discussion ; au choix, garder ce qui va bien, reprendre seulement des idées de l'ancien cours, ou repartir de zéro (demande du 2026-12-25 ; remplace la réorientation, CAD-03) | 12 | ✅ |
+| CAD-07 | Régénérer quand les sources ont changé : les pages web du cours sont relues et comparées à la version importée ; reprendre la version actuelle, ajouter ou retirer des documents (demande du 2026-12-25) | 12 | ✅ |
+| CAD-08 | Après une régénération, signaler les niveaux très proches de ce qu'on avait déjà fait, pour passer directement par le résumé express et l'examen ; simple indication, rien n'est validé (demande du 2026-12-25) | 12 | ✅ |
 
 ## Profil d'apprenant
 

@@ -111,6 +111,18 @@ export type CourseSummary = {
   /** Niveaux (étapes) du parcours, et combien sont validés (examen ou résumé express réussi). */
   levels_total: number;
   levels_validated: number;
+  /** Étapes à suivre, et faites : sans les chemins pas commencés d'un parcours qui se sépare. */
+  steps_total: number;
+  steps_completed: number;
+  /**
+   * Parcours qui se sépare : ses routes complètes, chacune par les noms des chemins pris à chaque
+   * séparation (vide : un seul tenant).
+   */
+  paths?: string[][];
+  /** Chemin où tu en es (vide : aucun commencé). */
+  chosen_path?: string[];
+  /** Tout est validé jusqu'à une séparation : c'est le moment de choisir. */
+  path_choice?: boolean;
   /** Prochaine étape à faire, en sautant les niveaux validés et les résumés express. */
   next_lesson_id: number | null;
   /** Cours en chapitres : ordre imposé levé par ce compte (toutes les étapes ouvertes). */
@@ -179,6 +191,8 @@ export type CourseLevel = {
   level: Level;
   /** Cours en chapitres : mini-niveau ou « plus_loin » ; null pour un parcours. */
   part?: LevelPart | null;
+  /** Chemin du niveau dans un parcours qui se sépare : noms pris à chaque séparation (vide : tronc). */
+  path?: string[];
   title: string;
   description: string;
   /** Notions clés couvertes par ce niveau. */
@@ -199,6 +213,11 @@ export type CourseLevel = {
   next_lesson_id: number | null;
   /** Maîtrise de chaque notion du niveau, pour toi. */
   mastery: NotionState[];
+  /**
+   * Cours régénéré : tu avais déjà fait presque la même chose dans l'ancienne version ; le résumé
+   * express puis l'examen suffisent (simple indication, rien n'est validé).
+   */
+  already_seen?: boolean;
   /** Branche que tu as commencée (null : aucune, ou niveau sans branche). */
   chosen_branch?: string | null;
   /** Dans l'ordre : le résumé express, les modules de leçons, l'examen. */
@@ -207,12 +226,11 @@ export type CourseLevel = {
 
 export type CourseInput = {
   topic: string;
-  /** « parcours » par défaut. Un cours en chapitres a un seul niveau (levelEnd = level). */
+  /**
+   * « parcours » par défaut. Pas de niveau à choisir : un parcours va des bases à l'expert, et
+   * l'IA choisit celui d'un cours en chapitres.
+   */
   format?: CourseFormat;
-  level: Level;
-  levelEnd: Level;
-  /** Cours en chapitres : l'IA choisit le niveau (`level` est alors ignoré). */
-  levelAuto?: boolean;
   documentIds?: number[];
   generateAll?: boolean;
   usePapers?: boolean;
@@ -252,8 +270,6 @@ export type FramingTurn = {
   choices: string[];
   ready: boolean;
   brief: string | null;
-  level: Level | null;
-  level_end: Level | null;
 };
 
 /** Papier scientifique réel (Semantic Scholar ou arXiv), jamais inventé par l'IA. */
@@ -320,6 +336,24 @@ export type DocumentInfo = {
   created_at: string;
   /** Nombre de cours qui s'appuient déjà sur ce document. */
   course_count: number;
+};
+/** Page web d'un cours, comparée à sa version importée. */
+export type SourceCheck = {
+  document_id: number;
+  filename: string;
+  url: string;
+  state: "same" | "changed" | "very_different" | "unreachable";
+};
+/** Ce qu'on garde de l'ancien cours : des parties entières, seulement des idées, ou rien. */
+export type KeepChoice = "parts" | "ideas" | "none";
+export type RegenerateBody = {
+  /** Attentes après la discussion ; vide : celles du cours ne changent pas. */
+  brief: string;
+  keep: KeepChoice;
+  modernize: boolean;
+  /** Nouvelle liste des documents du cours (absente : ne change pas). */
+  document_ids?: number[];
+  generate_all: boolean;
 };
 /** Révision menée par l'assistant (ASR-*). */
 export type CoachPace = "rapide" | "normal" | "approfondi";
@@ -468,6 +502,8 @@ export type Lesson = {
   /** Pour un résumé express : null, et la suivante est la première leçon du niveau suivant. */
   previous_lesson_id: number | null;
   next_lesson_id: number | null;
+  /** Dernière étape avant une séparation : la suite est un chemin à choisir, sur la page du cours. */
+  choose_path?: boolean;
   /** Version réécrite pour ce compte (« Adapter pour moi »), null s'il n'en a pas. */
   adaptation: Adaptation | null;
   notions: string[];
@@ -1193,9 +1229,6 @@ export const api = {
   createCourse: ({
     topic,
     format = "parcours",
-    level,
-    levelEnd,
-    levelAuto = false,
     documentIds = [],
     generateAll = false,
     usePapers = false,
@@ -1207,9 +1240,6 @@ export const api = {
       body: JSON.stringify({
         topic,
         format,
-        level,
-        level_end: levelEnd,
-        level_auto: levelAuto,
         document_ids: documentIds,
         generate_all: generateAll,
         use_papers: usePapers,
@@ -1224,17 +1254,18 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ topic, messages, finish, document_ids: documentIds }),
     }),
-  /** Un tour de la discussion pour réorienter un cours existant (rien n'est enregistré). */
+  /** Un tour de la discussion pour régénérer un cours : tu écris en premier (rien n'est enregistré). */
   reframeCourse: (id: number, messages: FramingMessage[], finish = false) =>
     request<FramingTurn>(`/api/courses/${id}/reframe`, {
       method: "POST",
       body: JSON.stringify({ messages, finish }),
     }),
-  /** Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées. */
-  reorientCourse: (
-    id: number,
-    body: { brief: string; level: Level; level_end: Level; level_auto?: boolean; generate_all: boolean },
-  ) => request<Course>(`/api/courses/${id}/reorient`, { method: "POST", body: JSON.stringify(body) }),
+  /** Relit les pages web du cours et dit lesquelles ont changé depuis leur import. */
+  checkSources: (id: number) =>
+    request<SourceCheck[]>(`/api/courses/${id}/sources/check`, { method: "POST" }),
+  /** Régénère le cours : leçons et progressions sont remplacées, sauf ce que l'IA garde. */
+  regenerateCourse: (id: number, body: RegenerateBody) =>
+    request<Course>(`/api/courses/${id}/reorient`, { method: "POST", body: JSON.stringify(body) }),
   /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
   generateCourse: (id: number) => request<Course>(`/api/courses/${id}/generate`, { method: "POST" }),
   /** Génère tout ce qui manque dans un niveau (ou relance son plan raté), en arrière-plan. */
@@ -1524,7 +1555,7 @@ export const api = {
     levelEnd,
     generateAll = false,
     usePapers = false,
-  }: Pick<CourseInput, "format" | "level" | "levelEnd" | "generateAll" | "usePapers">) =>
+  }: Pick<CourseInput, "format" | "generateAll" | "usePapers"> & { level: Level; levelEnd: Level }) =>
     request<CostEstimate>("/api/usage/estimate", {
       method: "POST",
       body: JSON.stringify({

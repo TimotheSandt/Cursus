@@ -15,7 +15,7 @@ from app.auth import security
 from app.auth.routes import login_attempts
 from app.cards.generate import jobs as card_jobs
 from app.config import Settings, get_settings
-from app.courses import ideas, sources
+from app.courses import ideas, service, sources
 from app.courses.jobs import jobs
 from app.db import Base, get_session, get_session_factory
 from app.main import app
@@ -188,6 +188,23 @@ def session_factory() -> Iterator[sessionmaker[Session]]:
     yield sessionmaker(bind=engine, expire_on_commit=False)
     Base.metadata.drop_all(engine)
     engine.dispose()
+
+
+_level_bounds = service.level_bounds
+
+
+@pytest.fixture(autouse=True)
+def short_courses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Parcours courts pendant les tests : la plage demandée est suivie (« débutant » par
+    défaut), comme pour un parcours créé avant que tous aillent des bases à l'expert. Le vrai
+    comportement se teste avec `full_range`."""
+    monkeypatch.setattr(service, "level_bounds", lambda _format, level, end: (level, end or level))
+
+
+@pytest.fixture
+def full_range(short_courses: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Parcours réels : toujours des bases au niveau expert."""
+    monkeypatch.setattr(service, "level_bounds", _level_bounds)
 
 
 @pytest.fixture

@@ -3,15 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import {
-  api,
-  type CourseFormat,
-  type CourseSummary,
-  type FramingTurn,
-  type Level,
-  LEVEL_LABELS,
-  levelRange,
-} from "@/lib/api";
+import { api, type CourseFormat, type CourseSummary, type FramingTurn, levelRange } from "@/lib/api";
 import { FORMAT_LABELS, isChapters } from "@/lib/courseFormat";
 import { uploadAll } from "@/lib/fileDrop";
 import { courseAIOptions, EMPTY_COURSE_AI, type CourseAIDraft } from "@/lib/aiRoles";
@@ -61,19 +53,16 @@ export function NewCourseView() {
   // Depuis la carte du savoir : /nouveau?domaine=…&discipline=… (idées de ce domaine).
   const place = placeFromParams(searchParams);
   const [format, setFormat] = useState<CourseFormat>("parcours");
-  const [level, setLevel] = useState<Level>("debutant");
-  const [chosenEnd, setLevelEnd] = useState<Level>("expert");
-  // Un cours n'a pas de niveau à choisir : l'assistant voit le niveau en révisant.
-  const levelAuto = isChapters(format);
-  const levelEnd = isChapters(format) ? level : chosenEnd;
+  // Aucun niveau à choisir : un parcours va des bases à l'expert ; dans un cours, l'assistant voit
+  // le niveau en révisant.
+  const chapters = isChapters(format);
   const [chosenAll, setGenerateAll] = useState(false);
   // Rien ne s'écrit à l'avance dans un cours (il se révise avec l'assistant).
-  const generateAll = chosenAll && !isChapters(format);
+  const generateAll = chosenAll && !chapters;
   const [aiDraft, setAIDraft] = useState<CourseAIDraft>(EMPTY_COURSE_AI);
-  // null : choix par défaut selon le niveau d'arrivée, tant que l'élève n'a pas coché/décoché.
+  // null : choix par défaut selon la forme, tant que l'élève n'a pas coché/décoché.
   const [papersChoice, setPapersChoice] = useState<boolean | null>(null);
-  const usePapers = papersChoice ?? papersByDefault(levelEnd);
-  const levels = Object.keys(LEVEL_LABELS) as Level[];
+  const usePapers = papersChoice ?? papersByDefault(chapters ? "debutant" : "expert");
   const similar = useSimilar(topic);
   // Idées gardées pour plus tard (« Intéressant ») : rien n'est généré avant la création.
   const saved = useSavedIdeas();
@@ -84,7 +73,6 @@ export function NewCourseView() {
   // Discussion de cadrage (facultative) et son résumé, modifiable avant la création.
   const [framing, setFraming] = useState(false);
   const [brief, setBrief] = useState("");
-  const [suggested, setSuggested] = useState<{ level: Level; levelEnd: Level } | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   // Documents déjà pris par un autre cours : cachés, sauf sur demande ou s'ils sont cochés.
   const [showUsed, setShowUsed] = useState(false);
@@ -125,9 +113,6 @@ export function NewCourseView() {
       const course = await api.createCourse({
         topic: topic.trim(),
         format,
-        level,
-        levelEnd,
-        levelAuto,
         documentIds: selected,
         generateAll,
         usePapers,
@@ -219,12 +204,7 @@ export function NewCourseView() {
               documentIds={selected}
               disabled={creating}
               onClose={() => setFraming(false)}
-              onReady={(turn: FramingTurn) => {
-                setBrief(turn.brief ?? "");
-                const start = turn.level ?? level;
-                const end = turn.level_end ?? levelEnd;
-                setSuggested(turn.level || turn.level_end ? { level: start, levelEnd: end } : null);
-              }}
+              onReady={(turn: FramingTurn) => setBrief(turn.brief ?? "")}
             />
           ) : (
             <button
@@ -252,22 +232,6 @@ export function NewCourseView() {
               />
             </label>
           )}
-          {suggested && !levelAuto && (suggested.level !== level || suggested.levelEnd !== levelEnd) && (
-            <p className="text-sm">
-              Niveaux conseillés : {levelRange(suggested.level, suggested.levelEnd)}.{" "}
-              <button
-                type="button"
-                disabled={creating}
-                className="text-indigo-600 hover:underline"
-                onClick={() => {
-                  setLevel(suggested.level);
-                  setLevelEnd(suggested.levelEnd);
-                }}
-              >
-                Appliquer
-              </button>
-            </p>
-          )}
           <fieldset className="grid gap-1 text-sm">
             <legend className="mb-1 font-bold text-zinc-600 dark:text-zinc-400">Forme</legend>
             <div className="flex flex-wrap gap-2">
@@ -292,56 +256,18 @@ export function NewCourseView() {
             </div>
             <p className="text-zinc-500">{FORMAT_LABELS[format].help}</p>
           </fieldset>
-          {levelAuto ? (
+          {chapters ? (
             <p className="text-sm text-zinc-500">
               Pas de niveau à choisir : l&apos;assistant voit où tu en es au point de départ et pendant les
               révisions. Rien n&apos;est écrit à l&apos;avance : les chapitres servent à choisir ce que tu
               révises.
             </p>
           ) : (
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="text-sm font-bold text-zinc-600 dark:text-zinc-400">Niveaux</span>
-              <label className="flex items-center gap-2 text-sm">
-                De
-                <select
-                  aria-label="Niveau de départ"
-                  value={level}
-                  onChange={(e) => {
-                    const start = e.target.value as Level;
-                    setLevel(start);
-                    if (levels.indexOf(chosenEnd) < levels.indexOf(start)) setLevelEnd(start);
-                  }}
-                  disabled={creating}
-                  className="input"
-                >
-                  {levels.map((value) => (
-                    <option key={value} value={value}>
-                      {LEVEL_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                à
-                <select
-                  aria-label="Niveau d'arrivée"
-                  value={levelEnd}
-                  onChange={(e) => setLevelEnd(e.target.value as Level)}
-                  disabled={creating}
-                  className="input"
-                >
-                  {levels.map((value) => (
-                    <option
-                      key={value}
-                      value={value}
-                      disabled={levels.indexOf(value) < levels.indexOf(level)}
-                    >
-                      {LEVEL_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
+            <p className="text-sm text-zinc-500">
+              Pas de niveau à choisir : tu pars des bases. Un niveau que tu connais déjà se passe vite avec
+              son résumé express puis son examen, et tu t&apos;arrêtes quand tu veux. Tu veux plusieurs
+              directions ? Cite-les dans le sujet (ex. : « l&apos;IA : images et texte »).
+            </p>
           )}
           <details
             open={optionsOpen}
@@ -406,7 +332,7 @@ export function NewCourseView() {
               )}
               <fieldset className="grid gap-3 text-sm">
                 <legend className="mb-2 font-bold text-zinc-600 dark:text-zinc-400">Écriture du cours</legend>
-                {!levelAuto && (
+                {!chapters && (
                   <label className="flex items-start gap-2">
                     <input
                       type="checkbox"
@@ -453,8 +379,8 @@ export function NewCourseView() {
             </button>
             <CostEstimateBox
               format={format}
-              level={levelAuto ? "intermediaire" : level}
-              levelEnd={levelAuto ? "intermediaire" : levelEnd}
+              level={chapters ? "intermediaire" : "debutant"}
+              levelEnd={chapters ? "intermediaire" : "expert"}
               generateAll={generateAll}
               usePapers={usePapers}
             />

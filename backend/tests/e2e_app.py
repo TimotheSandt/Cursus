@@ -6,6 +6,7 @@ Ne sert qu'aux tests manuels ou automatisés de l'interface, sans clé d'IA.
 
 import asyncio
 import copy
+import itertools
 import json
 import os
 import re
@@ -580,6 +581,70 @@ def _exercise_reply(prompt: str) -> dict[str, Any]:
     }
 
 
+def _split_level(level: str, title: str, path: list[str], *notions: str) -> dict[str, Any]:
+    return {
+        "level": level,
+        "title": title,
+        "description": f"{title} : comprendre et pratiquer.",
+        "notions": list(notions),
+        "path": path,
+    }
+
+
+# Parcours qui se sépare après un tronc commun (NIV-07) : en deux chemins ; en deux, dont un se
+# sépare encore plus loin ; puis pareil avec trop de chemins pour tout montrer.
+_IMAGES = [
+    _split_level("avance", "Diffusion", ["Images"], "bruit", "débruitage"),
+    _split_level("expert", "Guidage et ControlNet", ["Images"], "CFG", "LoRA"),
+]
+_ATTENTION = _split_level("avance", "Attention", ["Texte"], "jeton", "attention")
+_TUNING = _split_level("avance", "Affiner un modèle", ["Texte"], "réglage", "jeu de données")
+SPLIT_LEVELS = {
+    "chemins": [
+        *_IMAGES,
+        _ATTENTION,
+        _split_level("expert", "Alignement et RLHF", ["Texte"], "RLHF", "DPO"),
+    ],
+    "fourches": [
+        *_IMAGES,
+        _ATTENTION,
+        _TUNING,
+        *(
+            _split_level("expert", f"{name} en pratique", ["Texte", name], f"{name} 1", f"{name} 2")
+            for name in ("Agents", "Documents")
+        ),
+    ],
+    "arbre": [
+        *_IMAGES,
+        _ATTENTION,
+        _TUNING,
+        *(
+            _split_level("expert", f"{name} en pratique", ["Texte", name], f"{name} 1", f"{name} 2")
+            for name in ("Agents", "Documents", "Code", "Traduction")
+        ),
+        *(
+            _split_level(level, f"{name} : {title}", [name], f"{name} {title}", f"{name} {level}")
+            for name in ("Voix", "Vidéo", "Robots")
+            for level, title in (("avance", "les modèles"), ("expert", "aller au bout"))
+        ),
+    ],
+}
+
+
+def split_outline(kind: str) -> dict[str, Any]:
+    return {
+        "title": "L'IA générative, des bases aux modèles",
+        "description": "Un socle commun, puis la direction de ton choix.",
+        "domain": "programmation",
+        "discipline": "Intelligence artificielle",
+        "levels": [
+            _split_level("debutant", "Comment une machine apprend", [], "données", "erreur"),
+            _split_level("intermediaire", "Réseaux de neurones", [], "couche", "gradient"),
+            *SPLIT_LEVELS[kind],
+        ],
+    }
+
+
 class ScriptedProvider:
     name = "e2e"
     vision = True
@@ -598,6 +663,14 @@ class ScriptedProvider:
     async def _answer(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         await asyncio.sleep(DELAY)
         properties = schema.get("properties", {})
+        if "ready" in properties and "<cours_actuel>" in prompt:  # régénération : l'élève commence
+            return {
+                "reply": "D'accord : je mets plus de projets dès le premier niveau, et je garde "
+                "la partie qui te plaît.",
+                "choices": [],
+                "ready": True,
+                "brief": "- Un projet par niveau\n- Moins de théorie\n- Garder les bases",
+            }
         if "ready" in properties:  # discussion de cadrage : deux questions puis le résumé
             asked = prompt.count("\nToi : ")
             if asked >= 2 or "Termine maintenant" in prompt:
@@ -606,8 +679,6 @@ class ScriptedProvider:
                     "choices": [],
                     "ready": True,
                     "brief": "- Objectif : réparer ses montages\n- Privilégier la pratique",
-                    "level": "intermediaire",
-                    "level_end": "avance",
                 }
             question = ["Pourquoi veux-tu apprendre ce sujet ?", "Que sais-tu déjà ?"][asked]
             choices = [["Un projet", "Un examen"], ["Rien", "Les bases"]][asked]
@@ -806,6 +877,9 @@ class ScriptedProvider:
             found = re.search(r"de « (\w+) » à « (\w+) »", prompt)
             start, end = found.groups() if found else ("debutant", "debutant")
             levels = LEVEL_ORDER[LEVEL_ORDER.index(start) : LEVEL_ORDER.index(end) + 1]
+            # Sujet qui contient « chemins », « fourches » ou « arbre » : NIV-07.
+            if split := re.search(r"Sujet : [^\n]*(chemins|fourches|arbre)", prompt):
+                return split_outline(split[1])
             return {
                 "title": "Les circuits électriques",
                 "description": "Comprendre tension, courant et résistance.",
@@ -825,7 +899,19 @@ class ScriptedProvider:
             # Sujet qui contient « branche » : tronc commun puis deux spécialisations.
             if re.search(r"Sujet : [^\n]*branche", prompt):
                 return BRANCHED_PLAN
-            return LEVEL_PLAN
+            # Parcours régénéré : modules du même nom que des parties déjà faites (CAD-08).
+            done = dict(
+                re.findall(r"^(\d+)\. « ([^»]+) » : ", prompt.split("<deja_fait>")[-1], re.M)
+            )
+            numbers = (
+                {title: int(n) for n, title in done.items()} if "<deja_fait>" in prompt else {}
+            )
+            return {
+                "modules": [
+                    {**m, "like_old": [numbers[m["title"]]] if m["title"] in numbers else []}
+                    for m in LEVEL_PLAN["modules"]
+                ]
+            }
         if "verdict" in properties:  # relecture d'une suggestion
             wrong = "ampère" in prompt.lower()
             return {
@@ -931,11 +1017,23 @@ async def _resolve(url: str) -> str:
 
 
 web.resolve_public = _resolve
-web.Fetcher.transport = httpx2.MockTransport(
-    lambda _: httpx2.Response(
-        200, content=_WEB_PAGE.encode(), headers={"content-type": "text/html; charset=utf-8"}
-    )
-)
+_visits = itertools.count()
+
+
+def _page(request: httpx2.Request) -> httpx2.Response:
+    """La page d'exemple ; une adresse qui contient « changeante » est réécrite à chaque visite."""
+    html = _WEB_PAGE
+    if "changeante" in request.url.path:
+        visit = next(_visits)
+        words = " ".join(f"mot{visit}n{i}" for i in range(80))
+        html = (
+            f"<html><head><title>Page changeante</title></head><body><p>{words}</p></body></html>"
+        )
+    headers = {"content-type": "text/html; charset=utf-8"}
+    return httpx2.Response(200, stream=httpx2.ByteStream(html.encode()), headers=headers)
+
+
+web.Fetcher.transport = httpx2.MockTransport(_page)
 
 
 FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]

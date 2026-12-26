@@ -21,7 +21,7 @@ from app.ai.routes import (
 )
 from app.auth.routes import UserDep
 from app.config import Settings
-from app.courses import framing, grading, ideas, jobs, saved_ideas, service, sources
+from app.courses import framing, grading, ideas, jobs, regenerate, saved_ideas, service, sources
 from app.courses.blocks import OpenAnswerBlock, exercise_count
 from app.courses.classify import Domain, clean_discipline
 from app.courses.schemas import (
@@ -82,6 +82,8 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
     core = service.core_levels(course)
     lessons = [le for lv in core for le in service.level_lessons(lv)]
     next_lesson = service.course_next_lesson(course, progress)
+    followed = service.followed_levels(course, progress)
+    steps = [le for lv in followed for le in service.level_lessons(lv)]
     status, error = _status(course)
     return CourseSummary(
         id=course.id,
@@ -105,8 +107,15 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
         lessons_total=len(lessons),
         lessons_generated=sum(1 for le in lessons if le.blocks is not None),
         lessons_completed=sum(1 for le in lessons if le.id in progress),
-        levels_total=len(core),
-        levels_validated=sum(1 for lv in core if service.validated_by(lv, progress) is not None),
+        levels_total=len(followed),
+        levels_validated=sum(
+            1 for lv in followed if service.validated_by(lv, progress) is not None
+        ),
+        steps_total=len(steps),
+        steps_completed=sum(1 for le in steps if le.id in progress),
+        paths=[list(p) for p in service.full_routes(course)],
+        chosen_path=list(service.chosen_path(course, progress)),
+        path_choice=service.path_choice(course, progress),
         next_lesson_id=next_lesson.id if next_lesson else None,
         unlocked=progress.unlocked,
     )
@@ -154,13 +163,14 @@ def course_out(session: Session, course: Course, user: User) -> CourseOut:
     role = service.role(session, course, user.id)
     progress = service.progress_of(session, user.id, course)
     mastery = learning.course_mastery(session, user.id, course, progress)
+    seen = regenerate.seen_parts(course, user.id)
     return CourseOut(
         **_summary(course, role, progress).model_dump(),
         provider=course.provider,
         documents=[DocumentRef(id=d.id, filename=d.filename) for d in course.documents],
         brief=course.brief,
         papers=[paper_out(cp.paper) for cp in course.papers],
-        levels=[_level_out(lv, role, progress, mastery[lv.id]) for lv in course.levels],
+        levels=[_level_out(lv, role, progress, mastery[lv.id], seen) for lv in course.levels],
         author_steps_left=service.author_steps_left(course, progress) if role == "owner" else None,
     )
 
@@ -170,6 +180,7 @@ def _level_out(
     role: str,
     progress: service.Progress,
     mastery: list[NotionState],
+    seen: set[int],
 ) -> LevelOut:
     lessons = service.level_lessons(level)
     status, error = _level_status(level)
@@ -184,6 +195,7 @@ def _level_out(
         position=level.position,
         level=level.level,
         part=level.part,
+        path=level.path,
         title=level.title,
         description=level.description,
         notions=level.notions,
@@ -199,6 +211,7 @@ def _level_out(
         exam_lesson_id=first("exam"),
         next_lesson_id=following.id if following else None,
         mastery=mastery,
+        already_seen=service.already_seen(level, progress, seen),
         chosen_branch=service.chosen_branch(level, progress),
         modules=[
             ModuleOut(
@@ -227,7 +240,14 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
     progress = service.progress_of(session, user.id, course)
     done = progress.get(lesson.id)
     step = service.lesson_level(lesson)
-    lessons = service.path_lessons(course)
+    # Parcours qui se sépare : on reste sur la route de cette étape (à une séparation, l'élève
+    # choisit son chemin sur la page du cours).
+    here = service.path_of(step)
+    lessons = [
+        le
+        for le in service.path_lessons(course)
+        if service.leads_to(service.path_of(service.lesson_level(le)), here)
+    ]
     if lesson.kind == "recap":
         # Résumé express : à part du parcours ; ensuite, l'examen du niveau, directement.
         exam = next((le for le in service.level_lessons(step) if le.kind == "exam"), None)
@@ -276,6 +296,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         passed=service.passed(lesson, progress),
         previous_lesson_id=previous_id,
         next_lesson_id=next_id,
+        choose_path=next_id is None and bool(service.next_paths(service.paths_of(course), here)),
         # Test raté : on peut refaire la section depuis sa première leçon, ou retenter.
         section_first_lesson_id=next(
             (le.id for le in lesson.module.lessons if le.kind == "lesson"), None
@@ -402,7 +423,7 @@ def _check_reorientable(course: Course) -> None:
     if course.visibility == "public":
         raise HTTPException(
             status_code=409,
-            detail="Ce cours est dans le catalogue : réoriente-le avant de le publier "
+            detail="Ce cours est dans le catalogue : régénère-le avant de le publier "
             "(ou retire-le d'abord du catalogue).",
         )
 
@@ -418,11 +439,10 @@ async def reframe_course(
     """Un tour de la discussion pour réorienter un cours qui ne plaît pas (rien n'est
     enregistré ; le nouveau plan se lance avec POST …/reorient)."""
     _check_reorientable(course)
-    if body.finish and not any(m.role == "user" for m in body.messages):
-        raise HTTPException(
-            status_code=422, detail="Réponds à au moins une question avant de terminer"
-        )
-    if body.messages and body.messages[-1].role != "user" and not body.finish:
+    # C'est l'élève qui commence : il dit ce qui doit changer, l'IA répond.
+    if not any(m.role == "user" for m in body.messages):
+        raise HTTPException(status_code=422, detail="Dis d'abord ce que tu veux changer")
+    if body.messages[-1].role != "user" and not body.finish:
         raise HTTPException(status_code=422, detail="Le dernier message doit venir de l'élève")
     current = service.outline_text(course) + (
         f"\n\nAttentes notées jusqu'ici :\n{course.brief}" if course.brief else ""
@@ -433,7 +453,13 @@ async def reframe_course(
             provider, course.topic, body, current, meter.of(course), sources=sources
         )
     except AIError as exc:
-        raise ai_failure(exc, provider, user, "réorientation du cours") from exc
+        raise ai_failure(exc, provider, user, "régénération du cours") from exc
+
+
+@router.post("/courses/{course_id}/sources/check", response_model=list[regenerate.SourceCheck])
+async def check_course_sources(course: OwnedCourseDep) -> list[regenerate.SourceCheck]:
+    """Relit les pages web du cours et dit lesquelles ont changé depuis leur import."""
+    return await regenerate.check_sources(list(course.documents))
 
 
 @router.post("/courses/{course_id}/reorient", response_model=CourseOut, status_code=202)
@@ -447,8 +473,9 @@ def reorient_course(
     factory: FactoryDep,
     background: BackgroundTasks,
 ) -> CourseOut:
-    """Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées,
-    sauf les modules que l'IA choisit de garder, replacés tels quels dans le nouveau plan.
+    """Régénère le cours (nouvelles attentes, nouveautés de Cursus ou sources changées) : leçons
+    et progressions sont remplacées, sauf les modules que l'IA choisit de garder si on le lui
+    permet (`keep`), replacés tels quels dans le nouveau plan.
 
     Seulement avant la publication. Si le nouveau plan échoue, l'ancien contenu reste
     (« Relancer » refait le plan avec les nouvelles attentes)."""
@@ -459,15 +486,25 @@ def reorient_course(
             status_code=409,
             detail="Une génération ou une relecture est en cours : attends qu'elle finisse.",
         )
+    level, end = service.level_bounds(course.format, body.level, body.level_end)
+    docs = None
+    if body.document_ids is not None:
+        try:
+            docs = service.owned_documents(session, user.id, body.document_ids)
+        except LookupError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
         service.reorient(
             session,
             course,
             body.brief,
-            body.level,
-            body.level_end or body.level,
+            level,
+            end,
             body.generate_all,
             body.level_auto,
+            body.keep,
+            body.modernize,
+            docs,
         )
     except service.ReorientRefused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -494,14 +531,15 @@ def create_course(
         ai = course_ai(ai, options, session, settings, user, factory)
     except AIError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    level, end = service.level_bounds(body.format, body.level, body.level_end)
     try:
         course = service.new_course(
             session,
             ai.main.name,
             user.id,
             body.topic.strip(),
-            body.level,
-            body.level_end or body.level,
+            level,
+            end,
             body.document_ids,
             body.generate_all,
             body.use_papers,

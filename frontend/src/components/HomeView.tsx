@@ -6,6 +6,7 @@ import { api, type CourseSummary, levelRange } from "@/lib/api";
 import { isChapters } from "@/lib/courseFormat";
 import { homeCourses, homeStats, resumeCourse } from "@/lib/home";
 import { usePolling, useResource } from "@/lib/useResource";
+import { routeLabel } from "@/lib/levels";
 import { CourseRow } from "./CourseRow";
 import { ErrorBox } from "./ErrorBox";
 import { KnowledgeMapView } from "./KnowledgeMapView";
@@ -212,15 +213,20 @@ function ResumeCard({ course }: { course: CourseSummary }) {
         </span>
         <strong className="font-display text-3xl text-indigo-600 dark:text-indigo-300">{course.title}</strong>
         <span className="text-sm text-zinc-500">
-          {course.lessons_completed}/{course.lessons_total} étapes · {course.levels_validated}/
+          {course.steps_completed}/{course.steps_total} étapes · {course.levels_validated}/
           {course.levels_total} niveaux validés
+          {!!course.chosen_path?.length && ` · chemin « ${routeLabel(course.chosen_path)} »`}
         </span>
       </div>
       <Link
-        href={course.next_lesson_id ? `/lessons/${course.next_lesson_id}` : `/courses/${course.id}`}
+        href={
+          course.next_lesson_id && !course.path_choice
+            ? `/lessons/${course.next_lesson_id}`
+            : `/courses/${course.id}`
+        }
         className="btn btn-rust"
       >
-        Continuer →
+        {course.path_choice ? "Choisir mon chemin →" : "Continuer →"}
       </Link>
     </div>
   );

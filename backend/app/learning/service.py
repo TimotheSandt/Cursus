@@ -310,7 +310,7 @@ def _course_totals(session: Session, user_id: int) -> _Totals:
         progress = courses.progress_of(session, user_id, course)
         validated = [lv for lv in course.levels if courses.validated_by(lv, progress)]
         totals.levels += len(validated)
-        if course.levels and len(validated) == len(course.levels):
+        if courses.is_finished(course, progress):
             totals.courses += 1
         for states in course_mastery(session, user_id, course, progress).values():
             totals.notions += sum(1 for s in states if s.mastery == "maitrise")

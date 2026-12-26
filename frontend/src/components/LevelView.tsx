@@ -16,12 +16,15 @@ import {
   courseBusy,
   findLevel,
   missingInLevel,
+  routeLabel,
   splitBranches,
   splitModules,
   validatedLabel,
 } from "@/lib/levels";
 import { stepGlyph, stepNodeState, stepStatus } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
+import { AlreadySeen } from "./AlreadySeen";
+import { BranchingPath } from "./BranchingPath";
 import { buttonClass } from "./blocks/Feedback";
 import { isChapters, PART_LABELS, REVISION_SECTIONS, unitWords } from "@/lib/courseFormat";
 import { useCourseNav } from "@/lib/navCourse";
@@ -66,7 +69,7 @@ export function LevelView() {
     );
   }
 
-  const { level, index, previous, next } = found;
+  const { level, index, total, previous, next, fork } = found;
   const owner = course.role === "owner";
   const missing = missingInLevel(level);
   const validated = validatedLabel(level);
@@ -100,8 +103,9 @@ export function LevelView() {
         </nav>
         <p className="flex flex-wrap items-center gap-2 text-sm text-zinc-500">
           <span className="font-semibold">
-            {unit.One} {index + 1} sur {course.levels.length}
+            {unit.One} {index + 1} sur {total}
           </span>
+          {!!level.path?.length && <span className="tag">🔀 {routeLabel(level.path)}</span>}
           <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
             {level.part ? PART_LABELS[level.part] : LEVEL_LABELS[level.level]}
           </span>
@@ -246,6 +250,7 @@ export function LevelView() {
                 <h2 id="resume-express" className="text-xl font-bold">
                   Résumé express
                 </h2>
+                {level.already_seen && <AlreadySeen />}
                 <p className="text-sm">
                   Tu connais déjà {unit.this} ? Le résumé express le reprend en accéléré, avec une fiche de
                   rappel à la fin, puis tu passes directement l&apos;examen : réussi (70 %), il valide{" "}
@@ -334,6 +339,11 @@ export function LevelView() {
             {unit.One} suivant : {next.title} →
           </Link>
         )}
+        {fork && (
+          <Link href={`/courses/${course.id}#chemins`} className="ml-auto text-indigo-600 hover:underline">
+            Ensuite : choisis ton chemin →
+          </Link>
+        )}
       </nav>
     </>
   );
@@ -341,7 +351,7 @@ export function LevelView() {
 
 const STEP_HEADINGS = { recap: "Résumé express", exam: "Examen du niveau" } as const;
 
-type Group = { heading: string; lessons: LessonSummary[]; action?: PathNode["headingAction"] };
+type Group = { heading?: string; lessons: LessonSummary[]; action?: PathNode["headingAction"] };
 
 /** Nœuds du chemin pour des groupes d'étapes ; `first` : numéro de la leçon précédente. */
 function pathNodes(groups: Group[], level: CourseLevel, role: Role, first = 0): PathNode[] {
@@ -371,11 +381,9 @@ function lessonCount(modules: CourseModule[]): number {
   return modules.reduce((n, m) => n + m.lessons.filter((l) => l.kind === "lesson").length, 0);
 }
 
-const BRANCH_LETTERS = "ABCDEFGH";
-
 /**
- * Chemin du niveau (M05) : résumé express et tronc commun, puis une colonne par branche
- * (on en suit une seule avant l'examen), puis l'examen du niveau.
+ * Chemin du niveau (M05) : résumé express et tronc commun, d'où partent les
+ * branches (une seule suffit), qui se rejoignent à l'examen du niveau.
  */
 function LevelPath({ level, role }: { level: CourseLevel; role: Role }) {
   const { recap, modules, exam } = splitModules(level);
@@ -389,40 +397,37 @@ function LevelPath({ level, role }: { level: CourseLevel; role: Role }) {
     return <PathView nodes={pathNodes([...head, ...tail], level, role)} label="Étapes du niveau" />;
   const trunkLessons = lessonCount(trunk);
   return (
-    <div className="grid gap-6">
-      <PathView nodes={pathNodes(head, level, role)} label="Tronc commun" />
-      <div className="grid gap-3">
-        <p className="note-hand">Le tronc donne les bases ; ensuite, à toi de choisir la direction.</p>
-        <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
-          {branches.map((b, bi) => {
-            const chosen = level.chosen_branch === b.name;
-            const other = level.chosen_branch != null && !chosen;
-            return (
-              <section
-                key={b.name}
-                aria-label={`Branche ${b.name}`}
-                className={`card grid content-start gap-2 !p-3 ${chosen ? "ring-2 ring-indigo-400" : ""} ${other ? "opacity-70" : ""}`}
-              >
-                <p className="text-sm font-bold">
-                  Branche {BRANCH_LETTERS[bi]} · {b.name}
-                  {chosen && <span className="tag tag-moss ml-2">ta branche</span>}
-                </p>
-                <PathView
-                  nodes={pathNodes(
-                    b.modules.map((m) => ({ heading: m.title, lessons: m.lessons })),
-                    level,
-                    role,
-                    trunkLessons,
-                  )}
-                  label={`Étapes de la branche ${b.name}`}
-                  compact
-                />
-              </section>
-            );
-          })}
-        </div>
-      </div>
-      {tail.length > 0 && <PathView nodes={pathNodes(tail, level, role)} label={tail[0].heading} />}
+    <div className="grid gap-3">
+      <BranchingPath
+        head={pathNodes(head, level, role)}
+        branches={branches.map((b) => {
+          const lessons = b.modules.flatMap((m) => m.lessons);
+          return {
+            key: b.name,
+            name: b.name,
+            nodes: pathNodes(
+              b.modules.map((m, i) => ({
+                // Le nom de la branche est déjà posé juste au-dessus.
+                heading: i === 0 && m.title === b.name ? undefined : m.title,
+                lessons: m.lessons,
+              })),
+              level,
+              role,
+              trunkLessons,
+            ),
+            started: lessons.some((l) => l.completed),
+            chosen: level.chosen_branch === b.name,
+            tag: level.chosen_branch === b.name ? "ta branche" : undefined,
+            summary: `${lessons.length} étapes`,
+          };
+        })}
+        tail={pathNodes(tail, level, role)}
+        label="Tronc commun"
+      />
+      <p className="text-sm text-zinc-500">
+        Le tronc donne les bases ; une seule branche suffit avant l&apos;examen, et rien n&apos;empêche de
+        suivre les autres.
+      </p>
     </div>
   );
 }

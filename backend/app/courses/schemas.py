@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 from app.ai.options import CourseAIOptions
+from app.courses.regenerate import Keep
 from app.learning.rules import Difficulty
 from app.learning.schemas import AnswerIn, NotionState, Reward
 from app.profile.schemas import AdaptationOut
@@ -44,7 +45,8 @@ ValidatedBy = Literal["exam", "recap", "essentiel"]
 class CourseCreate(BaseModel):
     topic: str = Field(min_length=2, max_length=300)
     format: CourseFormatIn = "parcours"
-    # Plage de niveaux : de `level` à `level_end` (même niveau si absent).
+    # Ignorés (anciens clients) : un parcours va toujours des bases à l'expert, et l'IA choisit
+    # le niveau d'un cours. Voir `service.level_bounds`.
     level: Level = "debutant"
     level_end: Level | None = None
     # Cours en chapitres : toujours vrai (l'IA choisit le niveau, `level` est ignoré).
@@ -95,9 +97,17 @@ class CourseUnlockIn(BaseModel):
 
 
 class CourseReorient(BaseModel):
-    """Nouvelles attentes après la discussion de réorientation (CAD-03) : nouveau plan."""
+    """Régénérer un cours (CAD-03, CAD-06) : au moins une raison parmi de nouvelles attentes, les
+    nouveautés de Cursus et des sources qui ont changé."""
 
-    brief: str = Field(min_length=1, max_length=3000)
+    # Attentes après la discussion ; vide : celles du cours ne changent pas.
+    brief: str = Field(default="", max_length=3000)
+    keep: Keep = "parts"
+    # Profiter de ce que Cursus sait faire maintenant (chemins, exercices plus variés…).
+    modernize: bool = False
+    # Nouvelle liste des documents du cours (None : ne change pas).
+    document_ids: list[int] | None = Field(default=None, max_length=50)
+    # Ignorés, comme à la création (`service.level_bounds`).
     level: Level = "debutant"
     level_end: Level | None = None
     # Cours en chapitres : l'IA choisit le niveau (None : ne change pas).
@@ -107,8 +117,8 @@ class CourseReorient(BaseModel):
 
     @model_validator(mode="after")
     def _check_range(self) -> "CourseReorient":
-        if not self.brief.strip():
-            raise ValueError("attentes vides")
+        if not self.brief.strip() and not self.modernize and self.document_ids is None:
+            raise ValueError("dis ce qui doit changer")
         if self.level_end is not None and LEVEL_ORDER.index(self.level_end) < LEVEL_ORDER.index(
             self.level
         ):
@@ -246,9 +256,20 @@ class CourseSummary(BaseModel):
     lessons_total: int
     lessons_generated: int
     lessons_completed: int
+    # Niveaux à suivre : tout le cours, ou le tronc commun et les chemins commencés d'un
+    # parcours qui se sépare (le premier chemin tant qu'aucun n'est commencé).
     levels_total: int
     levels_validated: int
+    # Étapes de ces niveaux (`lessons_*` compte tout le cours, chemins non suivis compris).
+    steps_total: int
+    steps_completed: int
     next_lesson_id: int | None
+    # Parcours qui se sépare : ses routes complètes (noms des chemins pris à chaque
+    # séparation), le chemin où en est ce compte (vide : aucun commencé), et si c'est le
+    # moment d'en choisir un (tout est validé jusqu'à une séparation).
+    paths: list[list[str]] = []
+    chosen_path: list[str] = []
+    path_choice: bool = False
     # Cours en chapitres : ce compte a levé l'ordre imposé (toutes les étapes ouvertes).
     unlocked: bool = False
 
@@ -261,6 +282,9 @@ class LevelOut(BaseModel):
     level: Level
     # Cours en chapitres : mini-niveau ou « plus_loin » ; None pour un parcours.
     part: LevelPart | None = None
+    # Chemin du niveau dans un parcours qui se sépare : noms pris à chaque séparation (vide :
+    # tronc commun).
+    path: list[str] = []
     title: str
     description: str
     notions: list[str]
@@ -279,6 +303,9 @@ class LevelOut(BaseModel):
     next_lesson_id: int | None
     # Maîtrise de chaque notion du niveau pour ce compte.
     mastery: list[NotionState] = []
+    # Cours régénéré : ce compte avait déjà fait presque la même chose dans l'ancienne version ;
+    # le résumé express puis l'examen suffisent (simple indication).
+    already_seen: bool = False
     # Branche commencée par ce compte (None : aucune, ou niveau sans branche).
     chosen_branch: str | None = None
     # Dans l'ordre : résumé express, modules, examen du niveau.
@@ -338,6 +365,8 @@ class LessonOut(BaseModel):
     # Test de section : sa première leçon (pour refaire la section après un échec).
     section_first_lesson_id: int | None = None
     next_lesson_id: int | None
+    # Dernière étape avant une séparation : la suite est un chemin à choisir (page du cours).
+    choose_path: bool = False
     # Version réécrite pour ce compte (« Adapter pour moi »), None s'il n'en a pas.
     adaptation: AdaptationOut | None = None
     notions: list[str] = []

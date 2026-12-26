@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.ai.base import AIError, Provider, generate
 from app.ai.roles import label_of
-from app.courses import context, framing, prompts
+from app.courses import context, framing, prompts, regenerate
 from app.courses.blocks import ExamContent, LessonContent, RecapContent, TestContent
 from app.courses.classify import clean_discipline
 from app.courses.plan import (
@@ -20,10 +20,12 @@ from app.courses.plan import (
     ChaptersOutline,
     CourseOutline,
     KeepChoice,
+    LevelOutline,
     LevelPlan,
     ModulePlan,
     NewChapter,
     RevisionPlan,
+    route_label,
 )
 from app.courses.schemas import LEVEL_ORDER
 from app.documents import service as documents
@@ -65,6 +67,15 @@ def _with_memory(prompt: str, memory: str) -> str:
 
 def level_end(course: Course) -> str:
     return course.level_end or course.level
+
+
+def level_bounds(format_: str, level: str, end: str | None) -> tuple[str, str]:
+    """Niveaux de départ et d'arrivée d'un nouveau plan. Un parcours commence toujours par les
+    bases et finit au niveau expert, quoi que demande le client (demande de Timothe,
+    2026-12-25) : l'élève s'arrête quand il veut, ou passe un niveau par son résumé express."""
+    if format_ == "parcours":
+        return LEVEL_ORDER[0], LEVEL_ORDER[-1]
+    return level, end or level
 
 
 def new_course(
@@ -118,21 +129,33 @@ def reorient(
     level_end_: str,
     generate_all: bool,
     level_auto: bool | None = None,
+    keep: regenerate.Keep = "parts",
+    modernize: bool = False,
+    docs: list[Document] | None = None,
 ) -> None:
-    """Prépare un nouveau plan selon les nouvelles attentes (CAD-03).
+    """Prépare un nouveau plan (CAD-03, CAD-06) : nouvelles attentes (`brief` vide : celles d'avant
+    restent), nouveautés de Cursus (`modernize`) ou nouvelles sources (`docs`).
 
     Le plan, les leçons et la progression de tous sur ce cours sont remplacés au prochain
-    plan (lancé par la route, en arrière-plan), sauf les modules que l'IA choisit de garder :
-    ils sont replacés tels quels (contenu et progression) dans le nouveau plan. Interdit sur un
+    plan (lancé par la route, en arrière-plan). Avec `keep` = « parts », l'IA choisit des modules
+    à garder, replacés tels quels (contenu et progression) dans le nouveau plan. Interdit sur un
     cours public : la réorientation se fait avant de publier."""
     if course.visibility == "public":
         raise ReorientRefused(
-            "Ce cours est dans le catalogue : réoriente-le avant de le publier (ou retire-le "
+            "Ce cours est dans le catalogue : régénère-le avant de le publier (ou retire-le "
             "d'abord du catalogue)."
         )
     # Choix des parties à garder : fait par l'IA au début du nouveau plan (None : à faire).
-    course.kept_modules = None
-    course.brief = brief.strip() or None
+    course.kept_modules = None if keep == "parts" else {}
+    # Les parties faites dans une version encore plus ancienne restent connues.
+    course.regeneration = {
+        **(course.regeneration or {}),
+        "keep": keep,
+        "modernize": modernize,
+    }
+    course.brief = brief.strip() or course.brief
+    if docs is not None:
+        course.documents = docs
     course.level = level
     # Cours en chapitres : l'IA choisit toujours le niveau au nouveau plan.
     course.level_auto = is_chapters(course)
@@ -178,11 +201,16 @@ async def _choose_kept(session: Session, provider: Provider, course: Course) -> 
         for n, m in enumerate(candidates, 1)
     ]
     levels = level_range_text(course)
+    modern = bool((course.regeneration or {}).get("modernize"))
+    blocks = {n: regenerate.block_names(m) for n, m in enumerate(candidates, 1)} if modern else None
+    keep = prompts.keep_prompt(
+        course.topic, levels, parts, blocks, regenerate.BLOCK_NAMES.values() if modern else ()
+    )
     with meter.context(purpose="plan", **meter.of(course)):
         choice = await generate(
             provider,
             prompts.PLAN_SYSTEM,
-            prompts.with_brief(prompts.keep_prompt(course.topic, levels, parts), course.brief),
+            prompts.with_brief(keep, course.brief),
             KeepChoice,
         )
     chosen = [candidates[n - 1] for n in dict.fromkeys(choice.keep) if 1 <= n <= len(candidates)]
@@ -201,13 +229,20 @@ def _kept_outline(modules: list[Module]) -> list[tuple[str, str, list[str]]]:
     return [(m.title, m.level or "", [le.title for le in m.lessons]) for m in modules]
 
 
-def _closest_level(level: str | None, bases: list[str]) -> int:
-    """Niveau du nouveau plan où replacer un module gardé : le premier de même niveau de base,
-    sinon le plus proche."""
-    if level in bases:
-        return bases.index(level)
-    rank = LEVEL_ORDER.index(level) if level in LEVEL_ORDER else 0
-    return min(range(len(bases)), key=lambda i: abs(LEVEL_ORDER.index(bases[i]) - rank))
+def _closest_level(module: Module, levels: list[LevelOutline]) -> int:
+    """Niveau du nouveau plan où replacer un module gardé : le plus proche de son niveau de
+    base ; à égalité (chemins séparés), celui dont il travaille le plus de notions, sinon le
+    premier."""
+    rank = LEVEL_ORDER.index(module.level) if module.level in LEVEL_ORDER else 0
+    texts = [module.title, *(le.title for le in module.lessons)]
+    texts += [n for le in module.lessons for n in le.notions or []]
+    return min(
+        range(len(levels)),
+        key=lambda i: (
+            abs(LEVEL_ORDER.index(levels[i].level) - rank),
+            -len(match_notions(texts, levels[i].notions)) if levels[i].path else 0,
+        ),
+    )
 
 
 async def plan_course(session: Session, provider: Provider, course: Course) -> None:
@@ -242,6 +277,7 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
                     prompts.outline_prompt(
                         course.topic, start, end, extracts, papers.format_for_prompt(course)
                     )
+                    + _regeneration_part(course)
                     + prompts.kept_part(_kept_outline(kept)),
                     course.brief,
                 ),
@@ -249,6 +285,7 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
             ),
             CourseOutline.for_range(start, end),
         )
+    _remember_done_parts(session, course, kept)
     _drop_old_plan(session, course, kept)
     course.levels = [
         CourseLevel(
@@ -257,12 +294,12 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
             title=lv.title,
             description=lv.description,
             notions=lv.notions,
+            path=lv.path,
             status="planning",
         )
         for i, lv in enumerate(outline.levels)
     ]
-    bases: list[str] = [lv.level for lv in outline.levels]
-    course.kept_modules = {str(m.id): _closest_level(m.level, bases) for m in kept} or None
+    course.kept_modules = {str(m.id): _closest_level(m, outline.levels) for m in kept} or None
     course.title = outline.title
     course.description = outline.description
     course.domain = outline.domain
@@ -270,6 +307,62 @@ async def plan_course(session: Session, provider: Provider, course: Course) -> N
     course.status = "ready"
     course.error = None
     session.commit()
+
+
+def _regeneration_part(course: Course) -> str:
+    """Pour l'IA : ce qu'on reprend de l'ancien cours en le régénérant (vide : cours neuf)."""
+    choice = course.regeneration or {}
+    if not choice:
+        return ""
+    text = prompts.MODERNIZE_PART if choice.get("modernize") else ""
+    # Un nouveau plan relancé après un échec voit toujours l'ancien cours, encore en place.
+    if choice.get("keep") != "none" and course.modules:
+        text = prompts.ideas_part(outline_text(course)) + text
+    return text
+
+
+def _remember_done_parts(session: Session, course: Course, kept: list[Module]) -> None:
+    """Avant de remplacer le plan d'un parcours régénéré : qui avait fait quoi, pour signaler les
+    niveaux du nouveau qui s'en rapprochent."""
+    if course.regeneration is None or not course.modules:
+        return
+    ids = [le.id for le in ordered_lessons(course)]
+    users = session.scalars(
+        select(LessonProgress.user_id).where(LessonProgress.lesson_id.in_(ids)).distinct()
+    )
+    kept_ids = {m.id for m in kept}
+    modules = [
+        m for lv in course.levels for m in lv.modules if m.kind == "module" and m.id not in kept_ids
+    ]
+    done: dict[int, set[int]] = {m.id: set() for m in modules}
+    before = (course.regeneration.get("done") or {}).keys()
+    for user_id in {*users, *(int(u) for u in before)}:
+        progress = progress_of(session, user_id, course)
+        seen = regenerate.seen_parts(course, user_id)
+        for m in modules:
+            level = m.course_level
+            if (
+                module_cleared(m, progress)
+                or (level is not None and validated_by(level, progress) is not None)
+                or regenerate.was_seen(m, seen)
+            ):
+                done[m.id].add(user_id)
+    course.regeneration = {
+        **course.regeneration,
+        **regenerate.old_parts((m, done[m.id]) for m in modules),
+    }
+
+
+def already_seen(level: CourseLevel, progress: "Progress", seen: set[int]) -> bool:
+    """Niveau d'un parcours régénéré presque identique à ce que ce compte avait déjà fait : le
+    résumé express puis l'examen suffisent. Simple indication, rien n'est validé d'office."""
+    modules = [m for m in level.modules if m.kind == "module"]
+    if is_chapters(level.course) or not any(regenerate.was_seen(m, seen) for m in modules):
+        return False
+    if validated_by(level, progress) is not None:
+        return False
+    known = [m for m in modules if regenerate.was_seen(m, seen) or module_cleared(m, progress)]
+    return len(known) >= regenerate.SEEN_RATIO * len(modules)
 
 
 def _drop_old_plan(session: Session, course: Course, kept: list[Module]) -> None:
@@ -323,6 +416,72 @@ def core_levels(course: Course) -> list[CourseLevel]:
     return [lv for lv in course.levels if not is_further(lv)]
 
 
+# --- Parcours qui se sépare en plusieurs chemins (NIV-07) ---------------------------------
+
+
+# Route d'un chemin : les noms pris à chaque séparation ; () : le tronc commun.
+Path = tuple[str, ...]
+
+
+def path_of(level: CourseLevel) -> Path:
+    return tuple(level.path or ())
+
+
+def leads_to(path: Path, other: Path) -> bool:
+    """On passe par `path` pour suivre `other` (ou c'est le même chemin)."""
+    return other[: len(path)] == path
+
+
+def paths_of(course: Course) -> dict[Path, list[CourseLevel]]:
+    """Niveaux propres à chaque chemin, dans l'ordre (vide : le parcours ne se sépare pas). Un
+    chemin qui se sépare à son tour y est, avec ses niveaux d'avant la séparation."""
+    out: dict[Path, list[CourseLevel]] = {}
+    for lv in core_levels(course):
+        if lv.path:
+            out.setdefault(path_of(lv), []).append(lv)
+    return out
+
+
+def next_paths(paths: Mapping[Path, Any], path: Path) -> list[Path]:
+    """Chemins entre lesquels choisir au bout de `path`."""
+    return [p for p in paths if p[:-1] == path]
+
+
+def full_routes(course: Course) -> list[Path]:
+    """Routes complètes du parcours : un bout de chemin chacune."""
+    paths = paths_of(course)
+    return [p for p in paths if not next_paths(paths, p)]
+
+
+def levels_to(course: Course, path: Path) -> list[CourseLevel]:
+    """Niveaux d'une route, du début du tronc commun au bout de `path`."""
+    return [lv for lv in core_levels(course) if leads_to(path_of(lv), path)]
+
+
+def route_levels(level: CourseLevel) -> list[CourseLevel]:
+    """Niveaux liés à un niveau : ceux par où on y arrive, et tous ceux où il mène (les autres
+    chemins n'y sont pas : l'élève ne les a peut-être pas suivis)."""
+    here = path_of(level)
+    return [
+        lv
+        for lv in level.course.levels
+        if leads_to(path_of(lv), here) or leads_to(here, path_of(lv))
+    ]
+
+
+def _path_text(level: CourseLevel) -> str:
+    """Pour l'IA : place du niveau dans un parcours qui se sépare (vide sinon)."""
+    paths = paths_of(level.course)
+    here = path_of(level)
+    others = [
+        route_label(p)
+        for i in range(len(here))
+        for p in next_paths(paths, here[:i])
+        if p != here[: i + 1]
+    ]
+    return prompts.path_part(here, others, [p[-1] for p in next_paths(paths, here)])
+
+
 async def _plan_chapters(
     session: Session, provider: Provider, course: Course, extracts: str, kept: list[Module]
 ) -> None:
@@ -347,6 +506,7 @@ async def _plan_chapters(
                         papers.format_for_prompt(course),
                         names,
                     )
+                    + _regeneration_part(course)
                     + prompts.kept_part(_kept_outline(kept)),
                     course.brief,
                 ),
@@ -443,16 +603,18 @@ def _unit(course: Course) -> str:
 
 
 def _map_for_plan(course: Course, level: CourseLevel) -> str:
-    """Modules et leçons déjà prévus dans les autres niveaux : le plan ne les refait pas."""
-    others = [lv for lv in course.levels if lv.id != level.id]
+    """Modules et leçons déjà prévus dans les autres niveaux : le plan ne les refait pas.
+    Sur un chemin, les autres chemins n'y sont pas : l'élève ne les a peut-être pas suivis."""
+    levels = route_levels(level)
+    others = [lv for lv in levels if lv.id != level.id]
     if not any(m.kind == "module" for lv in others for m in lv.modules):
         return ""  # Rien de planifié ailleurs : les notions des autres étapes suffisent.
-    text = context.course_map(course.levels, _unit(course), level, include_here=False)
+    text = context.course_map(levels, _unit(course), level, include_here=False)
     return context.map_part(text, planning=True)
 
 
-def _steps(course: Course) -> list[tuple[str, str, list[str]]]:
-    return [(lv.level, lv.title, lv.notions) for lv in course.levels]
+def _steps(levels: list[CourseLevel]) -> list[tuple[str, str, list[str]]]:
+    return [(lv.level, lv.title, lv.notions) for lv in levels]
 
 
 async def plan_level(session: Session, provider: Provider, level: CourseLevel) -> None:
@@ -470,6 +632,8 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
     if is_chapters(course):
         await _plan_chapter(session, provider, level, kept, extracts)
         return
+    route = route_levels(level)
+    path_text = _path_text(level)
     with meter.context(purpose="plan", **meter.of(course, level)):
         plan = await generate(
             provider,
@@ -479,14 +643,21 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
                     prompts.level_plan_prompt(
                         course.topic,
                         course.title,
-                        _steps(course),
-                        course.levels.index(level),
+                        _steps(route),
+                        route.index(level),
                         extracts,
                         papers.format_for_prompt(course),
                         chapters=is_chapters(course),
+                        path_text=path_text,
                     )
                     + prompts.kept_part(_kept_outline(kept), in_level=True)
-                    + _map_for_plan(course, level),
+                    + _map_for_plan(course, level)
+                    + prompts.already_done_part(
+                        [
+                            (p["n"], p["title"], p["lessons"])
+                            for p in (course.regeneration or {}).get("parts", [])
+                        ]
+                    ),
                     course.brief,
                 ),
                 memory_prompt(session, course.user_id, course.topic),
@@ -544,7 +715,9 @@ async def plan_level(session: Session, provider: Provider, level: CourseLevel) -
         regular = make_module(i, "module", m.title, m.objectives)
         regular.simple = m.simple
         regular.difficulty = m.difficulty
-        regular.branch = m.branch  # déjà nettoyée par ModulePlan
+        # Déjà nettoyée par ModulePlan. Pas de branche en plus dans un parcours à chemins.
+        regular.branch = None if path_text else m.branch
+        regular.similar_to = regenerate.known_numbers(course, m.like_old)
         regular.lessons = [
             *(
                 Lesson(
@@ -640,7 +813,7 @@ async def _plan_chapter(
                     prompts.chapter_plan_prompt(
                         course.topic,
                         course.title,
-                        _steps(course),
+                        _steps(course.levels),
                         course.levels.index(level),
                         extracts,
                         papers.format_for_prompt(course),
@@ -765,7 +938,8 @@ def outline_text(course: Course) -> str:
     """Plan du cours en texte : niveaux, modules et leçons (pour l'IA)."""
     lines = [f"Sujet : {course.topic}", f"Titre : {course.title}", course.description]
     for lv in course.levels:
-        lines.append(f"Niveau « {lv.title} » ({lv.level})")
+        where = f", chemin « {route_label(lv.path)} »" if lv.path else ""
+        lines.append(f"Niveau « {lv.title} » ({lv.level}{where})")
         for m in lv.modules:
             lines.append(f"- {m.title} : " + " ; ".join(le.title for le in m.lessons))
     return "\n".join(lines)
@@ -932,7 +1106,9 @@ def _level_lock(level: CourseLevel, progress: Progress) -> str | None:
     reason = None
     if not is_further(level):
         unit = "chapitre" if is_chapters(level.course) else "niveau"
-        core = core_levels(level.course)
+        # Sur un chemin : seulement les niveaux par où on y arrive. Les autres chemins, commencés
+        # ou non, ne bloquent jamais celui-ci.
+        core = [lv for lv in route_levels(level) if not is_further(lv)]
         before = core[: core.index(level)]
         if any(lv.status != "ready" for lv in before):
             reason = f"Un {unit} d'avant n'est pas encore prêt : il faut d'abord le préparer."
@@ -1051,6 +1227,72 @@ def validated_by(level: CourseLevel, progress: Mapping[int, LessonProgress]) -> 
     return None
 
 
+def _all_validated(levels: list[CourseLevel], progress: Progress) -> bool:
+    return bool(levels) and all(validated_by(lv, progress) is not None for lv in levels)
+
+
+def _started(levels: list[CourseLevel], progress: Progress) -> bool:
+    return any(
+        le.id in progress or le.id in progress.seen for lv in levels for le in level_lessons(lv)
+    )
+
+
+def _started_paths(course: Course, progress: Progress) -> list[Path]:
+    """Chemins commencés, là où en est le compte sur chacun : un chemin dont on a déjà pris une
+    suite n'y est plus."""
+    started = [p for p, levels in paths_of(course).items() if _started(levels, progress)]
+    return [p for p in started if not any(q != p and leads_to(p, q) for q in started)]
+
+
+def chosen_path(course: Course, progress: Progress) -> Path:
+    """Chemin où en est le compte (() : aucun commencé). Plusieurs chemins peuvent être en
+    cours en même temps, chacun à son rythme : c'est celui de la dernière étape faite, parmi
+    ceux qui ne sont pas finis (sinon, parmi les finis)."""
+    paths = paths_of(course)
+    started = _started_paths(course, progress)
+    current = [p for p in started if next_paths(paths, p) or not _all_validated(paths[p], progress)]
+
+    def last_step(path: Path) -> float:
+        done = [progress.get(le.id) for lv in paths[path] for le in level_lessons(lv)]
+        return max((p.completed_at.timestamp() for p in done if p is not None), default=0.0)
+
+    return max(current or started, key=last_step, default=())
+
+
+def _full_route(course: Course, path: Path) -> Path:
+    """`path` prolongé jusqu'au bout d'un chemin (par défaut : le premier à chaque fois)."""
+    paths = paths_of(course)
+    while following := next_paths(paths, path):
+        path = following[0]
+    return path
+
+
+def followed_levels(course: Course, progress: Progress) -> list[CourseLevel]:
+    """Niveaux que suit le compte : tout le cours ; si le parcours se sépare, le tronc commun
+    et les chemins commencés, chacun jusqu'à un bout (le premier tant que rien n'est choisi)."""
+    started = _started_paths(course, progress)
+    routes = [_full_route(course, p) for p in started or [()]]
+    return [lv for lv in core_levels(course) if any(leads_to(path_of(lv), r) for r in routes)]
+
+
+def path_choice(course: Course, progress: Progress) -> bool:
+    """C'est le moment de choisir un chemin : là où en est le compte, tout est validé jusqu'à
+    une séparation, et aucune de ses suites n'est commencée."""
+    here = chosen_path(course, progress)
+    return bool(next_paths(paths_of(course), here)) and _all_validated(
+        levels_to(course, here), progress
+    )
+
+
+def is_finished(course: Course, progress: Progress) -> bool:
+    """Cours terminé : tous ses niveaux validés ; si le parcours se sépare, ceux d'une route
+    complète (le tronc commun et un chemin jusqu'au bout)."""
+    routes = full_routes(course)
+    if not routes:
+        return _all_validated(course.levels, progress)
+    return any(_all_validated(levels_to(course, r), progress) for r in routes)
+
+
 def next_lesson(lessons: list[Lesson], progress: Progress) -> Lesson | None:
     """Prochaine étape : le tronc commun, puis la branche commencée (sinon la première)."""
     if lessons:
@@ -1078,13 +1320,17 @@ def next_lesson(lessons: list[Lesson], progress: Progress) -> Lesson | None:
 def course_next_lesson(course: Course, progress: Progress) -> Lesson | None:
     """Prochaine étape : dans le premier niveau pas encore validé (sinon n'importe où dans le
     cours, sans la partie « pour aller plus loin », facultative). Cours en chapitres : le tour
-    de l'essentiel de tout le cours d'abord, puis les examens et les détails."""
-    core = {lv.id for lv in core_levels(course)}
+    de l'essentiel de tout le cours d'abord, puis les examens et les détails.
+
+    Parcours qui se sépare : le tronc commun, puis le chemin où en est le compte (sinon le
+    premier). Un chemin fini suffit : les autres restent ouverts, sans être proposés d'office."""
+    levels = levels_to(course, _full_route(course, chosen_path(course, progress)))
+    core = {lv.id for lv in levels}
     if is_chapters(course):
         return next_lesson(
             [le for le in path_lessons(course) if lesson_level(le).id in core], progress
         )
-    for level in core_levels(course):
+    for level in levels:
         if validated_by(level, progress) is None:
             found = next_lesson(level_lessons(level), progress)
             if found is not None:
@@ -1183,8 +1429,8 @@ async def generate_lesson(
         # Carte du cours : les autres modules (de ce niveau et des autres) et l'essentiel
         # des leçons déjà écrites, pour ne pas les refaire.
         course_map = context.map_part(
-            context.course_map(course.levels, _unit(course), step, lesson)
-        )
+            context.course_map(route_levels(step), _unit(course), step, lesson)
+        ) + _path_text(step)
         passages = documents.search(
             session,
             doc_ids,
