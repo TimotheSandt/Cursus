@@ -36,7 +36,7 @@ Règle de couches : routes → services → (db, ai). Les fournisseurs IA ne con
 Une leçon est une liste de **blocs** JSON typés (`text`, `math`, `function_plot`, `quiz`, `ordering`…), décrits par un schéma Pydantic côté backend et un type TypeScript côté front. L'IA remplit ce schéma ; la sortie est validée avant d'être enregistrée. Le front a un composant par type de bloc.
 
 Blocs du jalon 2 :
-- `scene3d` : objets simples dont position / rotation / échelle sont des expressions math.js des curseurs et du temps `t`, rendus avec three.js (chargé à la demande).
+- `scene3d` : objets simples dont position / rotation / échelle sont des expressions math.js des curseurs et du temps `t`, rendus avec three.js (chargé à la demande) ; `surfaces` : reliefs y = f(x, z) dessinés avec une maille.
 - `simulation` : système d'équations différentielles intégré dans le navigateur (RK4, `lib/simulate.ts`), courbes dans le temps et point animé en 2D.
 - `sandbox` : HTML/JS généré par l'IA, dans une iframe `sandbox="allow-scripts"` (sans `allow-same-origin`) avec une CSP sans réseau. Le seul canal vers l'app est `postMessage({type: "cursus:result", correct})`.
 
@@ -55,6 +55,7 @@ Blocs du jalon 2 :
 ## Profil d'apprenant
 - **Mémoire** (`memory_notes`) : `user_id` vide = commune à tous ; sinon propre à un compte. Types : `preference`, `skill`, `difficulty` (le compte, l'assistant ou une suggestion pédagogique acceptée), `content` (correction acceptée, avec son domaine), `pedagogy` (bonne pratique commune).
 - **Suggestions** (`suggestions`) : relues par l'IA de revue du compte qui les envoie (sinon son IA principale). Verdict, domaine (l'IA réutilise les domaines connus), raison, note à retenir, « générale ou personnelle ».
+- **Suggestion → leçon** (`profile/apply.py`) : acceptée sur une leçon de son propre cours, l'IA renvoie seulement les blocs à changer ; état dans `suggestions.apply_status`.
 - **Confiance** : (points + 1) / (relues + 2) par domaine, sur les seules suggestions de contenu (acceptée 1, en partie 0,5, refusée 0). Inconnu : 0,5.
 - **Vers la mémoire commune** : bonne pratique pédagogique jugée générale ; correction de contenu acceptée, générale, venant d'un compte avec au moins 3 suggestions relues et une confiance ≥ 0,7 dans ce domaine.
 - **Dans les générations** : `memory.memory_prompt` ajoute à la consigne les bonnes pratiques communes, la mémoire de l'auteur du cours, les corrections dont le domaine partage un mot avec le sujet, et les remarques acceptées sur la leçon réécrite. Le tout est présenté à l'IA comme des données.

@@ -23,6 +23,7 @@
 
 - **Q25. Chemins d'un parcours** (2026-12-25, NIV-07/08) : validés par Timothe : le tracé (maquettes), plusieurs séparations à la suite, plusieurs chemins suivis en même temps. Choix faits seul, à valider : l'IA décide de séparer ou non (l'élève l'y pousse en citant ses directions) ; 6 chemins au plus par séparation, 3 séparations à la suite et 24 étapes en tout ; un chemin fini suffit pour finir le parcours ; les parcours déjà créés gardent leur plage de niveaux, sauf régénération.
 - **Q26. Régénérer un cours** (2026-12-25, CAD-06/07/08) : choix faits seul, à valider : par défaut, « garder ce qui va bien » (c'est toujours l'IA qui choisit les parties, voir Q9) ; une page web modifiée est reprise d'office, sauf si on décoche ; un niveau est signalé « presque déjà fait » quand 80 % de ses modules ressemblent à des parties terminées ; rien n'est validé à la place de l'élève.
+- **Q27. Suggestions appliquées** (2026-12-26, PRF-08) : choix faits seul, à valider : la mise à jour part toute seule dès que la suggestion est acceptée (contenu ou façon d'apprendre), avec l'IA qui écrit les leçons du cours ; elle ne compte pas comme une « leçon mise à jour » à refaire ; la version adaptée de l'auteur est modifiée aussi ; un cours du catalogue public n'est jamais modifié.
 
 ## Réglées
 

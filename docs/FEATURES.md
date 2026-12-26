@@ -50,6 +50,7 @@
 | BLK-09 | Simulations paramétrables (équations différentielles intégrées en RK4 : pendule, ressort, circuit RC…) | 2 | ✅ |
 | BLK-10 | Mini-jeu généré par l'IA en bac à sable (iframe isolée) | 2 | ✅ |
 | BLK-11 | QCM sans indice involontaire (leçons, tests, examens, résumés, Culture G) : bonne réponse pas plus souvent la plus longue ni la seule avec des parenthèses que le hasard (permis de temps en temps), pas de « toutes les réponses » (refusé à la validation, l'IA corrige ; question de Culture G écartée) ; consignes contre les autres biais (forme, nuances, mots de l'énoncé, distracteurs absurdes) ; relecture qui les signale ; ordre des choix mélangé à l'affichage (nombres et dates triés, Vrai/Faux gardé) | 2 | ✅ |
+| BLK-12 | Scènes 3D : vraies surfaces en relief y = f(x, z) (maille colorée selon la hauteur) ; étiquettes qui ne se recouvrent jamais, légende sous la scène, bouton pour cacher les noms | 2 | ✅ |
 
 ## EXO : exercices réels corrigés par l'IA
 | ID | Fonctionnalité | Jalon | État |
@@ -200,6 +201,7 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 | PRF-05 | « Adapter pour moi » : l'IA réécrit une leçon selon le profil et la demande du compte, sans toucher l'original ; bascule original / ma version ; score accepté sur l'une ou l'autre | profil | ✅ |
 | PRF-06 | Assistant global : connaît profil, cours, scores et suggestions ; bilan, difficultés, sujets à apprendre ensuite ; conversation gardée ; retient ce qu'il apprend de durable (visible dans le profil) | profil | ✅ |
 | PRF-07 | Page Profil : mémoire, progression par cours, confiance par domaine, historique des suggestions | profil | ✅ |
+| PRF-08 | Suggestion acceptée (même en partie) sur une leçon de son propre cours : l'IA met à jour la seule partie concernée ; suivi visible (en cours, ce qui a changé, échec à relancer), leçon lisible pendant ce temps, place et réponses gardées ; bouton pour les suggestions acceptées avant | profil | ✅ |
 
 ## Coûts des IA
 
