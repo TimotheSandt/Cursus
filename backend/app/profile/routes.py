@@ -382,9 +382,14 @@ def apply_suggestion(
         raise HTTPException(
             status_code=409, detail="Cette suggestion ne peut pas modifier de leçon."
         )
-    suggestion.apply_status, suggestion.apply_note = "running", None
-    session.commit()
-    jobs.reviews.add(suggestion.id)
+    if not jobs.claim(suggestion.id):
+        raise HTTPException(status_code=409, detail="La mise à jour est déjà en cours.")
+    try:
+        suggestion.apply_status, suggestion.apply_note = "running", None
+        session.commit()
+    except Exception:
+        jobs.reviews.discard(suggestion.id)
+        raise
     background.add_task(run_apply, factory, writer, suggestion.id, user.id)
     return suggestion_out(session, suggestion)
 

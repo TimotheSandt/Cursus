@@ -113,12 +113,15 @@ def test_scene_with_a_real_surface() -> None:
     a = {"name": "a", "label": "Creux", "min": 0.1, "max": 1, "step": 0.1, "default": 0.3}
     only = {**SCENE, "objects": [], "surfaces": [SURFACE], "params": [a]}
     assert Scene3DBlock.model_validate(only).surfaces[0].label == "Perte"
+    rich = {**SURFACE, "expr": "a*sin(2x) + 1e-1*exp (-z^2)*pi + sqrt(abs(t))"}
+    Scene3DBlock.model_validate({**only, "surfaces": [rich]})
     assert Scene3DBlock.model_validate(SCENE).surfaces == []  # scènes d'avant : inchangées
     for bad in (
         {**only, "surfaces": []},
         {**only, "surfaces": [{**SURFACE, "x_max": -3}]},
         {**only, "surfaces": [SURFACE] * 5},
         {**only, "params": [{**a, "name": "z"}]},
+        {**only, "surfaces": [{**SURFACE, "expr": "k*x^2"}]},  # k n'est pas un curseur
     ):
         with pytest.raises(ValidationError):
             Scene3DBlock.model_validate(bad)

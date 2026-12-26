@@ -8,6 +8,7 @@ relancée.
 
 import logging
 from collections.abc import Callable
+from threading import Lock
 
 from sqlalchemy.orm import Session
 
@@ -28,8 +29,17 @@ class ProfileJobs:
     def __init__(self) -> None:
         # Suggestions en cours de relecture, puis d'application à leur leçon.
         self.reviews: set[int] = set()
+        self._claims = Lock()
         # (compte, leçon)
         self.adaptations: set[tuple[int, int]] = set()
+
+    def claim(self, suggestion_id: int) -> bool:
+        """Réserve la suggestion ; False si elle est déjà en cours (double clic)."""
+        with self._claims:
+            if suggestion_id in self.reviews:
+                return False
+            self.reviews.add(suggestion_id)
+            return True
 
     def clear(self) -> None:
         self.reviews.clear()
@@ -59,11 +69,13 @@ async def run_review(
                 log_ai_failure(exc, provider, user_id, "relecture d'une suggestion")
                 session.rollback()
                 suggestion.status, suggestion.reason = "failed", str(exc)
+                suggestion.apply_status = None
                 session.commit()
             except Exception:
                 logger.exception("Relecture de la suggestion %s", suggestion_id)
                 session.rollback()
                 suggestion.status, suggestion.reason = "failed", INTERNAL_ERROR
+                suggestion.apply_status = None
                 session.commit()
             if writer is not None and suggestion.apply_status == "running":
                 await _apply(session, writer, suggestion, user_id)

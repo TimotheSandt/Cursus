@@ -6,6 +6,7 @@ reste lisible pendant ce temps ; l'état est gardé sur la suggestion (`apply_st
 """
 
 import json
+import logging
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
@@ -21,6 +22,8 @@ from app.papers import service as papers
 from app.profile import prompts
 from app.usage import meter
 from app.workshop import service as workshops
+
+logger = logging.getLogger("cursus.ai")
 
 ACCEPTED = ("accepted", "partial")
 CONTENT: dict[str, type[LessonContent] | type[TestContent]] = {
@@ -209,11 +212,16 @@ async def apply(session: Session, provider: Provider, suggestion: Suggestion) ->
 
     adapted = session.get(LessonAdaptation, (suggestion.user_id, lesson_id))
     adapted_before = adapted.blocks if adapted is not None and adapted.error is None else None
-    adapted_after = None
+    adapted_after, adapted_summary, missed = None, "", False
     if adapted_before is not None:
-        adapted_after, _, summary = await _edit(
-            session, provider, lesson, list(adapted_before), suggestion
-        )
+        try:
+            adapted_after, _, adapted_summary = await _edit(
+                session, provider, lesson, list(adapted_before), suggestion
+            )
+        except AIError as exc:
+            # La leçon est prête : on la garde, et on dit que l'autre version n'a pas suivi.
+            logger.warning("Version adaptée de la leçon %s non mise à jour : %s", lesson_id, exc)
+            missed = True
 
     # L'IA a pris du temps : une autre tâche (atelier) a pu changer la leçon entre-temps.
     session.refresh(lesson)
@@ -231,7 +239,12 @@ async def apply(session: Session, provider: Provider, suggestion: Suggestion) ->
         session.refresh(adapted)
         if adapted.blocks == adapted_before:
             adapted.blocks = adapted_after
-            changed = True
+            if not changed:
+                changed, summary = True, adapted_summary
+        else:
+            missed = True  # réadaptée entre-temps
+    if missed:
+        summary += " Ta version adaptée n'a pas pu être mise à jour : réadapte la leçon."
     suggestion.apply_status = "applied" if changed else "unchanged"
     suggestion.apply_note = summary
     session.commit()

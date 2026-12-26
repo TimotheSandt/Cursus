@@ -189,6 +189,42 @@ def test_adapted_version_of_the_author_is_updated_too(
     assert mine[1]["title"] == lesson["blocks"][1]["title"] == "Loi d'Ohm en relief"
 
 
+def test_adapted_version_that_cannot_follow_is_said(
+    client: TestClient, fake_provider: FakeProvider
+) -> None:
+    lesson_id = _lesson(client, fake_provider)
+    fake_provider.responses.append(LESSON)
+    client.post(f"/api/lessons/{lesson_id}/adapt", json={"request": ""})
+    # Plus de réponse pour la version adaptée : la leçon, elle, est bien mise à jour.
+    fake_provider.responses += [_review("accepted"), _edits(("replace", 2, NEW_PLOT))]
+    done = _send(client, lesson_id)
+    assert done["apply_status"] == "applied"
+    assert done["apply_note"].startswith("Le graphique a changé. Ta version adaptée n'a pas pu")
+    assert _get(client, lesson_id)["blocks"][1]["title"] == "Loi d'Ohm en relief"
+
+
+def test_failure_after_the_verdict_does_not_leave_an_update_running(
+    client: TestClient, fake_provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lesson_id = _lesson(client, fake_provider)
+
+    def broken(*_: Any, **__: Any) -> None:
+        raise RuntimeError("base indisponible")
+
+    monkeypatch.setattr("app.profile.service.add_note", broken)
+    fake_provider.responses.append(_review("accepted", "Une note."))
+    done = _send(client, lesson_id)
+    assert done["status"] == "failed" and done["apply_status"] is None
+
+
+def test_a_suggestion_is_claimed_once() -> None:
+    try:
+        assert jobs.claim(987) is True
+        assert jobs.claim(987) is False
+    finally:
+        jobs.reviews.discard(987)
+
+
 def test_review_and_workshops_follow_the_moved_blocks(
     client: TestClient, fake_provider: FakeProvider, db_session: Session
 ) -> None:
