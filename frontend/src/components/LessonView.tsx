@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { api, type Lesson } from "@/lib/api";
+import { api, type Lesson, type Suggestion } from "@/lib/api";
 
 import { KIND_LABELS } from "@/lib/levels";
-import { displayedLesson } from "@/lib/profile";
+import { APPLY_LABELS, displayedLesson } from "@/lib/profile";
 import { moduleProgress, nextStepLabel } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
@@ -59,6 +59,15 @@ export function LessonView() {
   const [showAdapted, setShowAdapted] = useState(true);
   // Emplacement, dans la barre flottante du haut, de l'avancement dans la leçon (UI-19).
   const [progressSlot, setProgressSlot] = useState<HTMLDivElement | null>(null);
+  // Mise à jour d'après une suggestion : le SuggestPanel la suit et prévient ici.
+  const [applied, setApplied] = useState<Suggestion | null>(null);
+  const onApply = useCallback(
+    (s: Suggestion) => {
+      setApplied(s.apply_status === "running" ? null : s);
+      reload();
+    },
+    [reload],
+  );
   const error = loadError ?? actionError;
 
   const start = async (force: boolean) => {
@@ -116,7 +125,16 @@ export function LessonView() {
           <ModuleSteps lesson={lesson} />
         </>
       }
-      progress={<div ref={setProgressSlot} />}
+      progress={
+        <>
+          <div ref={setProgressSlot} />
+          <UpdateNotice
+            running={lesson.updating}
+            done={applied?.lesson_id === lesson.id ? applied : null}
+            onClose={() => setApplied(null)}
+          />
+        </>
+      }
     >
       <header className="grid gap-1">
         <p className="eyebrow">{kindLabel ?? lesson.module_title}</p>
@@ -273,7 +291,13 @@ export function LessonView() {
             {lesson.generated_by && <p className="text-xs text-zinc-500">Écrit par {lesson.generated_by}</p>}
             {lesson.kind === "lesson" && <LessonReading lesson={lesson} onChange={setData} />}
             {lesson.role === "owner" && <ReviewPanel lesson={lesson} onChange={afterReviewAction} />}
-            <SuggestPanel key={lesson.id} lessonId={lesson.id} compact />
+            <SuggestPanel
+              key={lesson.id}
+              lessonId={lesson.id}
+              compact
+              editable={lesson.role === "owner"}
+              onApply={onApply}
+            />
           </section>
           <AssistantDock courseId={lesson.course_id} lessonId={lesson.id} />
         </>
@@ -303,6 +327,53 @@ function LessonFrame({
       </header>
       <div className="mx-auto grid w-full max-w-3xl gap-8 px-6 py-8">{children}</div>
     </>
+  );
+}
+
+/**
+ * Mise à jour de la leçon d'après une suggestion, dans la barre du haut : visible où qu'on en
+ * soit dans la page. La leçon reste lisible pendant ce temps.
+ */
+function UpdateNotice({
+  running,
+  done,
+  onClose,
+}: {
+  running: boolean;
+  done: Suggestion | null;
+  onClose: () => void;
+}) {
+  if (running)
+    return (
+      <p role="status" className="flex items-center gap-2 text-sm">
+        <span
+          aria-hidden
+          className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent"
+        />
+        <span>
+          L&apos;IA met à jour la leçon d&apos;après ta suggestion…{" "}
+          <span className="text-zinc-500">Tu peux continuer à lire.</span>
+        </span>
+      </p>
+    );
+  if (!done?.apply_status) return null;
+  const see = () =>
+    document.querySelector("[data-fresh]")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  return (
+    <p role="status" className="flex items-start gap-3 text-sm">
+      <span className="min-w-0 flex-1">
+        <strong>{APPLY_LABELS[done.apply_status]}</strong>
+        {done.apply_note && ` : ${done.apply_note}`}
+      </span>
+      {done.apply_status === "applied" && (
+        <button type="button" className="font-semibold text-indigo-600 hover:underline" onClick={see}>
+          Voir
+        </button>
+      )}
+      <button type="button" aria-label="Fermer" className="text-zinc-500" onClick={onClose}>
+        ×
+      </button>
+    </p>
   );
 }
 

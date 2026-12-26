@@ -52,7 +52,7 @@ def test_content_suggestion_is_reviewed_and_trust_grows_per_domain(
     first = _suggest(client, "content", "L'unité devrait avoir son symbole Ω.", lesson_id=lesson_id)
     assert first["status"] == "accepted"
     assert first["domain"] == "électricité" and first["reason"] == "Verdict : accepted."
-    prompt = fake_provider.prompts[-1]
+    prompt = fake_provider.prompts[-2]  # le dernier appel applique la suggestion à la leçon
     assert "Leçon concernée : Le courant" in prompt
     assert "QCM : Unité de la résistance ?" in prompt
     assert "« L'unité devrait avoir son symbole Ω. »" in prompt
@@ -70,7 +70,7 @@ def test_content_suggestion_is_reviewed_and_trust_grows_per_domain(
     for i in range(3):
         fake_provider.responses.append(_review("accepted", f"Fait vérifié n° {i}.", general=True))
         _suggest(client, "content", f"Remarque juste n° {i}", lesson_id=lesson_id)
-    assert "électricité" in fake_provider.prompts[-1]  # domaine déjà connu proposé à l'IA
+    assert "électricité" in fake_provider.prompts[-2]  # domaine déjà connu proposé à l'IA
     shared = client.get("/api/memory/global").json()
     assert [n["text"] for n in shared] == ["Fait vérifié n° 2."]
 

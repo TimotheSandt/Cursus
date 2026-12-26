@@ -133,7 +133,7 @@ async def _review_one(session: Session, ai: AISet, lesson: Lesson, user_id: int)
     return False
 
 
-def _writer(ai: AISet, lesson: Lesson) -> Provider:
+def writer_of(ai: AISet, lesson: Lesson) -> Provider:
     """IA qui écrit (et réécrit) cette leçon."""
     return ai.writer(lesson.kind, service.lesson_level(lesson).level, lesson.module.simple)
 
@@ -179,7 +179,7 @@ async def _review_loop(session: Session, ai: AISet, lesson: Lesson, user_id: int
     """Relecture, puis tant que le relecteur n'est pas satisfait et qu'il reste des tours :
     le rapport va à l'IA qui a écrit la leçon, qui applique les remarques qu'elle juge
     justes ; la nouvelle version est relue à son tour."""
-    provider = _writer(ai, lesson)
+    provider = writer_of(ai, lesson)
     rewrites = 0
     while await _review_one(session, ai, lesson, user_id):
         if lesson.review is None or lesson.review.get("verdict") == "bon":
@@ -212,7 +212,7 @@ async def _rewrite_after_review(session: Session, ai: AISet, lesson: Lesson, use
             return False  # réécrite entre-temps par une autre demande
         feedback = review.feedback_for(lesson)
         kept_review, kept_by = lesson.review, lesson.reviewed_by
-        error = await _write(session, ai, _writer(ai, lesson), lesson, user_id, feedback)
+        error = await _write(session, ai, writer_of(ai, lesson), lesson, user_id, feedback)
         if error:
             lesson.review, lesson.reviewed_by = kept_review, kept_by
             lesson.review_error = f"Réécriture après relecture impossible : {error}"
@@ -340,7 +340,7 @@ async def _generate_one(
         session.refresh(lesson)
         if lesson.blocks is not None and not force:
             return None
-        provider = _writer(ai, lesson)
+        provider = writer_of(ai, lesson)
         feedback = review.feedback_for(lesson) if apply_review else None
         rewrites = lesson.review_rewrites + 1 if feedback else 0
         error = await _write(session, ai, provider, lesson, user_id, feedback)

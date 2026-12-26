@@ -477,6 +477,8 @@ export type Lesson = {
   /** null tant que la leçon n'est pas générée, ou tant que l'examen est fermé. */
   blocks: Block[] | null;
   generating: boolean;
+  /** Une suggestion acceptée modifie la leçon en ce moment (elle reste lisible). */
+  updating: boolean;
   generation_error: string | null;
   locked: boolean;
   lock_reason: string | null;
@@ -749,6 +751,12 @@ export type Suggestion = {
   status: SuggestionStatus;
   reason: string | null;
   created_at: string;
+  /** Mise à jour de la leçon d'après la suggestion acceptée ; null si pas demandée. */
+  apply_status: "running" | "applied" | "unchanged" | "failed" | null;
+  /** Ce qui a changé dans la leçon, ou l'erreur. */
+  apply_note: string | null;
+  /** Acceptée, sur une leçon que ce compte peut modifier. */
+  can_apply: boolean;
 };
 export type Trust = { domain: string | null; score: number; reviewed: number; accepted: number };
 export type CourseStats = {
@@ -1531,6 +1539,8 @@ export const api = {
   listSuggestions: (lessonId?: number) =>
     request<Suggestion[]>(`/api/suggestions${lessonId ? `?lesson_id=${lessonId}` : ""}`),
   retrySuggestion: (id: number) => request<Suggestion>(`/api/suggestions/${id}/review`, { method: "POST" }),
+  /** Met à jour la leçon d'après une suggestion déjà acceptée, en arrière-plan. */
+  applySuggestion: (id: number) => request<Suggestion>(`/api/suggestions/${id}/apply`, { method: "POST" }),
   deleteSuggestion: (id: number) => request<void>(`/api/suggestions/${id}`, { method: "DELETE" }),
   /** Lance la réécriture de la leçon pour ce compte, en arrière-plan. */
   adaptLesson: (id: number, wish = "") =>

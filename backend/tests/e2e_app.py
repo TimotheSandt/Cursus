@@ -645,6 +645,63 @@ def split_outline(kind: str) -> dict[str, Any]:
     }
 
 
+# Vraie cuvette en relief : remplace la scène 3D de la leçon, s'il y en a une.
+BOWL = {
+    "type": "scene3d",
+    "title": "La cuvette de la perte vue d'en haut du brouillard",
+    "objects": [
+        {
+            "shape": "sphere",
+            "position": [x, f"0.3*(({x})^2+({z})^2)+0.12", z],
+            "rotation": ["0", "0", "0"],
+            "scale": ["0.3", "0.3", "0.3"],
+            "color": color,
+            "label": label,
+            "opacity": 1,
+        }
+        for x, z, color, label in (
+            ("0", "0", "#16a34a", "Fond de la vallée"),
+            ("p", "q", "#dc2626", "Toi (a, b)"),
+            ("p*(1-0.6*s)", "q*(1-0.6*s)", "#f97316", "Après un pas"),
+        )
+    ],
+    "surfaces": [
+        {
+            "expr": "0.3*(x^2+z^2)",
+            "x_min": -3,
+            "x_max": 3,
+            "z_min": -3,
+            "z_max": 3,
+            "color_low": "#22c55e",
+            "color_high": "#ef4444",
+            "label": "Perte (hauteur)",
+            "opacity": 1,
+        }
+    ],
+    "params": [
+        {"name": "p", "label": "Bouton a", "min": -2.5, "max": 2.5, "step": 0.1, "default": 1.8},
+        {"name": "q", "label": "Bouton b", "min": -2.5, "max": 2.5, "step": 0.1, "default": -1.2},
+        {"name": "s", "label": "Longueur du pas", "min": 0, "max": 1, "step": 0.1, "default": 0.3},
+    ],
+    "animate": False,
+    "camera": [4, 5, 6],
+    "caption": "La hauteur de la surface, c'est la perte : change a et b pour te déplacer.",
+}
+
+
+def _lesson_edit(prompt: str) -> dict[str, Any]:
+    scene = re.search(r'^\[(\d+)\] {"type": "scene3d"', prompt, re.M)
+    if scene:
+        change = {"action": "replace", "block": int(scene[1]), "content": BOWL}
+        summary = "la cuvette de la perte est maintenant une vraie surface en relief, sans texte "
+        return {"changes": [change], "summary": summary + "qui la cache."}
+    text = {"type": "text", "markdown": "Le symbole de l'ohm est **Ω**."}
+    return {
+        "changes": [{"action": "insert_after", "block": 2, "content": text}],
+        "summary": "le symbole Ω est précisé juste après le graphique de la loi d'Ohm.",
+    }
+
+
 class ScriptedProvider:
     name = "e2e"
     vision = True
@@ -912,6 +969,8 @@ class ScriptedProvider:
                     for m in LEVEL_PLAN["modules"]
                 ]
             }
+        if "changes" in properties:  # suggestion acceptée appliquée à la leçon (PRF-08)
+            return _lesson_edit(prompt)
         if "verdict" in properties:  # relecture d'une suggestion
             wrong = "ampère" in prompt.lower()
             return {

@@ -86,7 +86,12 @@ def propose(session: Session, provider: Provider, lesson: Lesson) -> list[Worksh
     """Après l'écriture d'une leçon : une proposition par question qui le mérite. Les
     anciennes propositions portaient sur l'ancien contenu."""
     session.execute(delete(Workshop).where(Workshop.lesson_id == lesson.id))
-    found = candidates(lesson.blocks or [])
+    return _add_proposals(session, provider, lesson, candidates(lesson.blocks or []))
+
+
+def _add_proposals(
+    session: Session, provider: Provider, lesson: Lesson, found: list[tuple[int, str]]
+) -> list[Workshop]:
     user_id = lesson.module.course.user_id
     if not found or user_id is None or not sees_images(provider):
         return []
@@ -104,6 +109,29 @@ def propose(session: Session, provider: Provider, lesson: Lesson) -> list[Worksh
     ]
     session.add_all(made)
     return made
+
+
+def follow_edit(
+    session: Session, provider: Provider, lesson: Lesson, origins: list[int | None]
+) -> None:
+    """Après une modification de quelques blocs : les préparations suivent leur question, celles
+    d'une question changée ou supprimée sont retirées, une nouvelle question est proposée.
+    `origins` : ancien index de chaque bloc, None s'il est nouveau."""
+    moved = {old: new for new, old in enumerate(origins) if old is not None}
+    kept = []
+    for workshop in of_lesson(session, lesson.id):
+        if workshop.block_index in moved:
+            kept.append((workshop, moved[workshop.block_index]))
+        else:
+            session.delete(workshop)
+    # En deux temps : (leçon, index) est unique, un décalage passerait par un doublon.
+    for workshop, index in kept:
+        workshop.block_index = -1 - index
+    session.flush()
+    for workshop, index in kept:
+        workshop.block_index = index
+    new = [c for c in candidates(lesson.blocks or []) if origins[c[0]] is None]
+    _add_proposals(session, provider, lesson, new)
 
 
 def of_lesson(session: Session, lesson_id: int) -> list[Workshop]:

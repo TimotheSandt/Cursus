@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { api, type Lesson } from "@/lib/api";
 import { isExercise } from "@/lib/blocks";
 import { answerResults, notifyLearning } from "@/lib/learning";
+import { followUpdate, sameBlocks, startReading } from "@/lib/liveLesson";
 import { comboOf } from "@/lib/motivation";
 import { playCorrect } from "@/lib/sounds";
 import { BlockView } from "./blocks/BlockView";
@@ -53,24 +54,31 @@ export function LessonPlayer({
   /** Emplacement de la barre d'avancement (haut de page flottant) ; sinon, au-dessus des blocs. */
   progressSlot?: HTMLElement | null;
 }) {
-  const blocks = lesson.blocks ?? [];
-  const [revealed, setRevealed] = useState(1);
-  const [answers, setAnswers] = useState<Record<number, { correct: boolean; given: string }>>({});
+  const [reading, setReading] = useState(() => startReading(lesson.blocks ?? []));
+  // Leçon modifiée pendant la lecture (suggestion appliquée) : on garde sa place et ses réponses.
+  if (lesson.blocks && lesson.blocks !== reading.blocks) {
+    setReading(
+      sameBlocks(reading.blocks, lesson.blocks)
+        ? { ...reading, blocks: lesson.blocks }
+        : followUpdate(reading, lesson.blocks),
+    );
+  }
+  const { blocks, ids, fresh, revealed, answers } = reading;
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<Lesson | null>(null);
   const [error, setError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   const current = revealed - 1;
-  const waitingForAnswer = isExercise(blocks[current]) && !(current in answers);
+  // Le bloc en cours, ou un exercice déjà passé qui vient d'être changé.
+  const waitingForAnswer = blocks.slice(0, revealed).some((b, i) => isExercise(b) && !(i in answers));
   const finished = revealed >= blocks.length && !waitingForAnswer;
   const total = blocks.filter(isExercise).length;
   const graded = lesson.kind === "test" || lesson.kind === "exam";
 
   // Retenter tout de suite (test raté) : on repart du premier bloc.
   const retry = () => {
-    setRevealed(1);
-    setAnswers({});
+    setReading(startReading(blocks));
     setSaved(null);
     setError(null);
   };
@@ -92,7 +100,7 @@ export function LessonPlayer({
   const onAnswered = (i: number, ok: boolean, given: string) => {
     if (i in answers) return;
     const next = { ...answers, [i]: { correct: ok, given } };
-    setAnswers(next);
+    setReading((r) => ({ ...r, answers: next }));
     if (ok) playCorrect(comboOf(next));
   };
 
@@ -145,7 +153,17 @@ export function LessonPlayer({
         {progressSlot ? createPortal(progressBar, progressSlot) : progressBar}
 
         {blocks.slice(0, revealed).map((block, i) => (
-          <section key={i} className="animate-[fadein_.3s_ease-out]" data-block-type={block.type}>
+          <section
+            key={ids[i]}
+            className="animate-[fadein_.3s_ease-out]"
+            data-block-type={block.type}
+            data-fresh={fresh.includes(ids[i]) || undefined}
+          >
+            {fresh.includes(ids[i]) && (
+              <p className="mb-2 w-fit rounded-full bg-teal-100 px-3 py-0.5 text-xs font-bold text-teal-700 dark:bg-teal-700/20 dark:text-teal-200">
+                ✏️ Mis à jour
+              </p>
+            )}
             <BlockView block={block} onAnswered={(ok, given = "") => onAnswered(i, ok, given)} />
           </section>
         ))}
@@ -154,7 +172,11 @@ export function LessonPlayer({
 
         <div ref={endRef}>
           {!finished && !waitingForAnswer && (
-            <button type="button" className={buttonClass} onClick={() => setRevealed((r) => r + 1)}>
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() => setReading((r) => ({ ...r, revealed: r.revealed + 1 }))}
+            >
               Continuer
             </button>
           )}
