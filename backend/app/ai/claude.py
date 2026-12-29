@@ -23,7 +23,7 @@ logger = logging.getLogger("cursus.ai")
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
 # Consigne ajoutée au prompt système : si l'outil de sortie structurée n'est pas utilisé,
 # le texte final doit quand même être un JSON exploitable.
-_JSON_HINT = (
+JSON_HINT = (
     "\n\nRéponds uniquement par un objet JSON conforme au schéma demandé, "
     "sans texte autour et sans l'envelopper dans une autre clé."
 )
@@ -43,7 +43,7 @@ def _unwrap(data: Any, schema: dict[str, Any]) -> Any:
     return data
 
 
-def _from_text(text: str | None) -> Any:
+def json_from_text(text: str | None) -> Any:
     """Décode le JSON du texte final : bloc ```json```, ou premier objet {...} trouvé."""
     if not text:
         return None
@@ -198,10 +198,10 @@ class ClaudeProvider:
         self, system: str, prompt: str, schema: dict[str, Any], images: Sequence[Image]
     ) -> Any:
         # 1) Sortie structurée native (outil StructuredOutput du Claude Code).
-        result = await self._run(system + _JSON_HINT, prompt, schema, images)
+        result = await self._run(system + JSON_HINT, prompt, schema, images)
         data = result.structured_output
         if data is None:
-            data = _from_text(result.result)
+            data = json_from_text(result.result)
         if data is not None:
             return _unwrap(data, schema)
         logger.warning("Claude sans sortie structurée : %s", _describe(result))
@@ -213,11 +213,11 @@ class ClaudeProvider:
         # 2) Repli : JSON en texte libre, le schéma étant donné dans la consigne.
         #    `generate` valide ensuite la réponse et redemande en cas d'écart.
         fallback_system = (
-            f"{system}{_JSON_HINT}\n\nSchéma JSON à respecter :\n"
+            f"{system}{JSON_HINT}\n\nSchéma JSON à respecter :\n"
             f"{json.dumps(schema, ensure_ascii=False)}"
         )
         retry = await self._run(fallback_system, prompt, None, images)
-        data = _from_text(retry.result)
+        data = json_from_text(retry.result)
         if data is None:
             logger.warning("Claude, repli en texte sans JSON : %s", _describe(retry))
             if retry.is_error:

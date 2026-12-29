@@ -8,6 +8,7 @@ import { homeCourses, homeStats, resumeCourse } from "@/lib/home";
 import { usePolling, useResource } from "@/lib/useResource";
 import { routeLabel } from "@/lib/levels";
 import { useAuth } from "./AuthProvider";
+import { PendingShares } from "./AIShares";
 import { CourseRow } from "./CourseRow";
 import { ErrorBox } from "./ErrorBox";
 import { PendingFriendRequests } from "./FriendRequests";
@@ -49,6 +50,7 @@ export function HomeView() {
 
       <PendingInvites />
       <PendingFriendRequests onAnswered={() => setAnswered((n) => n + 1)} />
+      <PendingShares />
       <PendingOffers onAccepted={load} />
 
       {courses && (

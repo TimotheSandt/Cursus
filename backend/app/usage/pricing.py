@@ -59,6 +59,11 @@ PRICES: dict[str, Price] = {
     "codestral-latest": Price(0.30, 0.90),
 }
 
+# Pour compter prudemment un appel dont le prix manque (limite d'une connexion partagée).
+HIGHEST_PRICE = Price(
+    max(p.input_per_mtok for p in PRICES.values()), max(p.output_per_mtok for p in PRICES.values())
+)
+
 # Fournisseurs sans coût en argent : Ollama tourne sur la machine de l'élève ; l'abonnement
 # Claude est déjà payé (le coût affiché est l'équivalent au tarif de l'API).
 FREE_KINDS = frozenset({"ollama"})
