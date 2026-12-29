@@ -303,6 +303,40 @@ $DC exec -T db psql -U cursus -d postgres -1 -c "ALTER DATABASE cursus RENAME TO
 
 (La `SECRET_KEY` reprise de la prod reste dans `backend/.env` : remettre l'ancienne si les clés
 d'IA de la staging doivent redevenir lisibles.)
+
+### Reprendre sur la prod ce qu'on a fait sur la staging
+
+```bash
+cd /opt/cursus && ./deploy/importer-instance.sh /opt/cursus-staging
+```
+
+Le script demande le compte à importer, montre ce qui serait ajouté, puis demande l'accord avant
+d'écrire (`--essai` : montre seulement). Il ajoute au compte du même nom sur la prod ses cours,
+sa progression, son XP, ses documents, cartes, séances, exercices et coûts d'IA. Si l'adresse
+n'est pas la même des deux côtés : `--compte adresse-staging --vers adresse-prod`.
+
+- **Rien n'est perdu** : aucune suppression, et les données des autres comptes ne changent pas.
+- **Même cours des deux côtés** : il est complété, et la version la plus récente de chaque leçon
+  gagne (écriture, suggestion appliquée, atelier). Le meilleur score est gardé, comme dans l'app.
+  Une carte, une erreur ou une séance de révision suit le dernier côté où elle a servi.
+- **Cours régénéré ou réorganisé d'un côté** : les deux versions sont gardées, chacune avec sa
+  progression ; la plus ancienne prend le titre « … (version d'avant) » et se supprime à la main.
+- **Pas importés** : mot de passe, sessions, clés et réglages d'IA, partages, et ce qui concerne
+  le cours d'un autre compte. Le compte doit déjà exister sur la prod.
+- La prod doit être en marche et au moins aussi récente que la staging (sinon le script s'arrête
+  sans rien modifier) : `./deploy/update.sh <version>` d'abord.
+- Relancer le script n'ajoute rien en double. La staging n'est que lue.
+
+La base de la prod est sauvegardée juste avant dans `deploy/sauvegardes/` (à supprimer à la main
+quand tout va bien). Pour revenir à cet état (ce qui a été fait depuis sur la prod est perdu) :
+
+```bash
+DC="docker compose --env-file deploy/.env -f compose.prod.yaml"
+$DC stop backend
+$DC exec -T db pg_restore -U cursus -d cursus --clean --if-exists < deploy/sauvegardes/avant-import-….dump
+$DC start backend
+```
+
 Supprimer la staging : `docker compose --env-file deploy/.env -f compose.prod.yaml down -v`
 dans son dossier, puis retirer `cursus-staging.conf` de `sites-enabled` et
 `sites-available`, et `sudo systemctl reload nginx`.
