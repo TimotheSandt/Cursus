@@ -21,9 +21,24 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 COOKIE = "cursus_session"
 
 
-def current_user(request: Request, session: SessionDep) -> User:
-    """Compte de la requête (cookie de session), sinon 401."""
+def request_token(request: Request) -> str | None:
+    """Jeton de session : cookie (site web), sinon en-tête `Authorization: Bearer` (app mobile).
+
+    Le jeton de l'en-tête n'est jamais envoyé seul par un navigateur : pas de risque de requête
+    forgée depuis un autre site.
+    """
     token = request.cookies.get(COOKIE)
+    if token:
+        return token
+    scheme, _, value = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer":
+        return None
+    return value.strip() or None
+
+
+def current_user(request: Request, session: SessionDep) -> User:
+    """Compte de la requête (cookie de session ou jeton de l'app mobile), sinon 401."""
+    token = request_token(request)
     user = service.user_for_token(session, token) if token else None
     if user is None:
         raise HTTPException(status_code=401, detail="Connexion requise")
@@ -47,6 +62,13 @@ class UserOut(BaseModel):
     id: int
     email: str
     is_admin: bool
+
+
+class TokenOut(BaseModel):
+    """Connexion de l'app mobile : le jeton est gardé par l'app et renvoyé dans `Authorization`."""
+
+    token: str
+    user: UserOut
 
 
 class _Attempts:
@@ -114,14 +136,8 @@ def register(
     return _out(user)
 
 
-@router.post("/login", response_model=UserOut)
-def login(
-    body: LoginIn,
-    request: Request,
-    response: Response,
-    session: SessionDep,
-    settings: SettingsDep,
-) -> UserOut:
+def _authenticate(body: LoginIn, request: Request, session: Session) -> User:
+    """Compte des identifiants, avec la limite d'essais par adresse IP (429), sinon 401."""
     ip = _client_ip(request)
     if login_attempts.blocked(ip):
         raise HTTPException(status_code=429, detail="Trop d'essais : réessaie dans 15 minutes")
@@ -130,13 +146,34 @@ def login(
         login_attempts.fail(ip)
         raise HTTPException(status_code=401, detail="E-mail ou mot de passe incorrect")
     login_attempts.reset(ip)
+    return user
+
+
+@router.post("/login", response_model=UserOut)
+def login(
+    body: LoginIn,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> UserOut:
+    user = _authenticate(body, request, session)
     _set_cookie(response, settings, service.open_session(session, settings, user))
     return _out(user)
 
 
+@router.post("/token", response_model=TokenOut)
+def mobile_token(
+    body: LoginIn, request: Request, session: SessionDep, settings: SettingsDep
+) -> TokenOut:
+    """Connexion de l'app mobile (MOB-02) : même session qu'au web, jeton dans la réponse."""
+    user = _authenticate(body, request, session)
+    return TokenOut(token=service.open_session(session, settings, user), user=_out(user))
+
+
 @router.post("/logout", status_code=204)
 def logout(request: Request, session: SessionDep) -> Response:
-    token = request.cookies.get(COOKIE)
+    token = request_token(request)
     if token:
         service.close_session(session, token)
     response = Response(status_code=204)
