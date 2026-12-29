@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.ai.base import AIError, Provider
 from app.ai.routes import SettingsDep, ai_failure, require_provider
 from app.auth.routes import SharerDep, UserDep
-from app.courses import coauthors, copies, jobs, service, sharing
+from app.courses import copies, jobs, service, sharing
 from app.courses.routes import (
     AIDep,
     FactoryDep,
@@ -278,8 +278,6 @@ def unfollow(course_id: int, user: UserDep, session: SessionDep) -> Response:
     """Retire de « Mes cours » un cours suivi (celui d'un autre auteur) ; un co-auteur quitte
     d'abord le cours."""
     course = get_course_or_404(session, user, course_id)
-    if service.role(session, course, user.id) == "author":
-        coauthors.remove(session, course, user.id)
     sharing.remove_reader(session, course, user.id)
     return Response(status_code=204)
 
