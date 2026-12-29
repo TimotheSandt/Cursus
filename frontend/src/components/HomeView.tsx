@@ -7,15 +7,18 @@ import { isChapters } from "@/lib/courseFormat";
 import { homeCourses, homeStats, resumeCourse } from "@/lib/home";
 import { usePolling, useResource } from "@/lib/useResource";
 import { routeLabel } from "@/lib/levels";
+import { useAuth } from "./AuthProvider";
 import { CourseRow } from "./CourseRow";
 import { ErrorBox } from "./ErrorBox";
 import { KnowledgeMapView } from "./KnowledgeMapView";
 import { LastBadge, PlayerCard, TodayCard } from "./LearningCards";
 import { PendingOffers } from "./OfferCard";
 import { QuestList } from "./RewardPanel";
+import { PendingInvites } from "./RoomInvites";
 
 /** Accueil (maquette M02) : reprendre où on en était, sa progression et ses cours. */
 export function HomeView() {
+  const { user } = useAuth();
   const {
     data: courses,
     error: loadError,
@@ -33,13 +36,14 @@ export function HomeView() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="grid gap-2">
           <p className="eyebrow">{today}</p>
-          <h1 className="text-4xl font-bold sm:text-5xl">Bon retour, explorateur</h1>
+          <h1 className="text-4xl font-bold sm:text-5xl">Bon retour, {user?.username ?? "explorateur"}</h1>
         </div>
       </div>
 
       {loadError && <ErrorBox message={loadError} onRetry={load} />}
       {courses === null && !loadError && <p className="text-zinc-500">Chargement…</p>}
 
+      <PendingInvites />
       <PendingOffers onAccepted={load} />
 
       {courses && (
@@ -163,6 +167,7 @@ function MyCourses({ courses, skip }: { courses: CourseSummary[]; skip: CourseSu
 function Shortcuts() {
   const links = [
     { href: "/culture", icon: "🧠", title: "Culture G", text: "Le défi du jour : 10 questions" },
+    { href: "/salons", icon: "⚔️", title: "Salons", text: "Un quiz en direct entre amis" },
     { href: "/catalogue", icon: "🧭", title: "Catalogue", text: "Les cours publics des autres" },
     { href: "/assistant", icon: "💬", title: "Assistant", text: "Une question ? Il connaît tes cours" },
   ];

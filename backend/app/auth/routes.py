@@ -38,14 +38,25 @@ class Credentials(BaseModel):
     password: str = Field(min_length=10, max_length=200)
 
 
+class RegisterIn(Credentials):
+    # Facultatif : il se choisit aussi plus tard (Réglages, ou en entrant dans un salon).
+    username: str | None = Field(default=None, max_length=100)
+
+
 class LoginIn(BaseModel):
     email: str = Field(max_length=320)
     password: str = Field(max_length=200)
 
 
+class UsernameIn(BaseModel):
+    username: str = Field(max_length=100)
+
+
 class UserOut(BaseModel):
     id: int
     email: str
+    # Pseudo montré aux autres comptes ; None tant qu'il n'est pas choisi.
+    username: str | None
     is_admin: bool
 
 
@@ -95,21 +106,29 @@ def _set_cookie(response: Response, settings: Settings, token: str) -> None:
 
 
 def _out(user: User) -> UserOut:
-    return UserOut(id=user.id, email=user.email, is_admin=user.is_admin)
+    return UserOut(id=user.id, email=user.email, username=user.username, is_admin=user.is_admin)
+
+
+def _username_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, service.UsernameTaken):
+        return HTTPException(status_code=409, detail="Ce pseudo est déjà pris")
+    return HTTPException(status_code=422, detail=str(exc))
 
 
 @router.post("/register", response_model=UserOut, status_code=201)
 def register(
-    body: Credentials, response: Response, session: SessionDep, settings: SettingsDep
+    body: RegisterIn, response: Response, session: SessionDep, settings: SettingsDep
 ) -> UserOut:
     if not settings.allow_registration:
         raise HTTPException(status_code=403, detail="Les inscriptions sont fermées")
     try:
-        user = service.register(session, settings, body.email, body.password)
+        user = service.register(session, settings, body.email, body.password, body.username)
     except service.EmailTaken as exc:
         raise HTTPException(
             status_code=409, detail="Un compte existe déjà avec cet e-mail"
         ) from exc
+    except (service.BadUsername, service.UsernameTaken) as exc:
+        raise _username_error(exc) from exc
     _set_cookie(response, settings, service.open_session(session, settings, user))
     return _out(user)
 
@@ -146,4 +165,14 @@ def logout(request: Request, session: SessionDep) -> Response:
 
 @router.get("/me", response_model=UserOut)
 def me(user: UserDep) -> UserOut:
+    return _out(user)
+
+
+@router.put("/username", response_model=UserOut)
+def set_username(body: UsernameIn, user: UserDep, session: SessionDep) -> UserOut:
+    """Choisit ou change son pseudo (unique, sans tenir compte des majuscules ni des accents)."""
+    try:
+        service.set_username(session, user, body.username)
+    except (service.BadUsername, service.UsernameTaken) as exc:
+        raise _username_error(exc) from exc
     return _out(user)

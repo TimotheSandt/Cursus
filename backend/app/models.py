@@ -36,6 +36,10 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True)
     password_hash: Mapped[str] = mapped_column(String(300))
+    # Pseudo montré aux autres comptes (salons de quiz) ; vide tant qu'il n'est pas choisi.
+    username: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Pseudo sans majuscules ni accents : unique, sert à retrouver quelqu'un.
+    username_key: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
     # L'administrateur (propriétaire du serveur) peut seul utiliser un abonnement Claude.
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -878,7 +882,7 @@ class TriviaQuiz(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    # theme, mix, subject, daily ou review.
+    # theme, mix, subject, daily, review ou room (partie jouée dans un salon).
     kind: Mapped[str] = mapped_column(String(10))
     theme: Mapped[str | None] = mapped_column(String(20), nullable=True)
     subject: Mapped[str] = mapped_column(String(120), default="", server_default="")
@@ -978,6 +982,79 @@ class TriviaDaily(Base):
 
     day: Mapped[str] = mapped_column(String(10), primary_key=True)
     question_ids: Mapped[list[int]] = mapped_column(JSON)
+
+
+class QuizRoom(Base):
+    """Salon de quiz entre amis (SAL-*) : une partie en direct, les mêmes questions au même
+    moment pour tous. Le temps qui passe fait avancer la partie à la lecture de l'état
+    (`rooms/service.sync`) : rien ne tourne en arrière-plan entre deux requêtes."""
+
+    __tablename__ = "quiz_rooms"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Code à donner aux amis (voir rooms/rules.py).
+    code: Mapped[str] = mapped_column(String(6), unique=True)
+    host_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Questions de la partie : theme, mix ou subject.
+    kind: Mapped[str] = mapped_column(String(10))
+    theme: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    subject: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # Secondes pour répondre à une question.
+    seconds: Mapped[int] = mapped_column(Integer)
+    # lobby, preparing, running ou finished.
+    status: Mapped[str] = mapped_column(String(10), default="lobby", server_default="lobby")
+    # Pourquoi la dernière préparation a échoué (montré dans le salon).
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    question_ids: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # ready (compte à rebours), question ou reveal (bonne réponse montrée).
+    phase: Mapped[str] = mapped_column(String(10), default="ready", server_default="ready")
+    phase_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    phase_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # Dernière activité : un vieux salon est effacé.
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class QuizRoomPlayer(Base):
+    """Compte présent dans un salon, avec son score de la partie en cours (ou finie)."""
+
+    __tablename__ = "quiz_room_players"
+
+    room_id: Mapped[int] = mapped_column(
+        ForeignKey("quiz_rooms.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    # Sa partie de culture G (réponses, « À revoir ») ; vide : il attend la prochaine partie.
+    quiz_id: Mapped[int | None] = mapped_column(
+        ForeignKey("trivia_quizzes.id", ondelete="SET NULL"), nullable=True
+    )
+    score: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Points de la question en cours (déjà dans `score`).
+    last_points: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # XP gagnés à la fin de la partie.
+    xp: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class QuizRoomInvite(Base):
+    """Invitation d'un compte (par son pseudo) dans un salon, effacée quand il répond."""
+
+    __tablename__ = "quiz_room_invites"
+
+    room_id: Mapped[int] = mapped_column(
+        ForeignKey("quiz_rooms.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    from_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class Workshop(Base):

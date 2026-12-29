@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from app.learning.schemas import Reward
 
-QuizKind = Literal["theme", "mix", "subject", "daily", "review"]
+QuizKind = Literal["theme", "mix", "subject", "daily", "review", "room"]
 
 
 class ThemeOut(BaseModel):

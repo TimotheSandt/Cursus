@@ -14,6 +14,7 @@ export function LoginView() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [username, setUsername] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { setUser } = useAuth();
@@ -25,9 +26,13 @@ export function LoginView() {
     setError(null);
     setBusy(true);
     try {
-      const user = mode === "login" ? await api.login(email, password) : await api.register(email, password);
+      const user =
+        mode === "login"
+          ? await api.login(email, password)
+          : await api.register(email, password, username.trim());
       setUser(user);
-      router.replace(mode === "register" ? "/settings?welcome=1" : next);
+      // Venu par un lien (salon, cours partagé) : on y va ; sinon les réglages, pour l'IA.
+      router.replace(mode === "register" && next === "/" ? "/settings?welcome=1" : next);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -87,6 +92,25 @@ export function LoginView() {
                 className="input"
               />
             </label>
+            {mode === "register" && (
+              <label className="grid gap-1 text-sm">
+                Pseudo
+                <input
+                  required
+                  minLength={3}
+                  maxLength={20}
+                  autoComplete="nickname"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="input"
+                />
+                <span className="text-xs text-zinc-500">
+                  Pour que tes amis te retrouvent. 3 à 20 caractères, sans espace.
+                </span>
+              </label>
+            )}
             <label className="grid gap-1 text-sm">
               Mot de passe
               <input

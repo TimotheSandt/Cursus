@@ -4,7 +4,7 @@
  */
 import type { Reward } from "./api";
 
-export type QuizKind = "theme" | "mix" | "subject" | "daily" | "review";
+export type QuizKind = "theme" | "mix" | "subject" | "daily" | "review" | "room";
 
 export type CultureTheme = {
   code: string;
@@ -210,9 +210,9 @@ export const THEME_INFO: Record<string, { label: string; icon: string }> = {
   langue: { label: "Langue française", icon: "📖" },
 };
 
-/** Partie à relancer après celle-ci (même thème, même sujet) ; null pour le défi du jour. */
+/** Partie à relancer après celle-ci (même thème, même sujet) ; null pour le défi du jour et un salon. */
 export function replayRequest(quiz: Quiz): QuizRequest | null {
-  if (quiz.kind === "daily") return null;
+  if (quiz.kind === "daily" || quiz.kind === "room") return null;
   if (quiz.kind === "theme" && quiz.theme) return { kind: "theme", theme: quiz.theme };
   if (quiz.kind === "subject") return { kind: "subject", subject: quiz.subject };
   return { kind: quiz.kind };

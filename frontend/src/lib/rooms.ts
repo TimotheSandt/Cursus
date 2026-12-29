@@ -1,0 +1,108 @@
+/**
+ * Salons de quiz entre amis (SAL-*) : types de l'API et petites règles d'affichage.
+ */
+import { THEME_INFO, type TriviaQuestion } from "./culture";
+
+export type RoomKind = "theme" | "mix" | "subject";
+
+export type RoomSettings = { kind: RoomKind; theme: string | null; subject: string; seconds: number };
+
+export type RoomPlayer = {
+  user_id: number;
+  username: string;
+  is_host: boolean;
+  is_me: boolean;
+  present: boolean;
+  /** Joue la partie en cours ; sinon attend la prochaine. */
+  playing: boolean;
+  answered: boolean;
+  score: number;
+  rank: number | null;
+  /** Pendant la correction seulement. */
+  last_points: number | null;
+  last_choice: number | null;
+  /** Bonnes réponses, à la fin de la partie. */
+  correct: number | null;
+};
+
+export type Room = RoomSettings & {
+  code: string;
+  status: "lobby" | "preparing" | "running" | "finished";
+  error: string | null;
+  is_host: boolean;
+  host: string;
+  players: RoomPlayer[];
+  number: number;
+  total: number;
+  phase: "ready" | "question" | "reveal" | null;
+  phase_ms: number | null;
+  remaining_ms: number | null;
+  question: TriviaQuestion | null;
+  /** Ma partie terminée, à relire. */
+  quiz_id: number | null;
+  xp: number | null;
+};
+
+export type RoomsOverview = {
+  rooms: { code: string; title: string; host: string; players: number; status: Room["status"] }[];
+  invites: { code: string; title: string; sender: string; players: number }[];
+  recent_players: string[];
+};
+
+export const SECONDS_CHOICES: { value: number; label: string }[] = [
+  { value: 10, label: "10 s · éclair" },
+  { value: 20, label: "20 s · normal" },
+  { value: 30, label: "30 s · tranquille" },
+];
+
+export const DEFAULT_SETTINGS: RoomSettings = { kind: "mix", theme: null, subject: "", seconds: 20 };
+
+export function roomTitle(room: Pick<RoomSettings, "kind" | "theme" | "subject">): string {
+  if (room.kind === "subject") return room.subject;
+  if (room.kind === "theme" && room.theme) return THEME_INFO[room.theme]?.label ?? room.theme;
+  return "Mélange";
+}
+
+export const STATUS_LABELS: Record<Room["status"], string> = {
+  lobby: "en attente",
+  preparing: "questions en préparation",
+  running: "partie en cours",
+  finished: "partie finie",
+};
+
+/** Joueurs du premier au dernier ; ceux qui attendent la prochaine partie à la fin. */
+export function byRank(players: RoomPlayer[]): RoomPlayer[] {
+  return [...players].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || 0);
+}
+
+export function medal(rank: number | null): string {
+  if (rank === null) return "…";
+  return ["🥇", "🥈", "🥉"][rank - 1] ?? `${rank}e`;
+}
+
+/** Titre de fin de partie : « Tu gagnes ! », « Égalité entre… », « Bob gagne ! ». */
+export function winnerText(players: RoomPlayer[]): string {
+  const first = players.filter((p) => p.rank === 1);
+  if (first.length === 0 || first[0].score === 0) return "Personne n'a marqué cette fois.";
+  if (first.length > 1)
+    return `Égalité entre ${first.map((p) => (p.is_me ? "toi" : p.username)).join(" et ")} !`;
+  return first[0].is_me ? "Tu gagnes la partie !" : `${first[0].username} gagne la partie !`;
+}
+
+/**
+ * Attente avant de relire l'état du salon. À la fin d'une phase, tous les navigateurs relisent
+ * au même moment : chacun découvre la question suivante en même temps.
+ */
+export function nextPoll(room: Room): number {
+  if (room.status === "finished") return 3000;
+  if (room.status !== "running") return 1500;
+  // La question reste ouverte un court instant après zéro (réponses en route).
+  const end = (room.remaining_ms ?? 1000) + (room.phase === "question" ? 750 : 50);
+  return Math.min(1000, end);
+}
+
+/** Code tapé ou lien collé : « https://…/salons/AB3DEF », « ab3-def ». */
+export function parseCode(text: string): string {
+  const linked = /\/salons\/([A-Za-z0-9]+)/.exec(text);
+  return (linked ? linked[1] : text).replace(/[\s-]/g, "").toUpperCase();
+}
