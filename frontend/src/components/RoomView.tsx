@@ -7,12 +7,13 @@ import { choiceOrder } from "@/lib/answers";
 import { api } from "@/lib/api";
 import { DIFFICULTY_LABELS, THEME_INFO, type TriviaQuestion } from "@/lib/culture";
 import { notifyLearning } from "@/lib/learning";
-import { byRank, medal, type Room, roomTitle, winnerText } from "@/lib/rooms";
+import { byRank, medal, type Room, roomTitle, winnerText, writingText } from "@/lib/rooms";
 import { playCorrect, playFanfare, playFinish } from "@/lib/sounds";
 import { useRoom } from "@/lib/useRoom";
 import { useAuth } from "./AuthProvider";
 import { ErrorBox } from "./ErrorBox";
 import { InvitePanel } from "./InvitePanel";
+import { RoomAI } from "./RoomAI";
 import { RoomSettingsForm } from "./RoomSettingsForm";
 import { UsernameGate } from "./UsernameForm";
 
@@ -115,7 +116,7 @@ function useRoomSounds(room: Room | null) {
 // --- Avant et après une partie ---------------------------------------------------------------
 
 function Waiting({ room, send }: { room: Room; send: Send }) {
-  const preparing = room.status === "preparing";
+  const preparing = room.status === "preparing" || room.status === "writing";
   const here = room.players.filter((p) => p.present).length;
   return (
     <>
@@ -123,9 +124,7 @@ function Waiting({ room, send }: { room: Room; send: Send }) {
       {room.error && <ErrorBox message={room.error} />}
       {preparing && (
         <p className="panel-ok" role="status">
-          <strong>Questions en préparation…</strong> S&apos;il en manque de nouvelles pour vous tous,
-          l&apos;IA de {room.host} en écrit et les vérifie : cela peut prendre quelques minutes. La partie
-          démarre toute seule, restez dans le salon.
+          <strong>Questions en préparation…</strong> {writingText(room)}
         </p>
       )}
       <div className="grid gap-4 md:grid-cols-2 md:items-start">
@@ -171,7 +170,10 @@ function Waiting({ room, send }: { room: Room; send: Send }) {
             )}
           </section>
         </div>
-        <InvitePanel room={room} />
+        <div className="grid gap-4">
+          {room.shared_ai && <RoomAI room={room} send={send} />}
+          <InvitePanel room={room} />
+        </div>
       </div>
     </>
   );
@@ -215,6 +217,11 @@ function Podium({ room }: { room: Room }) {
           <Link href={`/culture/partie/${room.quiz_id}`} className="btn btn-ghost btn-sm">
             Revoir les questions
           </Link>
+        )}
+        {room.writer && (
+          <span className="text-sm text-zinc-500">
+            L&apos;IA de {room.writer} a écrit des questions pour cette partie
+          </span>
         )}
       </div>
     </section>

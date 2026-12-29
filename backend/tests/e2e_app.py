@@ -17,6 +17,8 @@ import httpx2
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
+from app.ai import pool
+from app.ai.base import AIError
 from app.ai.roles import AISet, LabeledProvider
 from app.ai.routes import get_ai, get_provider
 from app.auth.routes import UserDep
@@ -29,6 +31,7 @@ from app.documents import web
 from app.exercises.routes import detect_provider
 from app.images.commons import Commons
 from app.main import app
+from app.models import User
 from app.papers import client as papers_client
 from app.usage import meter
 from tests.conftest import EXAM, LESSON, LEVEL_PLAN, RECAP, TEST
@@ -1130,6 +1133,22 @@ def _culture(user: UserDep, factory: FactoryDep) -> CultureAI:
 
 
 app.dependency_overrides[culture_ai] = _culture
+
+
+def _pool_ai(
+    _session: Session,
+    user: User,
+    connections: dict[int, Any],
+    _labels: dict[int, str],
+    factory: Callable[[], Session],
+) -> AISet:
+    """IA scriptée d'un joueur de salon participatif, s'il a une connexion utilisable."""
+    if not connections:
+        raise AIError("Aucune IA")
+    return AISet(_scripted(user, factory, "gemini-3.5-flash", "IA de test"))
+
+
+setattr(pool, "build_set", _pool_ai)  # noqa: B010
 app.dependency_overrides[cards_provider] = _provider
 # E2E_REAL_COMMONS=1 : vraie recherche sur Wikimedia Commons (réseau requis).
 if not os.environ.get("E2E_REAL_COMMONS"):
