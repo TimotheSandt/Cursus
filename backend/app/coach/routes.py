@@ -28,6 +28,7 @@ from app.coach import extras, service
 from app.coach.service import CoachError, Pace, Result
 from app.config import Settings
 from app.courses import coauthors, grading
+from app.courses import service as courses
 from app.courses.service import get_course
 from app.db import get_session
 from app.models import CoachSession, CoachTurn, Course, CourseLevel, Lesson, Module, User
@@ -63,6 +64,11 @@ def _coach_ai(
     return pick
 
 
+def _is_author(session: Session, course: Course, user_id: int) -> bool:
+    """Les IA prêtées à un cours ne servent qu'à ses auteurs, jamais à ses lecteurs."""
+    return courses.can_write(courses.role(session, course, user_id))
+
+
 def _lent_ai(
     session: Session,
     settings: Settings,
@@ -73,6 +79,9 @@ def _lent_ai(
     """Cours à plusieurs auteurs : IA de l'auteur dont c'est le tour, la même pendant toute la
     séance. Si elle n'est plus prêtée, celle de l'auteur suivant la remplace ; None : aucune."""
     assert coach.ai_payer_id is not None
+    course = session.get(Course, coach.course_id)
+    if course is None or not _is_author(session, course, user_id):  # il n'est plus auteur
+        return None
     turns = coauthors.Turns(settings, factory, coach.course_id, user_id)
     ai = turns.ai_of(session, coach.ai_payer_id)
     if ai is None:
@@ -395,7 +404,11 @@ async def start(
             session=_out(session, coach), remembered=[note_out(n) for n in remembered]
         )
 
-    if choice is None and coauthors.shares_ai(session, course.id):
+    if (
+        choice is None
+        and _is_author(session, course, user.id)
+        and coauthors.shares_ai(session, course.id)
+    ):
         # Cours à plusieurs auteurs : une séance = un tour, avec l'IA de l'auteur suivant.
         turns = coauthors.Turns(settings, factory, course.id, user.id)
         tried: set[int] = set()
