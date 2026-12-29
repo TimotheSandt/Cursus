@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { api, type Lesson, type Suggestion } from "@/lib/api";
+import { canWrite } from "@/lib/coauthors";
 
 import { KIND_LABELS } from "@/lib/levels";
 import { APPLY_LABELS, displayedLesson } from "@/lib/profile";
@@ -35,9 +36,9 @@ export function LessonView() {
   // arrière-plan : la page suit l'avancement). Pas de relance automatique après une erreur.
   const fetcher = useCallback(async () => {
     const lesson = await api.getLesson(Number(id));
-    // Seul l'auteur fait écrire ses leçons (avec ses clés d'IA).
+    // Seuls les auteurs font écrire les leçons.
     const waiting = lesson.locked || lesson.generating || lesson.generation_error;
-    if (lesson.role !== "owner" || lesson.blocks !== null || waiting) return lesson;
+    if (!canWrite(lesson.role) || lesson.blocks !== null || waiting) return lesson;
     return api.generateLesson(lesson.id);
   }, [id]);
   const { data: lesson, error: loadError, reload, setData } = useResource(fetcher);
@@ -190,13 +191,13 @@ export function LessonView() {
         </div>
       )}
 
-      {lesson.role !== "owner" && !lesson.blocks && !lesson.locked && (
+      {!canWrite(lesson.role) && !lesson.blocks && !lesson.locked && (
         <p className="rounded-xl border border-zinc-200 p-6 text-center dark:border-zinc-800">
           L&apos;auteur du cours n&apos;a pas encore fait écrire cette étape.
         </p>
       )}
 
-      {lesson.role === "owner" && !lesson.generating && lesson.generation_error && (
+      {canWrite(lesson.role) && !lesson.generating && lesson.generation_error && (
         <div className="grid gap-3">
           <ErrorBox message={`L'écriture a échoué : ${lesson.generation_error}`} />
           <button
@@ -211,7 +212,7 @@ export function LessonView() {
 
       {error && <ErrorBox message={error} />}
 
-      {lesson.blocks && !lesson.generating && lesson.role === "owner" && (
+      {lesson.blocks && !lesson.generating && canWrite(lesson.role) && (
         <WorkshopPanel lessonId={lesson.id} onUpdated={reload} />
       )}
 
@@ -248,7 +249,7 @@ export function LessonView() {
                 ← Précédent
               </Link>
             )}
-            {lesson.role === "owner" ? (
+            {canWrite(lesson.role) ? (
               <button
                 type="button"
                 className="ml-auto text-zinc-500 hover:underline"
@@ -288,14 +289,21 @@ export function LessonView() {
                 </div>
               </details>
             )}
-            {lesson.generated_by && <p className="text-xs text-zinc-500">Écrit par {lesson.generated_by}</p>}
+            {lesson.written_by ? (
+              <p className="text-xs text-zinc-500">
+                ✍️ Écrit par l&apos;IA de {lesson.written_by}
+                {lesson.generated_by && ` (${lesson.generated_by})`}
+              </p>
+            ) : (
+              lesson.generated_by && <p className="text-xs text-zinc-500">Écrit par {lesson.generated_by}</p>
+            )}
             {lesson.kind === "lesson" && <LessonReading lesson={lesson} onChange={setData} />}
-            {lesson.role === "owner" && <ReviewPanel lesson={lesson} onChange={afterReviewAction} />}
+            {canWrite(lesson.role) && <ReviewPanel lesson={lesson} onChange={afterReviewAction} />}
             <SuggestPanel
               key={lesson.id}
               lessonId={lesson.id}
               compact
-              editable={lesson.role === "owner"}
+              editable={canWrite(lesson.role)}
               onApply={onApply}
             />
           </section>

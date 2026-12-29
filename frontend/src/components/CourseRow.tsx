@@ -38,6 +38,7 @@ export function CourseRow({
             <span className="tag">{chapters ? "Cours" : levelRange(c.level, c.level_end)}</span>
             {!!c.paths?.length && <span className="tag">🔀 {c.paths.length} chemins</span>}
             {c.visibility === "public" && <span className="tag tag-teal">public</span>}
+            {c.role === "author" && <span className="tag tag-teal">co-auteur</span>}
             {c.role === "reader" && <span className="tag">partagé avec toi</span>}
             {due > 0 && <span className="tag tag-rust">🔁 {due} à réviser</span>}
           </span>

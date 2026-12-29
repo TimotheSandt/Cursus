@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api, type CourseLevel, LEVEL_LABELS, levelRange } from "@/lib/api";
+import { canWrite } from "@/lib/coauthors";
 import { canRegenerate } from "@/lib/publish";
 import { countUnits, isChapters, unitWords } from "@/lib/courseFormat";
 import {
@@ -33,6 +34,7 @@ import { type PathNode, PathView } from "./PathView";
 import { MapPlacement } from "./MapPlacement";
 import { RegeneratePanel } from "./RegeneratePanel";
 import { AlreadySeen } from "./AlreadySeen";
+import { AuthorsCard } from "./AuthorsCard";
 import { SharePanel } from "./SharePanel";
 import { NotionsMastery } from "./NotionsMastery";
 
@@ -87,7 +89,9 @@ export function CourseView() {
     void generateAll();
   };
 
+  // Le créateur et ses co-auteurs font écrire ; seul le créateur partage et supprime.
   const owner = course.role === "owner";
+  const writer = canWrite(course.role);
   const unit = unitWords(course.format);
   const chapters = isChapters(course.format);
   // Un cours n'a pas de niveau (l'assistant le voit en révisant) ; un parcours : la plage.
@@ -146,7 +150,7 @@ export function CourseView() {
       <div className="grid gap-4">
         <h1 className="text-2xl font-bold">{course.topic}</h1>
         <ErrorBox message={`La création du plan a échoué : ${course.error ?? "erreur inconnue"}`} />
-        {owner && (
+        {writer && (
           <button type="button" className={`${buttonClass} w-fit`} onClick={replan}>
             Relancer
           </button>
@@ -216,6 +220,7 @@ export function CourseView() {
           <p className="eyebrow">
             {levelsText}
             {course.visibility === "public" && " · public"}
+            {course.role === "author" && " · tu es co-auteur"}
             {course.role === "reader" && " · partagé avec toi"}
           </p>
           <h1 className="text-4xl leading-tight font-bold">{course.title}</h1>
@@ -243,7 +248,7 @@ export function CourseView() {
                 Ajouter à mes cours
               </button>
             )}
-            {owner && !chapters && (missing > 0 || failedLevels) && !course.generating && (
+            {writer && !chapters && (missing > 0 || failedLevels) && !course.generating && (
               <button type="button" onClick={generateAll} className="btn btn-ghost">
                 {course.error ? "Reprendre la génération" : "Tout générer"}
               </button>
@@ -305,13 +310,13 @@ export function CourseView() {
           )}
         </section>
         <CourseMistakes courseId={course.id} />
-        <CourseSources courseId={course.id} owner={owner} version={course.lessons_generated} />
+        <CourseSources courseId={course.id} owner={writer} version={course.lessons_generated} />
         {deleteLink}
       </div>
 
       {/* Du plus utile au moins utile : où j'en suis, ce que je travaille, puis les outils. */}
       <aside className="grid content-start gap-4" aria-label="À propos de ce cours">
-        {owner && chapters && <CourseDocuments course={course} onChange={setData} />}
+        {writer && chapters && <CourseDocuments course={course} onChange={setData} />}
         {current && current.status === "ready" && !chapters && (
           <div className="card grid gap-2">
             <p className="eyebrow">
@@ -358,6 +363,7 @@ export function CourseView() {
             </ul>
           </div>
         )}
+        {writer && course.visibility !== "public" && <AuthorsCard course={course} onChange={setData} />}
         <div className="card grid gap-2">
           <h2 className="font-sans text-base font-bold">Ce cours</h2>
           {chapters ? (
@@ -385,7 +391,7 @@ export function CourseView() {
             </details>
           )}
           {canRegenerate(course) && <RegeneratePanel key={course.id} course={course} onChange={setData} />}
-          {!(owner && chapters) && course.documents.length > 0 && (
+          {!(writer && chapters) && course.documents.length > 0 && (
             <p className="text-sm text-zinc-500">
               📚 D&apos;après : {course.documents.map((d) => d.filename).join(", ")}
             </p>

@@ -20,8 +20,8 @@ export function levelRange(start: Level, end: Level): string {
 /** recap : résumé express d'un niveau (fiche + petit test) ; exam : examen du niveau. */
 export type LessonKind = "lesson" | "test" | "exam" | "recap";
 export type CourseStatus = "planning" | "ready" | "failed";
-/** owner : auteur ; reader : suit le cours ; visitor : cours public ouvert sans le suivre. */
-export type Role = "owner" | "reader" | "visitor";
+/** owner : créateur ; author : co-auteur (COA-*), qui fait aussi écrire le cours ; reader : suit le cours ; visitor : cours public ouvert sans le suivre. */
+export type Role = "owner" | "author" | "reader" | "visitor";
 export type Visibility = "private" | "public";
 
 /** state : cours partagé par copie, où en est le dernier partage avec ce compte. */
@@ -37,6 +37,39 @@ export type Sharing = {
   visibility: Visibility;
   readers: Reader[];
   by_copy: boolean;
+};
+
+/** Auteur d'un cours à plusieurs (COA-*). `lessons` : leçons écrites par son IA. */
+export type CourseAuthor = {
+  id: number;
+  username: string;
+  is_creator: boolean;
+  /** Faux : invitation pas encore acceptée. */
+  accepted: boolean;
+  lends: boolean;
+  limit_usd: number | null;
+  spent_usd: number;
+  limit_reached: boolean;
+  lessons: number;
+  /** Son IA peut écrire ce que le compte connecté lance (un abonnement ne sert que son titulaire). */
+  ready: boolean;
+};
+export type Authors = {
+  authors: CourseAuthor[];
+  me: number;
+  /** Tours passés (ids des auteurs), les plus récents à la fin. */
+  turns: number[];
+  next_author_id: number | null;
+  /** Leçons que le compte peut faire écrire d'avance. */
+  ahead: number;
+};
+export type AuthorInvitation = {
+  course_id: number;
+  title: string;
+  description: string;
+  format: CourseFormat;
+  levels: number;
+  creator: string;
 };
 
 /** Fiche de révision en cases : texte avec **gras** et formules $...$ ; `formulas` en LaTeX. */
@@ -435,6 +468,8 @@ export type CoachSession = CoachSummary & {
   mini: CoachMini | null;
   /** IA choisie dans la discussion ; null : celle des réglages. */
   ai: AIRoleChoice | null;
+  /** Cours à plusieurs auteurs : pseudo de celui dont l'IA mène la séance (null : la tienne). */
+  ai_by?: string | null;
   turns: CoachTurn[];
 };
 export type CoachReply = { session: CoachSession; remembered: MemoryNote[] };
@@ -488,6 +523,8 @@ export type Lesson = {
   sources: Source[];
   /** IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »). */
   generated_by: string | null;
+  /** Cours à plusieurs auteurs : pseudo de celui dont l'IA l'a écrite. */
+  written_by?: string | null;
   /** Relecture par l'IA de revue : visible par l'auteur seulement. */
   review: LessonReview | null;
   reviewed_by: string | null;
@@ -1541,6 +1578,32 @@ export const api = {
   acceptShare: (id: number) => request<AIShares>(`/api/settings/shares/${id}/accept`, { method: "POST" }),
   /** Arrêter (propriétaire), refuser ou ne plus utiliser (invité). */
   stopShare: (id: number) => request<AIShares>(`/api/settings/shares/${id}`, { method: "DELETE" }),
+  /** Auteurs d'un cours à plusieurs : à qui le tour, ce que chacun a écrit et dépensé. */
+  getAuthors: (id: number) => request<Authors>(`/api/courses/${id}/authors`),
+  /** `limitUsd` : limite de l'IA du créateur, prise à la première invitation. */
+  inviteAuthor: (id: number, username: string, limitUsd: number | null = null) =>
+    request<Authors>(`/api/courses/${id}/authors`, {
+      method: "POST",
+      body: JSON.stringify({ username, limit_usd: limitUsd }),
+    }),
+  lendMyAI: (id: number, lends: boolean, limitUsd: number | null) =>
+    request<Authors>(`/api/courses/${id}/authors/me`, {
+      method: "PUT",
+      body: JSON.stringify({ lends, limit_usd: limitUsd }),
+    }),
+  removeAuthor: (id: number, authorId: number) =>
+    request<void>(`/api/courses/${id}/authors/${authorId}`, { method: "DELETE" }),
+  /** Fait écrire mes prochaines leçons par mon IA, en arrière-plan. */
+  writeAhead: (id: number, count: number) =>
+    request<Course>(`/api/courses/${id}/authors/ahead`, { method: "POST", body: JSON.stringify({ count }) }),
+  getAuthorInvitations: () => request<AuthorInvitation[]>("/api/author-invitations"),
+  acceptAuthorInvitation: (courseId: number, lends: boolean, limitUsd: number | null) =>
+    request<Course>(`/api/author-invitations/${courseId}/accept`, {
+      method: "POST",
+      body: JSON.stringify({ lends, limit_usd: limitUsd }),
+    }),
+  declineAuthorInvitation: (courseId: number) =>
+    request<void>(`/api/author-invitations/${courseId}/decline`, { method: "POST" }),
   getSharing: (id: number) => request<Sharing>(`/api/courses/${id}/sharing`),
   enableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "POST" }),
   disableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "DELETE" }),

@@ -13,6 +13,7 @@ import { CourseRow } from "./CourseRow";
 import { ErrorBox } from "./ErrorBox";
 import { KnowledgeMapView } from "./KnowledgeMapView";
 import { LastBadge, PlayerCard, TodayCard } from "./LearningCards";
+import { AuthorInvitations } from "./AuthorInvitations";
 import { PendingOffers } from "./OfferCard";
 import { QuestList } from "./RewardPanel";
 import { PendingInvites } from "./RoomInvites";
@@ -45,6 +46,7 @@ export function HomeView() {
       {courses === null && !loadError && <p className="text-zinc-500">Chargement…</p>}
 
       <PendingInvites />
+      <AuthorInvitations />
       <PendingShares />
       <PendingOffers onAccepted={load} />
 
