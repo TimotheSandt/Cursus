@@ -826,6 +826,8 @@ export type ProviderKind = {
   hint: string;
   /** Modèles connus, proposés à la saisie. */
   models: string[];
+  /** Peut se partager avec un ami (clés API seulement). */
+  shareable: boolean;
 };
 export type AIConnection = {
   id: number;
@@ -838,7 +840,24 @@ export type AIConnection = {
   /** 4 derniers caractères du secret enregistré. */
   secret_hint: string | null;
   complete: boolean;
+  /** Pseudo de l'ami qui partage cette connexion ; null : connexion du compte. */
+  shared_by: string | null;
 };
+/** Partage d'une connexion : `username` est l'autre compte (invité ou propriétaire). */
+export type AIShare = {
+  id: number;
+  connection_id: number;
+  username: string;
+  connection: string;
+  /** Dollars par mois. */
+  limit_usd: number;
+  /** Dépensé depuis le 1er du mois. */
+  spent_usd: number;
+  accepted: boolean;
+  paused: boolean;
+  created_at: string;
+};
+export type AIShares = { given: AIShare[]; received: AIShare[] };
 /** Secret absent : inchangé ; chaîne vide : supprimé. */
 export type ConnectionInput = {
   label?: string;
@@ -941,6 +960,8 @@ export type CostTotals = {
   cost_usd: number;
   /** Inclus dans un abonnement (équivalent au tarif de l'API, déjà payé). */
   included_usd: number;
+  /** Payé par quelqu'un d'autre (IA partagée). */
+  offered_usd: number;
   /** Appels d'un modèle sans tarif connu (jetons comptés, pas le prix). */
   unpriced_calls: number;
   /** Estimation (ordre de grandeur) de l'énergie et des émissions, voir CarbonInfo. */
@@ -986,6 +1007,8 @@ export type CostSummary = {
   }[];
   purposes: CostPurpose[];
   daily: { day: string; totals: CostTotals }[];
+  /** Dépensé par d'autres avec les connexions du compte. */
+  shared: { username: string; connection: string; calls: number; cost_usd: number }[];
   unpriced_models: string[];
   carbon: CarbonInfo;
 };
@@ -1518,6 +1541,14 @@ export const api = {
       `/api/settings/connections/${id}/test${model ? `?model=${encodeURIComponent(model)}` : ""}`,
       { method: "POST" },
     ),
+  getShares: () => request<AIShares>("/api/settings/shares"),
+  createShare: (input: { connection_id: number; username: string; limit_usd: number }) =>
+    request<AIShares>("/api/settings/shares", { method: "POST", body: JSON.stringify(input) }),
+  changeShare: (id: number, input: { limit_usd: number; paused: boolean }) =>
+    request<AIShares>(`/api/settings/shares/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+  acceptShare: (id: number) => request<AIShares>(`/api/settings/shares/${id}/accept`, { method: "POST" }),
+  /** Arrêter (propriétaire), refuser ou ne plus utiliser (invité). */
+  stopShare: (id: number) => request<AIShares>(`/api/settings/shares/${id}`, { method: "DELETE" }),
   getSharing: (id: number) => request<Sharing>(`/api/courses/${id}/sharing`),
   enableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "POST" }),
   disableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "DELETE" }),

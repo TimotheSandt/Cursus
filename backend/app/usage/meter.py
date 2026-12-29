@@ -140,7 +140,12 @@ class Meter:
 
     def _cost(self, r: Report) -> tuple[float | None, str]:
         if self.paid_by_id is None:
-            return _cost(self.kind, self.model, r)
+            cost, source = _cost(self.kind, self.model, r)
+            if self.context_kind is not None and source in ("price", "none"):
+                # Même coût figé que pour un prêt, pour la limite de l'accord ; `source` reste :
+                # la page Coûts recalcule avec les tarifs du compte.
+                cost = (self.price or HIGHEST_PRICE).cost(r.input_tokens, r.output_tokens)
+            return cost, source
         # Coût figé, toujours connu (à défaut, le tarif le plus haut) : c'est lui que compte la
         # limite du partage.
         if r.cost_usd is not None:
