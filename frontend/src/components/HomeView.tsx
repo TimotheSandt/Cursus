@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { api, type CourseSummary, levelRange } from "@/lib/api";
 import { isChapters } from "@/lib/courseFormat";
 import { homeCourses, homeStats, resumeCourse } from "@/lib/home";
@@ -9,11 +9,13 @@ import { usePolling, useResource } from "@/lib/useResource";
 import { routeLabel } from "@/lib/levels";
 import { useAuth } from "./AuthProvider";
 import { PendingShares } from "./AIShares";
+import { AuthorInvitations } from "./AuthorInvitations";
 import { CourseRow } from "./CourseRow";
 import { ErrorBox } from "./ErrorBox";
+import { PendingFriendRequests } from "./FriendRequests";
 import { KnowledgeMapView } from "./KnowledgeMapView";
 import { LastBadge, PlayerCard, TodayCard } from "./LearningCards";
-import { AuthorInvitations } from "./AuthorInvitations";
+import { MiniLeaderboard } from "./Leaderboard";
 import { PendingOffers } from "./OfferCard";
 import { QuestList } from "./RewardPanel";
 import { PendingInvites } from "./RoomInvites";
@@ -28,6 +30,8 @@ export function HomeView() {
   } = useResource(useCallback(() => api.listCourses(), []));
   const { data: learning } = useResource(useCallback(() => api.getBadges(), []));
   usePolling(Boolean(courses?.some((c) => c.status === "planning" || c.generating)), load, 4000);
+  // Une demande acceptée ici fait relire le petit classement.
+  const [answered, setAnswered] = useState(0);
   const resume = courses ? resumeCourse(courses) : null;
   const today = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" }).format(
     new Date(),
@@ -47,6 +51,7 @@ export function HomeView() {
 
       <PendingInvites />
       <AuthorInvitations />
+      <PendingFriendRequests onAnswered={() => setAnswered((n) => n + 1)} />
       <PendingShares />
       <PendingOffers onAccepted={load} />
 
@@ -87,6 +92,7 @@ export function HomeView() {
                 </div>
               </div>
             )}
+            <MiniLeaderboard key={answered} className="max-lg:order-6" />
             <Shortcuts />
           </aside>
         </div>
@@ -172,11 +178,12 @@ function Shortcuts() {
   const links = [
     { href: "/culture", icon: "🧠", title: "Culture G", text: "Le défi du jour : 10 questions" },
     { href: "/salons", icon: "⚔️", title: "Salons", text: "Un quiz en direct entre amis" },
+    { href: "/amis", icon: "👥", title: "Amis", text: "Tes amis et les classements" },
     { href: "/catalogue", icon: "🧭", title: "Catalogue", text: "Les cours publics des autres" },
     { href: "/assistant", icon: "💬", title: "Assistant", text: "Une question ? Il connaît tes cours" },
   ];
   return (
-    <nav className="card grid gap-1 p-3 max-lg:order-6" aria-label="Raccourcis">
+    <nav className="card grid gap-1 p-3 max-lg:order-7" aria-label="Raccourcis">
       {links.map((l) => (
         <Link
           key={l.href}

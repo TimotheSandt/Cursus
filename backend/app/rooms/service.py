@@ -342,11 +342,11 @@ def overview(session: Session, user: User) -> RoomsOverview:
             InviteOut(code=r.code, title=title(r), sender=_name(s), players=n)
             for r, s, n in invites
         ],
-        recent_players=_recent_players(session, user.id),
+        recent_players=recent_players(session, user.id),
     )
 
 
-def _recent_players(session: Session, user_id: int, limit: int = 12) -> list[str]:
+def recent_players(session: Session, user_id: int, limit: int = 12) -> list[str]:
     me, them = aliased(QuizRoomPlayer), aliased(QuizRoomPlayer)
     stmt = (
         select(User.username)

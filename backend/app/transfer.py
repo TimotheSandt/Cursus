@@ -96,6 +96,7 @@ SKIPPED = {
     "course_offers": "partages avec d'autres comptes",
     "course_authors": "partages avec d'autres comptes",
     "exercise_shares": "partages avec d'autres comptes",
+    "friendships": "liens avec d'autres comptes",
     "quiz_rooms": "salons en direct, sans intérêt une fois finis (les parties jouées suivent)",
     "quiz_room_players": "salons en direct",
     "quiz_room_invites": "salons en direct",
