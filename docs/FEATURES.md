@@ -301,6 +301,18 @@ Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre 
 | SAL-04 | Fin de partie : classement, XP (bonus au premier), questions à relire, erreurs dans « À revoir », rejouer avec d'autres questions | rooms, culture | ✅ |
 | SAL-05 | Salons dans l'app mobile | mobile | ⬜ |
 
+## Administration du site
+Demandée par Timothe le 2026-12-29 (« est ce que j'ai un espace admin »), maquette validée le même jour. Page `/administration`, dans le menu de l'avatar du seul administrateur.
+
+| ID | Fonctionnalité | Module | État |
+|---|---|---|---|
+| ADM-01 | Comptes : liste, recherche, dernière visite, nombre de cours et de lecteurs ; bloquer le partage (plus de publication, de partage ni d'invitation ; liens coupés, parcours sortis du catalogue) ; suspendre (plus de connexion, réversible) | admin | ✅ |
+| ADM-02 | Supprimer un compte (nom recopié pour confirmer), en gardant ou non ses parcours du catalogue, qui passent alors à l'administrateur | admin | ✅ |
+| ADM-03 | Lien de nouveau mot de passe à usage unique (24 h), à envoyer soi-même | admin, auth | ✅ |
+| ADM-04 | Cours partagés : retirer du catalogue ou couper le lien avec une raison montrée à l'auteur, qui ne peut plus partager ce cours tant que ce n'est pas levé | admin | ✅ |
+| ADM-05 | Signalements : bouton « Signaler ce cours » dans le catalogue, questions de Culture G signalées à remettre ou à laisser retirées | admin | ✅ |
+| ADM-06 | Inscriptions ouvertes ou fermées depuis le site ; journal des actions d'administration | admin | ✅ |
+
 ## Cartes de mémorisation (maquette M10)
 
 Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœur »). Pas de chrono.
