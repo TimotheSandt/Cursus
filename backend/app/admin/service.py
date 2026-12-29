@@ -42,6 +42,11 @@ def label(user: User) -> str:
     return user.username or user.email
 
 
+def _log_name(user: User) -> str:
+    """Nom écrit dans le journal, qui survit au compte : jamais l'e-mail."""
+    return user.username or f"n° {user.id}"
+
+
 def _log(session: Session, text: str) -> None:
     session.add(AdminAction(text=text))
 
@@ -123,7 +128,7 @@ def set_sharing_blocked(session: Session, user: User, blocked: bool) -> None:
         session.execute(
             delete(AIShare).where(AIShare.connection_id.in_(mine), AIShare.accepted_at.is_(None))
         )
-    _log(session, f"Partage {'bloqué' if blocked else 'débloqué'} pour {label(user)}")
+    _log(session, f"Partage {'bloqué' if blocked else 'débloqué'} pour le compte {_log_name(user)}")
     session.commit()
 
 
@@ -133,13 +138,13 @@ def set_suspended(session: Session, user: User, suspended: bool) -> None:
     user.suspended = suspended
     if suspended:
         session.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
-    _log(session, f"Compte de {label(user)} {'suspendu' if suspended else 'réactivé'}")
+    _log(session, f"Compte {_log_name(user)} {'suspendu' if suspended else 'réactivé'}")
     session.commit()
 
 
 def new_password_link(session: Session, user: User) -> str:
     token = create_reset(session, user)
-    _log(session, f"Lien de nouveau mot de passe créé pour {label(user)}")
+    _log(session, f"Lien de nouveau mot de passe créé pour le compte {_log_name(user)}")
     session.commit()
     return token
 
@@ -166,8 +171,7 @@ def delete_account(session: Session, admin: User, user: User, keep_public: bool)
     )
     for context in [AIContext("room", i) for i in rooms] + [AIContext("course", i) for i in gone]:
         pool.close(session, context)
-    # Pseudo seulement : l'e-mail d'un compte supprimé ne reste pas dans le journal.
-    name = user.username or f"n° {user.id}"
+    name = _log_name(user)
     session.execute(delete(User).where(User.id == user.id))
     end = f", {len(kept)} parcours du catalogue gardé{'s' if len(kept) > 1 else ''}" if kept else ""
     _log(session, f"Compte {name} supprimé{end}")

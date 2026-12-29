@@ -223,6 +223,9 @@ def test_delete_account_with_or_without_its_public_courses(
     lesson_id = course["levels"][0]["modules"][1]["lessons"][0]["id"]
     reader.post(f"/api/lessons/{lesson_id}/progress", json={"correct": 1, "total": 1})
 
+    client.post("/api/admin/accounts/2/password-link")
+    client.put("/api/admin/accounts/2", json={"suspended": True})
+    client.put("/api/admin/accounts/2", json={"suspended": False})
     url = "/api/admin/accounts/2/delete"
     assert client.post(url, json={"confirm": "autre"}).status_code == 422
     body = {"confirm": "auteur@example.com", "keep_public": keep}
