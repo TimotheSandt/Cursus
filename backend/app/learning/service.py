@@ -91,7 +91,10 @@ def aware(value: datetime) -> datetime:
 
 def zone_of(session: Session, user_id: int) -> ZoneInfo:
     """Fuseau de l'apprenant (sinon Europe/Paris)."""
-    name = settings_of(session, user_id).timezone
+    return _zone(settings_of(session, user_id).timezone)
+
+
+def _zone(name: str) -> ZoneInfo:
     return ZoneInfo(name if valid_timezone(name) else DEFAULT_TIMEZONE)
 
 
@@ -194,7 +197,7 @@ class Standing:
 
 
 def standings(session: Session, user_ids: list[int]) -> dict[int, Standing]:
-    """Niveau et série de plusieurs comptes, en une lecture des XP."""
+    """Niveau et série de plusieurs comptes, en deux requêtes quel que soit leur nombre."""
     by_user: dict[int, dict[str, int]] = {i: {} for i in user_ids}
     rows = session.execute(
         select(XPEvent.user_id, XPEvent.day, func.sum(XPEvent.amount))
@@ -203,10 +206,20 @@ def standings(session: Session, user_ids: list[int]) -> dict[int, Standing]:
     )
     for user_id, day, total in rows:
         by_user[user_id][day] = int(total or 0)
+    zones = {
+        user_id: name
+        for user_id, name in session.execute(
+            select(LearnerSettings.user_id, LearnerSettings.timezone).where(
+                LearnerSettings.user_id.in_(user_ids)
+            )
+        )
+    }
+    moment = now()
     out: dict[int, Standing] = {}
     for user_id, by_day in by_user.items():
         level = rules.player_level(sum(by_day.values()))
-        current = _streak(by_day, today_of(session, user_id)).current
+        today = moment.astimezone(_zone(zones.get(user_id, DEFAULT_TIMEZONE))).date()
+        current = _streak(by_day, today).current
         out[user_id] = Standing(level=level.level, title=level.title, streak=current)
     return out
 

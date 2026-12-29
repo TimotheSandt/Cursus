@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.friends import rules
@@ -267,6 +267,28 @@ def test_friend_shows_level_and_streak(
         stats["player"]["title"],
     )
     assert friend["streak"] == stats["streak"]["current"] == 2
+
+
+def test_standings_take_the_same_number_of_queries_for_any_group(
+    ana: TestClient, bob: TestClient, chloe: TestClient, session_factory: Factory
+) -> None:
+    """Fuseaux lus en une fois ; chacun garde son jour local pour sa série."""
+    bob.put("/api/learning/settings", json={"daily_goal": 50, "timezone": "Pacific/Kiritimati"})
+    # Le 16 à midi UTC, il est déjà le 17 pour Bob : gagné le 15, sa série est perdue.
+    for client in (bob, chloe):
+        _xp(session_factory, _id(client), 10, "lesson", day="2026-12-15")
+    ids = [_id(ana), _id(bob), _id(chloe)]
+    counts: list[int] = []
+    with session_factory() as s:
+        seen: list[str] = []
+        listener = event.listens_for(s.get_bind(), "before_cursor_execute")
+        listener(lambda *args: seen.append(args[2]))
+        for group in (ids[:1], ids):
+            seen.clear()
+            found = learning.standings(s, group)
+            counts.append(len(seen))
+    assert counts == [2, 2]
+    assert [found[i].streak for i in ids] == [0, 0, 1]
 
 
 def test_account_is_required(anonymous_client: TestClient) -> None:
