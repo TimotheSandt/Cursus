@@ -502,7 +502,8 @@ def test_readers_never_spend_the_ai_lent_by_the_authors(world: World) -> None:
     world.reset()
     world.responses.append(_step("Suite."))
     turn = {"message": "continue"}
-    assert world["lea"].post(f"/api/coach/{started['id']}/turns", json=turn).status_code == 200
+    sent = world["lea"].post(f"/api/coach/{started['id']}/turns", json=turn)
+    assert sent.json()["session"]["ai_by"] is None
     assert world.calls() == {"lea": 1}
     # Simple lectrice, ses nouvelles séances n'emploient plus jamais l'IA des auteurs.
     for _ in range(2):
