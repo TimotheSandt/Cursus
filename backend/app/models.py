@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Float,
@@ -41,6 +42,8 @@ class User(Base):
     username: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # Pseudo sans majuscules ni accents : unique, sert à retrouver quelqu'un.
     username_key: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
+    # Accepte d'apparaître dans le classement de tout le site (AMI-06) : non par défaut.
+    public_ranking: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # L'administrateur (propriétaire du serveur) peut seul utiliser un abonnement Claude.
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -731,6 +734,7 @@ class AIUsage(Base):
     cours supprimé reste compté (il a bien été payé)."""
 
     __tablename__ = "ai_usage"
+    __table_args__ = (Index("ix_ai_usage_context", "context_kind", "context_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -1077,7 +1081,14 @@ class QuizRoom(Base):
     subject: Mapped[str] = mapped_column(String(120), default="", server_default="")
     # Secondes pour répondre à une question.
     seconds: Mapped[int] = mapped_column(Integer)
-    # lobby, preparing, running ou finished.
+    # Participatif : les IA des joueurs d'accord écrivent à tour de rôle (rooms/writing.py),
+    # au lieu de celle de l'hôte.
+    shared_ai: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Joueur dont l'IA écrit (ou a écrit) les questions, en participatif.
+    writer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # lobby, writing (un joueur écrit sa part), preparing, running ou finished.
     status: Mapped[str] = mapped_column(String(10), default="lobby", server_default="lobby")
     # Pourquoi la dernière préparation a échoué (montré dans le salon).
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -1131,6 +1142,26 @@ class QuizRoomInvite(Base):
     )
     from_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Friendship(Base):
+    """Lien entre deux comptes (AMI-*) : une seule ligne par paire, `low_id` < `high_id`, quel
+    que soit celui qui a demandé."""
+
+    __tablename__ = "friendships"
+    __table_args__ = (CheckConstraint("low_id < high_id", name="friendships_order"),)
+
+    low_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    high_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    requester_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # pending, accepted ou declined (gardé pour ne pas être redemandé tout de suite).
+    status: Mapped[str] = mapped_column(String(10), default="pending", server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class Workshop(Base):

@@ -15,8 +15,10 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
+from app.ai import pool
 from app.ai.base import AIError, Provider
 from app.ai.routes import ai_failure
+from app.ai.sharing import find_grant
 from app.auth.service import username_key
 from app.culture import rules as culture_rules
 from app.culture import service as culture
@@ -32,9 +34,10 @@ from app.models import (
     TriviaQuiz,
     User,
 )
-from app.rooms import rules
+from app.rooms import rules, writing
 from app.rooms.schemas import (
     InviteOut,
+    MyAIOut,
     PlayerOut,
     RoomIn,
     RoomOut,
@@ -153,11 +156,16 @@ def _apply(room: QuizRoom, body: RoomIn) -> None:
     room.theme = body.theme if body.kind == "theme" else None
     room.subject = subject
     room.seconds = body.seconds
+    if room.shared_ai != body.shared_ai:
+        room.shared_ai, room.writer_id = body.shared_ai, None
 
 
-def create(session: Session, user: User, body: RoomIn) -> QuizRoom:
+def create(session: Session, user: User, body: RoomIn, access: writing.AIAccess) -> QuizRoom:
     _need_username(user)
-    session.execute(delete(QuizRoom).where(QuizRoom.updated_at < now() - ROOM_LIFE))
+    old = list(session.scalars(select(QuizRoom.id).where(QuizRoom.updated_at < now() - ROOM_LIFE)))
+    for room_id in old:
+        pool.close(session, writing.context(room_id))
+    session.execute(delete(QuizRoom).where(QuizRoom.id.in_(old)))
     while True:
         room = QuizRoom(code=rules.new_code(), host_id=user.id)
         _apply(room, body)
@@ -169,17 +177,60 @@ def create(session: Session, user: User, body: RoomIn) -> QuizRoom:
         break
     session.add(QuizRoomPlayer(room_id=room.id, user_id=user.id))
     session.commit()
+    if room.shared_ai:
+        _allow(session, access, room, user, None)
     return room
 
 
-def configure(session: Session, user: User, code: str, body: RoomIn) -> QuizRoom:
+def _allow(
+    session: Session, access: writing.AIAccess, room: QuizRoom, user: User, limit: float | None
+) -> bool:
+    """Note l'accord du joueur ; retiré aussitôt s'il n'a pas d'IA utilisable ici."""
+    context = writing.context(room.id)
+    pool.allow(session, context, user.id, limit)
+    if writing.usable(session, access, room.id, user.id):
+        return True
+    pool.withdraw(session, context, user.id)
+    return False
+
+
+def contribute(
+    session: Session,
+    user: User,
+    code: str,
+    on: bool,
+    limit: float | None,
+    access: writing.AIAccess,
+) -> QuizRoom:
+    """« Mon IA participe » : toujours pour soi, retirable même pendant l'écriture."""
+    room = member_room(session, user, code)
+    if not on:
+        pool.withdraw(session, writing.context(room.id), user.id)
+        return room
+    if not room.shared_ai:
+        raise RoomError("Dans ce salon, c'est l'IA de l'hôte qui écrit les questions.")
+    if not _allow(session, access, room, user, limit):
+        raise RoomError(
+            "Aucune de tes IA ne peut servir ici : ajoute la tienne dans Réglages, ou choisis "
+            "une limite plus haute que ce que tu as déjà dépensé dans ce salon."
+        )
+    return room
+
+
+def configure(
+    session: Session, user: User, code: str, body: RoomIn, access: writing.AIAccess
+) -> QuizRoom:
     room = _host_room(session, user, code)
     if room.status not in ("lobby", "finished"):
         raise RoomError("Attends la fin de la partie pour changer les réglages.")
+    # L'hôte qui active l'option participe d'office (son clic) ; il peut se retirer.
+    joins = body.shared_ai and not room.shared_ai
     _apply(room, body)
     room.error = None
     room.updated_at = now()
     session.commit()
+    if joins and find_grant(session, writing.context(room.id), user.id) is None:
+        _allow(session, access, room, user, None)
     return room
 
 
@@ -215,12 +266,15 @@ def leave(session: Session, user: User, code: str) -> None:
         )
     )
     others = [p for p, _ in _members(session, room)]
+    context = writing.context(room.id)
     if not others:
+        pool.close(session, context)
         session.delete(room)
     elif room.host_id == user.id:
         here = [p for p in others if _seconds_since(p.seen_at) < rules.PRESENT_SECONDS]
         room.host_id = (here or others)[0].user_id
     session.commit()
+    pool.withdraw(session, context, user.id)  # son accord ne vaut que tant qu'il est là
 
 
 def _drop_invite(session: Session, room_id: int, user_id: int) -> None:
@@ -288,11 +342,11 @@ def overview(session: Session, user: User) -> RoomsOverview:
             InviteOut(code=r.code, title=title(r), sender=_name(s), players=n)
             for r, s, n in invites
         ],
-        recent_players=_recent_players(session, user.id),
+        recent_players=recent_players(session, user.id),
     )
 
 
-def _recent_players(session: Session, user_id: int, limit: int = 12) -> list[str]:
+def recent_players(session: Session, user_id: int, limit: int = 12) -> list[str]:
     me, them = aliased(QuizRoomPlayer), aliased(QuizRoomPlayer)
     stmt = (
         select(User.username)
@@ -316,9 +370,11 @@ def launch(
     code: str,
     writer: Provider | None,
     reviewer: Provider | None,
+    access: writing.AIAccess,
 ) -> QuizRoom:
-    """Prépare les questions en arrière-plan (l'IA de l'hôte en écrit s'il en manque), puis
-    lance le compte à rebours. À appeler depuis la boucle asyncio de l'API."""
+    """Prépare les questions en arrière-plan (l'IA de l'hôte en écrit s'il en manque, ou celles
+    des joueurs d'accord dans un salon participatif), puis lance le compte à
+    rebours. À appeler depuis la boucle asyncio de l'API."""
     room = _host_room(session, user, code)
     if room.status not in ("lobby", "finished"):
         raise RoomError("La partie est déjà lancée.")
@@ -326,9 +382,77 @@ def launch(
         raise RoomError("Il faut être au moins deux dans le salon pour jouer.")
     preparing[room.id] = None  # avant le commit : `sync` ne doit pas la croire coupée
     room.status, room.error, room.updated_at = "preparing", None, now()
+    room.writer_id = None
     session.commit()
-    preparing[room.id] = asyncio.create_task(_prepare(factory, room.id, user.id, writer, reviewer))
+    preparing[room.id] = asyncio.create_task(
+        _prepare(factory, room.id, user.id, writer, reviewer, access)
+    )
     return room
+
+
+def write_share(
+    session: Session,
+    factory: Callable[[], Session],
+    user: User,
+    code: str,
+    access: writing.AIAccess,
+) -> QuizRoom:
+    """« Écrire ma part » : le joueur lance lui-même un lot avec son IA avant la partie. Seule
+    façon, pour qui n'est pas l'hôte, de participer avec un abonnement Claude."""
+    room = member_room(session, user, code)
+    session.refresh(room, with_for_update=True)
+    if not room.shared_ai:
+        raise RoomError("Dans ce salon, c'est l'IA de l'hôte qui écrit les questions.")
+    if room.status not in ("lobby", "finished"):
+        raise RoomError("Attends que le salon soit libre pour écrire ta part.")
+    if not writing.usable(session, access, room.id, user.id):
+        raise RoomError("Coche d'abord « Mon IA participe » (ou relève ta limite).")
+    players = [p.user_id for p, _ in _members(session, room)]
+    if not culture.needs_questions(session, players, room.kind, room.theme, room.subject):
+        raise RoomError("Il y a déjà assez de questions nouvelles pour la prochaine partie.")
+    before = room.status
+    preparing[room.id] = None
+    room.status, room.error, room.updated_at = "writing", None, now()
+    room.writer_id = user.id
+    session.commit()
+    preparing[room.id] = asyncio.create_task(
+        _write_share(factory, room.id, user.id, before, access)
+    )
+    return room
+
+
+async def _write_share(
+    factory: Callable[[], Session],
+    room_id: int,
+    user_id: int,
+    before: str,
+    access: writing.AIAccess,
+) -> None:
+    error: str | None = None
+    try:
+        with factory() as session:
+            room = session.get(QuizRoom, room_id)
+            if room is None:
+                return
+            others = {c.user_id for c in pool.contributors(session, writing.context(room_id))}
+            async with asyncio.timeout(PREPARE_LIMIT):
+                error = await writing.write(session, access, room, user_id, others - {user_id})
+    except Refused as exc:
+        error = f"Sujet refusé : {exc}"
+    except TimeoutError:
+        error = "L'IA met trop de temps à répondre : réessaie plus tard."
+    except Exception:
+        logger.exception("Écriture d'une part de salon (%s)", room_id)
+        error = "Erreur interne pendant l'écriture des questions."
+    finally:
+        try:
+            with factory() as session:
+                room = session.get(QuizRoom, room_id, with_for_update=True)
+                if room is not None and room.status == "writing":
+                    room.status, room.error, room.updated_at = before, error, now()
+                    session.commit()
+        finally:
+            preparing.pop(room_id, None)
 
 
 def _ready(session: Session, room: QuizRoom) -> list[QuizRoomPlayer]:
@@ -346,6 +470,7 @@ async def _prepare(
     host_id: int,
     writer: Provider | None,
     reviewer: Provider | None,
+    access: writing.AIAccess,
 ) -> None:
     error: str | None = None
     ids: list[int] = []
@@ -358,16 +483,19 @@ async def _prepare(
             players = [p.user_id for p in _ready(session, room)]
             try:
                 async with asyncio.timeout(PREPARE_LIMIT):
-                    ids = await culture.group_questions(
-                        session,
-                        host_id,
-                        players,
-                        room.kind,
-                        room.theme,
-                        room.subject,
-                        writer,
-                        reviewer,
-                    )
+                    if room.shared_ai:
+                        ids = await writing.questions(session, access, room, host_id, players)
+                    else:
+                        ids = await culture.group_questions(
+                            session,
+                            host_id,
+                            players,
+                            room.kind,
+                            room.theme,
+                            room.subject,
+                            writer,
+                            reviewer,
+                        )
             except AIError as exc:
                 error = str(exc)
                 if writer is not None:
@@ -470,11 +598,11 @@ def _advance(session: Session, room: QuizRoom) -> bool:
 
 def sync(session: Session, room: QuizRoom) -> None:
     """Fait avancer la partie si la phase est finie."""
-    if room.status == "preparing" and room.id not in preparing:
+    if room.status in ("preparing", "writing") and room.id not in preparing:
         session.refresh(room, with_for_update=True)
-        if room.status == "preparing":
+        if room.status in ("preparing", "writing"):
             room.status = "lobby"
-            room.error = "La préparation a été interrompue : relance la partie."
+            room.error = "La préparation a été interrompue : relance-la."
         session.commit()
         return
     if not _phase_over(session, room):
@@ -593,6 +721,12 @@ def state(session: Session, room: QuizRoom, user: User) -> RoomOut:
             strict=True,
         )
     )
+    # Qui prête son IA : utile hors partie seulement (l'état est relu chaque seconde).
+    sharing: dict[int, pool.Contributor] = {}
+    if room.shared_ai and not running:
+        found = pool.contributors(session, writing.context(room.id))
+        sharing = {c.user_id: c for c in found}
+    mine_ai = sharing.get(user.id)
     out_players = []
     for p, u in members:
         mine = answers.get(p.user_id)
@@ -611,6 +745,8 @@ def state(session: Session, room: QuizRoom, user: User) -> RoomOut:
                 last_points=p.last_points if reveal and p.user_id in places else None,
                 last_choice=mine.choice if reveal and mine else None,
                 correct=quiz.correct if quiz else None,
+                ai=u.id in sharing,
+                ai_turns=sharing[u.id].turns if u.id in sharing else 0,
             )
         )
     me = next((p for p in players if p.user_id == user.id), None)
@@ -639,6 +775,11 @@ def state(session: Session, room: QuizRoom, user: User) -> RoomOut:
         theme=room.theme,
         subject=room.subject,
         seconds=room.seconds,
+        shared_ai=room.shared_ai,
+        writer=next((_name(u) for _, u in members if u.id == room.writer_id), None),
+        my_ai=MyAIOut(limit_usd=mine_ai.limit_usd, spent_usd=mine_ai.spent_usd)
+        if mine_ai
+        else None,
         status=room.status,
         error=room.error,
         is_host=room.host_id == user.id,

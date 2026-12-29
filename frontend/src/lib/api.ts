@@ -1,5 +1,6 @@
 import type { Block, OpenAnswerBlock } from "./blocks";
 import type { AnswerOut, CultureOverview, Preparation, Quiz, QuizRequest, Rating } from "./culture";
+import type { Board, Friends, Leaderboard, Period, Scope } from "./friends";
 import type { Room, RoomSettings, RoomsOverview } from "./rooms";
 
 export type Health = { status: string; database: boolean };
@@ -1253,8 +1254,8 @@ async function request<T>(
   return (await response.json()) as T;
 }
 
-function roomBody({ kind, theme, subject, seconds }: RoomSettings): string {
-  return JSON.stringify({ kind, theme, subject, seconds });
+function roomBody({ kind, theme, subject, seconds, shared_ai }: RoomSettings): string {
+  return JSON.stringify({ kind, theme, subject, seconds, shared_ai });
 }
 
 export const api = {
@@ -1462,6 +1463,19 @@ export const api = {
     }),
   /** Pseudos qui commencent par `q` (2 caractères au moins). */
   searchPlayers: (q: string) => request<string[]>(`/api/players?q=${encodeURIComponent(q)}`),
+  getFriends: () => request<Friends>("/api/friends"),
+  /** Demande d'ami par pseudo (accepte celle déjà reçue de cette personne). */
+  askFriend: (username: string) =>
+    request<Friends>("/api/friends", { method: "POST", body: JSON.stringify({ username }) }),
+  acceptFriend: (id: number) => request<Friends>(`/api/friends/${id}/accept`, { method: "POST" }),
+  declineFriend: (id: number) => request<Friends>(`/api/friends/${id}/decline`, { method: "POST" }),
+  /** Retire un ami, ou annule une demande envoyée. */
+  removeFriend: (id: number) => request<Friends>(`/api/friends/${id}`, { method: "DELETE" }),
+  getLeaderboard: (board: Board, period: Period, scope: Scope = "friends") =>
+    request<Leaderboard>(`/api/leaderboard?board=${board}&period=${period}&scope=${scope}`),
+  /** Apparaître (ou non) dans le classement de tout le site. */
+  joinSiteRanking: (joined: boolean) =>
+    request<void>("/api/leaderboard/site", { method: "PUT", body: JSON.stringify({ joined }) }),
   getRooms: () => request<RoomsOverview>("/api/rooms"),
   createRoom: (settings: RoomSettings) =>
     request<Room>("/api/rooms", { method: "POST", body: roomBody(settings) }),
@@ -1475,6 +1489,14 @@ export const api = {
     request<void>(`/api/rooms/${code}/invites`, { method: "POST", body: JSON.stringify({ username }) }),
   declineRoom: (code: string) => request<void>(`/api/rooms/${code}/decline`, { method: "POST" }),
   startRoom: (code: string) => request<Room>(`/api/rooms/${code}/start`, { method: "POST" }),
+  /** « Mon IA participe » (salon participatif) ; `limit` en dollars, null : sans limite. */
+  shareAIInRoom: (code: string, on: boolean, limit: number | null) =>
+    request<Room>(`/api/rooms/${code}/ai`, {
+      method: "PUT",
+      body: JSON.stringify({ on, limit_usd: limit }),
+    }),
+  /** Fait écrire des questions par mon IA avant la partie. */
+  writeInRoom: (code: string) => request<Room>(`/api/rooms/${code}/write`, { method: "POST" }),
   answerRoom: (code: string, questionId: number, choice: number) =>
     request<Room>(`/api/rooms/${code}/answers`, {
       method: "POST",
