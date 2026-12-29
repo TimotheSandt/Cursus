@@ -288,6 +288,18 @@ Demandée par Timothe le 2026-12-19 (« un truc pour la culture G », inspiré d
 | CUL-11 | Questions variées : surtout des QCM (date, lieu, personne, œuvre…), 3 à 4 vrai ou faux par lot avec au moins un piège faux, pas de vrai ou faux trop précis (écarté aussi à la vérification) ; « Le saviez-vous ? » jamais répété | culture | ✅ |
 | CUL-13 | Noter chaque question « intéressant / moyen / pas intéressant » (par compte) : une question sans intérêt sort de « À revoir », les intéressantes y passent d'abord ; les prochaines parties prennent d'abord les thèmes et sujets qui plaisent, en dernier ceux qui ne plaisent pas ; l'IA qui écrit reçoit ces goûts ; goût par thème affiché (« Tu aimes », « Peu pour toi ») | culture | ✅ |
 | CUL-14 | Partie préparée en arrière-plan quand l'IA doit écrire des questions (plus d'erreur 524 derrière Cloudflare) : la page dit ce qui se prépare, ouvre la partie toute seule, et retrouve la préparation (ou son échec) si on la quitte | culture | ✅ |
+## Salons de quiz entre amis
+Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre potes, et rajouter un username pour se retrouver facilement »). Règles : `docs/CULTURE.md`, partie « Salons ».
+
+| ID | Fonctionnalité | Module | État |
+|---|---|---|---|
+| ACC-07 | Pseudo unique (sans tenir compte des majuscules ni des accents), choisi à l'inscription, dans Réglages ou en entrant dans un salon ; recherche d'un joueur par le début de son pseudo, sans jamais montrer son e-mail | auth | ✅ |
+| SAL-01 | Créer un salon (mélange, thème ou sujet précis ; 10, 20 ou 30 s par question), le rejoindre par code ou par lien | rooms | ✅ |
+| SAL-02 | Inviter par pseudo ou parmi ceux avec qui on a déjà joué ; l'invitation s'affiche sur l'accueil, la culture G et les salons | rooms | ✅ |
+| SAL-03 | Partie en direct : mêmes 10 questions au même moment, points selon la vitesse, correction et explication après chaque question, classement en direct | rooms | ✅ |
+| SAL-04 | Fin de partie : classement, XP (bonus au premier), questions à relire, erreurs dans « À revoir », rejouer avec d'autres questions | rooms, culture | ✅ |
+| SAL-05 | Salons dans l'app mobile | mobile | ⬜ |
+
 ## Cartes de mémorisation (maquette M10)
 
 Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœur »). Pas de chrono.

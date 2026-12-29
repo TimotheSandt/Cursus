@@ -118,3 +118,20 @@ Après chaque réponse : « 🤩 Intéressant », « 😐 Moyen », « 🥱 Pas 
 - **Prochaines parties** : parmi les questions jamais vues, celles des thèmes et sujets de cours qui plaisent d'abord, celles qui ne plaisent pas en dernier (le défi du jour, commun à tous, n'en tient pas compte).
 - **Écriture** : l'IA reçoit les sujets aimés et pas aimés du compte (comme des données) pour écrire plutôt dans ce qui plaît.
 - **Page Culture G** : « Tu aimes » ou « Peu pour toi » sur un thème d'après ses notes.
+
+## Salons (SAL-*)
+Un quiz en direct entre amis (`/salons`), avec les questions de la banque commune.
+- **Entrer** : par un code de 6 caractères, un lien (`/salons/CODE`) ou une invitation par pseudo.
+  12 joueurs au plus, 2 au moins pour jouer. L'hôte règle et lance ; s'il part, la main passe
+  à un autre. Qui arrive pendant une partie la regarde et joue la suivante.
+- **Questions** : 10, jamais vues par aucun des joueurs. L'IA **de l'hôte** en écrit s'il en
+  manque ; sans IA, ou si elle échoue, celles que le moins de joueurs ont vues complètent.
+- **Chrono** : 10, 20 ou 30 s par question. C'est la seule exception à la règle « sans chrono » :
+  on se mesure aux autres, et un joueur ne doit pas pouvoir bloquer la partie. La question se
+  ferme dès que tous les présents ont répondu. Correction 9 s, l'hôte peut passer à la suite.
+- **Points** : 100 par bonne réponse, plus jusqu'à 50 selon la vitesse (entiers les 2 premières
+  secondes, puis de moins en moins). Une erreur ne retire rien.
+- **Pas de fuite** : pendant une question, on voit qui a répondu, pas quoi ni s'il a juste.
+- **XP** : ceux d'une partie normale, plus 5 au premier s'ils sont au moins deux à avoir joué.
+  Le salon ne change pas le niveau par thème. Les erreurs vont dans « À revoir ».
+- Un salon sans activité est effacé après 24 h ; une invitation disparaît après 2 h.
