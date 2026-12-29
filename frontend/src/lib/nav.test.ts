@@ -41,6 +41,8 @@ describe("navigation", () => {
     // Les cartes de mémorisation sont rangées sous « Révisions ».
     expect(isActive("/revisions", "/cartes")).toBe(true);
     expect(isActive("/revisions", "/erreurs")).toBe(true);
+    // Les salons de quiz sont rangés sous « Culture G ».
+    expect(isActive("/culture", "/salons/AB3DEF")).toBe(true);
     expect(isActive("/parcours", "/parcoursX")).toBe(false);
     expect(isActive("/couts", "/coutsX")).toBe(false);
   });

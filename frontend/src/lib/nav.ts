@@ -14,7 +14,7 @@ export const PRIMARY_NAV: readonly NavItem[] = [
   // Les pages d'un cours (`/courses/…`) allument « Parcours » ou « Révisions » selon sa forme.
   { href: "/parcours", label: "Parcours", icon: "🧭" },
   { href: "/revisions", label: "Révisions", icon: "🔁", also: ["/erreurs", "/cartes"] },
-  { href: "/culture", label: "Culture G", icon: "🧠" },
+  { href: "/culture", label: "Culture G", icon: "🧠", also: ["/salons"] },
   { href: "/catalogue", label: "Catalogue", icon: "📚" },
 ];
 
@@ -55,7 +55,8 @@ export function pageWidth(pathname: string): string {
   if (pathname === "/" || pathname.startsWith("/courses/") || pathname === "/carte") return "max-w-6xl";
   if (["/couts", "/catalogue", "/parcours", "/revisions", "/erreurs", "/cartes"].includes(pathname))
     return "max-w-5xl";
-  if (["/culture", "/settings", "/profil"].includes(pathname)) return "max-w-5xl";
+  if (["/culture", "/settings", "/profil"].includes(pathname) || /^\/salons(\/|$)/.test(pathname))
+    return "max-w-5xl";
   return "max-w-3xl";
 }
 
