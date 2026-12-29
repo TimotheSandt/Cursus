@@ -30,6 +30,7 @@ class TotalsOut(BaseModel):
     output_tokens: int
     cost_usd: float
     included_usd: float
+    offered_usd: float
     unpriced_calls: int
     energy_wh: float
     co2_g: float
@@ -98,6 +99,13 @@ class DayOut(BaseModel):
     totals: TotalsOut
 
 
+class SharedOut(BaseModel):
+    username: str
+    connection: str
+    calls: int
+    cost_usd: float
+
+
 class SummaryOut(BaseModel):
     currency: Literal["USD"] = "USD"
     prices_date: str
@@ -111,6 +119,8 @@ class SummaryOut(BaseModel):
     purposes: list[PurposeOut]
     daily: list[DayOut]
     unpriced_models: list[str]
+    # Dépensé par des amis avec les connexions que ce compte partage.
+    shared: list[SharedOut]
     carbon: CarbonInfoOut = Field(default_factory=CarbonInfoOut)
 
 
@@ -175,6 +185,7 @@ def read_summary(
         purposes=_purposes(s.purposes),
         daily=[DayOut(day=d, totals=_totals(t)) for d, t in s.days.items()],
         unpriced_models=s.unpriced_models,
+        shared=[SharedOut(**vars(line)) for line in s.shared],
     )
 
 
