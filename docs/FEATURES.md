@@ -302,6 +302,7 @@ Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre 
 | SAL-03 | Partie en direct : mêmes 10 questions au même moment, points selon la vitesse, correction et explication après chaque question, classement en direct | rooms | ✅ |
 | SAL-04 | Fin de partie : classement, XP (bonus au premier), questions à relire, erreurs dans « À revoir », rejouer avec d'autres questions | rooms, culture | ✅ |
 | SAL-05 | Salons dans l'app mobile | mobile | ⬜ |
+| SAL-06 | Salon participatif : les IA des joueurs qui l'acceptent écrivent les questions à tour de rôle, chacun avec sa limite | rooms, ai (pool) | ✅ |
 
 ## Cours à plusieurs auteurs
 Demandés par Timothe le 2026-12-29 (« on co-auteur un cours et on utilise les IA des 2 (ou plus) […] pour que ce soit équitable »). Maquette validée le même jour.

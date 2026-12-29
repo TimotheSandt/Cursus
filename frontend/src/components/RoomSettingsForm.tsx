@@ -89,6 +89,27 @@ export function RoomSettingsForm({
           ))}
         </div>
       </div>
+      <div className="grid gap-2" role="group" aria-label="Qui écrit les questions">
+        <p className="eyebrow">Qui écrit les questions qui manquent</p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={!value.shared_ai}
+            onClick={() => onChange({ ...value, shared_ai: false })}
+          >
+            👑 L&apos;IA de l&apos;hôte
+          </button>
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={value.shared_ai}
+            onClick={() => onChange({ ...value, shared_ai: true })}
+          >
+            🤝 Nos IA, chacun son tour
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

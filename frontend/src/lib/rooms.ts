@@ -5,7 +5,14 @@ import { THEME_INFO, type TriviaQuestion } from "./culture";
 
 export type RoomKind = "theme" | "mix" | "subject";
 
-export type RoomSettings = { kind: RoomKind; theme: string | null; subject: string; seconds: number };
+export type RoomSettings = {
+  kind: RoomKind;
+  theme: string | null;
+  subject: string;
+  seconds: number;
+  /** Participatif : les IA des joueurs d'accord écrivent à tour de rôle, pas celle de l'hôte. */
+  shared_ai: boolean;
+};
 
 export type RoomPlayer = {
   user_id: number;
@@ -23,11 +30,18 @@ export type RoomPlayer = {
   last_choice: number | null;
   /** Bonnes réponses, à la fin de la partie. */
   correct: number | null;
+  /** Salon participatif, hors partie : son IA participe, et lots de questions écrits. */
+  ai: boolean;
+  ai_turns: number;
 };
 
 export type Room = RoomSettings & {
   code: string;
-  status: "lobby" | "preparing" | "running" | "finished";
+  /** Joueur dont l'IA écrit (ou a écrit) les questions, en participatif. */
+  writer: string | null;
+  /** Mon accord pour ce salon ; null : mon IA ne participe pas. */
+  my_ai: { limit_usd: number | null; spent_usd: number } | null;
+  status: "lobby" | "writing" | "preparing" | "running" | "finished";
   error: string | null;
   is_host: boolean;
   host: string;
@@ -55,7 +69,38 @@ export const SECONDS_CHOICES: { value: number; label: string }[] = [
   { value: 30, label: "30 s · tranquille" },
 ];
 
-export const DEFAULT_SETTINGS: RoomSettings = { kind: "mix", theme: null, subject: "", seconds: 20 };
+export const DEFAULT_SETTINGS: RoomSettings = {
+  kind: "mix",
+  theme: null,
+  subject: "",
+  seconds: 20,
+  shared_ai: false,
+};
+
+export const AI_LIMITS: { value: number | null; label: string }[] = [
+  { value: null, label: "sans limite" },
+  { value: 0.25, label: "0,25 $" },
+  { value: 1, label: "1 $" },
+  { value: 5, label: "5 $" },
+];
+
+export function formatSpent(usd: number): string {
+  if (usd > 0 && usd < 0.01) return "moins de 0,01 $";
+  return `${usd.toFixed(2).replace(".", ",")} $`;
+}
+
+/** Ce qui se passe pendant que les questions s'écrivent. */
+export function writingText(room: Pick<Room, "status" | "shared_ai" | "writer" | "host">): string {
+  const who = room.writer ? `L'IA de ${room.writer}` : "Une IA du salon";
+  if (room.status === "writing")
+    return `${who} écrit des questions et les vérifie : cela peut prendre quelques minutes. L'hôte pourra ensuite lancer la partie.`;
+  const missing = room.shared_ai
+    ? room.writer
+      ? `${who} écrit celles qui manquent`
+      : "S'il en manque de nouvelles pour vous tous, une IA du salon en écrit"
+    : `S'il en manque de nouvelles pour vous tous, l'IA de ${room.host} en écrit`;
+  return `${missing} et les vérifie : cela peut prendre quelques minutes. La partie démarre toute seule, restez dans le salon.`;
+}
 
 export function roomTitle(room: Pick<RoomSettings, "kind" | "theme" | "subject">): string {
   if (room.kind === "subject") return room.subject;
@@ -65,6 +110,7 @@ export function roomTitle(room: Pick<RoomSettings, "kind" | "theme" | "subject">
 
 export const STATUS_LABELS: Record<Room["status"], string> = {
   lobby: "en attente",
+  writing: "questions en préparation",
   preparing: "questions en préparation",
   running: "partie en cours",
   finished: "partie finie",

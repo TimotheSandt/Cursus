@@ -128,6 +128,14 @@ Un quiz en direct entre amis (`/salons`), avec les questions de la banque commun
   à un autre. Qui arrive pendant une partie la regarde et joue la suivante.
 - **Questions** : 10, jamais vues par aucun des joueurs. L'IA **de l'hôte** en écrit s'il en
   manque ; sans IA, ou si elle échoue, celles que le moins de joueurs ont vues complètent.
+- **Participatif** (SAL-06, au choix de l'hôte) : les IA des joueurs qui cochent « Mon IA
+  participe » écrivent à tour de rôle, la moins servie d'abord. L'hôte participe d'office en
+  activant l'option, et peut se retirer. Un lot de questions compte pour un tour ; si une IA
+  échoue, la suivante prend le relais sans que le tour compte. Chacun peut fixer une limite en
+  dollars pour ce salon ; partir retire l'accord. Seules les IA du joueur servent, jamais celles
+  qu'un ami lui prête. Un abonnement Claude n'écrit que ce que son titulaire lance lui-même : en
+  hôte, ou avec « Écrire ma part maintenant » avant la partie. Personne d'accord : pas d'écriture,
+  la banque commune seulement.
 - **Chrono** : 10, 20 ou 30 s par question. C'est la seule exception à la règle « sans chrono » :
   on se mesure aux autres, et un joueur ne doit pas pouvoir bloquer la partie. La question se
   ferme dès que tous les présents ont répondu. Correction 9 s, l'hôte peut passer à la suite.
