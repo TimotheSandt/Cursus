@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { api, type Course } from "@/lib/api";
+import { canWrite } from "@/lib/coauthors";
 import { partHeading } from "@/lib/courseFormat";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
@@ -87,7 +88,7 @@ export function CourseChapters({ course, onChange }: { course: Course; onChange:
                       ✨ l&apos;IA prépare ce chapitre…
                     </span>
                   )}
-                  {(level.status === "todo" || level.status === "failed") && course.role === "owner" && (
+                  {(level.status === "todo" || level.status === "failed") && canWrite(course.role) && (
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"

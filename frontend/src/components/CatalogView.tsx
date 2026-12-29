@@ -81,6 +81,7 @@ export function CatalogView() {
               {c.steps_total} étapes
               {!!c.paths?.length && ` · ${c.paths.length} chemins au choix`}
               {c.role === "owner" && " · ton cours"}
+              {c.role === "author" && " · co-auteur"}
               {c.role === "reader" && " · dans tes cours"}
             </p>
             <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{c.description}</p>

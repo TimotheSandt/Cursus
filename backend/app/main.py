@@ -15,6 +15,7 @@ from app.cards.routes import router as cards_router
 from app.chat.routes import router as chat_router
 from app.coach.routes import router as coach_router
 from app.config import get_settings
+from app.courses.coauthor_routes import router as coauthor_router
 from app.courses.routes import router as courses_router
 from app.courses.saved_ideas import router as saved_ideas_router
 from app.courses.sharing_routes import router as sharing_router
@@ -64,6 +65,7 @@ app.include_router(auth_router)
 app.include_router(settings_router)
 app.include_router(courses_router)
 app.include_router(sharing_router)
+app.include_router(coauthor_router)
 app.include_router(documents_router)
 app.include_router(chat_router)
 app.include_router(coach_router)

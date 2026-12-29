@@ -401,6 +401,11 @@ class Lesson(Base):
     sources: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     # IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »).
     generated_by: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # Compte dont l'IA a écrit la leçon (cours à plusieurs auteurs : pas toujours celui qui l'a
+    # ouverte). None : écrite avant les co-auteurs, ou reçue avec une copie.
+    written_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
     # Relecture par l'IA de revue (voir app/courses/review.py), vidée quand la leçon change.
     review: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
@@ -430,8 +435,27 @@ class CourseReader(Base):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
     )
-    # « account » (ajouté par l'auteur), « link » (lien de partage) ou « public » (catalogue).
+    # « account » (ajouté par l'auteur), « link » (lien de partage), « public » (catalogue) ou
+    # « author » (co-auteur, voir CourseAuthor).
     via: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class CourseAuthor(Base):
+    """Co-auteur d'un cours (COA-01), invité par son créateur (Course.user_id, qui n'a pas de
+    ligne ici). Accepté, il fait écrire et modifie le cours, et y accède par une ligne
+    CourseReader « author ». Son accord pour prêter son IA est à part (AIGrant)."""
+
+    __tablename__ = "course_authors"
+
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    # Vide tant que l'invitation n'est pas acceptée.
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -1239,6 +1263,10 @@ class CoachSession(Base):
         ForeignKey("ai_connections.id", ondelete="SET NULL"), nullable=True
     )
     ai_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Cours à plusieurs auteurs : auteur dont c'est le tour de prêter son IA à cette séance.
+    ai_payer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     # Leçons déjà passées en revue pendant la séance (ids).
     covered: Mapped[list[int]] = mapped_column(JSON, default=list)
     correct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

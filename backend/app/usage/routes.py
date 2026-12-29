@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import Provider
 from app.ai.roles import AISet, LabeledProvider, label_of
-from app.ai.routes import get_ai
+from app.ai.routes import require_ai
 from app.auth.routes import UserDep
 from app.courses.schemas import LEVEL_ORDER, CourseFormatIn, Level
 from app.db import get_session
@@ -21,7 +21,7 @@ from app.usage.pricing import PRICES, PRICES_DATE, SUBSCRIPTION_KINDS
 router = APIRouter(prefix="/api/usage")
 
 SessionDep = Annotated[Session, Depends(get_session)]
-AIDep = Annotated[AISet, Depends(get_ai)]
+AIDep = Annotated[AISet, Depends(require_ai)]
 
 
 class TotalsOut(BaseModel):

@@ -280,6 +280,9 @@ function PlanAside({ session }: { session: CoachSession }) {
       <div className="grid gap-0.5">
         <p className="eyebrow">Plan de révision</p>
         <p className="font-semibold">{session.scope}</p>
+        {session.ai_by && (
+          <p className="text-sm text-zinc-500">Séance menée par l&apos;IA de {session.ai_by}</p>
+        )}
       </div>
       <div className="grid gap-1 rounded-md bg-indigo-50 p-2.5 text-sm dark:bg-indigo-950/50">
         <span className="text-xs font-semibold tracking-wide text-indigo-700 uppercase dark:text-indigo-300">
