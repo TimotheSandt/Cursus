@@ -125,6 +125,8 @@
 | AIP-14 | Modèles proposés à la saisie : modèles connus de chaque fournisseur, et liste réelle demandée au fournisseur avec la clé de la connexion (bouton « Modèles du fournisseur ») | 13 | ✅ |
 | AIP-17 | IA de secours classées : liste « connexion + modèle » rangée de la plus forte à la plus faible (par défaut le modèle de base de chaque connexion ; plusieurs modèles d'une même connexion possibles) ; quand l'IA d'un rôle échoue, essai des IA plus bas dans la liste, puis plus haut seulement si le compte l'autorise ; désactivable ; vaut aussi pour les IA choisies dans les paramètres avancés d'un cours | 13 | ✅ |
 | AIP-18 | Gemini : schémas envoyés sans bornes (longueurs, nombre d'éléments, minimum…), dites dans les descriptions et toujours vérifiées sur la réponse ; sinon Gemini refuse la relecture d'un niveau (400 « too many states for serving ») ; schéma refusé quand même : essai en JSON simple ; types de blocs donnés en « enum », et un type inventé d'après son champ (« markdown » pour « text ») est corrigé au lieu de refaire la leçon | 13 | ✅ |
+| AIP-19 | Prêter une clé API à un ami, par pseudo, avec une limite en dollars par mois : il accepte, s'en sert comme d'une IA à lui sans voir la clé ; pause, limite modifiable, arrêt des deux côtés ; dépenses visibles dans Coûts. Pas l'abonnement Claude ni Ollama | 13 | ✅ |
+| AIP-20 | Base commune des contenus écrits à plusieurs (salons, cours à plusieurs auteurs) : accord et limite de chacun par contenu, tours équitables réservés en base, compte qui lance et compte qui paie notés (`ai/pool.py`). Serveur seulement, pas encore branchée à un écran | 13 | 🟡 |
 
 ## Niveaux, tests et génération complète (jalon 7)
 
