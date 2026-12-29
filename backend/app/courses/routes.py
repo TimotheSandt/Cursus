@@ -283,6 +283,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         title=lesson.title,
         summary=lesson.summary,
         blocks=None if locked else lesson.blocks,
+        claude_app=service.is_claude(course),
         updating=owner and suggestion_updating(session, user.id, lesson.id),
         generating=jobs.jobs.lesson_running(lesson.id),
         generation_error=lesson.generation_error,
@@ -826,6 +827,8 @@ def review_lesson(
     background: BackgroundTasks,
 ) -> LessonOut:
     """Fait relire la leçon par l'IA de revue, en arrière-plan ; suivi : GET de la leçon."""
+    # La relecture peut mener à une réécriture : c'est à Claude de la faire.
+    _not_by_claude(lesson.module.course)
     ai = _ai_of(ai, lesson.module.course, session, settings, user, factory)
     if lesson.blocks is None:
         raise HTTPException(status_code=409, detail="La leçon n'a pas encore été générée")

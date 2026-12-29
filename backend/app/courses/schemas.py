@@ -343,6 +343,8 @@ class LessonOut(BaseModel):
     # None tant que la leçon n'est pas générée, ou tant que l'étape est fermée.
     blocks: list[dict[str, Any]] | None
     generating: bool
+    # Écrite depuis l'app Claude de l'auteur : l'ouvrir ne lance pas son écriture.
+    claude_app: bool = False
     # Une suggestion acceptée modifie la leçon en ce moment (elle reste lisible).
     updating: bool = False
     generation_error: str | None

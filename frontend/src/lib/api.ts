@@ -19,7 +19,8 @@ export function levelRange(start: Level, end: Level): string {
 
 /** recap : résumé express d'un niveau (fiche + petit test) ; exam : examen du niveau. */
 export type LessonKind = "lesson" | "test" | "exam" | "recap";
-export type CourseStatus = "planning" | "ready" | "failed";
+/** waiting : le plan attend l'app Claude de l'auteur (voir lib/claudeApp.ts). */
+export type CourseStatus = "planning" | "ready" | "failed" | "waiting";
 /** owner : auteur ; reader : suit le cours ; visitor : cours public ouvert sans le suivre. */
 export type Role = "owner" | "reader" | "visitor";
 export type Visibility = "private" | "public";
@@ -99,6 +100,8 @@ export type CourseSummary = {
   /** planning : l'IA prépare le plan ; failed : voir error. */
   status: CourseStatus;
   error: string | null;
+  /** Cours écrit depuis l'app Claude de l'auteur, pas par les IA de Réglages. */
+  claude_app?: boolean;
   full_generation: boolean;
   /** Cours appuyé sur de vrais papiers scientifiques. */
   use_papers: boolean;
@@ -225,7 +228,35 @@ export type CourseLevel = {
   modules: CourseModule[];
 };
 
+/** Connecteur Cursus de l'app Claude : son adresse, et les apps connectées à ce compte. */
+export type ClaudeConnector = {
+  url: string;
+  connections: { client: string; created_at: string; last_used_at: string }[];
+};
+/** Où en est l'écriture d'un cours par l'app Claude. */
+export type ClaudeWriting = ClaudeConnector & {
+  running: boolean;
+  /** « écriture de « Le courant » » ; null si rien ne tourne. */
+  activity: string | null;
+  /** Étapes écrites cette fois. */
+  written: string[];
+  /** Leçons demandées cette fois. */
+  wanted: number;
+};
+/** Demande d'accès de l'app Claude (paramètres OAuth de /connexion-claude). */
+export type ClaudeAccessRequest = {
+  response_type: string;
+  client_id: string;
+  redirect_uri: string;
+  code_challenge: string;
+  code_challenge_method: string;
+  state?: string;
+  resource?: string;
+};
+
 export type CourseInput = {
+  /** Écrit depuis l'app Claude de l'élève, avec son abonnement : rien n'est lancé à la création. */
+  claudeApp?: boolean;
   topic: string;
   /**
    * « parcours » par défaut. Pas de niveau à choisir : un parcours va des bases à l'expert, et
@@ -478,6 +509,8 @@ export type Lesson = {
   /** null tant que la leçon n'est pas générée, ou tant que l'examen est fermé. */
   blocks: Block[] | null;
   generating: boolean;
+  /** Écrite depuis l'app Claude de l'auteur : l'ouvrir ne lance pas son écriture. */
+  claude_app?: boolean;
   /** Une suggestion acceptée modifie la leçon en ce moment (elle reste lisible). */
   updating: boolean;
   generation_error: string | null;
@@ -1271,8 +1304,9 @@ export const api = {
     usePapers = false,
     brief,
     aiOptions = null,
+    claudeApp = false,
   }: CourseInput) =>
-    request<Course>("/api/courses", {
+    request<Course>(claudeApp ? "/api/claude/courses" : "/api/courses", {
       method: "POST",
       body: JSON.stringify({
         topic,
@@ -1301,8 +1335,29 @@ export const api = {
   checkSources: (id: number) =>
     request<SourceCheck[]>(`/api/courses/${id}/sources/check`, { method: "POST" }),
   /** Régénère le cours : leçons et progressions sont remplacées, sauf ce que l'IA garde. */
-  regenerateCourse: (id: number, body: RegenerateBody) =>
-    request<Course>(`/api/courses/${id}/reorient`, { method: "POST", body: JSON.stringify(body) }),
+  regenerateCourse: (id: number, body: RegenerateBody, claudeApp = false) =>
+    request<Course>(`/api/courses/${id}/${claudeApp ? "claude/reorient" : "reorient"}`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  claudeConnector: () => request<ClaudeConnector>("/api/claude"),
+  /** Coupe l'accès de toutes les apps Claude à ce compte. */
+  disconnectClaude: () => request<ClaudeConnector>("/api/claude", { method: "DELETE" }),
+  claudeWriting: (courseId: number) => request<ClaudeWriting>(`/api/courses/${courseId}/claude`),
+  /** Qui écrit la suite du cours : l'app Claude, ou les IA de Réglages. */
+  setClaudeWriter: (courseId: number, claudeApp: boolean) =>
+    request<Course>(`/api/courses/${courseId}/claude`, {
+      method: "PUT",
+      body: JSON.stringify({ claude_app: claudeApp }),
+    }),
+  stopClaude: (courseId: number) =>
+    request<Course>(`/api/courses/${courseId}/claude/stop`, { method: "POST" }),
+  /** Accord ou refus donné à l'app Claude ; renvoie l'adresse où retourner. */
+  authorizeClaude: (body: ClaudeAccessRequest, approve: boolean) =>
+    request<{ redirect_to: string }>("/api/oauth/authorize", {
+      method: "POST",
+      body: JSON.stringify({ ...body, approve }),
+    }),
   /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
   generateCourse: (id: number) => request<Course>(`/api/courses/${id}/generate`, { method: "POST" }),
   /** Génère tout ce qui manque dans un niveau (ou relance son plan raté), en arrière-plan. */

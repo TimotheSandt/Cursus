@@ -7,6 +7,7 @@ import { aiFormKey } from "@/lib/aiRoles";
 import { useResource } from "@/lib/useResource";
 import { ApiStatus } from "./ApiStatus";
 import { useAuth } from "./AuthProvider";
+import { ClaudeSettingsSection } from "./ClaudeSettingsSection";
 import { ConnectionsSection } from "./ConnectionsSection";
 import { LearnerSettingsSection } from "./LearnerSettingsForm";
 import { WorkshopSettingsSection } from "./WorkshopSettingsSection";
@@ -47,8 +48,9 @@ export function SettingsView() {
       {welcome && (
         <p className="rounded-lg border border-indigo-200 bg-indigo-50 p-4 text-sm dark:border-indigo-900 dark:bg-indigo-950">
           👋 Compte créé ! Pour que l&apos;IA écrive tes cours, configure ci-dessous au moins un fournisseur
-          d&apos;IA (clé API, Ollama sur ton ordinateur…). Tes clés sont chiffrées sur le serveur et ne
-          servent qu&apos;à ton compte, sauf si tu en partages une.
+          d&apos;IA (clé API, Ollama sur ton ordinateur…). Tu as Claude ? Connecte ton app plus bas : pas
+          besoin de clé. Tes clés sont chiffrées sur le serveur et ne servent qu&apos;à ton compte, sauf si tu
+          en partages une.
         </p>
       )}
       {error && <ErrorBox message={error} onRetry={load} />}
@@ -100,6 +102,8 @@ export function SettingsView() {
           <ConnectionsSection settings={settings} run={run} />
         </section>
       )}
+
+      <ClaudeSettingsSection />
 
       {settings && settings.connections.length > 0 && (
         <section className="sheet">

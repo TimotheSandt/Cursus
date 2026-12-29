@@ -34,8 +34,8 @@ INSTRUCTIONS = (
     "fois (plan, leçon, test, relecture) : écris le contenu demandé et envoie-le avec `rendre`, "
     "qui le vérifie et donne la consigne suivante, jusqu'à la fin. N'affiche pas le contenu des "
     "leçons dans la discussion : l'utilisateur les lit sur Cursus. Une leçon demande de "
-    "l'exactitude et du soin : prends le temps de vérifier calculs, réponses et faits. En relecture, juge ton "
-    "propre travail comme celui d'un autre, sans complaisance."
+    "l'exactitude et du soin : prends le temps de vérifier calculs, réponses et faits. En "
+    "relecture, juge ton propre travail comme celui d'un autre, sans complaisance."
 )
 
 
@@ -147,7 +147,8 @@ async def my_courses(caller: Caller, _: NoArgs) -> str:
         if not mine:
             return (
                 "Aucun cours n'est confié à Claude dans ce compte. L'utilisateur doit d'abord "
-                f"créer un cours sur {oauth.web_url(caller.settings)}/nouveau en choisissant Claude."
+                f"créer un cours sur {oauth.web_url(caller.settings)}/nouveau, en choisissant "
+                "Claude."
             )
         return "Cours confiés à Claude (du plus récent au plus ancien) :\n" + "\n".join(
             f"- cours_id {c.id} : « {c.title or c.topic} » · {_state(c)}" for c in mine

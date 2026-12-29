@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { api, type Lesson } from "@/lib/api";
+import { rewriteMessage } from "@/lib/claudeApp";
+import { CopyButton } from "./CopyButton";
 import { ErrorBox } from "./ErrorBox";
 
 const VERDICTS = {
@@ -50,7 +52,7 @@ export function ReviewPanel({ lesson, onChange }: { lesson: Lesson; onChange: (l
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold">🔎 Relecture par l&apos;IA</h2>
-        {!lesson.reviewing && (
+        {!lesson.reviewing && !lesson.claude_app && (
           <button
             type="button"
             onClick={() => act(() => api.reviewLesson(lesson.id))}
@@ -71,8 +73,9 @@ export function ReviewPanel({ lesson, onChange }: { lesson: Lesson; onChange: (l
       )}
       {!review && !lesson.reviewing && !lesson.review_error && (
         <p className="text-zinc-500">
-          Pas encore relue. L&apos;IA de revue (à choisir dans Réglages) signale les erreurs, propose des
-          améliorations et des idées d&apos;exercices.
+          {lesson.claude_app
+            ? "Pas encore relue. Claude relit chaque leçon juste après l'avoir écrite, ou ton IA de revue le fait si tu en as choisi une dans Réglages."
+            : "Pas encore relue. L'IA de revue (à choisir dans Réglages) signale les erreurs, propose des améliorations et des idées d'exercices."}
         </p>
       )}
       {review && !lesson.reviewing && (
@@ -130,9 +133,17 @@ export function ReviewPanel({ lesson, onChange }: { lesson: Lesson; onChange: (l
               </ul>
             </div>
           )}
-          <button type="button" onClick={rewrite} className="w-fit text-indigo-600 hover:underline">
-            ✍️ Réécrire la leçon avec ces remarques
-          </button>
+          {lesson.claude_app ? (
+            <CopyButton
+              text={`${rewriteMessage(lesson)}tiens compte de la relecture : ${review.summary}`}
+              label="Copier la demande de réécriture pour Claude"
+              className="btn btn-ghost btn-sm w-fit"
+            />
+          ) : (
+            <button type="button" onClick={rewrite} className="w-fit text-indigo-600 hover:underline">
+              ✍️ Réécrire la leçon avec ces remarques
+            </button>
+          )}
         </>
       )}
     </section>

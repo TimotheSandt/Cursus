@@ -181,6 +181,11 @@ jobs:
           test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" https://cursus.test:8443/)" = 401
           curl -skf "${R[@]}" -u ci:ci-password https://cursus.test:8443/api/health | grep -q '"database":true'
           curl -skf "${R[@]}" -u ci:ci-password https://cursus.test:8443/ | grep -q Cursus
+          # Connecteur Claude : sans le mot de passe nginx, mais avec un jeton (401 de l'API).
+          curl -sk -D - -o /dev/null "${R[@]}" -X POST https://cursus.test:8443/api/mcp \
+            | grep -qi 'www-authenticate: Bearer resource_metadata="https://cursus.test/api/oauth/resource"'
+          curl -skf "${R[@]}" https://cursus.test:8443/.well-known/oauth-protected-resource/api/mcp \
+            | grep -q '"resource":"https://cursus.test/api/mcp"'
       - name: Mise à jour sans questions (réponses reprises)
         run: |
           ./deploy/update.sh --no-pull </dev/null

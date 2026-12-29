@@ -14,6 +14,7 @@ from app.ai.routes import get_provider
 from app.auth import security
 from app.auth.routes import login_attempts
 from app.cards.generate import jobs as card_jobs
+from app.claude_app.desk import desk
 from app.config import Settings, get_settings
 from app.courses import ideas, service, sources
 from app.courses.jobs import jobs
@@ -224,6 +225,7 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     ai_routes._last_test.clear()
     ai_routes._last_models.clear()
     jobs.clear()
+    desk.clear()
     card_jobs.clear()
     profile_jobs.clear()
     preparations.clear()

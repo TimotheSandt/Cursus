@@ -24,6 +24,8 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://cursus:cursus@db:5432/cursus
       CORS_ORIGINS: '["http://localhost:${FRONTEND_PORT:-3000}"]'
+      # Connecteur Claude : l'API a son propre port en développement.
+      PUBLIC_API_URL: http://localhost:${BACKEND_PORT:-8000}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:

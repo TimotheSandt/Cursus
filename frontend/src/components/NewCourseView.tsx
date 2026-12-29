@@ -40,6 +40,41 @@ function useSimilar(topic: string): CourseSummary[] {
   return found.topic === wanted && wanted.length >= 3 ? found.courses.filter((c) => c.role !== "owner") : [];
 }
 
+function WriterChoice({
+  title,
+  help,
+  checked,
+  disabled,
+  onChoose,
+}: {
+  title: string;
+  help: string;
+  checked: boolean;
+  disabled: boolean;
+  onChoose: () => void;
+}) {
+  return (
+    <label
+      className={`flex cursor-pointer items-start gap-3 rounded-2xl border-[1.5px] p-4 ${
+        checked ? "border-indigo-500" : "border-zinc-200 dark:border-zinc-800"
+      }`}
+    >
+      <input
+        type="radio"
+        name="writer"
+        checked={checked}
+        disabled={disabled}
+        onChange={onChoose}
+        className="mt-1 accent-indigo-600"
+      />
+      <span className="grid gap-0.5">
+        <span className="font-bold">{title}</span>
+        <span className="text-zinc-500">{help}</span>
+      </span>
+    </label>
+  );
+}
+
 /** Création d'un cours (maquette M04). */
 export function NewCourseView() {
   const router = useRouter();
@@ -58,7 +93,7 @@ export function NewCourseView() {
   const chapters = isChapters(format);
   const [chosenAll, setGenerateAll] = useState(false);
   // Rien ne s'écrit à l'avance dans un cours (il se révise avec l'assistant).
-  const generateAll = chosenAll && !chapters;
+  const wantsAll = chosenAll && !chapters;
   const [aiDraft, setAIDraft] = useState<CourseAIDraft>(EMPTY_COURSE_AI);
   // null : choix par défaut selon la forme, tant que l'élève n'a pas coché/décoché.
   const [papersChoice, setPapersChoice] = useState<boolean | null>(null);
@@ -73,6 +108,12 @@ export function NewCourseView() {
   // Discussion de cadrage (facultative) et son résumé, modifiable avant la création.
   const [framing, setFraming] = useState(false);
   const [brief, setBrief] = useState("");
+  // Qui écrit : les IA de Réglages, ou l'app Claude de l'élève (tant qu'il n'a pas choisi : Claude
+  // s'il n'a aucune IA, sinon ses IA).
+  const { data: settings } = useResource(useCallback(() => api.getSettings(), []));
+  const [writer, setWriter] = useState<"ia" | "claude" | null>(null);
+  const claudeApp = (writer ?? (settings?.connections.length === 0 ? "claude" : "ia")) === "claude";
+  const generateAll = wantsAll && !claudeApp;
   const [createError, setCreateError] = useState<string | null>(null);
   // Documents déjà pris par un autre cours : cachés, sauf sur demande ou s'ils sont cochés.
   const [showUsed, setShowUsed] = useState(false);
@@ -100,7 +141,7 @@ export function NewCourseView() {
   const optionsSummary = [
     selected.length ? `${selected.length} source${selected.length > 1 ? "s" : ""}` : "sans document",
     usePapers ? "papiers scientifiques" : null,
-    generateAll ? "tout générer" : "écrit au fil de l'eau",
+    claudeApp ? "écrit par Claude" : generateAll ? "tout générer" : "écrit au fil de l'eau",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -117,7 +158,8 @@ export function NewCourseView() {
         generateAll,
         usePapers,
         brief,
-        aiOptions: courseAIOptions(aiDraft),
+        aiOptions: claudeApp ? null : courseAIOptions(aiDraft),
+        claudeApp,
       });
       router.push(`/courses/${course.id}`);
     } catch (err) {
@@ -198,7 +240,7 @@ export function NewCourseView() {
               </p>
             </div>
           )}
-          {framing ? (
+          {claudeApp ? null : framing ? (
             <FramingChat
               topic={topic}
               documentIds={selected}
@@ -216,7 +258,7 @@ export function NewCourseView() {
               💬 Préciser avec l&apos;IA avant de créer (facultatif)
             </button>
           )}
-          {brief && (
+          {brief && !claudeApp && (
             <label className="grid gap-1 text-sm">
               <span className="text-zinc-600 dark:text-zinc-400">
                 Ce que le cours doit couvrir (résumé de la discussion, modifiable) :
@@ -269,6 +311,29 @@ export function NewCourseView() {
               directions ? Cite-les dans le sujet (ex. : « l&apos;IA : images et texte »).
             </p>
           )}
+          <fieldset className="grid gap-2 text-sm">
+            <legend className="mb-1 font-bold text-zinc-600 dark:text-zinc-400">Qui écrit le cours ?</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <WriterChoice
+                title="Claude, dans ton app"
+                help="Avec ton abonnement Claude, sans clé. Vous en parlez ensemble, et tu choisis combien de leçons écrire."
+                checked={claudeApp}
+                disabled={creating}
+                onChoose={() => setWriter("claude")}
+              />
+              <WriterChoice
+                title="Les IA de tes Réglages"
+                help={
+                  settings?.connections.length === 0
+                    ? "Aucune pour l'instant : ajoute d'abord une clé dans Réglages."
+                    : "Tout se passe ici, sur le site, avec tes clés."
+                }
+                checked={!claudeApp}
+                disabled={creating}
+                onChoose={() => setWriter("ia")}
+              />
+            </div>
+          </fieldset>
           <details
             open={optionsOpen}
             onToggle={(e) => setOptionsOpen(e.currentTarget.open)}
@@ -332,7 +397,7 @@ export function NewCourseView() {
               )}
               <fieldset className="grid gap-3 text-sm">
                 <legend className="mb-2 font-bold text-zinc-600 dark:text-zinc-400">Écriture du cours</legend>
-                {!chapters && (
+                {!chapters && !claudeApp && (
                   <label className="flex items-start gap-2">
                     <input
                       type="checkbox"
@@ -366,7 +431,7 @@ export function NewCourseView() {
                   </span>
                 </label>
               </fieldset>
-              <CourseAIAdvanced draft={aiDraft} onChange={setAIDraft} disabled={creating} />
+              {!claudeApp && <CourseAIAdvanced draft={aiDraft} onChange={setAIDraft} disabled={creating} />}
             </div>
           </details>
           <div className="grid gap-3">
@@ -375,15 +440,17 @@ export function NewCourseView() {
               className="btn btn-rust w-fit px-8 py-3 text-base"
               disabled={creating || topic.trim().length < 2}
             >
-              {creating ? "Création…" : "Tracer le chemin"}
+              {creating ? "Création…" : claudeApp ? "Créer et continuer dans Claude" : "Tracer le chemin"}
             </button>
-            <CostEstimateBox
-              format={format}
-              level={chapters ? "intermediaire" : "debutant"}
-              levelEnd={chapters ? "intermediaire" : "expert"}
-              generateAll={generateAll}
-              usePapers={usePapers}
-            />
+            {!claudeApp && (
+              <CostEstimateBox
+                format={format}
+                level={chapters ? "intermediaire" : "debutant"}
+                levelEnd={chapters ? "intermediaire" : "expert"}
+                generateAll={generateAll}
+                usePapers={usePapers}
+              />
+            )}
           </div>
           {createError && <ErrorBox message={createError} />}
         </form>
