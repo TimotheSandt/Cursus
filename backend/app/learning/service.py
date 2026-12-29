@@ -84,6 +84,11 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
+def aware(value: datetime) -> datetime:
+    """Date lue en base, avec son fuseau (SQLite le perd)."""
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
 def zone_of(session: Session, user_id: int) -> ZoneInfo:
     """Fuseau de l'apprenant (sinon Europe/Paris)."""
     name = settings_of(session, user_id).timezone
@@ -177,6 +182,33 @@ def _xp_by_day(session: Session, user_id: int) -> dict[str, int]:
 
 def _streak(by_day: dict[str, int], today: date) -> rules.Streak:
     return rules.streak((date.fromisoformat(d) for d, xp in by_day.items() if xp > 0), today)
+
+
+@dataclass(frozen=True)
+class Standing:
+    """Ce qu'un ami voit d'un compte."""
+
+    level: int
+    title: str
+    streak: int
+
+
+def standings(session: Session, user_ids: list[int]) -> dict[int, Standing]:
+    """Niveau et série de plusieurs comptes, en une lecture des XP."""
+    by_user: dict[int, dict[str, int]] = {i: {} for i in user_ids}
+    rows = session.execute(
+        select(XPEvent.user_id, XPEvent.day, func.sum(XPEvent.amount))
+        .where(XPEvent.user_id.in_(user_ids))
+        .group_by(XPEvent.user_id, XPEvent.day)
+    )
+    for user_id, day, total in rows:
+        by_user[user_id][day] = int(total or 0)
+    out: dict[int, Standing] = {}
+    for user_id, by_day in by_user.items():
+        level = rules.player_level(sum(by_day.values()))
+        current = _streak(by_day, today_of(session, user_id)).current
+        out[user_id] = Standing(level=level.level, title=level.title, streak=current)
+    return out
 
 
 def _streak_out(s: rules.Streak) -> StreakOut:

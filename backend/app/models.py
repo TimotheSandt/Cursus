@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Float,
@@ -1055,6 +1056,26 @@ class QuizRoomInvite(Base):
     )
     from_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Friendship(Base):
+    """Lien entre deux comptes (AMI-*) : une seule ligne par paire, `low_id` < `high_id`, quel
+    que soit celui qui a demandé."""
+
+    __tablename__ = "friendships"
+    __table_args__ = (CheckConstraint("low_id < high_id", name="friendships_order"),)
+
+    low_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    high_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    requester_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # pending, accepted ou declined (gardé pour ne pas être redemandé tout de suite).
+    status: Mapped[str] = mapped_column(String(10), default="pending", server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class Workshop(Base):
