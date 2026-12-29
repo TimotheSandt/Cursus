@@ -221,7 +221,8 @@ function AccountCard({
             }
             title="Suspendre le compte"
           >
-            Ne peut plus se connecter. Rien n&apos;est effacé, et tu peux annuler.
+            Ne peut plus se connecter, et les IA que ce compte prête ou emprunte s&apos;arrêtent. Rien
+            n&apos;est effacé, et tu peux annuler.
           </Toggle>
           <div className="flex flex-wrap gap-2">
             <button

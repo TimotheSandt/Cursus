@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from app.admin.routes import router as admin_router
 from app.ai.routes import router as settings_router
+from app.ai.sharing_routes import router as ai_sharing_router
 from app.assistant.routes import router as assistant_router
 from app.auth.routes import router as auth_router
 from app.cards.routes import router as cards_router
@@ -70,6 +71,7 @@ app.include_router(coach_router)
 app.include_router(profile_router)
 app.include_router(assistant_router)
 app.include_router(usage_router)
+app.include_router(ai_sharing_router)
 app.include_router(learning_router)
 app.include_router(culture_router)
 app.include_router(rooms_router)

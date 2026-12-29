@@ -14,16 +14,21 @@ from app.admin.schemas import (
     ReportsOut,
     SharedCourseOut,
 )
+from app.ai import pool
+from app.ai.registry import AIContext
 from app.auth.service import create_reset
 from app.courses.copies import PENDING
 from app.models import (
     AdminAction,
+    AIConnection,
+    AIShare,
     AuthSession,
     Course,
     CourseOffer,
     CourseReader,
     CourseReport,
     InstanceSettings,
+    QuizRoom,
     QuizRoomInvite,
     TriviaQuestion,
     TriviaReport,
@@ -113,6 +118,11 @@ def set_sharing_blocked(session: Session, user: User, blocked: bool) -> None:
     if blocked:
         _take_down(session, session.scalars(select(Course.id).filter_by(user_id=user.id)).all())
         session.execute(delete(QuizRoomInvite).where(QuizRoomInvite.from_user_id == user.id))
+        # IA prêtées : les invitations sans réponse tombent, les prêts acceptés restent.
+        mine = select(AIConnection.id).where(AIConnection.user_id == user.id)
+        session.execute(
+            delete(AIShare).where(AIShare.connection_id.in_(mine), AIShare.accepted_at.is_(None))
+        )
     _log(session, f"Partage {'bloqué' if blocked else 'débloqué'} pour {label(user)}")
     session.commit()
 
@@ -149,6 +159,13 @@ def delete_account(session: Session, admin: User, user: User, keep_public: bool)
         # Auteur désormais : il n'en est plus lecteur, et n'a plus à répondre à une offre.
         for link in (CourseReader, CourseOffer, CourseReport):
             session.execute(delete(link).where(link.course_id.in_(kept), link.user_id == admin.id))
+    # Accords d'IA de ses contenus à plusieurs : sans clé étrangère, ils ne tombent pas seuls.
+    rooms = session.scalars(select(QuizRoom.id).where(QuizRoom.host_id == user.id))
+    gone = session.scalars(
+        select(Course.id).where(Course.user_id == user.id, Course.id.not_in(kept))
+    )
+    for context in [AIContext("room", i) for i in rooms] + [AIContext("course", i) for i in gone]:
+        pool.close(session, context)
     # Pseudo seulement : l'e-mail d'un compte supprimé ne reste pas dans le journal.
     name = user.username or f"n° {user.id}"
     session.execute(delete(User).where(User.id == user.id))

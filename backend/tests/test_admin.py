@@ -1,5 +1,6 @@
 """Espace d'administration : comptes, partage bloqué, cours retirés, signalements, site."""
 
+import asyncio
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -9,9 +10,26 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.models import Course, CourseReader, PasswordReset, TriviaQuestion, TriviaReport, User
+from app.ai import pool
+from app.ai.base import AIUnavailable
+from app.ai.registry import AIContext
+from app.config import Settings
+from app.models import (
+    AIGrant,
+    AITurn,
+    Course,
+    CourseReader,
+    PasswordReset,
+    QuizRoom,
+    TriviaQuestion,
+    TriviaReport,
+    User,
+)
 from tests.conftest import LEVEL_CONTENT, PASSWORD, PLAN, FakeProvider, outline
+from tests.test_ai_sharing import SHARES, ai_calls, ai_of, connect, people, share
 
+People = tuple[TestClient, TestClient, TestClient]
+__all__ = ["ai_calls", "people"]  # fixtures reprises
 Make = Callable[[str], TestClient]
 OK = {"allowed": True, "reason": ""}
 
@@ -338,3 +356,58 @@ def test_visit_is_noted_at_most_every_few_minutes(
     first = seen()
     client.get("/api/auth/me")
     assert first is not None and seen() == first
+
+
+def test_blocked_or_suspended_account_and_its_lent_ai(
+    people: People,
+    ai_calls: list[Any],
+    session_factory: sessionmaker[Session],
+    settings: Settings,
+) -> None:
+    """Bloqué : plus de nouveau prêt, les prêts acceptés restent. Suspendu : ils s'arrêtent."""
+    admin, lea, maxou = people
+    conn_id = connect(lea)
+    accepted = share(lea, conn_id, username="max")
+    maxou.post(f"{SHARES}/{accepted}/accept")
+    share(lea, conn_id, username="timothe")
+    ai = ai_of(session_factory, settings, "max")
+    assert ai is not None
+
+    admin.put("/api/admin/accounts/2", json={"sharing_blocked": True})
+    body = {"connection_id": conn_id, "username": "timothe", "limit_usd": 5}
+    assert lea.post(SHARES, json=body).status_code == 403
+    assert [g["username"] for g in lea.get(SHARES).json()["given"]] == ["max"]
+    asyncio.run(ai.main.complete_json("s", "p", {}))
+
+    # Prêteuse ou emprunteur suspendu : même un travail déjà lancé s'arrête.
+    for user_id in (2, 3):
+        url = f"/api/admin/accounts/{user_id}"
+        admin.put(url, json={"suspended": True})
+        with pytest.raises(AIUnavailable):
+            asyncio.run(ai.main.complete_json("s", "p", {}))
+        admin.put(url, json={"suspended": False})
+    asyncio.run(ai.main.complete_json("s", "p", {}))
+
+
+def test_suspended_contributor_is_skipped_and_deletion_clears_agreements(
+    people: People, session_factory: sessionmaker[Session], settings: Settings
+) -> None:
+    admin, lea, maxou = people
+    connect(lea)
+    connect(maxou)
+    with session_factory() as s:
+        room = QuizRoom(code="ABCDEF", host_id=2, kind="melange", seconds=20)
+        s.add(room)
+        s.commit()
+        context = AIContext("room", room.id)
+        for user_id in (2, 3):
+            pool.allow(s, context, user_id, None)
+
+    admin.put("/api/admin/accounts/2", json={"suspended": True})
+    with session_factory() as s:
+        turn = pool.reserve(s, settings, session_factory, context, 3)
+        assert turn is not None and turn.user_id == 3
+
+    admin.post("/api/admin/accounts/2/delete", json={"confirm": "lea"})
+    with session_factory() as s:
+        assert s.scalars(select(AIGrant)).all() == [] and s.scalars(select(AITurn)).all() == []

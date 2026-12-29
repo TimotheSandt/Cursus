@@ -16,11 +16,13 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai import sharing
 from app.ai.base import AIError, Provider
 from app.ai.fallback import FallbackProvider, fallback_order
 from app.ai.http import check_url_format
 from app.ai.options import CourseAIOptions, RoleIn, check_levels
 from app.ai.registry import (
+    SHAREABLE,
     Connection,
     Kind,
     build_provider,
@@ -50,6 +52,7 @@ from app.config import Settings, get_settings
 from app.db import get_session, get_session_factory
 from app.models import AIConnection, AIFallback, AIRole, User, UserSettings
 from app.usage.meter import Meter
+from app.usage.pricing import find_price
 
 router = APIRouter(prefix="/api/settings")
 
@@ -82,22 +85,27 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]
 
 
+def _read_user_settings(session: Session, user: User) -> UserSettings:
+    """Réglages du compte, ou ceux par défaut sans les enregistrer : lire les IA d'un compte
+    (parfois pour un autre, voir pool.py) ne laisse pas d'écriture en attente en base."""
+    return session.get(UserSettings, user.id) or UserSettings(
+        user_id=user.id,
+        light_min_level="debutant",
+        light_max_level="debutant",
+        light_auto=True,
+        review_auto=True,
+        review_iterations=1,
+        review_scope=DEFAULT_REVIEW_SCOPE,
+        generation_unit=DEFAULT_GENERATION_UNIT,
+        fallback_enabled=True,
+        fallback_up=False,
+    )
+
+
 def _user_settings(session: Session, user: User) -> UserSettings:
-    found = session.get(UserSettings, user.id)
-    if found is None:
-        found = UserSettings(
-            user_id=user.id,
-            light_min_level="debutant",
-            light_max_level="debutant",
-            light_auto=True,
-            review_auto=True,
-            review_iterations=1,
-            review_scope=DEFAULT_REVIEW_SCOPE,
-            generation_unit=DEFAULT_GENERATION_UNIT,
-            fallback_enabled=True,
-            fallback_up=False,
-        )
-        session.add(found)
+    """Réglages du compte, à modifier."""
+    found = _read_user_settings(session, user)
+    session.add(found)  # sans effet s'ils viennent de la base
     return found
 
 
@@ -117,16 +125,26 @@ def _connection(settings: Settings, row: AIConnection) -> Connection:
 
 
 def _connections(session: Session, settings: Settings, user: User) -> dict[int, Connection]:
-    """Connexions du compte par id, dans l'ordre de création. Une connexion devenue interdite
-    (un abonnement sur un compte qui n'est plus administrateur) est ignorée."""
+    """Connexions du compte par id, dans l'ordre de création, puis celles que des amis partagent
+    avec lui (acceptées). Une connexion devenue interdite (un abonnement sur un compte qui n'est
+    plus administrateur) est ignorée."""
     allowed = {k.name for k in kinds_for(user.is_admin)}
-    return {
+    out = {
         row.id: _connection(settings, row) for row in _rows(session, user) if row.kind in allowed
     }
+    for share, row, owner in sharing.received(session, user.id):
+        if share.accepted_at is not None:
+            shared = sharing.shared_by(session, share, owner)
+            out[row.id] = replace(_connection(settings, row), shared=shared)
+    return out
 
 
 def _labels(session: Session, user: User) -> dict[int, str]:
-    return {row.id: row.label for row in _rows(session, user)}
+    labels = {row.id: row.label for row in _rows(session, user)}
+    for _, row, owner in sharing.received(session, user.id):
+        label = Connection(row.kind, row.model, None, None).kind_label
+        labels[row.id] = f"{label} (de {owner.username})"
+    return labels
 
 
 def _roles(session: Session, user: User) -> dict[str, AIRole]:
@@ -186,12 +204,34 @@ def _build(
 ) -> LabeledProvider:
     conn = replace(connections[choice.connection_id], model=choice.model)
     name = _name(choice.connection_id, connections, labels, user)
+    provider = build_provider(conn, user.is_admin)
     usage = (
         Meter(factory, user.id, conn.kind, name, choice.model, choice.connection_id)
         if factory
         else None
     )
-    return LabeledProvider(build_provider(conn, user.is_admin), f"{name} · {choice.model}", usage)
+    if conn.shared is not None:
+        shared = conn.shared
+        price = find_price(choice.model, shared.prices)
+        # OpenRouter donne lui-même le coût réel.
+        if shared.lent and price is None and conn.kind != "openrouter":
+            raise AIError(
+                f"{name} : pas de tarif connu pour {choice.model}, donc pas de limite possible. "
+                f"Choisis un autre modèle, ou demande à {shared.owner} d'indiquer son tarif "
+                "(page Coûts)."
+            )
+        guard = sharing.Guard(factory, shared) if factory else None
+        provider = sharing.SharedProvider(provider, conn, guard)
+        if usage is not None:
+            usage = replace(
+                usage,
+                user_id=shared.used_by_id,
+                paid_by_id=shared.owner_id if shared.lent else None,
+                price=price,
+                context_kind=shared.context.kind if shared.context else None,
+                context_id=shared.context.id if shared.context else None,
+            )
+    return LabeledProvider(provider, f"{name} · {choice.model}", usage)
 
 
 @dataclass(frozen=True)
@@ -232,7 +272,7 @@ def _ranking(session: Session, user: User, connections: dict[int, Connection]) -
 def _fallbacks(
     session: Session, user: User, connections: dict[int, Connection]
 ) -> _Fallbacks | None:
-    stored = _user_settings(session, user)
+    stored = _read_user_settings(session, user)
     if not stored.fallback_enabled:
         return None
     return _Fallbacks(_ranking(session, user, connections), stored.fallback_up)
@@ -290,14 +330,25 @@ def _ai_set(
     factory: Callable[[], Session] | None = None,
 ) -> AISet | None:
     connections = _connections(session, settings, user)
+    return build_set(session, user, connections, _labels(session, user), factory)
+
+
+def build_set(
+    session: Session,
+    user: User,
+    connections: dict[int, Connection],
+    labels: dict[int, str],
+    factory: Callable[[], Session] | None = None,
+) -> AISet | None:
+    """IA par rôle d'un compte, selon ses réglages, limitées à ces connexions."""
     chosen = _resolve(_roles(session, user), connections, user.is_admin)
     if "main" not in chosen:
         return None
-    stored = _user_settings(session, user)
+    stored = _read_user_settings(session, user)
     built, errors = _build_roles(
         chosen,
         connections,
-        _labels(session, user),
+        labels,
         user,
         factory,
         _fallbacks(session, user, connections),
@@ -374,6 +425,8 @@ class KindOut(BaseModel):
     hint: str
     # Modèles connus, proposés à la saisie.
     models: list[str]
+    # Une connexion de ce type peut se partager avec un ami.
+    shareable: bool
 
 
 class ConnectionOut(BaseModel):
@@ -384,6 +437,8 @@ class ConnectionOut(BaseModel):
     base_url: str | None
     secret_hint: str | None  # 4 derniers caractères, pour reconnaître la clé
     complete: bool
+    # Pseudo de l'ami qui partage cette connexion ; None : connexion du compte.
+    shared_by: str | None = None
 
 
 class RoleOut(BaseModel):
@@ -496,15 +551,15 @@ class TestOut(BaseModel):
 
 
 def _kind_out(kind: Kind) -> KindOut:
-    values = {field: getattr(kind, field) for field in KindOut.model_fields}
-    return KindOut(**{**values, "models": list(kind.models)})
+    values = {f: getattr(kind, f) for f in KindOut.model_fields if f != "shareable"}
+    return KindOut(**{**values, "models": list(kind.models), "shareable": kind.name in SHAREABLE})
 
 
 def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
     connections = _connections(session, settings, user)
     labels = _labels(session, user)
     roles = _roles(session, user)
-    stored = _user_settings(session, user)
+    stored = _read_user_settings(session, user)
     chosen = _resolve(roles, connections, user.is_admin)
     _, errors = _build_roles(chosen, connections, labels, user)
     kinds = {k.name: k for k in kinds_for(user.is_admin)}
@@ -516,9 +571,11 @@ def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
                 kind=c.kind,
                 label=labels.get(conn_id, ""),
                 model=c.model,
-                base_url=c.base_url,
-                secret_hint=c.secret[-4:] if c.secret else None,
+                # Connexion partagée : ni l'adresse ni la fin de la clé ne sortent.
+                base_url=c.base_url if c.shared is None else None,
+                secret_hint=c.secret[-4:] if c.secret and c.shared is None else None,
                 complete=c.is_complete(user.is_admin),
+                shared_by=c.shared.owner if c.shared is not None else None,
             )
             for conn_id, c in connections.items()
         ],
@@ -967,9 +1024,11 @@ _last_models: dict[int, float] = {}
 async def connection_models(
     connection_id: int, user: UserDep, session: SessionDep, settings: SettingsDep
 ) -> ModelsOut:
-    """Modèles que le fournisseur propose pour cette connexion (sa clé, son adresse)."""
-    row = _row_or_404(session, user, connection_id)
-    conn = _connection(settings, row)
+    """Modèles que le fournisseur propose pour cette connexion (sa clé, son adresse), aussi
+    pour une connexion partagée (demander la liste ne coûte rien)."""
+    conn = _connections(session, settings, user).get(connection_id)
+    if conn is None:
+        raise HTTPException(status_code=404, detail="Connexion introuvable")
     now = time.monotonic()
     if now - _last_models.get(user.id, -MODELS_INTERVAL) < MODELS_INTERVAL:
         raise HTTPException(
@@ -981,7 +1040,9 @@ async def connection_models(
     try:
         models = await asyncio.wait_for(list_models(conn, user.is_admin), TEST_TIMEOUT)
     except AIError as exc:
-        return ModelsOut(models=[], error=str(exc))
+        hidden = conn.shared is not None and conn.kind == "openai_compatible"
+        # L'erreur peut citer l'adresse du service, que l'invité n'a pas à connaître.
+        return ModelsOut(models=[], error="Service injoignable." if hidden else str(exc))
     except TimeoutError:
         return ModelsOut(models=[], error=f"Pas de réponse en {TEST_TIMEOUT:.0f} s.")
     return ModelsOut(models=models, error=None)
