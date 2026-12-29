@@ -22,8 +22,12 @@ from app.ai.http import _HttpProvider
 from app.ai.registry import AIContext
 from app.ai.roles import AISet, LabeledProvider
 from app.ai.routes import _ai_set
+from app.ai.sharing import context_spent
 from app.config import Settings
-from app.models import AIShare, AITurn, AIUsage, User
+from app.models import AIPrice, AIShare, AITurn, AIUsage, User
+from app.usage.meter import Report
+from app.usage.pricing import HIGHEST_PRICE
+from app.usage.service import summary
 
 Factory = sessionmaker[Session]
 SHARES = "/api/settings/shares"
@@ -554,3 +558,37 @@ def test_simultaneous_reservations_pick_different_people(
     with ThreadPoolExecutor(4) as workers:
         served = list(workers.map(one, range(8)))
     assert sorted(served) == sorted([user["timothe"], user["lea"]] * 4)
+
+
+@pytest.mark.parametrize("own_price", [False, True])
+def test_grant_limit_counts_calls_started_by_the_contributor(
+    people: tuple[TestClient, TestClient, TestClient],
+    session_factory: Factory,
+    settings: Settings,
+    own_price: bool,
+) -> None:
+    """Lancé par le contributeur lui-même, avec un modèle sans tarif intégré : compté dans sa
+    limite, à son tarif s'il en a indiqué un, sinon au plus haut ; jamais « offert »."""
+    owner, _, _ = people
+    connect(owner, model="modele-inconnu")
+    user = ids(session_factory)["timothe"]
+    if own_price:
+        with session_factory() as s:
+            s.add(
+                AIPrice(
+                    user_id=user, model="modele-inconnu", input_per_mtok=1.0, output_per_mtok=2.0
+                )
+            )
+            s.commit()
+    with session_factory() as s:
+        pool.allow(s, ROOM, user, 0.5)
+        ai = pool.contributor_ai(s, settings, session_factory, ROOM, user, user)
+        assert ai is not None and isinstance(ai.main, LabeledProvider)
+        assert ai.main.usage is not None
+        ai.main.usage.save([Report(1_000_000, 0)])
+        expected = 1.0 if own_price else HIGHEST_PRICE.cost(1_000_000, 0)
+        assert context_spent(s, ROOM, user) == pytest.approx(expected)
+        assert pool.contributor_ai(s, settings, session_factory, ROOM, user, user) is None
+        total = summary(s, user).total
+        assert total.offered_usd == 0
+        assert (total.cost_usd, total.unpriced_calls) == ((1.0, 0) if own_price else (0, 1))
