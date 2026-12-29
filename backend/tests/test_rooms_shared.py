@@ -1,8 +1,10 @@
 """Salon participatif (SAL-06) : les IA des joueurs d'accord écrivent à tour de rôle."""
 
+import json
 from collections.abc import Callable
 from typing import Any
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -10,9 +12,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.ai import pool
 from app.ai.base import AIError
+from app.ai.http import _HttpProvider
 from app.ai.registry import Connection
 from app.ai.roles import AISet
-from app.models import AIConnection, AIGrant, AITurn, QuizRoom, TriviaQuestion, User
+from app.models import AIConnection, AIGrant, AITurn, AIUsage, QuizRoom, TriviaQuestion, User
 from app.rooms import service
 from tests.test_ai_sharing import connect
 from tests.test_culture import CultureFake, batch
@@ -232,3 +235,45 @@ def test_write_cut_by_a_restart(
     service.preparing.clear()
     state = _state(ana, code)
     assert state["status"] == "lobby" and "interrompue" in state["error"]
+
+
+def test_real_ai_calls_are_paid_by_their_owner_until_the_limit(
+    ana: TestClient,  # noqa: F811
+    bob: TestClient,  # noqa: F811
+    session_factory: Factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sans fausse IA : vraies connexions, seul le réseau est simulé."""
+    ai = CultureFake()
+
+    async def handle(request: httpx2.Request) -> httpx2.Response:
+        system, prompt = (m["content"] for m in json.loads(request.content)["messages"][:2])
+        if "Choix : " not in prompt:
+            ai.responses = [batch()]
+        data = await ai.complete_json(system, prompt, {})
+        body = {
+            "choices": [{"message": {"content": json.dumps(data)}}],
+            "usage": {"prompt_tokens": 1000, "completion_tokens": 1000},
+        }
+        return httpx2.Response(200, json=body)
+
+    monkeypatch.setattr(_HttpProvider, "transport", httpx2.MockTransport(handle))
+    connect(ana)
+    connect(bob)
+    code = _room(ana, bob, shared_ai=True)
+    assert _share(bob, code, limit=0.02).status_code == 200
+    writers = []
+    for _ in range(4):
+        state = _start(ana, code)
+        assert state["status"] == "running", state["error"]
+        writers.append(state["writer"])
+        _again(session_factory)
+    # Bob a dépassé sa limite à son premier tour : le suivant revient à Ana.
+    assert writers == ["Ana", "Bob", "Ana", "Ana"]
+    spent = _state(bob, code)["my_ai"]["spent_usd"]
+    assert spent == pytest.approx(0.024)
+    with session_factory() as session:
+        ids = {u.username: u.id for u in session.scalars(select(User))}
+        paid = session.scalars(select(AIUsage).where(AIUsage.paid_by_id == ids["Bob"])).all()
+        assert len(paid) == 2
+        assert {(u.user_id, u.context_kind) for u in paid} == {(ids["Ana"], "room")}

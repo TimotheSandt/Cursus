@@ -712,6 +712,7 @@ class AIUsage(Base):
     cours supprimé reste compté (il a bien été payé)."""
 
     __tablename__ = "ai_usage"
+    __table_args__ = (Index("ix_ai_usage_context", "context_kind", "context_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)

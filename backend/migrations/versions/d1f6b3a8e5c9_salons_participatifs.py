@@ -29,10 +29,13 @@ def upgrade() -> None:
         'quiz_rooms_writer_id_fkey', 'quiz_rooms', 'users', ['writer_id'], ['id'],
         ondelete='SET NULL',
     )
+    # Dépense d'un accord, relue avant chaque appel et à chaque lecture d'un salon.
+    op.create_index('ix_ai_usage_context', 'ai_usage', ['context_kind', 'context_id'])
 
 
 def downgrade() -> None:
     """Downgrade schema."""
+    op.drop_index('ix_ai_usage_context', table_name='ai_usage')
     op.drop_constraint('quiz_rooms_writer_id_fkey', 'quiz_rooms', type_='foreignkey')
     op.drop_column('quiz_rooms', 'writer_id')
     op.drop_column('quiz_rooms', 'shared_ai')
