@@ -243,7 +243,11 @@ def refresh(session: Session, token: str) -> dict[str, object]:
         )
     )
     # Relu sous verrou : deux renouvellements simultanés passent l'un après l'autre.
-    grant = session.get(ClaudeGrant, known, with_for_update=True) if known is not None else None
+    grant = (
+        session.get(ClaudeGrant, known, with_for_update=True, populate_existing=True)
+        if known is not None
+        else None
+    )
     if grant is None or sent not in (grant.refresh_hash, grant.previous_refresh_hash):
         raise OAuthError("invalid_grant", "Connexion expirée : reconnecte Cursus dans Claude.")
     # Le jeton remplacé en premier garde son délai : le délai ne se prolonge pas tout seul.
