@@ -14,7 +14,7 @@ import time
 from collections.abc import Awaitable, Callable, Hashable, Sequence
 from typing import Any
 
-from app.ai.base import AIError, Image, sees_images
+from app.ai.base import AIError, AIUnavailable, Image, sees_images
 from app.ai.roles import LabeledProvider
 
 logger = logging.getLogger("cursus.ai")
@@ -141,4 +141,7 @@ class FallbackProvider(LabeledProvider):
         if not failures:
             raise AIError("Aucune IA de la liste ne lit les images.")
         details = " ; ".join(f"{label} : {exc}" for label, exc in failures)
-        raise AIError(f"Aucune IA n'a répondu (secours compris). {details}")
+        # Rien que des IA prêtées qui ne le sont plus : pas une panne, l'appelant peut passer au
+        # contributeur suivant.
+        error = AIUnavailable if all(isinstance(e, AIUnavailable) for _, e in failures) else AIError
+        raise error(f"Aucune IA n'a répondu (secours compris). {details}")
