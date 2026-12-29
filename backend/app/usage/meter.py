@@ -18,7 +18,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.usage.pricing import FREE_KINDS, find_price
+from app.usage.pricing import FREE_KINDS, HIGHEST_PRICE, Price, find_price
 
 logger = logging.getLogger("cursus.usage")
 
@@ -94,6 +94,12 @@ class Meter:
     model: str
     # Connexion du compte (ai_connections.id) : garde ses coûts ensemble quand on la renomme.
     connection_id: int | None = None
+    # Connexion partagée : compte qui paie, et son tarif pour ce modèle.
+    paid_by_id: int | None = None
+    price: Price | None = None
+    # Contenu écrit à plusieurs (ai/pool.py) : « room » ou « course », et son identifiant.
+    context_kind: str | None = None
+    context_id: int | None = None
 
     def save(self, reports: list[Report]) -> None:
         """Enregistre les relevés ; une panne ici ne doit jamais faire échouer la génération."""
@@ -105,7 +111,7 @@ class Meter:
         try:
             with self.factory() as session:
                 for r in reports:
-                    cost, source = _cost(self.kind, self.model, r)
+                    cost, source = self._cost(r)
                     session.add(
                         AIUsage(
                             user_id=self.user_id,
@@ -123,11 +129,24 @@ class Meter:
                             output_tokens=r.output_tokens,
                             cost_usd=cost,
                             cost_source=source,
+                            paid_by_id=self.paid_by_id,
+                            context_kind=self.context_kind,
+                            context_id=self.context_id,
                         )
                     )
                 session.commit()
         except Exception:
             logger.exception("Usage IA non enregistré (compte %s)", self.user_id)
+
+    def _cost(self, r: Report) -> tuple[float | None, str]:
+        if self.paid_by_id is None:
+            return _cost(self.kind, self.model, r)
+        # Coût figé, toujours connu (à défaut, le tarif le plus haut) : c'est lui que compte la
+        # limite du partage.
+        if r.cost_usd is not None:
+            return r.cost_usd, "share"
+        price = self.price or HIGHEST_PRICE
+        return price.cost(r.input_tokens, r.output_tokens), "share"
 
 
 def _cost(kind: str, model: str, r: Report) -> tuple[float | None, str]:
