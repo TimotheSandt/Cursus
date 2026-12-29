@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 from app.auth.routes import UserDep
 from app.db import get_session
 from app.friends import service
-from app.friends.rules import Board, Period
-from app.friends.schemas import FriendIn, FriendsOut, LeaderboardOut
+from app.friends.rules import Board, Period, Scope
+from app.friends.schemas import FriendIn, FriendsOut, LeaderboardOut, SiteRankingIn
 
 router = APIRouter(prefix="/api")
 
@@ -65,7 +65,20 @@ def remove_friend(user_id: int, user: UserDep, session: SessionDep) -> FriendsOu
 
 @router.get("/leaderboard", response_model=LeaderboardOut)
 def get_leaderboard(
-    user: UserDep, session: SessionDep, board: Board = "global", period: Period = "week"
+    user: UserDep,
+    session: SessionDep,
+    board: Board = "global",
+    period: Period = "week",
+    scope: Scope = "friends",
 ) -> LeaderboardOut:
-    """Classement entre amis ; `period` est sans effet pour le défi du jour."""
-    return service.leaderboard(session, user, board, period)
+    """Classement entre amis ou de tout le site ; `period` est sans effet pour le défi du jour."""
+    return service.leaderboard(session, user, board, period, scope)
+
+
+@router.put("/leaderboard/site", status_code=204)
+def join_site_ranking(body: SiteRankingIn, user: UserDep, session: SessionDep) -> None:
+    """Apparaître (ou non) dans le classement de tout le site."""
+    try:
+        service.join_site(session, user, body.joined)
+    except service.FriendError as exc:
+        raise _error(exc) from exc

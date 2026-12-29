@@ -6,9 +6,12 @@ import { api } from "@/lib/api";
 import {
   type Board,
   BOARDS,
+  type Leaderboard,
   type LeaderboardRow,
   type Period,
   PERIODS,
+  type Scope,
+  SCOPES,
   standingText,
   topRows,
   valueLabel,
@@ -42,47 +45,83 @@ function Row({ row, board, compact = false }: { row: LeaderboardRow; board: Boar
   );
 }
 
-/** Classement entre amis : une activité, une période. */
+function Chips<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2" role="group" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          className="chip"
+          aria-pressed={value === o.value}
+          onClick={() => onChange(o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Accord pour apparaître dans le classement de tout le site, ou retrait. */
+function SiteConsent({ joined, onChanged }: { joined: boolean; onChanged: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const set = (value: boolean) => {
+    setError(null);
+    api
+      .joinSiteRanking(value)
+      .then(onChanged, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  };
+  return (
+    <div className="grid justify-items-start gap-2 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+      <p className="text-sm text-zinc-500">
+        {joined
+          ? "Tu apparais ici : tous les comptes voient ton pseudo, tes XP, ton niveau et ta série."
+          : "Tu n'apparais pas ici. Si tu acceptes, tous les comptes verront ton pseudo, tes XP, ton niveau, ta série et ton score au défi du jour, jamais ton e-mail ni tes cours."}
+      </p>
+      <button
+        type="button"
+        className={`btn btn-sm ${joined ? "btn-ghost" : ""}`}
+        onClick={() => set(!joined)}
+      >
+        {joined ? "Ne plus apparaître" : "Apparaître dans ce classement"}
+      </button>
+      {error && (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Classement entre amis ou de tout le site : une activité, une période. */
 export function LeaderboardCard() {
+  const [scope, setScope] = useState<Scope>("friends");
   const [board, setBoard] = useState<Board>("global");
   const [period, setPeriod] = useState<Period>("week");
   const { data, error, reload } = useResource(
-    useCallback(() => api.getLeaderboard(board, period), [board, period]),
+    useCallback(() => api.getLeaderboard(board, period, scope), [board, period, scope]),
   );
   return (
     <section className="card grid min-w-0 content-start gap-4" aria-labelledby="classement">
       <h2 id="classement" className="text-2xl font-bold">
         Classement
       </h2>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Activité">
-        {BOARDS.map((b) => (
-          <button
-            key={b.value}
-            type="button"
-            className="chip"
-            aria-pressed={board === b.value}
-            onClick={() => setBoard(b.value)}
-          >
-            {b.label}
-          </button>
-        ))}
-      </div>
+      <Chips label="Qui" options={SCOPES} value={scope} onChange={setScope} />
+      <Chips label="Activité" options={BOARDS} value={board} onChange={setBoard} />
       <p className="text-sm text-zinc-500">{BOARDS.find((b) => b.value === board)?.hint}</p>
-      {board !== "daily" && (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Période">
-          {PERIODS.map((p) => (
-            <button
-              key={p.value}
-              type="button"
-              className="chip"
-              aria-pressed={period === p.value}
-              onClick={() => setPeriod(p.value)}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-      )}
+      {board !== "daily" && <Chips label="Période" options={PERIODS} value={period} onChange={setPeriod} />}
       {error && <ErrorBox message={error} onRetry={reload} />}
       {!data && !error && <p className="text-zinc-500">Chargement…</p>}
       {data && (
@@ -93,12 +132,19 @@ export function LeaderboardCard() {
             ))}
           </ol>
           <p className="text-sm text-zinc-500" role="status">
-            {data.rows.length > 1 ? standingText(data) : "Ajoute un ami pour te mesurer à quelqu'un."}
+            {statusText(data)}
           </p>
+          {data.scope === "site" && <SiteConsent joined={data.joined} onChanged={reload} />}
         </>
       )}
     </section>
   );
+}
+
+function statusText(data: Leaderboard): string {
+  if (data.scope === "site" && data.rows.length === 0) return "Personne dans ce classement pour l'instant.";
+  if (data.scope === "friends" && data.rows.length < 2) return "Ajoute un ami pour te mesurer à quelqu'un.";
+  return standingText(data);
 }
 
 /** Accueil : les premiers de la semaine (rien tant qu'on n'a pas d'ami). */

@@ -7,8 +7,11 @@ from typing import Literal
 
 Board = Literal["global", "courses", "culture", "reviews", "daily"]
 Period = Literal["week", "month", "all"]
+Scope = Literal["friends", "site"]
 
 MAX_FRIENDS = 200
+# Comptes montrés dans le classement de tout le site (plus soi-même et celui juste devant).
+SITE_ROWS = 50
 # Demandes envoyées et sans réponse : évite qu'un compte en envoie à tout le monde.
 MAX_PENDING = 50
 # Après un refus, la même personne ne peut pas redemander avant ce délai.
@@ -60,3 +63,13 @@ def places(values: Mapping[int, int]) -> list[Place]:
             rank = position
         out.append(Place(user_id, value, rank))
     return out
+
+
+def shortened(ranked: list[Place], me: int, count: int) -> list[Place]:
+    """Les `count` premiers classés, puis soi-même et celui qu'on doit rattraper."""
+    top = [p for p in ranked if p.rank is not None][:count]
+    mine = next((p for p in ranked if p.user_id == me), None)
+    if mine is None or mine in top:
+        return top
+    ahead = [p for p in ranked if p.value > mine.value]
+    return top + [p for p in ahead[-1:] if p not in top] + [mine]

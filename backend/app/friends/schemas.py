@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 
-from app.friends.rules import Board, Period
+from app.friends.rules import Board, Period, Scope
 
 
 class FriendIn(BaseModel):
@@ -44,4 +44,11 @@ class LeaderboardRow(PersonOut):
 class LeaderboardOut(BaseModel):
     board: Board
     period: Period
+    scope: Scope
+    # J'ai accepté d'apparaître dans le classement de tout le site.
+    joined: bool
     rows: list[LeaderboardRow]
+
+
+class SiteRankingIn(BaseModel):
+    joined: bool

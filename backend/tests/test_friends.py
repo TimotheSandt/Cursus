@@ -74,8 +74,11 @@ def _xp(factory: Factory, user_id: int, amount: int, reason: str, day: str = "20
         s.commit()
 
 
-def _board(client: TestClient, board: str = "global", period: str = "week") -> list[Any]:
-    response = client.get("/api/leaderboard", params={"board": board, "period": period})
+def _board(
+    client: TestClient, board: str = "global", period: str = "week", scope: str = "friends"
+) -> list[Any]:
+    params = {"board": board, "period": period, "scope": scope}
+    response = client.get("/api/leaderboard", params=params)
     assert response.status_code == 200, response.text
     return [(r["username"], r["value"], r["rank"]) for r in response.json()["rows"]]
 
@@ -254,6 +257,45 @@ def test_only_accepted_friends_are_ranked(
     assert _board(ana) == [("Ana", 0, None)]
 
 
+def test_site_board_keeps_me_and_the_one_ahead() -> None:
+    ranked = rules.places({1: 50, 2: 40, 3: 30, 4: 20, 5: 20, 6: 0})
+    assert [p.user_id for p in rules.shortened(ranked, 1, 2)] == [1, 2]
+    # Ex æquo avec 4 : celui à rattraper est 3.
+    assert [p.user_id for p in rules.shortened(ranked, 5, 2)] == [1, 2, 3, 5]
+    assert [p.user_id for p in rules.shortened(ranked, 3, 2)] == [1, 2, 3]
+    assert [p.user_id for p in rules.shortened(ranked, 6, 2)] == [1, 2, 5, 6]
+    # Pas inscrit : les premiers seulement, sans ceux qui n'ont rien gagné.
+    assert [p.user_id for p in rules.shortened(ranked, 9, 9)] == [1, 2, 3, 4, 5]
+
+
+def test_site_board_shows_only_accounts_that_agreed(
+    ana: TestClient, bob: TestClient, chloe: TestClient, session_factory: Factory
+) -> None:
+    for client, amount in ((ana, 10), (bob, 20), (chloe, 30)):
+        _xp(session_factory, _id(client), amount, "lesson")
+    # Personne par défaut, pas même pour soi.
+    assert _board(ana, scope="site") == []
+
+    assert bob.put("/api/leaderboard/site", json={"joined": True}).status_code == 204
+    # Visible de tous, sans être ami ; Ana et Chloé n'y sont pas, même pour Bob.
+    for client in (ana, bob):
+        assert _board(client, scope="site") == [("Bob", 20, 1)]
+    seen = ana.get("/api/leaderboard?scope=site")
+    assert (seen.json()["joined"], "example.com" in seen.text) == (False, False)
+    assert bob.get("/api/leaderboard?scope=site").json()["joined"] is True
+    # Accepter le site n'ajoute personne aux classements entre amis.
+    assert _board(ana) == [("Ana", 10, 1)]
+
+    ana.put("/api/leaderboard/site", json={"joined": True})
+    assert _board(ana, "courses", scope="site") == [("Bob", 20, 1), ("Ana", 10, 2)]
+    bob.put("/api/leaderboard/site", json={"joined": False})
+    assert _board(bob, scope="site") == [("Ana", 10, 1)]
+
+
+def test_site_board_needs_a_username(client: TestClient) -> None:
+    assert client.put("/api/leaderboard/site", json={"joined": True}).status_code == 409
+
+
 def test_friend_shows_level_and_streak(
     ana: TestClient, bob: TestClient, session_factory: Factory
 ) -> None:
@@ -294,6 +336,8 @@ def test_standings_take_the_same_number_of_queries_for_any_group(
 def test_account_is_required(anonymous_client: TestClient) -> None:
     assert anonymous_client.get("/api/friends").status_code == 401
     assert anonymous_client.get("/api/leaderboard").status_code == 401
+    joined = anonymous_client.put("/api/leaderboard/site", json={"joined": True})
+    assert joined.status_code == 401
     assert _ask(anonymous_client, "Ana").status_code == 401
 
 

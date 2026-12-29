@@ -3,6 +3,7 @@ import { formatXp } from "./learning";
 
 export type Board = "global" | "courses" | "culture" | "reviews" | "daily";
 export type Period = "week" | "month" | "all";
+export type Scope = "friends" | "site";
 
 export type Person = { user_id: number; username: string };
 export type Friend = Person & { level: number; title: string; streak: number };
@@ -23,7 +24,14 @@ export type LeaderboardRow = Person & {
   level: number;
   streak: number;
 };
-export type Leaderboard = { board: Board; period: Period; rows: LeaderboardRow[] };
+export type Leaderboard = {
+  board: Board;
+  period: Period;
+  scope: Scope;
+  /** J'apparais dans le classement de tout le site. */
+  joined: boolean;
+  rows: LeaderboardRow[];
+};
 
 export const BOARDS: { value: Board; label: string; hint: string }[] = [
   {
@@ -45,6 +53,11 @@ export const BOARDS: { value: Board; label: string; hint: string }[] = [
   },
 ];
 
+export const SCOPES: { value: Scope; label: string }[] = [
+  { value: "friends", label: "👥 Mes amis" },
+  { value: "site", label: "🌍 Tout le site" },
+];
+
 export const PERIODS: { value: Period; label: string }[] = [
   { value: "week", label: "Cette semaine" },
   { value: "month", label: "Ce mois-ci" },
@@ -57,7 +70,7 @@ export function valueLabel(board: Board, row: Pick<LeaderboardRow, "value" | "ra
 }
 
 /** Phrase sous le classement : ma place, et l'écart avec celui de devant. */
-export function standingText({ board, rows }: Leaderboard): string {
+export function standingText({ board, rows }: Pick<Leaderboard, "board" | "rows">): string {
   const me = rows.find((r) => r.is_me);
   if (!me) return "";
   if (me.rank === null)

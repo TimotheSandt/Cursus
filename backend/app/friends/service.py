@@ -1,7 +1,7 @@
 """Amis (demande, puis accord) et classements entre amis.
 
-Un compte ne voit que les chiffres de ses amis acceptés et les siens : aucune route ne donne
-ceux d'un autre compte.
+Un compte ne voit que les chiffres de ses amis acceptés, les siens, et ceux des comptes qui ont
+accepté d'apparaître dans le classement de tout le site.
 """
 
 from datetime import timedelta
@@ -207,12 +207,30 @@ def _daily(session: Session, ids: set[int], day: str) -> dict[int, int]:
     return {user_id: correct for user_id, correct in session.execute(stmt)}
 
 
+def join_site(session: Session, user: User, joined: bool) -> None:
+    """Accepte d'apparaître dans le classement de tout le site, ou s'en retire."""
+    if joined and not user.username:
+        raise FriendError("Choisis d'abord un pseudo : c'est lui que les autres verront.")
+    user.public_ranking = joined
+    session.commit()
+
+
+def _site_ids(session: Session) -> set[int]:
+    stmt = select(User.id).where(User.public_ranking.is_(True), User.username.is_not(None))
+    return set(session.scalars(stmt))
+
+
 def leaderboard(
-    session: Session, user: User, board: rules.Board, period: rules.Period
+    session: Session,
+    user: User,
+    board: rules.Board,
+    period: rules.Period,
+    scope: rules.Scope = "friends",
 ) -> LeaderboardOut:
-    """Classement du compte et de ses amis. La semaine et le mois commencent selon le jour
-    local de celui qui regarde."""
-    ids = {user.id, *friend_ids(session, user.id)}
+    """Classement du compte et de ses amis, ou de tous ceux du site qui l'ont accepté. La
+    semaine et le mois commencent selon le jour local de celui qui regarde."""
+    site = scope == "site"
+    ids = _site_ids(session) if site else {user.id, *friend_ids(session, user.id)}
     today = learning.today_of(session, user.id)
     if board == "daily":
         found = _daily(session, ids, today.isoformat())
@@ -220,12 +238,17 @@ def leaderboard(
         first = rules.since(period, today)
         found = _xp(session, ids, board, first.isoformat() if first else None)
     people = _people(session, ids)
-    standings = learning.standings(session, list(ids))
     # À égalité : ordre alphabétique, pour ne pas changer d'une lecture à l'autre.
     ordered = sorted(ids, key=lambda i: username_key(_name(people[i])))
+    ranked = rules.places({i: found.get(i, 0) for i in ordered})
+    if site:
+        ranked = rules.shortened(ranked, user.id, rules.SITE_ROWS)
+    standings = learning.standings(session, [p.user_id for p in ranked])
     return LeaderboardOut(
         board=board,
         period=period,
+        scope=scope,
+        joined=user.public_ranking,
         rows=[
             LeaderboardRow(
                 user_id=p.user_id,
@@ -236,6 +259,6 @@ def leaderboard(
                 level=standings[p.user_id].level,
                 streak=standings[p.user_id].streak,
             )
-            for p in rules.places({i: found.get(i, 0) for i in ordered})
+            for p in ranked
         ],
     )

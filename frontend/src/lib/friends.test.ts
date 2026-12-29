@@ -10,8 +10,7 @@ const row = (username: string, value: number, rank: number | null, is_me = false
   level: 1,
   streak: 0,
 });
-const text = (rows: LeaderboardRow[], board: Board = "global") =>
-  standingText({ board, period: "week", rows });
+const text = (rows: LeaderboardRow[], board: Board = "global") => standingText({ board, rows });
 
 describe("classement entre amis", () => {
   it("dit ma place et l'écart avec celui de devant", () => {

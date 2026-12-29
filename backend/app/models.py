@@ -41,6 +41,8 @@ class User(Base):
     username: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # Pseudo sans majuscules ni accents : unique, sert à retrouver quelqu'un.
     username_key: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
+    # Accepte d'apparaître dans le classement de tout le site (AMI-06) : non par défaut.
+    public_ranking: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # L'administrateur (propriétaire du serveur) peut seul utiliser un abonnement Claude.
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
