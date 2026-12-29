@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   byRank,
+  formatSpent,
   medal,
   nextPoll,
   parseCode,
@@ -8,6 +9,7 @@ import {
   type RoomPlayer,
   roomTitle,
   winnerText,
+  writingText,
 } from "./rooms";
 
 const player = (username: string, rank: number | null, score = 100, is_me = false): RoomPlayer => ({
@@ -23,6 +25,8 @@ const player = (username: string, rank: number | null, score = 100, is_me = fals
   last_points: null,
   last_choice: null,
   correct: null,
+  ai: false,
+  ai_turns: 0,
 });
 
 const room = (patch: Partial<Room>): Room => ({
@@ -31,6 +35,9 @@ const room = (patch: Partial<Room>): Room => ({
   theme: null,
   subject: "",
   seconds: 20,
+  shared_ai: false,
+  writer: null,
+  my_ai: null,
   status: "running",
   error: null,
   is_host: true,
@@ -52,6 +59,19 @@ describe("salons de quiz", () => {
     expect(roomTitle({ kind: "mix", theme: null, subject: "" })).toBe("Mélange");
     expect(roomTitle({ kind: "theme", theme: "arts", subject: "" })).toBe("Arts et littérature");
     expect(roomTitle({ kind: "subject", theme: null, subject: "Les volcans" })).toBe("Les volcans");
+  });
+
+  it("dit quelle IA écrit les questions", () => {
+    const text = (patch: Partial<Room>) => writingText(room({ status: "preparing", ...patch }));
+    expect(text({})).toContain("l'IA de Ana en écrit");
+    expect(text({ shared_ai: true })).toContain("une IA du salon en écrit");
+    expect(text({ shared_ai: true, writer: "Bob" })).toContain("L'IA de Bob écrit");
+    expect(text({ status: "writing", shared_ai: true, writer: "Bob" })).not.toContain("toute seule");
+    expect([formatSpent(0), formatSpent(0.004), formatSpent(1.5)]).toEqual([
+      "0,00 $",
+      "moins de 0,01 $",
+      "1,50 $",
+    ]);
   });
 
   it("classe les joueurs, ceux qui attendent en dernier", () => {

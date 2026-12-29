@@ -16,6 +16,22 @@ class RoomIn(BaseModel):
     theme: str | None = None
     subject: str = Field(default="", max_length=120)
     seconds: Literal[10, 20, 30] = 20
+    # Participatif : les IA des joueurs d'accord écrivent à tour de rôle.
+    shared_ai: bool = False
+
+
+class ContributeIn(BaseModel):
+    """« Mon IA participe » : accord pour ce salon seulement, avec une limite facultative."""
+
+    on: bool
+    limit_usd: float | None = Field(default=None, gt=0, le=1000)
+
+
+class MyAIOut(BaseModel):
+    """Mon accord : ce que mes IA ont dépensé pour ce salon, et ma limite."""
+
+    limit_usd: float | None
+    spent_usd: float
 
 
 class PlayerOut(BaseModel):
@@ -37,6 +53,9 @@ class PlayerOut(BaseModel):
     last_choice: int | None = None
     # À la fin de la partie.
     correct: int | None = None
+    # Salon participatif, hors partie : son IA participe, et lots de questions écrits.
+    ai: bool = False
+    ai_turns: int = 0
 
 
 class RoomOut(BaseModel):
@@ -45,7 +64,11 @@ class RoomOut(BaseModel):
     theme: str | None
     subject: str
     seconds: int
-    status: Literal["lobby", "preparing", "running", "finished"]
+    shared_ai: bool
+    # Joueur dont l'IA écrit (ou a écrit) les questions, en participatif.
+    writer: str | None
+    my_ai: MyAIOut | None = None
+    status: Literal["lobby", "writing", "preparing", "running", "finished"]
     error: str | None
     is_host: bool
     host: str

@@ -1,7 +1,7 @@
 """amis : demandes et amitiés
 
 Revision ID: b2f7d4a9c6e3
-Revises: c5b2e8d4a1f7
+Revises: d1f6b3a8e5c9
 Create Date: 2026-12-29 21:00:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'b2f7d4a9c6e3'
-down_revision: Union[str, Sequence[str], None] = 'c5b2e8d4a1f7'
+down_revision: Union[str, Sequence[str], None] = 'd1f6b3a8e5c9'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
