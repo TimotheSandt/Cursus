@@ -1,8 +1,11 @@
 """Comptes et sessions."""
 
+import re
+import unicodedata
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.security import hash_password, new_token, token_hash, verify_password
@@ -14,19 +17,87 @@ class EmailTaken(Exception):
     pass
 
 
+class UsernameTaken(Exception):
+    pass
+
+
+class BadUsername(Exception):
+    """Pseudo refusé ; le message dit pourquoi."""
+
+
+# Lettres latines (accents compris), chiffres, « _ », « - » et « . », en commençant par une
+# lettre ou un chiffre : pas d'espace, d'arobase ni de caractère invisible.
+_USERNAME = re.compile(r"[A-Za-z0-9À-ÖØ-öø-ÿ][A-Za-z0-9À-ÖØ-öø-ÿ_.-]{2,19}")
+
+
+def username_key(username: str) -> str:
+    """Forme comparée : « Timothé » et « timothe » sont le même pseudo."""
+    plain = unicodedata.normalize("NFKD", username.strip().lower())
+    return "".join(c for c in plain if not unicodedata.combining(c))
+
+
+def _free_username(session: Session, username: str, user_id: int | None) -> tuple[str, str]:
+    """Pseudo valide et libre, avec sa forme comparée. Lève BadUsername ou UsernameTaken."""
+    clean = unicodedata.normalize("NFC", username.strip())
+    if not _USERNAME.fullmatch(clean):
+        raise BadUsername(
+            "Un pseudo fait 3 à 20 caractères : lettres, chiffres, « _ », « - » ou « . », "
+            "sans espace."
+        )
+    key = username_key(clean)
+    owner = session.scalar(select(User.id).where(User.username_key == key))
+    if owner is not None and owner != user_id:
+        raise UsernameTaken(clean)
+    return clean, key
+
+
+def set_username(session: Session, user: User, username: str) -> None:
+    """Choisit (ou change) le pseudo. Lève BadUsername ou UsernameTaken."""
+    user.username, user.username_key = _free_username(session, username, user.id)
+    try:
+        session.commit()
+    except IntegrityError as exc:  # pris au même moment par un autre compte
+        session.rollback()
+        raise UsernameTaken(username) from exc
+
+
+def search_username(session: Session, query: str, exclude_id: int, limit: int = 8) -> list[User]:
+    """Comptes dont le pseudo commence par `query` (2 caractères au moins)."""
+    key = username_key(query)
+    if len(key) < 2:
+        return []
+    return list(
+        session.scalars(
+            select(User)
+            .where(User.username_key.startswith(key, autoescape=True), User.id != exclude_id)
+            .order_by(User.username_key)
+            .limit(limit)
+        )
+    )
+
+
 def normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
-def register(session: Session, settings: Settings, email: str, password: str) -> User:
+def register(
+    session: Session, settings: Settings, email: str, password: str, username: str | None = None
+) -> User:
     email = normalize_email(email)
     if session.scalar(select(User).where(User.email == email)):
         raise EmailTaken(email)
+    name, key = _free_username(session, username, None) if username else (None, None)
     if settings.admin_email:
         is_admin = email == normalize_email(settings.admin_email)
     else:
         is_admin = not session.scalar(select(func.count()).select_from(User))
-    user = User(email=email, password_hash=hash_password(password), is_admin=is_admin)
+    user = User(
+        email=email,
+        password_hash=hash_password(password),
+        is_admin=is_admin,
+        username=name,
+        username_key=key,
+    )
     session.add(user)
     session.flush()
     if is_admin:
