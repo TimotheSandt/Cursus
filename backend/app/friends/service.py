@@ -6,7 +6,7 @@ accepté d'apparaître dans le classement de tout le site.
 
 from datetime import timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,10 @@ from app.friends.schemas import (
 from app.learning import service as learning
 from app.models import Friendship, TriviaQuiz, User, XPEvent
 from app.rooms.service import recent_players
+
+# Comptes d'un classement : des identifiants, ou une sous-requête (tout le site) pour ne pas
+# envoyer un paramètre par compte.
+Members = set[int] | Select[int]
 
 
 class FriendError(Exception):
@@ -54,6 +58,14 @@ def _locked(session: Session, a: int, b: int) -> Friendship | None:
 def friend_ids(session: Session, user_id: int) -> set[int]:
     """Amis acceptés du compte."""
     return {_other(f, user_id) for f in _links(session, user_id) if f.status == "accepted"}
+
+
+def _friend_count(session: Session, user_id: int) -> int:
+    stmt = select(func.count()).where(
+        or_(Friendship.low_id == user_id, Friendship.high_id == user_id),
+        Friendship.status == "accepted",
+    )
+    return session.scalar(stmt) or 0
 
 
 # --- Demander, répondre, retirer -----------------------------------------------------------
@@ -112,7 +124,7 @@ def _ask(session: Session, user: User, target: User) -> bool:
 
 def _accept(session: Session, user_id: int, link: Friendship) -> None:
     for member in (user_id, link.requester_id):
-        if len(friend_ids(session, member)) >= rules.MAX_FRIENDS:
+        if _friend_count(session, member) >= rules.MAX_FRIENDS:
             raise FriendError(f"L'un de vous a déjà {rules.MAX_FRIENDS} amis, le maximum.")
     link.status = "accepted"
     link.updated_at = learning.now()
@@ -185,7 +197,7 @@ def overview(session: Session, user: User) -> FriendsOut:
 
 
 def _xp(
-    session: Session, ids: set[int], board: rules.Board, first_day: str | None
+    session: Session, ids: Members, board: rules.Board, first_day: str | None
 ) -> dict[int, int]:
     stmt = select(XPEvent.user_id, func.sum(XPEvent.amount)).where(XPEvent.user_id.in_(ids))
     if board in rules.REASONS:
@@ -196,7 +208,7 @@ def _xp(
     return {user_id: int(total or 0) for user_id, total in rows}
 
 
-def _daily(session: Session, ids: set[int], day: str) -> dict[int, int]:
+def _daily(session: Session, ids: Members, day: str) -> dict[int, int]:
     """Bonnes réponses au défi du jour, une fois la partie finie."""
     stmt = select(TriviaQuiz.user_id, TriviaQuiz.correct).where(
         TriviaQuiz.user_id.in_(ids),
@@ -215,9 +227,8 @@ def join_site(session: Session, user: User, joined: bool) -> None:
     session.commit()
 
 
-def _site_ids(session: Session) -> set[int]:
-    stmt = select(User.id).where(User.public_ranking.is_(True), User.username.is_not(None))
-    return set(session.scalars(stmt))
+def _site_members() -> Select[int]:
+    return select(User.id).where(User.public_ranking.is_(True), User.username.is_not(None))
 
 
 def leaderboard(
@@ -230,20 +241,21 @@ def leaderboard(
     """Classement du compte et de ses amis, ou de tous ceux du site qui l'ont accepté. La
     semaine et le mois commencent selon le jour local de celui qui regarde."""
     site = scope == "site"
-    ids = _site_ids(session) if site else {user.id, *friend_ids(session, user.id)}
+    ids: Members = _site_members() if site else {user.id, *friend_ids(session, user.id)}
     today = learning.today_of(session, user.id)
     if board == "daily":
         found = _daily(session, ids, today.isoformat())
     else:
         first = rules.since(period, today)
         found = _xp(session, ids, board, first.isoformat() if first else None)
-    people = _people(session, ids)
     # À égalité : ordre alphabétique, pour ne pas changer d'une lecture à l'autre.
-    ordered = sorted(ids, key=lambda i: username_key(_name(people[i])))
+    ordered = session.scalars(select(User.id).where(User.id.in_(ids)).order_by(User.username_key))
     ranked = rules.places({i: found.get(i, 0) for i in ordered})
     if site:
         ranked = rules.shortened(ranked, user.id, rules.SITE_ROWS)
-    standings = learning.standings(session, [p.user_id for p in ranked])
+    shown = {p.user_id for p in ranked}
+    people = _people(session, shown)
+    standings = learning.standings(session, list(shown))
     return LeaderboardOut(
         board=board,
         period=period,
