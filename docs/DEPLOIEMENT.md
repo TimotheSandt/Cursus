@@ -379,7 +379,7 @@ $DC down               # arrêt (les données restent dans le volume db-data)
 
 ## Connecteur Claude
 
-Rien à régler : l'adresse à donner à Claude est `https://<site>/api/mcp` (affichée dans l'app). Claude appelle le site depuis ses serveurs (`160.79.104.0/21`), à travers Cloudflare : si la connexion échoue, regarder Cloudflare > Sécurité > Événements et laisser passer ces adresses pour `/api/mcp`, `/api/oauth/` et `/.well-known/oauth-`. Le mot de passe nginx du site, s'il y en a un, ne s'applique pas à ces trois chemins, protégés par un jeton propre à chaque compte.
+Rien à régler : l'adresse à donner à Claude est `https://<site>/api/mcp` (affichée dans l'app). Claude appelle le site depuis ses serveurs (`160.79.104.0/21`), à travers Cloudflare : si la connexion échoue, regarder Cloudflare > Sécurité > Événements et laisser passer ces adresses pour `/api/mcp`, `/api/oauth/` et `/.well-known/oauth-`. Le mot de passe nginx du site, s'il y en a un, ne s'applique pas aux adresses que Claude appelle (la page où l'on donne son accord, elle, reste derrière). Pas de blocage par adresse IP sur ces chemins : tous les élèves y arrivent depuis les mêmes adresses d'Anthropic. Les accords en attente et les écritures en cours sont en mémoire, comme les générations : garder un seul processus uvicorn.
 
 Vérifier : `curl -i -X POST https://<site>/api/mcp` doit répondre `401` avec un en-tête `www-authenticate: Bearer resource_metadata=…`.
 
