@@ -1,4 +1,4 @@
-"""Import d'un compte depuis la base d'une autre instance (DEP-14), sans rien écraser.
+"""Import d'un compte depuis la base d'une autre instance (DEP-14), sans rien perdre d'ici.
 
 Sert à reprendre sur la prod ce qu'on a fait sur la staging. Lancé par
 `deploy/importer-instance.sh`, qui restaure une copie de l'autre base à côté de celle-ci et la
@@ -6,11 +6,13 @@ met au même schéma ; ce module lit cette copie et ajoute ce qui manque ici.
 
 Règles :
 - seul le compte demandé est importé, dans un compte qui existe déjà ici ;
-- ce qui existe déjà ici n'est ni modifié ni supprimé : à clé égale, la version d'ici reste (les
-  différences sont comptées dans le bilan). Seule exception : une leçon ou un plan encore vide ici
-  et écrit là-bas est rempli ;
-- un cours présent des deux côtés (la staging a pu partir d'une copie de la prod) est complété ;
-  si son plan a trop changé des deux côtés, celui de l'autre instance arrive comme un cours à part ;
+- rien n'est supprimé, et les données des autres comptes ne changent pas ;
+- quand le compte a la même chose des deux côtés, la version la plus récente gagne : une leçon
+  réécrite là-bas depuis remplace celle d'ici, une séance ou une carte reprise là-bas aussi. Un
+  score suit la règle de l'app : le meilleur est gardé. Sans date pour trancher, celle d'ici reste ;
+- un cours présent des deux côtés (la staging a pu partir d'une copie de la prod) est complété et
+  mis à jour. S'il a été régénéré ou réorganisé d'un côté, les deux versions sont gardées, chacune
+  avec sa progression, et le titre de la plus ancienne le dit ;
 - tout se fait en une transaction, et relancer l'import n'ajoute rien en double.
 """
 
@@ -27,6 +29,7 @@ from sqlalchemy import (
     Engine,
     Table,
     create_engine,
+    delete,
     func,
     insert,
     make_url,
@@ -63,6 +66,8 @@ class Rule:
     required: tuple[str, ...] = ()
     # Identifiants sans clé étrangère : table visée, ou None (toujours vidé).
     loose: dict[str, str | None] = field(default_factory=dict)
+    # Dates qui disent quand la ligne a changé : présente des deux côtés, la plus récente gagne.
+    recent: tuple[str, ...] = ()
 
 
 # Cours et leur plan, comptes et tables communes : traités à part (voir Transfer.run).
@@ -100,8 +105,8 @@ RULES = {
     "lesson_progress": Rule(("user_id", "lesson_id")),
     "lesson_views": Rule(("user_id", "lesson_id")),
     "course_unlocks": Rule(("user_id", "course_id")),
-    "lesson_adaptations": Rule(("user_id", "lesson_id")),
-    "suggestions": Rule(("user_id", "created_at")),
+    "lesson_adaptations": Rule(("user_id", "lesson_id"), recent=("generated_at", "created_at")),
+    "suggestions": Rule(("user_id", "created_at"), recent=("reviewed_at",)),
     "memory_notes": Rule(("user_id", "created_at", "text")),
     "assistant_messages": Rule(("user_id", "created_at", "role"), required=("course_id",)),
     "ai_usage": Rule(
@@ -111,30 +116,32 @@ RULES = {
     "ai_prices": Rule(("user_id", "model")),
     "xp_events": Rule(("user_id", "created_at", "reason", "amount")),
     "user_badges": Rule(("user_id", "code")),
-    "mistakes": Rule(("user_id", "lesson_id", "block_key")),
+    "mistakes": Rule(("user_id", "lesson_id", "block_key"), recent=("reviewed_at", "created_at")),
     "flashcards": Rule(("course_id", "created_at", "front"), parent="course_id", shared_rows=True),
-    "flashcard_states": Rule(("user_id", "card_id")),
-    "trivia_quizzes": Rule(("user_id", "created_at")),
+    "flashcard_states": Rule(("user_id", "card_id"), recent=("reviewed_at",)),
+    "trivia_quizzes": Rule(("user_id", "created_at"), recent=("finished_at",)),
     "trivia_answers": Rule(("quiz_id", "question_id")),
     "trivia_progress": Rule(("user_id", "theme")),
     "trivia_reviews": Rule(("user_id", "question_id")),
-    "trivia_ratings": Rule(("user_id", "question_id")),
+    "trivia_ratings": Rule(("user_id", "question_id"), recent=("updated_at",)),
     "trivia_reports": Rule(("user_id", "question_id")),
     "workshops": Rule(("lesson_id", "block_index"), parent="lesson_id", only_new=True),
     "saved_ideas": Rule(("user_id", "topic_key")),
-    "coach_sessions": Rule(("user_id", "created_at"), required=("level_id", "module_id")),
-    # Une séance déjà ici garde son état : lui ajouter des tours la rendrait incohérente.
+    "coach_sessions": Rule(
+        ("user_id", "created_at"), required=("level_id", "module_id"), recent=("updated_at",)
+    ),
+    # Tours d'une séance ajoutée ou reprise de là-bas ; une séance gardée d'ici n'en reçoit pas.
     "coach_turns": Rule(("session_id", "created_at", "role"), parent="session_id", only_new=True),
     "exercises": Rule(("user_id", "course_id", "created_at")),
     "exercise_files": Rule(("user_id", "exercise_id", "created_at", "filename")),
-    "exercise_work": Rule(("user_id", "exercise_id")),
+    "exercise_work": Rule(("user_id", "exercise_id"), recent=("updated_at",)),
     "exercise_messages": Rule(("user_id", "exercise_id", "created_at", "role")),
 }
 
 # Liens vers le cours d'un autre compte, dont cette copie était partie : perdus à l'import.
 NO_ORIGIN = "copied_from_id"
 
-# Colonnes remplies quand la ligne est encore vide ici.
+# Colonnes reprises quand la ligne est encore vide ici, ou plus récente là-bas.
 LESSON_CONTENT = (
     "summary",
     "blocks",
@@ -151,6 +158,16 @@ LESSON_CONTENT = (
 )
 LEVEL_PLAN = ("status", "error", "description", "notions")
 COURSE_PLAN = ("status", "error", "title", "description")
+COURSE_INFO = ("title", "description", "brief", "domain", "discipline")
+OLDER = " (version d'avant)"
+
+
+def _newer(theirs: Any, mine: Any) -> bool:
+    return theirs is not None and (mine is None or theirs > mine)
+
+
+def _latest(*dates: Any) -> Any:
+    return max((d for d in dates if d is not None), default=None)
 
 
 class Maps:
@@ -303,13 +320,19 @@ def _tree(conn: Connection, course_id: int) -> Tree:
 class Report:
     added: Counter[str] = field(default_factory=Counter)
     filled: Counter[str] = field(default_factory=Counter)
+    # Lignes présentes des deux côtés, reprises de là-bas (plus récentes, ou meilleur score).
+    updated: Counter[str] = field(default_factory=Counter)
     # Lignes présentes des deux côtés mais différentes : version d'ici gardée.
     kept: Counter[str] = field(default_factory=Counter)
     # Lignes du compte qui dépendent d'un contenu non importé (cours d'un autre compte).
     dropped: Counter[str] = field(default_factory=Counter)
     new_courses: list[str] = field(default_factory=list)
     completed_courses: list[str] = field(default_factory=list)
-    separate_courses: list[str] = field(default_factory=list)
+    # Les deux versions gardées : (titre de celle de là-bas, titre de celle d'ici).
+    separate_courses: list[tuple[str, str]] = field(default_factory=list)
+
+    def changes(self) -> int:
+        return self.added.total() + self.filled.total() + self.updated.total()
 
 
 class Transfer:
@@ -393,13 +416,15 @@ class Transfer:
         if values:
             self._json.append((table, new_id, values))
 
-    def _fill(self, table: Table, old: Row, new_id: int, columns: tuple[str, ...]) -> None:
+    def _fill(
+        self, table: Table, old: Row, new_id: int, columns: tuple[str, ...], count: Counter[str]
+    ) -> None:
         values = {
             c: null() if old[c] is None and isinstance(table.c[c].type, JSON) else old[c]
             for c in columns
         }
         self.target.execute(update(table).where(table.c.id == new_id).values(values))
-        self.report.filled[table.name] += 1
+        count[table.name] += 1
         self.fresh.setdefault(table.name, set()).add(old["id"])
         self._later(table, new_id, old, only=columns)
 
@@ -482,23 +507,61 @@ class Transfer:
             # Le lien de partage et la publication restent ceux de l'autre instance.
             values |= {"share_token": None, "visibility": "private", "published_at": None}
             if twins:
-                values["title"] = f"{row['title'][:290]} (importé)"
-            names = self.report.separate_courses if twins else self.report.new_courses
-            names.append(values["title"])
+                values["title"] = self._name_versions(row, theirs, twins[-1])
+            else:
+                self.report.new_courses.append(row["title"])
             self._write(courses, row, values)
             self._add_missing(theirs, Tree())
 
+    def _name_versions(self, row: Row, theirs: Tree, twin: Row) -> str:
+        """Cours régénéré ou réorganisé d'un côté : les deux restent, le titre du plus ancien le
+        dit. Renvoie le titre de celui qui arrive."""
+        title, here = row["title"], twin["title"]
+        mine = _tree(self.target, twin["id"])
+        if _newer(self._tree_time(self.target, mine), self._tree_time(self.source, theirs)):
+            title = title[: 300 - len(OLDER)] + OLDER
+        elif not here.endswith(OLDER):
+            here = here[: 300 - len(OLDER)] + OLDER
+            table = TABLES["courses"]
+            self.target.execute(update(table).where(table.c.id == twin["id"]).values(title=here))
+        self.report.separate_courses.append((title, here))
+        return str(title)
+
+    @staticmethod
+    def _content_time(conn: Connection, lesson: Row) -> Any:
+        """Dernier changement du contenu d'une leçon : écriture, suggestion appliquée, atelier
+        (ces deux-là ne changent pas la date de la leçon)."""
+        suggestions, workshops = TABLES["suggestions"], TABLES["workshops"]
+        applied = conn.scalar(
+            select(func.max(suggestions.c.reviewed_at)).where(
+                suggestions.c.lesson_id == lesson["id"], suggestions.c.apply_status == "applied"
+            )
+        )
+        prepared = conn.scalar(
+            select(func.max(workshops.c.finished_at)).where(
+                workshops.c.lesson_id == lesson["id"], workshops.c.status == "done"
+            )
+        )
+        return _latest(lesson["generated_at"], lesson["updated_at"], applied, prepared)
+
+    def _tree_time(self, conn: Connection, tree: Tree) -> Any:
+        written = [le for le in tree.lessons.values() if le["blocks"] is not None]
+        return _latest(*(self._content_time(conn, le) for le in written))
+
     def _complete(self, row: Row, theirs: Tree, twin: Row, mine: Tree) -> None:
-        """Cours présent des deux côtés : ajoute ce qui manque ici, remplit ce qui est vide."""
+        """Même cours des deux côtés : ajoute ce qui manque ici, reprend ce qui est plus récent."""
         courses = TABLES["courses"]
         self.maps.of("courses")[row["id"]] = twin["id"]
-        before = (self.report.added.total(), self.report.filled.total())
+        before = self.report.changes()
         if twin["status"] != "ready" and row["status"] == "ready":
-            self._fill(courses, row, twin["id"], COURSE_PLAN)
-            # Ses sources étaient déjà là : seul le plan a été rempli.
-            self.fresh["courses"].discard(row["id"])
+            self._fill(courses, row, twin["id"], COURSE_PLAN, self.report.filled)
+        elif _newer(self._tree_time(self.source, theirs), self._tree_time(self.target, mine)):
+            if any(row[c] != twin[c] for c in COURSE_INFO):
+                self._fill(courses, row, twin["id"], COURSE_INFO, self.report.updated)
+        # Ses papiers restent ceux d'ici (voir RULES) : ce n'est pas un nouveau cours.
+        self.fresh.get("courses", set()).discard(row["id"])
         self._add_missing(theirs, mine)
-        if before != (self.report.added.total(), self.report.filled.total()):
+        if before != self.report.changes():
             self.report.completed_courses.append(twin["title"])
 
     def _add_missing(self, theirs: Tree, mine: Tree) -> None:
@@ -512,14 +575,27 @@ class Transfer:
                     self._write(table, row, values)
                     continue
                 self.maps.of(name)[row["id"]] = here["id"]
-                if name == "lessons" and row["blocks"] is not None:
-                    if here["blocks"] is None:
-                        self._fill(table, row, here["id"], LESSON_CONTENT)
-                    elif here["blocks"] != row["blocks"]:
-                        self.report.kept[name] += 1
+                if name == "lessons":
+                    self._lesson(table, row, here)
                 elif name == "course_levels" and row["status"] == "ready":
                     if here["status"] != "ready":
-                        self._fill(table, row, here["id"], LEVEL_PLAN)
+                        self._fill(table, row, here["id"], LEVEL_PLAN, self.report.filled)
+
+    def _lesson(self, table: Table, row: Row, here: Row) -> None:
+        """Leçon présente des deux côtés : le contenu le plus récent."""
+        if row["blocks"] is None or row["blocks"] == here["blocks"]:
+            return
+        if here["blocks"] is None:
+            self._fill(table, row, here["id"], LESSON_CONTENT, self.report.filled)
+            return
+        if not _newer(self._content_time(self.source, row), self._content_time(self.target, here)):
+            self.report.kept[table.name] += 1
+            return
+        # Papiers cités et ateliers vont avec le contenu : ceux de la nouvelle version suivent.
+        for name in ("lesson_papers", "workshops"):
+            linked = TABLES[name]
+            self.target.execute(delete(linked).where(linked.c.lesson_id == here["id"]))
+        self._fill(table, row, here["id"], LESSON_CONTENT, self.report.updated)
 
     # Autres tables --------------------------------------------------------------------------
 
@@ -544,12 +620,59 @@ class Transfer:
                 if "id" in table.c:
                     self.maps.of(table.name)[row["id"]] = here["id"]
                 if self._differs(table, here, values):
-                    self.report.kept[table.name] += 1
+                    self._merge(table, rule, row, here, values)
                 continue
             if self._refused(table, values):
                 self.report.dropped[table.name] += 1
                 continue
             self._write(table, row, values)
+
+    def _merge(self, table: Table, rule: Rule, row: Row, here: Row, values: Row) -> None:
+        """Ligne du compte différente des deux côtés : meilleur score, ou version plus récente."""
+        if table.name == "lesson_progress":
+            new = self._best_progress(here, values)
+        elif _newer(
+            _latest(*(row[c] for c in rule.recent)), _latest(*(here[c] for c in rule.recent))
+        ):
+            self._refused(table, values)
+            new = {k: v for k, v in values.items() if k not in rule.key}
+        else:
+            new = {}
+        if all(here[k] == v for k, v in new.items()):
+            self.report.kept[table.name] += 1
+            return
+        clean = {
+            k: null() if v is None and isinstance(table.c[k].type, JSON) else v
+            for k, v in new.items()
+        }
+        same = [table.c[k.name] == here[k.name] for k in table.primary_key.columns]
+        self.target.execute(update(table).where(*same).values(clean))
+        self.report.updated[table.name] += 1
+        if "id" in table.c:
+            self.fresh.setdefault(table.name, set()).add(row["id"])
+            self._later(table, here["id"], row)
+
+    def _best_progress(self, here: Row, theirs: Row) -> Row:
+        """Même règle que `courses.service.record_progress` : le meilleur score reste, sauf si la
+        leçon a été bien modifiée depuis ; la date est la dernière."""
+        lessons = TABLES["lessons"]
+        changed = self.target.scalar(
+            select(lessons.c.updated_at).where(lessons.c.id == here["lesson_id"])
+        )
+        stale_here = _newer(changed, here["completed_at"])
+        stale_theirs = _newer(changed, theirs["completed_at"])
+        if stale_here != stale_theirs:
+            best = theirs if stale_here else here
+        else:
+            ahead = theirs["score_correct"] * here["score_total"]
+            behind = here["score_correct"] * theirs["score_total"]
+            best = theirs if ahead > behind or not here["score_total"] else here
+        return {
+            "score_correct": best["score_correct"],
+            "score_total": best["score_total"],
+            "completed_at": _latest(here["completed_at"], theirs["completed_at"]),
+            "validates_level": here["validates_level"] or theirs["validates_level"],
+        }
 
     def _existing(self, table: Table, rule: Rule, values: Row) -> Row | None:
         found = self.target.execute(
@@ -635,18 +758,21 @@ def describe(report: Report) -> str:
     lines: list[str] = []
     for title, courses in (
         ("Cours ajoutés :", report.new_courses),
-        ("Cours déjà ici, complétés :", report.completed_courses),
-        ("Cours dont le plan a changé des deux côtés, ajoutés à part :", report.separate_courses),
+        ("Cours déjà ici, complétés ou mis à jour :", report.completed_courses),
     ):
         if courses:
             lines += [title, *(f"  - {c}" for c in courses)]
+    if report.separate_courses:
+        lines.append("Cours régénérés ou réorganisés, les deux versions sont gardées :")
+        lines += [f"  - « {a} » arrive, « {b} » reste" for a, b in report.separate_courses]
     lines += _lines("Ajouté :", report.added)
     lines += _lines("Encore vide ici, rempli :", report.filled)
-    lines += _lines("Différent des deux côtés, version d'ici gardée :", report.kept)
+    lines += _lines("Plus récent là-bas (ou meilleur score), repris :", report.updated)
+    lines += _lines("Différent, mais plus récent ou meilleur ici, gardé :", report.kept)
     lines += _lines(
         "Non importé (cours d'un autre compte, ou défi du jour déjà fait ici) :", report.dropped
     )
-    if not report.added and not report.filled:
+    if not report.changes():
         lines.insert(0, "Rien à ajouter : tout est déjà ici.")
     return "\n".join(lines)
 

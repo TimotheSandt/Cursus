@@ -37,6 +37,7 @@ from app.models import (
     Mistake,
     Module,
     Paper,
+    Suggestion,
     TriviaAnswer,
     TriviaQuestion,
     TriviaQuiz,
@@ -459,60 +460,139 @@ def _progress(s: Session, user: User, lesson: Lesson, correct: int) -> None:
     )
 
 
-def test_a_course_on_both_sides_is_completed_not_overwritten(staging: Engine, prod: Engine) -> None:
-    """La staging partait d'une copie de la prod : même cours, plus avancé là-bas."""
+def test_a_course_edited_on_staging_replaces_the_older_version(
+    staging: Engine, prod: Engine
+) -> None:
+    """La staging partait d'une copie de la prod : même cours, modifié et avancé là-bas."""
+    old, recent = [{"type": "text", "markdown": "Avant."}], [{"type": "text", "markdown": "Prod."}]
     with Session(prod) as s:
-        _user(s, FRIEND)
-        me = _user(s, ME)
-        course = _course(s, me, "L'électricité", at(3), written=1)
-        course.modules[0].lessons[0].blocks = [{"type": "text", "markdown": "Écrit en prod."}]
-        _progress(s, me, course.modules[0].lessons[0], 2)
+        friend, me = _user(s, FRIEND), _user(s, ME)
+        course = _course(s, me, "L'électricité", at(3), ("A", "B", "C", "Prod"), written=3)
+        a, b, c, _ = course.modules[0].lessons
+        a.blocks = old
+        b.blocks, b.generated_at = recent, at(90)  # réécrite en prod après la staging
+        c.blocks = old
+        paper = Paper(source="x", external_id="1", title="P", authors=[], abstract="", url="u")
+        s.add(paper)
+        s.flush()
+        a.papers = [LessonPaper(paper_id=paper.id, position=0, reason="ancienne version")]
+        for user in (friend, me):
+            _progress(s, user, a, 2)
+        _progress(s, me, b, 5)
         s.commit()
+        friend_before = _dump(prod, FRIEND)
     with Session(staging) as s:
         me = _user(s, ME)
-        course = _course(
-            s, me, "L'électricité", at(3), ("Le courant", "La tension", "La puissance"), written=3
+        course = _course(s, me, "L'électricité", at(3), ("A", "B", "C"), written=3)
+        a, b, c = course.modules[0].lessons
+        a.generated_at = at(60)
+        # Suggestion appliquée : le contenu change, pas la date de la leçon.
+        s.add(
+            Suggestion(
+                user_id=me.id,
+                lesson_id=c.id,
+                kind="content",
+                text="…",
+                status="accepted",
+                reviewed_at=at(50),
+                apply_status="applied",
+            )
         )
-        for lesson in course.modules[0].lessons:
-            _progress(s, me, lesson, 5)
+        course.brief = "Avec plus d'exemples"
+        for lesson, score in ((a, 4), (b, 3), (c, 5)):
+            _progress(s, me, lesson, score)
         s.commit()
 
     report = tr.transfer(staging, prod, ME)
 
     assert report.completed_courses == ["L'électricité"]
-    assert report.filled == {"lessons": 1}
-    assert report.kept == {"lessons": 1, "lesson_progress": 1}
+    assert report.updated == {"lessons": 2, "lesson_progress": 2}
+    assert _dump(prod, FRIEND) == friend_before
     with Session(prod) as s:
         course = s.scalars(select(Course)).one()
         lessons = course.modules[0].lessons
-        assert [le.title for le in lessons] == ["Le courant", "La tension", "La puissance"]
-        assert lessons[0].blocks == [{"type": "text", "markdown": "Écrit en prod."}]
-        assert lessons[1].blocks == lessons[2].blocks == BLOCKS
-        scores = {p.lesson_id: p.score_correct for p in s.scalars(select(LessonProgress))}
-        assert [scores[le.id] for le in lessons] == [2, 5, 5]
+        # B reste celle de la prod (plus récente), et la leçon qui n'existe que là reste.
+        assert [le.blocks for le in lessons] == [BLOCKS, recent, BLOCKS, None]
+        assert lessons[0].papers == []
+        mine = select(LessonProgress).where(LessonProgress.user_id == course.user_id)
+        scores = {p.lesson_id: p.score_correct for p in s.scalars(mine)}
+        # Meilleur score gardé, d'où qu'il vienne.
+        assert [scores.get(le.id) for le in lessons] == [4, 5, 5, None]
+
+    again = tr.transfer(staging, prod, ME)
+    assert again.changes() == 0
 
 
-def test_a_course_changed_on_both_sides_arrives_separately_once(
-    staging: Engine, prod: Engine
-) -> None:
+def test_empty_lessons_are_filled_and_new_ones_added(staging: Engine, prod: Engine) -> None:
     with Session(prod) as s:
-        _course(s, _user(s, ME), "L'électricité", at(3), ("Le courant", "Refait en prod"))
+        _course(s, _user(s, ME), "L'électricité", at(3), ("A", "B"), written=1)
         s.commit()
     with Session(staging) as s:
-        _course(s, _user(s, ME), "L'électricité", at(3), ("Le courant", "Refait en staging"))
+        _course(s, _user(s, ME), "L'électricité", at(3), ("A", "B", "C"), written=3)
         s.commit()
 
-    assert tr.transfer(staging, prod, ME).separate_courses == ["L'électricité (importé)"]
-    assert tr.transfer(staging, prod, ME).added == {}
+    report = tr.transfer(staging, prod, ME)
+
+    assert (report.filled["lessons"], report.added["lessons"]) == (1, 1)
+    with Session(prod) as s:
+        lessons = s.scalars(select(Course)).one().modules[0].lessons
+        assert [(le.title, le.blocks) for le in lessons] == [(t, BLOCKS) for t in "ABC"]
+
+
+@pytest.mark.parametrize("staging_newer", [True, False])
+def test_a_regenerated_course_keeps_both_versions_once(
+    staging: Engine, prod: Engine, staging_newer: bool
+) -> None:
+    for engine, name, minute in (
+        (prod, "Version prod", 10),
+        (staging, "Version staging", 60 if staging_newer else 5),
+    ):
+        with Session(engine) as s:
+            me = _user(s, ME)
+            course = _course(s, me, "L'électricité", at(3), (name,), written=1)
+            lesson = course.modules[0].lessons[0]
+            lesson.generated_at = at(minute)
+            _progress(s, me, lesson, 4)
+            s.commit()
+
+    assert len(tr.transfer(staging, prod, ME).separate_courses) == 1
+    assert tr.transfer(staging, prod, ME).changes() == 0
 
     with Session(prod) as s:
-        plans = {
-            c.title: [le.title for le in c.modules[0].lessons] for c in s.scalars(select(Course))
-        }
+        plans = {c.modules[0].lessons[0].title: c.title for c in s.scalars(select(Course))}
+        assert s.scalar(select(func.count()).select_from(LessonProgress)) == 2
+    new, old = "L'électricité", "L'électricité (version d'avant)"
     assert plans == {
-        "L'électricité": ["Le courant", "Refait en prod"],
-        "L'électricité (importé)": ["Le courant", "Refait en staging"],
+        "Version staging": new if staging_newer else old,
+        "Version prod": old if staging_newer else new,
     }
+
+
+def test_a_session_continued_on_staging_is_resumed(staging: Engine, prod: Engine) -> None:
+    for engine, turns in ((prod, 1), (staging, 3)):
+        with Session(engine) as s:
+            me = _user(s, ME)
+            _user(s, FRIEND)
+            course = _course(s, me, "L'électricité", at(3), written=1)
+            coach = CoachSession(
+                user_id=me.id,
+                course_id=course.id,
+                created_at=at(4),
+                updated_at=at(4 + turns),
+                answered=turns,
+            )
+            coach.turns = [
+                CoachTurn(role="assistant", content=f"{i}", created_at=at(5 + i))
+                for i in range(turns)
+            ]
+            s.add(coach)
+            s.commit()
+
+    assert tr.transfer(staging, prod, ME).updated == {"coach_sessions": 1}
+
+    with Session(prod) as s:
+        coach = s.scalars(select(CoachSession)).one()
+        assert (coach.answered, [t.content for t in coach.turns]) == (3, ["0", "1", "2"])
 
 
 def test_a_level_not_planned_yet_here_gets_its_plan(staging: Engine, prod: Engine) -> None:

@@ -315,10 +315,12 @@ d'écrire (`--essai` : montre seulement). Il ajoute au compte du même nom sur l
 sa progression, son XP, ses documents, cartes, séances, exercices et coûts d'IA. Si l'adresse
 n'est pas la même des deux côtés : `--compte adresse-staging --vers adresse-prod`.
 
-- **Rien n'est écrasé** : ce qui existe déjà sur la prod reste tel quel, même si la staging a une
-  autre version (le bilan compte ces différences) ; les autres comptes ne sont pas touchés. Un
-  cours présent des deux côtés est complété ; seules les leçons encore vides sont remplies. Si
-  son plan a changé des deux côtés, celui de la staging arrive à part (« … (importé) »).
+- **Rien n'est perdu** : aucune suppression, et les données des autres comptes ne changent pas.
+- **Même cours des deux côtés** : il est complété, et la version la plus récente de chaque leçon
+  gagne (écriture, suggestion appliquée, atelier). Le meilleur score est gardé, comme dans l'app.
+  Une carte, une erreur ou une séance de révision suit le dernier côté où elle a servi.
+- **Cours régénéré ou réorganisé d'un côté** : les deux versions sont gardées, chacune avec sa
+  progression ; la plus ancienne prend le titre « … (version d'avant) » et se supprime à la main.
 - **Pas importés** : mot de passe, sessions, clés et réglages d'IA, partages, et ce qui concerne
   le cours d'un autre compte. Le compte doit déjà exister sur la prod.
 - La prod doit être en marche et au moins aussi récente que la staging (sinon le script s'arrête

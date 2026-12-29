@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Importe un compte (cours, progression, XP, documents, exercices...) depuis une autre instance
-# du même serveur, par exemple de la staging vers la prod, SANS rien écraser : ce qui existe déjà
-# ici reste, les autres comptes ne sont pas touchés. À lancer depuis le dossier de l'instance qui
-# reçoit. L'autre instance n'est que lue (pg_dump).
+# du même serveur, par exemple de la staging vers la prod, sans rien perdre : les autres comptes ne
+# changent pas, et pour ce compte la version la plus récente de chaque leçon et le meilleur score
+# sont gardés. À lancer depuis le dossier de l'instance qui reçoit. L'autre instance n'est que lue.
 #
 # Usage :
 #   ./deploy/importer-instance.sh /opt/cursus-staging            # demande le compte, montre le
