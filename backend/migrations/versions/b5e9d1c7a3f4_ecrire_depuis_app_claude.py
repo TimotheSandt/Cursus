@@ -29,6 +29,8 @@ def upgrade() -> None:
         sa.Column('access_expires_at', sa.DateTime(timezone=True), nullable=False),
         sa.Column('refresh_hash', sa.String(length=64), nullable=False),
         sa.Column('refresh_expires_at', sa.DateTime(timezone=True), nullable=False),
+        sa.Column('previous_refresh_hash', sa.String(length=64), nullable=True),
+        sa.Column('refreshed_at', sa.DateTime(timezone=True), nullable=False),
         sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
         sa.Column('last_used_at', sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(['user_id'], ['users.id'], ondelete='CASCADE'),
@@ -37,9 +39,13 @@ def upgrade() -> None:
         sa.UniqueConstraint('refresh_hash'),
     )
     op.create_index(op.f('ix_claude_grants_user_id'), 'claude_grants', ['user_id'])
+    op.create_index(
+        op.f('ix_claude_grants_previous_refresh_hash'), 'claude_grants', ['previous_refresh_hash']
+    )
 
 
 def downgrade() -> None:
     """Downgrade schema."""
+    op.drop_index(op.f('ix_claude_grants_previous_refresh_hash'), table_name='claude_grants')
     op.drop_index(op.f('ix_claude_grants_user_id'), table_name='claude_grants')
     op.drop_table('claude_grants')

@@ -76,6 +76,9 @@ class ClaudeGrant(Base):
     access_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     refresh_hash: Mapped[str] = mapped_column(String(64), unique=True)
     refresh_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Jeton de renouvellement d'avant, encore accepté un court moment (réponse perdue en route).
+    previous_refresh_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    refreshed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 

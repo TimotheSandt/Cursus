@@ -18,7 +18,7 @@ from typing import Literal
 from urllib.parse import urlencode, urlsplit
 
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select, update
+from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.auth.security import new_token, token_hash
@@ -36,6 +36,8 @@ HOSTED_CALLBACKS = frozenset(
 ACCESS_TTL = timedelta(hours=1)
 # Prolongé à chaque renouvellement : l'accès tombe après 90 jours sans s'en servir.
 REFRESH_TTL = timedelta(days=90)
+# Un renouvellement dont la réponse s'est perdue (ou lancé deux fois) peut se refaire.
+REFRESH_GRACE = timedelta(minutes=2)
 CODE_TTL = 300.0
 # Connexions gardées par compte (une par appareil ou app) : la plus ancienne est retirée.
 MAX_GRANTS = 10
@@ -227,16 +229,26 @@ def exchange_code(
 
 
 def refresh(session: Session, token: str) -> dict[str, object]:
-    grant = session.scalar(
-        select(ClaudeGrant)
-        .where(
-            ClaudeGrant.refresh_hash == token_hash(token),
-            ClaudeGrant.refresh_expires_at > datetime.now(UTC),
+    now, sent = datetime.now(UTC), token_hash(token)
+    known = session.scalar(
+        select(ClaudeGrant.id).where(
+            or_(
+                ClaudeGrant.refresh_hash == sent,
+                and_(
+                    ClaudeGrant.previous_refresh_hash == sent,
+                    ClaudeGrant.refreshed_at > now - REFRESH_GRACE,
+                ),
+            ),
+            ClaudeGrant.refresh_expires_at > now,
         )
-        .with_for_update()
     )
-    if grant is None:
+    # Relu sous verrou : deux renouvellements simultanés passent l'un après l'autre.
+    grant = session.get(ClaudeGrant, known, with_for_update=True) if known is not None else None
+    if grant is None or sent not in (grant.refresh_hash, grant.previous_refresh_hash):
         raise OAuthError("invalid_grant", "Connexion expirée : reconnecte Cursus dans Claude.")
+    # Le jeton remplacé en premier garde son délai : le délai ne se prolonge pas tout seul.
+    if sent == grant.refresh_hash:
+        grant.previous_refresh_hash, grant.refreshed_at = sent, now
     tokens = _issue(grant)
     session.commit()
     return tokens

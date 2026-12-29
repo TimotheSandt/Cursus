@@ -8,6 +8,7 @@ import json
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import replace
+from datetime import timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -269,9 +270,15 @@ def test_refresh_rotates_and_disconnect_cuts_everything(
         form = {"grant_type": "refresh_token", "refresh_token": token}
         return web.post("/api/oauth/token", data=form)
 
+    lost = renew(first["refresh_token"])
+    assert lost.status_code == 200
+    # Réponse perdue en route : le même jeton se renouvelle encore, pendant un court moment.
     second = renew(first["refresh_token"])
     assert second.status_code == 200
-    assert renew(first["refresh_token"]).json()["error"] == "invalid_grant"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(oauth, "REFRESH_GRACE", timedelta(0))
+        assert renew(first["refresh_token"]).json()["error"] == "invalid_grant"
+    assert renew(lost.json()["refresh_token"]).json()["error"] == "invalid_grant"
     bearer = {"Authorization": f"Bearer {first['access_token']}"}
     assert web.post("/api/mcp", json={}, headers=bearer).status_code == 401
     claude = Claude(web, second.json()["access_token"])
@@ -453,6 +460,35 @@ def test_stop_keeps_what_is_written(
     text = claude.call("commencer", cours_id=course_id, lecons=1)
     assert "La tension" in text
     assert "Écriture arrêtée" in claude.call("arreter", cours_id=course_id)
+
+
+def test_count_ignores_lessons_already_written(
+    web: TestClient, lessons: Callable[[int], dict[str, Lesson]]
+) -> None:
+    course_id = new_course(web, ai_options={"use_review": False})["id"]
+    claude = connect(web)
+    text = claude.call("commencer", cours_id=course_id, lecons=1)
+    claude.write(text, OUTLINE, LEVEL_PLAN, LESSON)
+    # Deux de plus : la 2e, le test de sa section, puis la 3e et le sien.
+    text = claude.call("commencer", cours_id=course_id, lecons=2)
+    text = claude.write(text, LESSON, TEST, LESSON, TEST)
+    written = [k for k, le in lessons(course_id).items() if le.blocks and k.startswith("lesson:")]
+    assert len(written) == 3
+    claude.call("arreter", cours_id=course_id)
+
+
+def test_switch_writer_after_an_interrupted_writing(web: TestClient) -> None:
+    course_id = new_course(web)["id"]
+    claude = connect(web)
+    text = claude.call("commencer", cours_id=course_id, lecons=1)
+    path = f"/api/courses/{course_id}/claude"
+    assert web.put(path, json={"claude_app": False}).status_code == 409
+    web.post(f"{path}/stop")
+    claude.call("consigne_en_cours", cours_id=course_id)  # attend la fin
+    assert web.put(path, json={"claude_app": False}).json()["claude_app"] is False
+    claude.call("rendre", fails=True, consigne=brief(text)[0], contenu=OUTLINE)
+    assert web.put(path, json={"claude_app": True}).json()["status"] == "waiting"
+    assert "CONSIGNE" in claude.call("commencer", cours_id=course_id, lecons=1)
 
 
 def test_stop_before_the_plan_leaves_the_course_waiting(web: TestClient) -> None:
