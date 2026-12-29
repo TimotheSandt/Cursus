@@ -7,7 +7,7 @@ export function CopyLine({ text, label }: { text: string; label: string }) {
     <div className="flex flex-wrap items-center gap-2">
       <code
         aria-label={label}
-        className="min-w-0 flex-1 basis-48 rounded-lg bg-zinc-100 px-3 py-2 text-sm break-words select-all dark:bg-zinc-900"
+        className="min-w-0 flex-1 basis-48 rounded-lg bg-zinc-100 px-3 py-2 text-sm break-words select-all dark:bg-zinc-800"
       >
         {text}
       </code>
