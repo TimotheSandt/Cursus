@@ -741,3 +741,12 @@ def test_official_mcp_client_connects_and_writes(web: TestClient, settings: Any)
 
     asyncio.run(scenario())
     assert course_of(web, course_id)["status"] == "ready"
+
+
+def test_new_documents_do_not_start_the_server_ai(web: TestClient) -> None:
+    course_id = new_course(web, format="cours", level="debutant")["id"]
+    files = {"file": ("notes.txt", b"Notes de cours. " * 30, "text/plain")}
+    document_id = web.post("/api/documents", files=files).json()["id"]
+    sent = web.put(f"/api/courses/{course_id}/documents", json={"document_ids": [document_id]})
+    assert (sent.status_code, "app Claude" in sent.json()["detail"]) == (409, True)
+    assert course_of(web, course_id)["documents"] == []
