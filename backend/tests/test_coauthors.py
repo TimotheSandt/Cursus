@@ -235,6 +235,30 @@ def test_leaving_keeps_reading_and_stops_the_ai(
         assert s.query(AIGrant).count() == s.query(AITurn).count() == 0
 
 
+@pytest.mark.parametrize("by", ["creator", "author"])
+def test_losing_the_course_also_stops_the_ai(
+    world: World, session_factory: sessionmaker[Session], by: str
+) -> None:
+    """Retiré comme un lecteur, ou parti par « Retirer de mes cours » : plus rien ne reste."""
+    connect(world["timothe"])
+    connect(world["lea"])
+    course = new_course(world)
+    join(world, course["id"])
+    url = f"/api/courses/{course['id']}"
+    if by == "creator":
+        sent = world["timothe"].delete(f"{url}/sharing/readers/{world.id('lea')}")
+        assert sent.status_code == 200
+    else:
+        assert world["lea"].delete(f"{url}/follow").status_code == 204
+    assert world["lea"].get(url).status_code == 404
+    assert [a["username"] for a in authors(world, course["id"])["authors"]] == ["timothe"]
+    with session_factory() as s:
+        assert [g.user_id for g in s.query(AIGrant)] == [world.id("timothe")]
+    for lesson in steps(course)[:2]:
+        write(world, "timothe", lesson)
+    assert world.calls() == {"timothe": 2}
+
+
 # --- Tour des IA ----------------------------------------------------------------------------
 
 
