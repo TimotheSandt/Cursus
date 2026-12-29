@@ -65,4 +65,5 @@ shellcheck deploy/install.sh
 - Nouveau fournisseur : l'ajouter à `registry.KINDS` (+ `build_provider`), avec un test.
 - `deploy/install.sh` réécrit `backend/.env` et, en mode `hote`, `/etc/nginx` : ne pas le lancer dans un clone de développement.
 - Ne pas modifier `deploy/nginx/cursus.conf` (généré) : modifier `cursus.conf.template`. Pas de `listen [::]` : nginx ne démarre pas sur un noyau sans IPv6.
+- Nouvelle table (ou colonne contenant des identifiants) : dire dans `backend/app/transfer.py` comment l'importer depuis une autre instance (`RULES`), ou pourquoi pas (`SKIPPED`) ; `test_every_table_has_an_import_rule` échoue sinon.
 - Next.js 16 : API différentes de l'habitude, voir `frontend/AGENTS.md`.
