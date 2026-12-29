@@ -5,18 +5,34 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.ai.routes import FactoryDep
+from app.ai.routes import FactoryDep, SettingsDep
 from app.auth.routes import UserDep
 from app.auth.service import search_username
 from app.culture.routes import CultureAIDep
 from app.db import get_session
 from app.models import QuizRoom, User
 from app.rooms import service
-from app.rooms.schemas import AnswerIn, InviteIn, NextIn, RoomIn, RoomOut, RoomsOverview
+from app.rooms.schemas import (
+    AnswerIn,
+    ContributeIn,
+    InviteIn,
+    NextIn,
+    RoomIn,
+    RoomOut,
+    RoomsOverview,
+)
+from app.rooms.writing import AIAccess
 
 router = APIRouter(prefix="/api")
 
 SessionDep = Annotated[Session, Depends(get_session)]
+
+
+def _access(settings: SettingsDep, factory: FactoryDep) -> AIAccess:
+    return AIAccess(settings, factory)
+
+
+AccessDep = Annotated[AIAccess, Depends(_access)]
 
 
 def _error(exc: service.RoomError) -> HTTPException:
@@ -43,9 +59,9 @@ def get_overview(user: UserDep, session: SessionDep) -> RoomsOverview:
 
 
 @router.post("/rooms", response_model=RoomOut, status_code=201)
-def create_room(body: RoomIn, user: UserDep, session: SessionDep) -> RoomOut:
+def create_room(body: RoomIn, user: UserDep, session: SessionDep, access: AccessDep) -> RoomOut:
     try:
-        return _state(session, service.create(session, user, body), user)
+        return _state(session, service.create(session, user, body, access), user)
     except service.RoomError as exc:
         raise _error(exc) from exc
 
@@ -60,9 +76,11 @@ def get_room(code: str, user: UserDep, session: SessionDep) -> RoomOut:
 
 
 @router.put("/rooms/{code}", response_model=RoomOut)
-def configure_room(code: str, body: RoomIn, user: UserDep, session: SessionDep) -> RoomOut:
+def configure_room(
+    code: str, body: RoomIn, user: UserDep, session: SessionDep, access: AccessDep
+) -> RoomOut:
     try:
-        return _state(session, service.configure(session, user, code, body), user)
+        return _state(session, service.configure(session, user, code, body, access), user)
     except service.RoomError as exc:
         raise _error(exc) from exc
 
@@ -101,12 +119,40 @@ def decline(code: str, user: UserDep, session: SessionDep) -> None:
 
 @router.post("/rooms/{code}/start", response_model=RoomOut)
 async def start_game(
-    code: str, user: UserDep, session: SessionDep, factory: FactoryDep, ai: CultureAIDep
+    code: str,
+    user: UserDep,
+    session: SessionDep,
+    factory: FactoryDep,
+    ai: CultureAIDep,
+    access: AccessDep,
 ) -> RoomOut:
     """Lance une partie (hôte) : les questions se préparent en arrière-plan."""
     try:
-        room = service.launch(session, factory, user, code, ai.writer, ai.reviewer)
+        room = service.launch(session, factory, user, code, ai.writer, ai.reviewer, access)
         return _state(session, room, user)
+    except service.RoomError as exc:
+        raise _error(exc) from exc
+
+
+@router.put("/rooms/{code}/ai", response_model=RoomOut)
+def contribute(
+    code: str, body: ContributeIn, user: UserDep, session: SessionDep, access: AccessDep
+) -> RoomOut:
+    """« Mon IA participe » : donne, change ou retire son accord (salon participatif)."""
+    try:
+        room = service.contribute(session, user, code, body.on, body.limit_usd, access)
+        return _state(session, room, user)
+    except service.RoomError as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/rooms/{code}/write", response_model=RoomOut)
+async def write_share(
+    code: str, user: UserDep, session: SessionDep, factory: FactoryDep, access: AccessDep
+) -> RoomOut:
+    """Fait écrire un lot de questions par sa propre IA, avant la partie."""
+    try:
+        return _state(session, service.write_share(session, factory, user, code, access), user)
     except service.RoomError as exc:
         raise _error(exc) from exc
 

@@ -665,6 +665,36 @@ async def create_quiz(
     raise CultureError("Sorte de partie inconnue.", 422)
 
 
+def _group_target(kind: str, theme: str | None, subject: str) -> tuple[str | None, str, str]:
+    """Thème, sujet et clé du sujet d'une partie de salon."""
+    clean = " ".join(subject.split()) if kind == "subject" else ""
+    return (theme if kind == "theme" else None), clean, rules.normalize(clean)[:120]
+
+
+def needs_questions(
+    session: Session, user_ids: Sequence[int], kind: str, theme: str | None, subject: str
+) -> bool:
+    """Il manque des questions qu'aucun de ces joueurs n'a vues."""
+    theme, _, key = _group_target(kind, theme, subject)
+    known = {q for uid in user_ids for q in (*_seen(session, uid), *_reported(session, uid))}
+    fresh = sum(1 for q in session.scalars(_active(session, theme, key)) if q.id not in known)
+    return fresh < rules.QUIZ_SIZE
+
+
+async def write_questions(
+    session: Session,
+    user_id: int,
+    writer: Provider,
+    reviewer: Provider | None,
+    kind: str,
+    theme: str | None,
+    subject: str,
+) -> None:
+    """Fait écrire un lot pour un salon par l'IA de `user_id`. Refused et AIError remontent."""
+    theme, clean, _ = _group_target(kind, theme, subject)
+    await _fill(session, user_id, writer, reviewer, theme, clean)
+
+
 async def group_questions(
     session: Session,
     host_id: int,
@@ -678,9 +708,7 @@ async def group_questions(
     """Questions d'une partie de salon : jamais vues par aucun des joueurs. L'IA de l'hôte en
     écrit s'il en manque ; sans IA (ou si elle échoue), celles que le moins de joueurs ont déjà
     vues complètent. Lève CultureError ou Refused, ou AIError si la banque ne suffit pas."""
-    clean = " ".join(subject.split()) if kind == "subject" else ""
-    key = rules.normalize(clean)[:120]
-    theme = theme if kind == "theme" else None
+    theme, clean, key = _group_target(kind, theme, subject)
     stmt = _active(session, theme, key)
     seen = Counter(qid for uid in user_ids for qid in _seen(session, uid))
     reported = {qid for uid in user_ids for qid in _reported(session, uid)}

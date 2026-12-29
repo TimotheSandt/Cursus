@@ -1058,7 +1058,14 @@ class QuizRoom(Base):
     subject: Mapped[str] = mapped_column(String(120), default="", server_default="")
     # Secondes pour répondre à une question.
     seconds: Mapped[int] = mapped_column(Integer)
-    # lobby, preparing, running ou finished.
+    # Participatif : les IA des joueurs d'accord écrivent à tour de rôle (rooms/writing.py),
+    # au lieu de celle de l'hôte.
+    shared_ai: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Joueur dont l'IA écrit (ou a écrit) les questions, en participatif.
+    writer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # lobby, writing (un joueur écrit sa part), preparing, running ou finished.
     status: Mapped[str] = mapped_column(String(10), default="lobby", server_default="lobby")
     # Pourquoi la dernière préparation a échoué (montré dans le salon).
     error: Mapped[str | None] = mapped_column(Text, nullable=True)

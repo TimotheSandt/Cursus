@@ -1197,8 +1197,8 @@ async function request<T>(
   return (await response.json()) as T;
 }
 
-function roomBody({ kind, theme, subject, seconds }: RoomSettings): string {
-  return JSON.stringify({ kind, theme, subject, seconds });
+function roomBody({ kind, theme, subject, seconds, shared_ai }: RoomSettings): string {
+  return JSON.stringify({ kind, theme, subject, seconds, shared_ai });
 }
 
 export const api = {
@@ -1397,6 +1397,14 @@ export const api = {
     request<void>(`/api/rooms/${code}/invites`, { method: "POST", body: JSON.stringify({ username }) }),
   declineRoom: (code: string) => request<void>(`/api/rooms/${code}/decline`, { method: "POST" }),
   startRoom: (code: string) => request<Room>(`/api/rooms/${code}/start`, { method: "POST" }),
+  /** « Mon IA participe » (salon participatif) ; `limit` en dollars, null : sans limite. */
+  shareAIInRoom: (code: string, on: boolean, limit: number | null) =>
+    request<Room>(`/api/rooms/${code}/ai`, {
+      method: "PUT",
+      body: JSON.stringify({ on, limit_usd: limit }),
+    }),
+  /** Fait écrire des questions par mon IA avant la partie. */
+  writeInRoom: (code: string) => request<Room>(`/api/rooms/${code}/write`, { method: "POST" }),
   answerRoom: (code: string, questionId: number, choice: number) =>
     request<Room>(`/api/rooms/${code}/answers`, {
       method: "POST",
