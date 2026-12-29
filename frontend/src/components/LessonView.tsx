@@ -333,7 +333,7 @@ function LessonFrame({
         <div className="flex items-center gap-4">{bar}</div>
         {progress}
       </header>
-      <div className="mx-auto grid w-full max-w-3xl gap-8 px-6 py-8">{children}</div>
+      <div className="mx-auto grid w-full max-w-3xl grid-cols-1 gap-8 px-6 py-8">{children}</div>
     </>
   );
 }

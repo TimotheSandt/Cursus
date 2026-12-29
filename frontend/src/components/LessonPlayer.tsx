@@ -149,7 +149,7 @@ export function LessonPlayer({
 
   return (
     <LessonIdProvider value={lesson.id}>
-      <div className="grid gap-6">
+      <div className="grid grid-cols-1 gap-6">
         {progressSlot ? createPortal(progressBar, progressSlot) : progressBar}
 
         {blocks.slice(0, revealed).map((block, i) => (
