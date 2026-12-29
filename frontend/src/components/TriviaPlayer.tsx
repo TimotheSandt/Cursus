@@ -6,7 +6,6 @@ import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
 import { choiceOrder } from "@/lib/answers";
 import {
-  courseLink,
   courseTopics,
   DIFFICULTY_LABELS,
   firstUnanswered,
@@ -29,7 +28,7 @@ import { useQuizStart } from "@/lib/useQuizStart";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 import { RewardPanel } from "./RewardPanel";
-import { KeepIdeaButtons } from "./SavedIdeas";
+import { CourseSuggestions } from "./SavedIdeas";
 
 /** Une partie de culture G : une question à la fois, l'explication après chaque réponse. */
 export function TriviaPlayer() {
@@ -229,20 +228,14 @@ function QuestionCard({
                 {last ? "Voir le résultat" : "Suivante →"}
               </button>
             )}
-            {courseTopics(q).map((topic, i) => (
-              <Link key={topic} href={courseLink(topic)} className="btn btn-ghost btn-sm">
-                {i === 0 ? "📚 En faire un cours : " : "📚 Ou : "}
-                {topic}
-              </Link>
-            ))}
             <ReportButton question={q} onReported={onReported} />
-            <KeepIdeaButtons
-              key={q.id}
-              topics={courseTopics(q)}
-              reason={cultureReason(q.question)}
-              source="culture"
-            />
           </div>
+          <CourseSuggestions
+            key={q.id}
+            topics={courseTopics(q)}
+            reason={cultureReason(q.question)}
+            source="culture"
+          />
         </div>
       )}
     </section>

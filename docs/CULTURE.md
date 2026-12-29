@@ -40,7 +40,9 @@ erreurs, et « en faire un cours » quand un sujet donne envie d'aller plus loin
   la question mais spécialisé : capitale du Canada → « Les capitales du monde et leur
   histoire » ; bosse du chameau → « Les stratégies de survie des animaux en milieu extrême ») ;
   gardé précis quand la question fait déjà un bon cours (Miles Davis → « Miles Davis et le jazz
-  modal »), avec jusqu'à 2 autres cours à une autre échelle (« Ou : L'histoire du jazz »).
+  modal »), avec jusqu'à 2 autres cours à une autre échelle (« L'histoire du jazz »).
+  Ces cours sont proposés en petit et grisés sous le bouton « Suivante », chacun avec une
+  étoile qui garde le sujet pour plus tard (CRS-12).
 - La réponse est corrigée par le serveur : la bonne réponse n'est envoyée qu'après coup.
 - Fin de partie : score, XP gagnés (avec la série et l'objectif du jour), changement de niveau
   du thème, et pour le défi la comparaison avec les autres joueurs.
