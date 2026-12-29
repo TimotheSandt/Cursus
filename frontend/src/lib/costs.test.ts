@@ -38,14 +38,15 @@ describe("totalsLine", () => {
       output_tokens: 900,
       cost_usd: 1.2,
       included_usd: 0.5,
+      offered_usd: 0.3,
       unpriced_calls: 1,
       energy_wh: 2.4,
       co2_g: 1.1,
     };
     expect(totalsLine(t)).toBe(
-      "1,20 $ · + 0,50 $ inclus dans l'abonnement · 3 appels · 12 k jetons lus, 900 écrits · 1 sans tarif · ≈ 1,1 g CO₂e (estimation)",
+      "1,20 $ · + 0,50 $ inclus dans l'abonnement · + 0,30 $ offerts par un ami · 3 appels · 12 k jetons lus, 900 écrits · 1 sans tarif · ≈ 1,1 g CO₂e (estimation)",
     );
-    expect(spent(t)).toBeCloseTo(1.7);
+    expect(spent(t)).toBeCloseTo(2);
     expect(totalsLine({ ...EMPTY_TOTALS, calls: 1 })).toBe(
       "0 $ · 1 appel · 0 jetons lus, 0 écrits · ≈ 0 g CO₂e (estimation)",
     );

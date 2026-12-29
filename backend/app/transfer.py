@@ -89,6 +89,9 @@ SKIPPED = {
     "ai_connections": "clés d'IA d'ici gardées (chiffrées avec une autre SECRET_KEY)",
     "ai_roles": "réglages d'IA d'ici gardés",
     "ai_fallbacks": "réglages d'IA d'ici gardés",
+    "ai_shares": "partages avec d'autres comptes",
+    "ai_grants": "partages avec d'autres comptes",
+    "ai_turns": "partages avec d'autres comptes",
     "trivia_daily": "le défi du jour est commun à l'instance",
     "course_readers": "partages avec d'autres comptes",
     "course_offers": "partages avec d'autres comptes",
@@ -115,7 +118,14 @@ RULES = {
     "assistant_messages": Rule(("user_id", "created_at", "role"), required=("course_id",)),
     "ai_usage": Rule(
         ("user_id", "created_at", "purpose", "model"),
-        loose={"course_id": "courses", "level_id": "course_levels", "connection_id": None},
+        # `paid_by_id` vidé : `cost_source` « share » dit encore que c'était offert.
+        loose={
+            "course_id": "courses",
+            "level_id": "course_levels",
+            "connection_id": None,
+            "paid_by_id": None,
+            "context_id": None,
+        },
     ),
     "ai_prices": Rule(("user_id", "model")),
     "xp_events": Rule(("user_id", "created_at", "reason", "amount")),

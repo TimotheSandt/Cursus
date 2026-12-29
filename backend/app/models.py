@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
@@ -130,6 +131,56 @@ class AIConnection(Base):
     model: Mapped[str] = mapped_column(String(200))
     base_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AIShare(Base):
+    """Connexion d'IA partagée avec un autre compte (AIP-19), avec une limite par mois. Le
+    propriétaire est celui de la connexion ; ce qui est dépensé se lit dans ai_usage."""
+
+    __tablename__ = "ai_shares"
+    __table_args__ = (UniqueConstraint("connection_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    connection_id: Mapped[int] = mapped_column(ForeignKey("ai_connections.id", ondelete="CASCADE"))
+    # Compte invité.
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Dollars par mois civil (UTC).
+    limit_usd: Mapped[float] = mapped_column(Float)
+    paused: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Vide tant que l'invité n'a pas accepté.
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AIGrant(Base):
+    """Accord d'un compte pour prêter ses IA à un contenu écrit à plusieurs (salon, cours),
+    retirable à tout moment (ai/pool.py)."""
+
+    __tablename__ = "ai_grants"
+    __table_args__ = (UniqueConstraint("context_kind", "context_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # « room » ou « course », sans clé étrangère : pool.close efface les accords d'un contenu.
+    context_kind: Mapped[str] = mapped_column(String(10))
+    context_id: Mapped[int] = mapped_column(Integer)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Dollars pour tout ce contenu ; None : sans limite.
+    limit_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AITurn(Base):
+    """Tour d'un contributeur dans un contenu écrit à plusieurs (une leçon, un lot de
+    questions). Créé à la réservation, effacé si l'écriture échoue."""
+
+    __tablename__ = "ai_turns"
+    __table_args__ = (Index("ix_ai_turns_context", "context_kind", "context_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    context_kind: Mapped[str] = mapped_column(String(10))
+    context_id: Mapped[int] = mapped_column(Integer)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -705,6 +756,12 @@ class AIUsage(Base):
     # l'appel ; None : tarif inconnu (calculé à l'affichage si un tarif est saisi depuis).
     cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
     cost_source: Mapped[str] = mapped_column(String(10), default="none", server_default="none")
+    # Connexion partagée par un ami : son compte, qui paie (sans clé étrangère, comme la
+    # connexion). None : payé par le compte lui-même.
+    paid_by_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    # Contenu écrit à plusieurs (ai/pool.py), sans clé étrangère.
+    context_kind: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    context_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class AIPrice(Base):

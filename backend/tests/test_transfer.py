@@ -45,6 +45,7 @@ from app.models import (
     UserBadge,
     XPEvent,
 )
+from app.usage.service import summary
 
 ME = "moi@example.com"
 FRIEND = "pote@example.com"
@@ -306,6 +307,11 @@ def _fill_staging(engine: Engine) -> None:
                     course_id=course.id,
                     level_id=course.levels[0].id,
                     connection_id=connection.id,
+                    cost_usd=0.5,
+                    cost_source="share",
+                    paid_by_id=tester.id,
+                    context_kind="course",
+                    context_id=course.id,
                 ),
                 TriviaAnswer(
                     user_id=me.id,
@@ -394,6 +400,9 @@ def test_a_course_started_on_staging_arrives_with_everything(staging: Engine, pr
             level.id,
             None,
         )
+        # Payé par un ami là-bas : reste « offert », sans désigner un autre compte d'ici.
+        assert (usage.paid_by_id, usage.context_id) == (None, None)
+        assert summary(s, usage.user_id).total.offered_usd == 0.5
         question = s.scalars(select(TriviaQuestion)).one()
         assert question.created_by is None
         quiz = s.scalars(select(TriviaQuiz)).one()

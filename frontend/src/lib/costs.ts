@@ -40,15 +40,16 @@ export function formatEnergy(wh: number): string {
   return `${fr(wh, wh < 10 ? 1 : 0)} Wh`;
 }
 
-/** Dépense totale d'un groupe : argent dépensé + abonnement (équivalent API). */
+/** Dépense totale d'un groupe : argent dépensé + abonnement (équivalent API) + offert par un ami. */
 export function spent(t: CostTotals): number {
-  return t.cost_usd + t.included_usd;
+  return t.cost_usd + t.included_usd + t.offered_usd;
 }
 
 /** Résumé d'un groupe d'appels : « 1,20 $ · 3 appels · 12 k jetons » (+ abonnement, inconnus). */
 export function totalsLine(t: CostTotals): string {
   const parts = [formatUsd(t.cost_usd)];
   if (t.included_usd > 0) parts.push(`+ ${formatUsd(t.included_usd)} inclus dans l'abonnement`);
+  if (t.offered_usd > 0) parts.push(`+ ${formatUsd(t.offered_usd)} offerts par un ami`);
   parts.push(`${t.calls} appel${t.calls > 1 ? "s" : ""}`);
   parts.push(`${formatTokens(t.input_tokens)} jetons lus, ${formatTokens(t.output_tokens)} écrits`);
   if (t.unpriced_calls > 0) parts.push(`${t.unpriced_calls} sans tarif`);
@@ -103,6 +104,7 @@ export const EMPTY_TOTALS: CostTotals = {
   output_tokens: 0,
   cost_usd: 0,
   included_usd: 0,
+  offered_usd: 0,
   unpriced_calls: 0,
   energy_wh: 0,
   co2_g: 0,

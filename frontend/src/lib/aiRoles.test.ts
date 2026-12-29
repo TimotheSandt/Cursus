@@ -21,6 +21,7 @@ const conn = (id: number, kind: string, label = ""): AIConnection => ({
   base_url: null,
   secret_hint: "1234",
   complete: true,
+  shared_by: null,
 });
 
 const settings: AppSettings = {
@@ -36,6 +37,7 @@ const settings: AppSettings = {
       help_url: null,
       hint: "",
       models: [],
+      shareable: true,
     },
   ],
   connections: [conn(1, "gemini"), conn(2, "gemini"), conn(3, "gemini", "Pro")],

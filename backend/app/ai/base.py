@@ -16,6 +16,11 @@ class AIError(Exception):
     """Le fournisseur n'a pas pu produire une réponse exploitable."""
 
 
+class AIUnavailable(AIError):
+    """L'IA d'un autre compte ne peut plus servir : accord retiré, partage en pause ou limite
+    atteinte. Ce n'est pas une panne."""
+
+
 class Provider(Protocol):
     name: str
 
