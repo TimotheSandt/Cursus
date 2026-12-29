@@ -46,6 +46,11 @@ class User(Base):
     public_ranking: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # L'administrateur (propriétaire du serveur) peut seul utiliser un abonnement Claude.
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Décidés par l'administrateur (ADM-01) : ne plus partager ni inviter ; ne plus se connecter.
+    sharing_blocked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    suspended: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Dernière visite, à quelques minutes près (voir auth.service.touch).
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -60,6 +65,49 @@ class AuthSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship()
+
+
+class PasswordReset(Base):
+    """Lien de nouveau mot de passe créé par l'administrateur (empreinte du jeton seulement)."""
+
+    __tablename__ = "password_resets"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class InstanceSettings(Base):
+    """Réglages du site faits dans l'espace admin (une seule ligne, id 1)."""
+
+    __tablename__ = "instance_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # None : jamais réglé ici, ALLOW_REGISTRATION (.env) décide.
+    registration_open: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+
+
+class AdminAction(Base):
+    """Journal des actions d'administration."""
+
+    __tablename__ = "admin_actions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class CourseReport(Base):
+    """Signalement d'un cours du catalogue par un lecteur ; effacé une fois traité."""
+
+    __tablename__ = "course_reports"
+    __table_args__ = (UniqueConstraint("user_id", "course_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class UserSettings(Base):
@@ -241,6 +289,9 @@ class Course(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Lien de partage (jeton aléatoire), None si désactivé.
     share_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    # Retiré du partage par l'administrateur : pourquoi (montré à l'auteur, qui ne peut plus le
+    # partager tant que ce n'est pas levé). None : rien à signaler.
+    removed_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Cours appuyé sur des papiers scientifiques (choisis avant le plan, cités dans les leçons).
     use_papers: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Attentes de l'élève, résumées après la discussion de cadrage (facultative).

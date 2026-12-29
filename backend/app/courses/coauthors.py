@@ -20,7 +20,7 @@ from app.ai import pool
 from app.ai.registry import AIContext
 from app.ai.roles import AISet
 from app.ai.sharing import find_grant
-from app.auth.service import username_key
+from app.auth.service import SHARING_BLOCKED, username_key
 from app.config import Settings
 from app.courses import service
 from app.models import AIGrant, AITurn, Course, CourseAuthor, CourseReader, Lesson, User
@@ -184,6 +184,10 @@ def invite(
         raise AuthorError("Choisis d'abord ton pseudo : ton pote doit savoir qui l'invite.", 409)
     if course.visibility == "public":
         raise AuthorError("Ce cours est dans le catalogue public : retire-le d'abord.", 409)
+    if course.removed_reason is not None:
+        raise AuthorError(
+            f"L'administrateur a retiré ce cours du partage : {course.removed_reason}", 409
+        )
     guest = session.scalar(select(User).where(User.username_key == username_key(username)))
     if guest is None:
         raise AuthorError("Aucun compte n'a ce pseudo.", 404)
@@ -225,6 +229,9 @@ def lend(
     """Prête son IA au cours, ou change sa limite."""
     ctx = context(course_id)
     grant = find_grant(session, ctx, user_id)
+    user = session.get(User, user_id)
+    if grant is None and user is not None and user.sharing_blocked:
+        raise AuthorError(SHARING_BLOCKED, 403)
     pool.allow(session, ctx, user_id, limit_usd)
     if grant is None and (
         pool.contributor_ai(session, settings, factory, ctx, user_id, user_id) is None

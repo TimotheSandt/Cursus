@@ -1,4 +1,5 @@
 import type { Block, OpenAnswerBlock } from "./blocks";
+import type { AdminAccount, AdminReports, AdminSharedCourse, AdminSite } from "./admin";
 import type { AnswerOut, CultureOverview, Preparation, Quiz, QuizRequest, Rating } from "./culture";
 import type { Board, Friends, Leaderboard, Period, Scope } from "./friends";
 import type { Room, RoomSettings, RoomsOverview } from "./rooms";
@@ -497,6 +498,8 @@ export type Course = CourseSummary & {
   levels: CourseLevel[];
   /** Auteur seulement : étapes qu'il doit encore faire avant de pouvoir publier (null sinon). */
   author_steps_left?: number | null;
+  /** Auteur seulement : pourquoi l'administrateur a retiré le cours du partage. */
+  removed_reason: string | null;
 };
 
 export type Lesson = {
@@ -987,7 +990,14 @@ export type ConnectionTest = { ok: boolean; message: string };
 /** Modèles donnés par le fournisseur ; `error` : pourquoi la liste manque. */
 export type ProviderModels = { models: string[]; error: string | null };
 /** `username` : pseudo montré aux autres comptes, null tant qu'il n'est pas choisi. */
-export type User = { id: number; email: string; username: string | null; is_admin: boolean };
+export type User = {
+  id: number;
+  email: string;
+  username: string | null;
+  is_admin: boolean;
+  /** L'administrateur a bloqué le partage de ce compte. */
+  sharing_blocked: boolean;
+};
 
 /** Coûts des IA (montants en dollars, comme les fournisseurs les facturent). */
 export type CostTotals = {
@@ -1661,6 +1671,32 @@ export const api = {
     if (level) params.set("level", level);
     return request<CourseSummary[]>(`/api/catalog?${params}`);
   },
+  reportCourse: (id: number, reason: string) =>
+    request<void>(`/api/courses/${id}/report`, { method: "POST", body: JSON.stringify({ reason }) }),
+  adminAccounts: () => request<AdminAccount[]>("/api/admin/accounts"),
+  adminUpdateAccount: (id: number, change: { sharing_blocked?: boolean; suspended?: boolean }) =>
+    request<AdminAccount[]>(`/api/admin/accounts/${id}`, { method: "PUT", body: JSON.stringify(change) }),
+  adminPasswordLink: (id: number) =>
+    request<{ token: string; hours: number }>(`/api/admin/accounts/${id}/password-link`, { method: "POST" }),
+  adminDeleteAccount: (id: number, confirm: string, keepPublic: boolean) =>
+    request<void>(`/api/admin/accounts/${id}/delete`, {
+      method: "POST",
+      body: JSON.stringify({ confirm, keep_public: keepPublic }),
+    }),
+  adminCourses: () => request<AdminSharedCourse[]>("/api/admin/courses"),
+  adminRemoveCourse: (id: number, reason: string) =>
+    request<void>(`/api/admin/courses/${id}/remove`, { method: "POST", body: JSON.stringify({ reason }) }),
+  adminAllowCourse: (id: number) => request<void>(`/api/admin/courses/${id}/allow`, { method: "POST" }),
+  adminDismissCourse: (id: number) => request<void>(`/api/admin/courses/${id}/dismiss`, { method: "POST" }),
+  adminReports: () => request<AdminReports>("/api/admin/reports"),
+  adminSettleQuestion: (id: number, keep: boolean) =>
+    request<void>(`/api/admin/questions/${id}`, { method: "POST", body: JSON.stringify({ keep }) }),
+  adminSite: () => request<AdminSite>("/api/admin/site"),
+  adminSetRegistration: (open: boolean) =>
+    request<AdminSite>("/api/admin/site", {
+      method: "PUT",
+      body: JSON.stringify({ registration_open: open }),
+    }),
   similar: (topic: string) =>
     request<{ course: CourseSummary; score: number }[]>(
       `/api/catalog/similar?${new URLSearchParams({ topic })}`,
@@ -1736,6 +1772,9 @@ export const api = {
     }),
   setUsername: (username: string) =>
     request<User>("/api/auth/username", { method: "PUT", body: JSON.stringify({ username }) }),
+  /** Nouveau mot de passe avec le lien donné par l'administrateur. */
+  resetPassword: (token: string, password: string) =>
+    request<void>("/api/auth/reset", { method: "POST", body: JSON.stringify({ token, password }) }),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
 };
 

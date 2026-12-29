@@ -1,0 +1,143 @@
+"""Routes de l'espace d'administration (`/api/admin`), réservées à l'administrateur."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy.orm import Session
+
+from app.admin import service
+from app.admin.schemas import (
+    AccountIn,
+    AccountOut,
+    DeleteIn,
+    QuestionIn,
+    RemoveIn,
+    ReportsOut,
+    ResetOut,
+    SharedCourseOut,
+    SiteIn,
+    SiteOut,
+)
+from app.auth.routes import AdminDep, SettingsDep
+from app.auth.service import RESET_LIFETIME, registration_open
+from app.config import Settings
+from app.db import get_session
+from app.models import Course, TriviaQuestion, User
+
+router = APIRouter(prefix="/api/admin")
+
+SessionDep = Annotated[Session, Depends(get_session)]
+
+
+def _target(user_id: int, _: AdminDep, session: SessionDep) -> User:
+    """Compte visé. Un administrateur ne se bloque, ne se suspend ni ne se supprime ici."""
+    user = session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Compte introuvable")
+    if user.is_admin:
+        raise HTTPException(status_code=409, detail="Impossible sur un compte administrateur.")
+    return user
+
+
+TargetDep = Annotated[User, Depends(_target)]
+
+
+def _course(course_id: int, _: AdminDep, session: SessionDep) -> Course:
+    """Cours visé, seulement s'il est (ou était) partagé : les cours privés restent invisibles."""
+    course = session.get(Course, course_id)
+    if course is None or not (
+        course.visibility == "public" or course.share_token or course.removed_reason
+    ):
+        raise HTTPException(status_code=404, detail="Cours partagé introuvable")
+    return course
+
+
+SharedCourseDep = Annotated[Course, Depends(_course)]
+
+
+@router.get("/accounts", response_model=list[AccountOut])
+def list_accounts(_: AdminDep, session: SessionDep) -> list[AccountOut]:
+    return service.accounts(session)
+
+
+@router.put("/accounts/{user_id}", response_model=list[AccountOut])
+def update_account(body: AccountIn, user: TargetDep, session: SessionDep) -> list[AccountOut]:
+    if body.sharing_blocked is not None:
+        service.set_sharing_blocked(session, user, body.sharing_blocked)
+    if body.suspended is not None:
+        service.set_suspended(session, user, body.suspended)
+    return service.accounts(session)
+
+
+@router.post("/accounts/{user_id}/password-link", response_model=ResetOut)
+def password_link(user: TargetDep, session: SessionDep) -> ResetOut:
+    """Lien à usage unique, à envoyer soi-même (l'app n'envoie pas d'e-mail)."""
+    token = service.new_password_link(session, user)
+    return ResetOut(token=token, hours=int(RESET_LIFETIME.total_seconds() // 3600))
+
+
+@router.post("/accounts/{user_id}/delete", status_code=204)
+def delete_account(
+    body: DeleteIn, user: TargetDep, admin: AdminDep, session: SessionDep
+) -> Response:
+    if body.confirm.strip() != service.label(user):
+        raise HTTPException(status_code=422, detail="Le nom recopié n'est pas celui du compte.")
+    service.delete_account(session, admin, user, body.keep_public)
+    return Response(status_code=204)
+
+
+@router.get("/courses", response_model=list[SharedCourseOut])
+def shared_courses(_: AdminDep, session: SessionDep) -> list[SharedCourseOut]:
+    return service.shared_courses(session)
+
+
+@router.post("/courses/{course_id}/remove", status_code=204)
+def remove_course(body: RemoveIn, course: SharedCourseDep, session: SessionDep) -> Response:
+    """Sort le cours du catalogue et coupe son lien ; l'auteur voit pourquoi."""
+    service.remove_course(session, course, body.reason)
+    return Response(status_code=204)
+
+
+@router.post("/courses/{course_id}/allow", status_code=204)
+def allow_course(course: SharedCourseDep, session: SessionDep) -> Response:
+    service.allow_course(session, course)
+    return Response(status_code=204)
+
+
+@router.get("/reports", response_model=ReportsOut)
+def reports(_: AdminDep, session: SessionDep) -> ReportsOut:
+    return service.reports(session)
+
+
+@router.post("/courses/{course_id}/dismiss", status_code=204)
+def dismiss_reports(course: SharedCourseDep, session: SessionDep) -> Response:
+    service.dismiss_course(session, course)
+    return Response(status_code=204)
+
+
+@router.post("/questions/{question_id}", status_code=204)
+def settle_question(
+    question_id: int, body: QuestionIn, _: AdminDep, session: SessionDep
+) -> Response:
+    question = session.get(TriviaQuestion, question_id)
+    if question is None:
+        raise HTTPException(status_code=404, detail="Question introuvable")
+    service.settle_question(session, question, body.keep)
+    return Response(status_code=204)
+
+
+def _site(session: Session, settings: Settings) -> SiteOut:
+    return SiteOut(
+        registration_open=registration_open(session, settings), actions=service.actions(session)
+    )
+
+
+@router.get("/site", response_model=SiteOut)
+def site(_: AdminDep, session: SessionDep, settings: SettingsDep) -> SiteOut:
+    return _site(session, settings)
+
+
+@router.put("/site", response_model=SiteOut)
+def update_site(body: SiteIn, _: AdminDep, session: SessionDep, settings: SettingsDep) -> SiteOut:
+    service.set_registration(session, body.registration_open)
+    return _site(session, settings)

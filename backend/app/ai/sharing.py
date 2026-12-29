@@ -224,6 +224,11 @@ class Guard:
 
     def check(self) -> None:
         with self.factory() as session:
+            # Compte suspendu par l'administrateur : son titulaire ne peut plus surveiller sa
+            # dépense, ou ne doit plus se servir de l'IA d'un autre.
+            people = (self.shared.owner_id, self.shared.used_by_id)
+            if session.scalar(select(User.id).where(User.id.in_(people), User.suspended).limit(1)):
+                raise AIUnavailable(f"L'IA de {self.shared.owner} n'est plus disponible.")
             if self.shared.context is not None:
                 self._check_grant(session, self.shared.context)
             else:

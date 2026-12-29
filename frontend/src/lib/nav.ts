@@ -28,6 +28,9 @@ export const ACCOUNT_NAV: readonly NavItem[] = [
   { href: "/settings", label: "Réglages", icon: "⚙️" },
 ];
 
+/** Entrée du menu du compte réservée à l'administrateur. */
+export const ADMIN_NAV: NavItem = { href: "/administration", label: "Administration", icon: "🛡️" };
+
 /** Vrai si `href` est la page affichée (ou une de ses sous-pages ; l'accueil seulement en exact).
  * Sur la page d'un cours, `course` (sa forme, une fois chargé) dit quelle entrée allumer : rien tant
  * qu'on ne la connaît pas, et les cartes d'un cours vont toujours avec « Révisions ». */
@@ -48,7 +51,7 @@ export function isActive(
 
 /** Vrai si la page affichée est une entrée du menu du compte (pour marquer l'avatar). */
 export function inAccountMenu(pathname: string): boolean {
-  return ACCOUNT_NAV.some((item) => isActive(item.href, pathname));
+  return [...ACCOUNT_NAV, ADMIN_NAV].some((item) => isActive(item.href, pathname));
 }
 
 /** Largeur du contenu : large pour l'accueil, les cours et la carte ; moyenne pour les listes ; étroite sinon. */
@@ -56,7 +59,10 @@ export function pageWidth(pathname: string): string {
   if (pathname === "/" || pathname.startsWith("/courses/") || pathname === "/carte") return "max-w-6xl";
   if (["/couts", "/catalogue", "/parcours", "/revisions", "/erreurs", "/cartes"].includes(pathname))
     return "max-w-5xl";
-  if (["/culture", "/settings", "/profil", "/amis"].includes(pathname) || /^\/salons(\/|$)/.test(pathname))
+  if (
+    ["/culture", "/settings", "/profil", "/amis", ADMIN_NAV.href].includes(pathname) ||
+    /^\/salons(\/|$)/.test(pathname)
+  )
     return "max-w-5xl";
   return "max-w-3xl";
 }
@@ -69,7 +75,13 @@ export function pageWidth(pathname: string): string {
  * - ailleurs : l'assistant global.
  */
 export function assistantContext(pathname: string): { courseId: number } | "global" | null {
-  if (pathname === "/assistant" || pathname === "/login" || pathname.startsWith("/lessons/")) return null;
+  if (
+    pathname === "/assistant" ||
+    pathname === "/login" ||
+    pathname === "/mot-de-passe" ||
+    pathname.startsWith("/lessons/")
+  )
+    return null;
   if (pathname.startsWith("/partage/")) return null;
   const course = /^\/courses\/(\d+)(?:\/|$)/.exec(pathname);
   if (course) return { courseId: Number(course[1]) };
