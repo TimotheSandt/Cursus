@@ -1,5 +1,6 @@
 import type { Block, OpenAnswerBlock } from "./blocks";
 import type { AnswerOut, CultureOverview, Preparation, Quiz, QuizRequest, Rating } from "./culture";
+import type { Board, Friends, Leaderboard, Period } from "./friends";
 import type { Room, RoomSettings, RoomsOverview } from "./rooms";
 
 export type Health = { status: string; database: boolean };
@@ -1384,6 +1385,16 @@ export const api = {
     }),
   /** Pseudos qui commencent par `q` (2 caractères au moins). */
   searchPlayers: (q: string) => request<string[]>(`/api/players?q=${encodeURIComponent(q)}`),
+  getFriends: () => request<Friends>("/api/friends"),
+  /** Demande d'ami par pseudo (accepte celle déjà reçue de cette personne). */
+  askFriend: (username: string) =>
+    request<Friends>("/api/friends", { method: "POST", body: JSON.stringify({ username }) }),
+  acceptFriend: (id: number) => request<Friends>(`/api/friends/${id}/accept`, { method: "POST" }),
+  declineFriend: (id: number) => request<Friends>(`/api/friends/${id}/decline`, { method: "POST" }),
+  /** Retire un ami, ou annule une demande envoyée. */
+  removeFriend: (id: number) => request<Friends>(`/api/friends/${id}`, { method: "DELETE" }),
+  getLeaderboard: (board: Board, period: Period) =>
+    request<Leaderboard>(`/api/leaderboard?board=${board}&period=${period}`),
   getRooms: () => request<RoomsOverview>("/api/rooms"),
   createRoom: (settings: RoomSettings) =>
     request<Room>("/api/rooms", { method: "POST", body: roomBody(settings) }),
