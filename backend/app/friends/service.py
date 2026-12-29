@@ -80,9 +80,9 @@ def request(session: Session, user: User, username: str) -> None:
         raise FriendError("Personne n'a ce pseudo.", 404)
     if target.id == user.id:
         raise FriendError("C'est ton propre pseudo.")
-    if not _ask(session, user, target):
-        # L'autre a demandé au même moment : on relit sa demande, et on l'accepte.
-        _ask(session, user, target)
+    # Un échec : l'autre a demandé au même moment. On relit sa demande, et on l'accepte.
+    if not _ask(session, user, target) and not _ask(session, user, target):
+        raise FriendError("La demande n'est pas partie, réessaie.")
 
 
 def _ask(session: Session, user: User, target: User) -> bool:
