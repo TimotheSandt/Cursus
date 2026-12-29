@@ -20,6 +20,7 @@ export const PRIMARY_NAV: readonly NavItem[] = [
 
 /** Entrées secondaires, rangées dans le menu du compte. */
 export const ACCOUNT_NAV: readonly NavItem[] = [
+  { href: "/amis", label: "Amis et classements", icon: "👥" },
   { href: "/profil", label: "Profil et badges", icon: "🏅" },
   { href: "/assistant", label: "Assistant", icon: "💬" },
   { href: "/documents", label: "Mes documents", icon: "📄" },
@@ -59,7 +60,7 @@ export function pageWidth(pathname: string): string {
   if (["/couts", "/catalogue", "/parcours", "/revisions", "/erreurs", "/cartes"].includes(pathname))
     return "max-w-5xl";
   if (
-    ["/culture", "/settings", "/profil", ADMIN_NAV.href].includes(pathname) ||
+    ["/culture", "/settings", "/profil", "/amis", ADMIN_NAV.href].includes(pathname) ||
     /^\/salons(\/|$)/.test(pathname)
   )
     return "max-w-5xl";

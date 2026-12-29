@@ -25,6 +25,7 @@ describe("navigation", () => {
       "/couts",
       "/settings",
       "/profil",
+      "/amis",
     ]) {
       expect(all).toContain(page);
     }
@@ -66,6 +67,7 @@ describe("navigation", () => {
     expect(inAccountMenu("/settings")).toBe(true);
     expect(inAccountMenu("/profil")).toBe(true);
     expect(inAccountMenu("/administration")).toBe(true);
+    expect(inAccountMenu("/amis")).toBe(true);
     expect(inAccountMenu("/carte")).toBe(false);
   });
 
@@ -77,6 +79,7 @@ describe("navigation", () => {
     expect(pageWidth("/revisions")).toBe("max-w-5xl");
     expect(pageWidth("/settings")).toBe("max-w-5xl");
     expect(pageWidth("/profil")).toBe("max-w-5xl");
+    expect(pageWidth("/amis")).toBe("max-w-5xl");
   });
 });
 

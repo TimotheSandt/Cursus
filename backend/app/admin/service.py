@@ -27,6 +27,7 @@ from app.models import (
     CourseOffer,
     CourseReader,
     CourseReport,
+    Friendship,
     InstanceSettings,
     QuizRoom,
     QuizRoomInvite,
@@ -123,6 +124,12 @@ def set_sharing_blocked(session: Session, user: User, blocked: bool) -> None:
     if blocked:
         _take_down(session, session.scalars(select(Course.id).filter_by(user_id=user.id)).all())
         session.execute(delete(QuizRoomInvite).where(QuizRoomInvite.from_user_id == user.id))
+        # Demandes d'ami sans réponse : les amis déjà acceptés restent.
+        session.execute(
+            delete(Friendship).where(
+                Friendship.requester_id == user.id, Friendship.status == "pending"
+            )
+        )
         # IA prêtées : les invitations sans réponse tombent, les prêts acceptés restent.
         mine = select(AIConnection.id).where(AIConnection.user_id == user.id)
         session.execute(

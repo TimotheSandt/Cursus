@@ -24,6 +24,7 @@ from app.models import (
     TriviaQuestion,
     TriviaReport,
     User,
+    XPEvent,
 )
 from tests.conftest import LEVEL_CONTENT, PASSWORD, PLAN, FakeProvider, outline
 from tests.test_ai_sharing import SHARES, ai_calls, ai_of, connect, people, share
@@ -391,6 +392,34 @@ def test_blocked_or_suspended_account_and_its_lent_ai(
             asyncio.run(ai.main.complete_json("s", "p", {}))
         admin.put(url, json={"suspended": False})
     asyncio.run(ai.main.complete_json("s", "p", {}))
+
+
+def test_blocked_account_keeps_friends_and_suspended_one_leaves_the_ranking(
+    people: People, session_factory: sessionmaker[Session]
+) -> None:
+    admin, lea, maxou = people
+    lea.post("/api/friends", json={"username": "timothe"})
+    admin.post("/api/friends/2/accept")
+    lea.post("/api/friends", json={"username": "max"})
+    assert [p["username"] for p in maxou.get("/api/friends").json()["received"]] == ["lea"]
+    lea.put("/api/leaderboard/site", json={"joined": True})
+
+    admin.put("/api/admin/accounts/2", json={"sharing_blocked": True})
+    assert maxou.get("/api/friends").json()["received"] == []
+    assert lea.post("/api/friends", json={"username": "max"}).status_code == 403
+    assert [f["username"] for f in lea.get("/api/friends").json()["friends"]] == ["timothe"]
+
+    def ranked() -> list[str]:
+        rows = maxou.get("/api/leaderboard", params={"scope": "site"}).json()["rows"]
+        return [r["username"] for r in rows]
+
+    with session_factory() as s:
+        day = datetime.now(UTC).date().isoformat()
+        s.add(XPEvent(user_id=2, reason="lesson", day=day, amount=20))
+        s.commit()
+    assert ranked() == ["lea"]
+    admin.put("/api/admin/accounts/2", json={"suspended": True})
+    assert ranked() == []
 
 
 def test_blocked_player_keeps_playing_but_no_longer_lends(people: People) -> None:
