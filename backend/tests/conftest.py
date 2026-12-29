@@ -17,6 +17,7 @@ from app.cards.generate import jobs as card_jobs
 from app.config import Settings, get_settings
 from app.courses import ideas, service, sources
 from app.courses.jobs import jobs
+from app.culture.jobs import preparations
 from app.db import Base, get_session, get_session_factory
 from app.main import app
 from app.profile.jobs import jobs as profile_jobs
@@ -225,6 +226,7 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     jobs.clear()
     card_jobs.clear()
     profile_jobs.clear()
+    preparations.clear()
     ideas.cache.clear()
     workshops.running.clear()
     yield

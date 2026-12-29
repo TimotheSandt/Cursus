@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
-import { type CultureTheme, type QuizRequest, successRate, tasteLabel } from "@/lib/culture";
-import { useResetOnHide, useResource } from "@/lib/useResource";
+import { type CultureTheme, preparationText, successRate, tasteLabel } from "@/lib/culture";
+import { useResource } from "@/lib/useResource";
+import { useQuizStart } from "@/lib/useQuizStart";
 import { ErrorBox } from "./ErrorBox";
 
 const LEVEL_TAG: Record<number, string> = { 1: "tag-moss", 2: "tag-sun", 3: "tag-rust" };
@@ -14,30 +15,12 @@ const LEVEL_TAG: Record<number, string> = { 1: "tag-moss", 2: "tag-sun", 3: "tag
 export function CultureView() {
   const router = useRouter();
   const { data, error, reload } = useResource(useCallback(() => api.getCulture(), []));
-  // Partie en préparation (l'IA peut écrire des questions : quelques secondes).
-  const [busy, setBusy] = useState<string | null>(null);
-  const [startError, setStartError] = useState<string | null>(null);
+  const { start, preparing, busy, error: startError } = useQuizStart(data?.preparing ?? null);
   const [subject, setSubject] = useState("");
-  // Au retour sur la page (gardée par Next), la partie lancée n'est plus « en préparation ».
-  useResetOnHide(() => {
-    setBusy(null);
-    setStartError(null);
-  });
 
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   if (!data) return <p className="text-zinc-500">Chargement…</p>;
 
-  const start = (key: string, body: QuizRequest) => {
-    setBusy(key);
-    setStartError(null);
-    api.createQuiz(body).then(
-      (quiz) => router.push(`/culture/partie/${quiz.id}`),
-      (e: unknown) => {
-        setBusy(null);
-        setStartError(e instanceof Error ? e.message : String(e));
-      },
-    );
-  };
   const rate = successRate(data.correct, data.answered);
   const daily = data.daily;
 
@@ -58,8 +41,15 @@ export function CultureView() {
 
       {busy && (
         <p className="panel-ok" role="status">
-          Préparation de la partie… S&apos;il manque des questions nouvelles, l&apos;IA en écrit (quelques
-          secondes).
+          {preparing ? (
+            <>
+              <strong>{preparationText(preparing)}</strong> L&apos;IA écrit et vérifie des questions nouvelles
+              : cela peut prendre quelques minutes. La partie s&apos;ouvrira toute seule ; tu peux aussi
+              quitter cette page et revenir plus tard.
+            </>
+          ) : (
+            "Préparation de la partie…"
+          )}
         </p>
       )}
       {startError && <ErrorBox message={startError} />}
@@ -96,7 +86,7 @@ export function CultureView() {
               onClick={() =>
                 daily.quiz_id !== null
                   ? router.push(`/culture/partie/${daily.quiz_id}`)
-                  : start("daily", { kind: "daily" })
+                  : start({ kind: "daily" })
               }
             >
               {busy === "daily"
@@ -121,7 +111,7 @@ export function CultureView() {
               type="button"
               className="btn w-fit"
               disabled={busy !== null}
-              onClick={() => start("review", { kind: "review" })}
+              onClick={() => start({ kind: "review" })}
             >
               {busy === "review"
                 ? "Préparation…"
@@ -145,7 +135,7 @@ export function CultureView() {
           className="flex flex-wrap gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (subject.trim().length >= 2) start("subject", { kind: "subject", subject: subject.trim() });
+            if (subject.trim().length >= 2) start({ kind: "subject", subject: subject.trim() });
           }}
         >
           <input
@@ -170,7 +160,7 @@ export function CultureView() {
                 className="chip"
                 disabled={busy !== null}
                 title={`${s.questions} questions, ${s.unseen} jamais vues`}
-                onClick={() => start(`subject:${s.subject}`, { kind: "subject", subject: s.subject })}
+                onClick={() => start({ kind: "subject", subject: s.subject })}
               >
                 {s.subject}
                 {s.unseen === 0 && " ✓"}
@@ -199,7 +189,7 @@ export function CultureView() {
               theme={t}
               busy={busy === `theme:${t.code}`}
               disabled={busy !== null}
-              onPlay={() => start(`theme:${t.code}`, { kind: "theme", theme: t.code })}
+              onPlay={() => start({ kind: "theme", theme: t.code })}
             />
           ))}
           <li className="card grid content-start gap-2">
@@ -214,7 +204,7 @@ export function CultureView() {
               type="button"
               className="btn btn-ghost btn-sm w-fit"
               disabled={busy !== null}
-              onClick={() => start("mix", { kind: "mix" })}
+              onClick={() => start({ kind: "mix" })}
             >
               {busy === "mix" ? "Préparation…" : "Jouer"}
             </button>

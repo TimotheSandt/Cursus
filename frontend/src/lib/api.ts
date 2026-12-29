@@ -1,5 +1,5 @@
 import type { Block, OpenAnswerBlock } from "./blocks";
-import type { AnswerOut, CultureOverview, Quiz, QuizRequest, Rating } from "./culture";
+import type { AnswerOut, CultureOverview, Preparation, Quiz, QuizRequest, Rating } from "./culture";
 
 export type Health = { status: string; database: boolean };
 export type Level = "debutant" | "intermediaire" | "avance" | "expert";
@@ -1358,7 +1358,8 @@ export const api = {
   getCulture: () => request<CultureOverview>("/api/culture"),
   /** Nouvelle partie de culture G (l'IA écrit des questions s'il en manque : quelques secondes). */
   createQuiz: (body: QuizRequest) =>
-    request<Quiz>("/api/culture/quizzes", { method: "POST", body: JSON.stringify(body) }),
+    request<Quiz | Preparation>("/api/culture/quizzes", { method: "POST", body: JSON.stringify(body) }),
+  getPreparation: (id: string) => request<Preparation>(`/api/culture/preparations/${id}`),
   getQuiz: (id: number) => request<Quiz>(`/api/culture/quizzes/${id}`),
   answerQuiz: (id: number, questionId: number, choice: number) =>
     request<AnswerOut>(`/api/culture/quizzes/${id}/answers`, {

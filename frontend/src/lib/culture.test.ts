@@ -4,12 +4,16 @@ import {
   courseLink,
   courseTopics,
   firstUnanswered,
+  isPreparation,
   levelChange,
+  type Preparation,
+  preparationText,
   type Quiz,
   type QuizResult,
   rankingText,
   rateText,
   replayRequest,
+  requestKey,
   scoreComment,
   successRate,
   type TriviaQuestion,
@@ -127,5 +131,29 @@ describe("courseTopics", () => {
     expect(courseTopics({ topic: "A", topics: [] })).toEqual(["A"]);
     expect(courseTopics({ topic: "A" })).toEqual(["A"]);
     expect(courseTopics({ topic: null })).toEqual([]);
+  });
+});
+
+describe("partie préparée en arrière-plan", () => {
+  const preparation: Preparation = {
+    preparation_id: "abc",
+    status: "running",
+    kind: "subject",
+    theme: null,
+    subject: "Les volcans",
+    quiz_id: null,
+    error: null,
+  };
+
+  it("se distingue d'une partie prête", () => {
+    expect(isPreparation(preparation)).toBe(true);
+    expect(isPreparation({ id: 1, questions: [] } as unknown as Quiz)).toBe(false);
+  });
+
+  it("dit ce qui se prépare et retrouve le bouton", () => {
+    expect(preparationText(preparation)).toBe("Quiz « Les volcans » en préparation…");
+    expect(preparationText({ ...preparation, kind: "theme", theme: "sport" })).toContain("Sport");
+    expect(requestKey(preparation)).toBe("subject");
+    expect(requestKey({ kind: "theme", theme: "arts" })).toBe("theme:arts");
   });
 });

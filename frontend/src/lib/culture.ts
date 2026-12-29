@@ -43,6 +43,8 @@ export type CultureOverview = {
   answered: number;
   correct: number;
   has_ai: boolean;
+  /** Partie en cours de préparation en arrière-plan. */
+  preparing?: Preparation | null;
 };
 
 export type AnswerStats = { count: number; correct: number; rate: number | null };
@@ -107,6 +109,35 @@ export type Quiz = {
 };
 
 export type QuizRequest = { kind: QuizKind; theme?: string; subject?: string };
+
+/** Partie qui se prépare en arrière-plan : l'IA écrit et vérifie des questions (CUL-14). */
+export type Preparation = {
+  preparation_id: string;
+  status: "running" | "done" | "failed";
+  kind: QuizKind;
+  theme: string | null;
+  subject: string;
+  quiz_id: number | null;
+  error: string | null;
+};
+
+export function isPreparation(out: Quiz | Preparation): out is Preparation {
+  return "preparation_id" in out;
+}
+
+/** Repère du bouton qui a lancé la partie : « daily », « theme:arts », « subject »… */
+export function requestKey(request: Pick<QuizRequest, "kind"> & { theme?: string | null }): string {
+  return request.kind === "theme" ? `theme:${request.theme}` : request.kind;
+}
+
+/** Ce qui se prépare : « Quiz « Les volcans » en préparation… ». */
+export function preparationText(p: Preparation): string {
+  if (p.kind === "subject") return `Quiz « ${p.subject} » en préparation…`;
+  if (p.kind === "theme" && p.theme)
+    return `Quiz « ${THEME_INFO[p.theme]?.label ?? p.theme} » en préparation…`;
+  if (p.kind === "daily") return "Défi du jour en préparation…";
+  return "Partie en préparation…";
+}
 
 export type AnswerOut = { question: TriviaQuestion; finished: boolean; result: QuizResult | null };
 

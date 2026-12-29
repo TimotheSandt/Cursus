@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
 import { choiceOrder } from "@/lib/answers";
@@ -11,6 +11,7 @@ import {
   DIFFICULTY_LABELS,
   firstUnanswered,
   levelChange,
+  preparationText,
   type Quiz,
   type QuizResult,
   type Rating,
@@ -24,7 +25,8 @@ import {
 } from "@/lib/culture";
 import { cultureReason } from "@/lib/ideas";
 import { notifyLearning } from "@/lib/learning";
-import { useResetOnHide, useResource } from "@/lib/useResource";
+import { useQuizStart } from "@/lib/useQuizStart";
+import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 import { RewardPanel } from "./RewardPanel";
 import { KeepIdeaButtons } from "./SavedIdeas";
@@ -338,10 +340,7 @@ function Results({
   result: QuizResult;
   onReview: (i: number) => void;
 }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useResetOnHide(() => setBusy(false));
+  const { start, preparing, busy, error } = useQuizStart();
   const change = levelChange(result);
   const replay = replayRequest(quiz);
   const theme = quiz.theme ? THEME_INFO[quiz.theme] : null;
@@ -367,22 +366,19 @@ function Results({
         )}
         {result.ranking && <p className="font-semibold">{rankingText(result.ranking)}</p>}
         {error && <ErrorBox message={error} />}
+        {preparing && (
+          <p className="panel-ok" role="status">
+            <strong>{preparationText(preparing)}</strong> L&apos;IA écrit et vérifie des questions nouvelles :
+            cela peut prendre quelques minutes. La partie s&apos;ouvrira toute seule.
+          </p>
+        )}
         <div className="flex flex-wrap gap-3">
           {replay && (
             <button
               type="button"
               className="btn btn-rust"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true);
-                api.createQuiz(replay).then(
-                  (next) => router.push(`/culture/partie/${next.id}`),
-                  (e: unknown) => {
-                    setBusy(false);
-                    setError(e instanceof Error ? e.message : String(e));
-                  },
-                );
-              }}
+              disabled={busy !== null}
+              onClick={() => start(replay)}
             >
               {busy ? "Préparation…" : "Nouvelle partie"}
             </button>
