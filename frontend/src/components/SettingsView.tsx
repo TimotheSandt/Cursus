@@ -13,6 +13,7 @@ import { WorkshopSettingsSection } from "./WorkshopSettingsSection";
 import { ErrorBox } from "./ErrorBox";
 import { FallbacksForm } from "./FallbacksForm";
 import { RolesForm } from "./RolesForm";
+import { UsernameForm } from "./UsernameForm";
 
 export function SettingsView() {
   const {
@@ -50,6 +51,14 @@ export function SettingsView() {
         </p>
       )}
       {error && <ErrorBox message={error} onRetry={load} />}
+
+      <section className="sheet" id="pseudo">
+        <h2 className="sheet-title">Ton pseudo</h2>
+        <p className="text-sm text-zinc-500">
+          Le nom que les autres voient dans les salons de quiz, et qu&apos;ils cherchent pour t&apos;inviter.
+        </p>
+        <UsernameForm />
+      </section>
 
       {settings && (
         <section className="sheet" id="ia">

@@ -1,5 +1,6 @@
 import type { Block, OpenAnswerBlock } from "./blocks";
 import type { AnswerOut, CultureOverview, Preparation, Quiz, QuizRequest, Rating } from "./culture";
+import type { Room, RoomSettings, RoomsOverview } from "./rooms";
 
 export type Health = { status: string; database: boolean };
 export type Level = "debutant" | "intermediaire" | "avance" | "expert";
@@ -928,7 +929,8 @@ export type CourseAIOptions = Partial<Record<AIRoleName, AIRoleChoice>> & {
 export type ConnectionTest = { ok: boolean; message: string };
 /** Modèles donnés par le fournisseur ; `error` : pourquoi la liste manque. */
 export type ProviderModels = { models: string[]; error: string | null };
-export type User = { id: number; email: string; is_admin: boolean };
+/** `username` : pseudo montré aux autres comptes, null tant qu'il n'est pas choisi. */
+export type User = { id: number; email: string; username: string | null; is_admin: boolean };
 
 /** Coûts des IA (montants en dollars, comme les fournisseurs les facturent). */
 export type CostTotals = {
@@ -1195,6 +1197,10 @@ async function request<T>(
   return (await response.json()) as T;
 }
 
+function roomBody({ kind, theme, subject, seconds }: RoomSettings): string {
+  return JSON.stringify({ kind, theme, subject, seconds });
+}
+
 export const api = {
   listCourses: () => request<CourseSummary[]>("/api/courses"),
   listCoach: (courseId: number) => request<CoachSummary[]>(`/api/courses/${courseId}/coach`),
@@ -1376,6 +1382,28 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ reason }),
     }),
+  /** Pseudos qui commencent par `q` (2 caractères au moins). */
+  searchPlayers: (q: string) => request<string[]>(`/api/players?q=${encodeURIComponent(q)}`),
+  getRooms: () => request<RoomsOverview>("/api/rooms"),
+  createRoom: (settings: RoomSettings) =>
+    request<Room>("/api/rooms", { method: "POST", body: roomBody(settings) }),
+  /** État d'un salon ; à relire en continu (voir useRoom), c'est ce qui fait avancer la partie. */
+  getRoom: (code: string) => request<Room>(`/api/rooms/${code}`),
+  configureRoom: (code: string, settings: RoomSettings) =>
+    request<Room>(`/api/rooms/${code}`, { method: "PUT", body: roomBody(settings) }),
+  joinRoom: (code: string) => request<Room>(`/api/rooms/${code}/join`, { method: "POST" }),
+  leaveRoom: (code: string) => request<void>(`/api/rooms/${code}/leave`, { method: "POST" }),
+  inviteToRoom: (code: string, username: string) =>
+    request<void>(`/api/rooms/${code}/invites`, { method: "POST", body: JSON.stringify({ username }) }),
+  declineRoom: (code: string) => request<void>(`/api/rooms/${code}/decline`, { method: "POST" }),
+  startRoom: (code: string) => request<Room>(`/api/rooms/${code}/start`, { method: "POST" }),
+  answerRoom: (code: string, questionId: number, choice: number) =>
+    request<Room>(`/api/rooms/${code}/answers`, {
+      method: "POST",
+      body: JSON.stringify({ question_id: questionId, choice }),
+    }),
+  nextInRoom: (code: string, number: number) =>
+    request<Room>(`/api/rooms/${code}/next`, { method: "POST", body: JSON.stringify({ number }) }),
   listDecks: () => request<{ decks: DeckSummary[]; due: number }>("/api/cards"),
   getDeck: (courseId: number) => request<Deck>(`/api/courses/${courseId}/cards`),
   getCardSession: (courseId: number) =>
@@ -1585,8 +1613,13 @@ export const api = {
   me: () => request<User>("/api/auth/me"),
   login: (email: string, password: string) =>
     request<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
-  register: (email: string, password: string) =>
-    request<User>("/api/auth/register", { method: "POST", body: JSON.stringify({ email, password }) }),
+  register: (email: string, password: string, username: string) =>
+    request<User>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ email, password, username }),
+    }),
+  setUsername: (username: string) =>
+    request<User>("/api/auth/username", { method: "PUT", body: JSON.stringify({ username }) }),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
 };
 

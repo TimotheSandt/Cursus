@@ -6,7 +6,6 @@ import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
 import { choiceOrder } from "@/lib/answers";
 import {
-  courseLink,
   courseTopics,
   DIFFICULTY_LABELS,
   firstUnanswered,
@@ -29,7 +28,7 @@ import { useQuizStart } from "@/lib/useQuizStart";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 import { RewardPanel } from "./RewardPanel";
-import { KeepIdeaButtons } from "./SavedIdeas";
+import { CourseSuggestions } from "./SavedIdeas";
 
 /** Une partie de culture G : une question à la fois, l'explication après chaque réponse. */
 export function TriviaPlayer() {
@@ -99,7 +98,7 @@ export function TriviaPlayer() {
           onAnswer={answer}
           error={answerError}
           next={
-            question.choice === null
+            question.correct_index === null
               ? null
               : current + 1 < quiz.questions.length
                 ? () => setIndex(current + 1)
@@ -126,7 +125,7 @@ function Dots({ quiz, current, onPick }: { quiz: Quiz; current: number; onPick: 
             <button
               type="button"
               className={`block h-3 w-7 rounded-full ${color} ${i === current ? "ring-2 ring-indigo-500 ring-offset-2 dark:ring-offset-zinc-900" : ""}`}
-              disabled={q.choice === null}
+              disabled={q.correct_index === null}
               aria-label={`Question ${i + 1}${q.correct === null ? "" : q.correct ? " : juste" : " : fausse"}`}
               aria-current={i === current ? "step" : undefined}
               onClick={() => onPick(i)}
@@ -162,7 +161,8 @@ function QuestionCard({
   onRated: (rating: Rating | null) => void;
 }) {
   const theme = THEME_INFO[q.theme];
-  const done = q.choice !== null;
+  // Bonne réponse connue : on a répondu, ou la partie du salon est finie (temps écoulé).
+  const done = q.correct_index !== null;
   return (
     <section className="grid gap-4">
       <div className="card grid gap-5">
@@ -210,7 +210,7 @@ function QuestionCard({
           <p className="text-lg font-bold">
             {q.correct
               ? "Bonne réponse !"
-              : `Raté : la bonne réponse était « ${q.choices[q.correct_index ?? 0]} ».`}
+              : `${q.choice === null ? "Pas répondu à temps" : "Raté"} : la bonne réponse était « ${q.choices[q.correct_index ?? 0]} ».`}
           </p>
           {q.explanation && (
             <p>
@@ -218,7 +218,7 @@ function QuestionCard({
             </p>
           )}
           <p className="text-sm">{rateText(q.stats)}</p>
-          {!q.correct && q.rating !== "pas_interessant" && (
+          {q.correct === false && q.rating !== "pas_interessant" && (
             <p className="text-sm">Elle reviendra demain dans « À revoir ».</p>
           )}
           <RatingButtons question={q} onRated={onRated} />
@@ -228,20 +228,14 @@ function QuestionCard({
                 {last ? "Voir le résultat" : "Suivante →"}
               </button>
             )}
-            {courseTopics(q).map((topic, i) => (
-              <Link key={topic} href={courseLink(topic)} className="btn btn-ghost btn-sm">
-                {i === 0 ? "📚 En faire un cours : " : "📚 Ou : "}
-                {topic}
-              </Link>
-            ))}
             <ReportButton question={q} onReported={onReported} />
-            <KeepIdeaButtons
-              key={q.id}
-              topics={courseTopics(q)}
-              reason={cultureReason(q.question)}
-              source="culture"
-            />
           </div>
+          <CourseSuggestions
+            key={q.id}
+            topics={courseTopics(q)}
+            reason={cultureReason(q.question)}
+            source="culture"
+          />
         </div>
       )}
     </section>
@@ -382,6 +376,11 @@ function Results({
             >
               {busy ? "Préparation…" : "Nouvelle partie"}
             </button>
+          )}
+          {quiz.kind === "room" && (
+            <Link href="/salons" className="btn btn-rust">
+              Retour aux salons
+            </Link>
           )}
           <Link href="/culture" className="btn btn-ghost">
             Retour à la culture G

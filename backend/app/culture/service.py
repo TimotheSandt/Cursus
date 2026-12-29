@@ -7,10 +7,10 @@ révisions et signalements sont propres à chaque compte (filtrés par `user_id`
 import logging
 import random
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime
 
-from sqlalchemy import Select, case, exists, func, select
+from sqlalchemy import Select, case, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -116,7 +116,8 @@ def _ratings(
 
 def _was_served(session: Session, user_id: int, question_id: int) -> bool:
     """La question a-t-elle été servie au compte ? Une réponse le prouve (requête indexée) ;
-    sinon on ne regarde que les parties pas finies, où une question peut rester sans réponse."""
+    sinon on ne regarde que les parties où une question peut rester sans réponse : pas finies,
+    ou jouées dans un salon (temps écoulé)."""
     answered = session.scalar(
         select(
             exists().where(TriviaAnswer.user_id == user_id, TriviaAnswer.question_id == question_id)
@@ -125,7 +126,8 @@ def _was_served(session: Session, user_id: int, question_id: int) -> bool:
     if answered:
         return True
     pending = select(TriviaQuiz.question_ids).where(
-        TriviaQuiz.user_id == user_id, TriviaQuiz.finished_at.is_(None)
+        TriviaQuiz.user_id == user_id,
+        or_(TriviaQuiz.finished_at.is_(None), TriviaQuiz.kind == "room"),
     )
     return any(question_id in ids for ids in session.scalars(pending))
 
@@ -175,6 +177,10 @@ def _stats(session: Session, question_ids: Iterable[int]) -> dict[int, AnswerSta
     return out
 
 
+def stats_of(session: Session, question_id: int) -> AnswerStats | None:
+    return _stats(session, [question_id]).get(question_id)
+
+
 def _title(quiz: TriviaQuiz) -> str:
     if quiz.kind == "theme" and quiz.theme in THEME_BY_CODE:
         return THEME_BY_CODE[quiz.theme].label
@@ -183,6 +189,7 @@ def _title(quiz: TriviaQuiz) -> str:
         "subject": quiz.subject,
         "daily": "Défi du jour",
         "review": "À revoir",
+        "room": "Salon entre amis",
     }.get(quiz.kind, "Culture G")
 
 
@@ -199,7 +206,10 @@ def question_out(
     stats: AnswerStats | None,
     reported: bool,
     rating: str | None = None,
+    *,
+    revealed: bool = False,
 ) -> QuestionOut:
+    """`revealed` : montre la bonne réponse même sans réponse du compte (salon, temps écoulé)."""
     out = QuestionOut(
         id=q.id,
         theme=q.theme,
@@ -210,9 +220,10 @@ def question_out(
         reported=reported,
     )
     if answer is not None:
-        out.rating = rating  # type: ignore[assignment]
         out.choice = answer.choice
         out.correct = answer.correct
+    if answer is not None or revealed:
+        out.rating = rating  # type: ignore[assignment]
         out.correct_index = q.correct_index
         out.explanation = clean_explanation(q.explanation)
         out.topic = q.topic or None
@@ -254,7 +265,9 @@ def quiz_out(session: Session, user_id: int, quiz: TriviaQuiz) -> QuizOut:
         )
     }
     answers = _answers(session, quiz)
-    stats = _stats(session, answers)
+    # Partie de salon finie : les questions restées sans réponse montrent aussi la leur.
+    revealed = quiz.kind == "room" and quiz.finished_at is not None
+    stats = _stats(session, quiz.question_ids if revealed else answers)
     reported = _reported(session, user_id)
     ratings = _ratings(session, user_id, quiz.question_ids)
     result = None
@@ -276,6 +289,7 @@ def quiz_out(session: Session, user_id: int, quiz: TriviaQuiz) -> QuizOut:
                 stats.get(qid),
                 qid in reported,
                 ratings.get(qid),
+                revealed=revealed,
             )
             for qid in quiz.question_ids
             if qid in questions
@@ -285,8 +299,12 @@ def quiz_out(session: Session, user_id: int, quiz: TriviaQuiz) -> QuizOut:
 
 
 def get_quiz(session: Session, user_id: int, quiz_id: int) -> TriviaQuiz | None:
+    """Partie du compte. Celle d'un salon ne s'ouvre qu'une fois finie : avant, elle donnerait
+    les questions d'avance et la correction avant les autres."""
     quiz = session.get(TriviaQuiz, quiz_id)
-    return quiz if quiz is not None and quiz.user_id == user_id else None
+    if quiz is None or quiz.user_id != user_id:
+        return None
+    return None if quiz.kind == "room" and quiz.finished_at is None else quiz
 
 
 # --- Banque -----------------------------------------------------------------------------
@@ -647,6 +665,53 @@ async def create_quiz(
     raise CultureError("Sorte de partie inconnue.", 422)
 
 
+async def group_questions(
+    session: Session,
+    host_id: int,
+    user_ids: Sequence[int],
+    kind: str,
+    theme: str | None,
+    subject: str,
+    writer: Provider | None,
+    reviewer: Provider | None,
+) -> list[int]:
+    """Questions d'une partie de salon : jamais vues par aucun des joueurs. L'IA de l'hôte en
+    écrit s'il en manque ; sans IA (ou si elle échoue), celles que le moins de joueurs ont déjà
+    vues complètent. Lève CultureError ou Refused, ou AIError si la banque ne suffit pas."""
+    clean = " ".join(subject.split()) if kind == "subject" else ""
+    key = rules.normalize(clean)[:120]
+    theme = theme if kind == "theme" else None
+    stmt = _active(session, theme, key)
+    seen = Counter(qid for uid in user_ids for qid in _seen(session, uid))
+    reported = {qid for uid in user_ids for qid in _reported(session, uid)}
+
+    def pool() -> list[TriviaQuestion]:
+        found = [q for q in session.scalars(stmt) if q.id not in reported]
+        random.shuffle(found)
+        return sorted(found, key=lambda q: seen[q.id])
+
+    found = pool()
+    if sum(1 for q in found if not seen[q.id]) < rules.QUIZ_SIZE:
+        try:
+            await _fill(session, host_id, writer, reviewer, theme, clean)
+        except (AIError, CultureError):
+            if len(found) < rules.QUIZ_SIZE:
+                raise
+        found = pool()
+    fresh = [q for q in found if not seen[q.id]]
+    # Assez de nouvelles : rien que des nouvelles. Sinon les moins vues, juste ce qu'il faut.
+    usable = fresh if len(fresh) >= rules.QUIZ_SIZE else found[: rules.QUIZ_SIZE]
+    ids = await _pick_confirmed(session, reviewer or writer, usable, {1: 3, 2: 4, 3: 3})
+    if len(ids) < rules.QUIZ_SIZE:
+        # Des questions écartées à la vérification : la suite de la liste les remplace.
+        rest = [q for q in pool() if q.id not in ids]
+        extra = await _pick_confirmed(session, reviewer or writer, rest, {1: 3, 2: 4, 3: 3})
+        ids += extra[: rules.QUIZ_SIZE - len(ids)]
+    if len(ids) < rules.QUIZ_SIZE:
+        raise CultureError("Pas assez de questions pour l'instant : réessaie.")
+    return ids
+
+
 # --- Réponses ---------------------------------------------------------------------------
 
 
@@ -674,6 +739,42 @@ def _review_after(
         found.status, found.streak, found.due = r.status, r.streak, r.due.isoformat()
 
 
+def record_answer(session: Session, user_id: int, quiz: TriviaQuiz, qid: int, choice: int) -> bool:
+    """Corrige et enregistre une réponse (sans commit) ; renvoie si elle est juste. La partie
+    doit être verrouillée par l'appelant (elle-même, ou le salon qui la contient)."""
+    if qid not in quiz.question_ids:
+        raise CultureError("Cette question n'est pas dans la partie.", 404)
+    question = session.get(TriviaQuestion, qid)
+    if question is None:
+        raise CultureError("Question introuvable.", 404)
+    if choice >= len(question.choices):
+        raise CultureError("Choix inconnu.", 422)
+    answered = select(TriviaAnswer.id).where(
+        TriviaAnswer.user_id == user_id, TriviaAnswer.question_id == qid
+    )
+    if session.scalar(answered.where(TriviaAnswer.quiz_id == quiz.id)) is not None:
+        raise CultureError("Tu as déjà répondu à cette question.")
+    correct = choice == question.correct_index
+    row = TriviaAnswer(
+        user_id=user_id,
+        quiz_id=quiz.id,
+        question_id=qid,
+        choice=choice,
+        correct=correct,
+        first=session.scalar(answered.limit(1)) is None,
+    )
+    try:
+        with session.begin_nested():
+            session.add(row)
+    except IntegrityError as exc:
+        raise CultureError("Tu as déjà répondu à cette question.") from exc
+    today = learning.today_of(session, user_id)
+    _review_after(session, user_id, qid, correct, quiz.kind == "review", today)
+    if correct:
+        quiz.correct += 1
+    return correct
+
+
 def answer(
     session: Session, user_id: int, quiz: TriviaQuiz, question_id: int, choice: int
 ) -> tuple[QuestionOut, bool, QuizResult | None]:
@@ -683,40 +784,12 @@ def answer(
     envoyées en même temps passent l'une après l'autre, donc la dernière voit l'autre, termine
     bien la partie et le score n'en perd aucune."""
     session.refresh(quiz, with_for_update=True)
-    if question_id not in quiz.question_ids:
-        raise CultureError("Cette question n'est pas dans la partie.", 404)
-    question = session.get(TriviaQuestion, question_id)
-    if question is None:
-        raise CultureError("Question introuvable.", 404)
-    if choice >= len(question.choices):
-        raise CultureError("Choix inconnu.", 422)
+    if quiz.finished_at is not None:
+        # Une partie de salon finit avec des questions sans réponse, corrigées à la relecture.
+        raise CultureError("Cette partie est terminée.")
+    record_answer(session, user_id, quiz, question_id, choice)
     answers = _answers(session, quiz)
-    if question_id in answers:
-        raise CultureError("Tu as déjà répondu à cette question.")
-    first = not session.scalar(
-        select(func.count())
-        .select_from(TriviaAnswer)
-        .where(TriviaAnswer.user_id == user_id, TriviaAnswer.question_id == question_id)
-    )
-    correct = choice == question.correct_index
-    row = TriviaAnswer(
-        user_id=user_id,
-        quiz_id=quiz.id,
-        question_id=question_id,
-        choice=choice,
-        correct=correct,
-        first=first,
-    )
-    try:
-        with session.begin_nested():
-            session.add(row)
-    except IntegrityError as exc:
-        raise CultureError("Tu as déjà répondu à cette question.") from exc
-    today = learning.today_of(session, user_id)
-    _review_after(session, user_id, question_id, correct, quiz.kind == "review", today)
-    if correct:
-        quiz.correct += 1
-    answers[question_id] = row
+    question = session.get_one(TriviaQuestion, question_id)
     finished = all(qid in answers for qid in quiz.question_ids)
     result: QuizResult | None = None
     level_after: int | None = None
@@ -739,7 +812,7 @@ def answer(
     stats = _stats(session, [question_id]).get(question_id)
     out = question_out(
         question,
-        row,
+        answers[question_id],
         stats,
         question_id in _reported(session, user_id),
         _ratings(session, user_id, [question_id]).get(question_id),
@@ -932,7 +1005,10 @@ def overview(session: Session, user_id: int, has_ai: bool) -> CultureOverview:
     recent = list(
         session.scalars(
             select(TriviaQuiz)
-            .where(TriviaQuiz.user_id == user_id)
+            .where(
+                TriviaQuiz.user_id == user_id,
+                or_(TriviaQuiz.kind != "room", TriviaQuiz.finished_at.is_not(None)),
+            )
             .order_by(TriviaQuiz.id.desc())
             .limit(6)
         )

@@ -107,7 +107,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 <Link href="/nouveau" className="btn btn-rust btn-sm hidden sm:inline-flex">
                   + Nouveau cours
                 </Link>
-                <AccountMenu email={user.email} pathname={pathname} onLogout={logout} />
+                <AccountMenu
+                  email={user.email}
+                  username={user.username}
+                  pathname={pathname}
+                  onLogout={logout}
+                />
               </span>
             </>
           )}
@@ -169,10 +174,12 @@ function NavLink({ item, current }: { item: NavItem; current: string }) {
  */
 function AccountMenu({
   email,
+  username,
   pathname,
   onLogout,
 }: {
   email: string;
+  username: string | null;
   pathname: string;
   onLogout: () => void;
 }) {
@@ -206,10 +213,11 @@ function AccountMenu({
         title={email}
         onClick={() => setOpen((o) => !o)}
       >
-        {email.charAt(0).toUpperCase()}
+        {(username ?? email).charAt(0).toUpperCase()}
       </button>
       {open && (
         <div role="menu" className="menu pop">
+          {username && <p className="truncate px-3 pt-1 font-bold">{username}</p>}
           <p className="truncate px-3 pt-1 pb-2 text-sm text-zinc-500">{email}</p>
           <div className="lg:hidden">
             <div className="px-3 pb-3">

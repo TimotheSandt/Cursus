@@ -8,6 +8,7 @@ import { type CultureTheme, preparationText, successRate, tasteLabel } from "@/l
 import { useResource } from "@/lib/useResource";
 import { useQuizStart } from "@/lib/useQuizStart";
 import { ErrorBox } from "./ErrorBox";
+import { PendingInvites } from "./RoomInvites";
 
 const LEVEL_TAG: Record<number, string> = { 1: "tag-moss", 2: "tag-sun", 3: "tag-rust" };
 
@@ -38,6 +39,8 @@ export function CultureView() {
           </p>
         )}
       </header>
+
+      <PendingInvites />
 
       {busy && (
         <p className="panel-ok" role="status">
@@ -126,6 +129,20 @@ export function CultureView() {
           )}
         </section>
       </div>
+
+      <section className="card flex flex-wrap items-center justify-between gap-4" aria-labelledby="salons">
+        <div className="grid gap-1">
+          <h2 id="salons" className="text-2xl font-bold">
+            ⚔️ Salons entre amis
+          </h2>
+          <p className="text-zinc-600 dark:text-zinc-300">
+            Les mêmes questions au même moment, contre la montre et contre tes amis.
+          </p>
+        </div>
+        <Link href="/salons" className="btn">
+          Défier mes amis
+        </Link>
+      </section>
 
       <section className="grid gap-3" aria-labelledby="sujet">
         <h2 id="sujet" className="text-2xl font-bold">

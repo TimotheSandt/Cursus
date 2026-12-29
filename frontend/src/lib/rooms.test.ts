@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import {
+  byRank,
+  medal,
+  nextPoll,
+  parseCode,
+  type Room,
+  type RoomPlayer,
+  roomTitle,
+  winnerText,
+} from "./rooms";
+
+const player = (username: string, rank: number | null, score = 100, is_me = false): RoomPlayer => ({
+  user_id: username.length,
+  username,
+  is_host: false,
+  is_me,
+  present: true,
+  playing: rank !== null,
+  answered: false,
+  score,
+  rank,
+  last_points: null,
+  last_choice: null,
+  correct: null,
+});
+
+const room = (patch: Partial<Room>): Room => ({
+  code: "AB3DEF",
+  kind: "mix",
+  theme: null,
+  subject: "",
+  seconds: 20,
+  status: "running",
+  error: null,
+  is_host: true,
+  host: "Ana",
+  players: [],
+  number: 1,
+  total: 10,
+  phase: "question",
+  phase_ms: 20000,
+  remaining_ms: 12000,
+  question: null,
+  quiz_id: null,
+  xp: null,
+  ...patch,
+});
+
+describe("salons de quiz", () => {
+  it("nomme le salon d'après ses questions", () => {
+    expect(roomTitle({ kind: "mix", theme: null, subject: "" })).toBe("Mélange");
+    expect(roomTitle({ kind: "theme", theme: "arts", subject: "" })).toBe("Arts et littérature");
+    expect(roomTitle({ kind: "subject", theme: null, subject: "Les volcans" })).toBe("Les volcans");
+  });
+
+  it("classe les joueurs, ceux qui attendent en dernier", () => {
+    const list = [player("Zoé", null), player("Bob", 2), player("Ana", 1)];
+    expect(byRank(list).map((p) => p.username)).toEqual(["Ana", "Bob", "Zoé"]);
+    expect([medal(1), medal(4), medal(null)]).toEqual(["🥇", "4e", "…"]);
+  });
+
+  it("annonce le vainqueur, l'égalité ou personne", () => {
+    expect(winnerText([player("Ana", 1, 100, true), player("Bob", 2)])).toBe("Tu gagnes la partie !");
+    expect(winnerText([player("Bob", 1), player("Ana", 2, 0, true)])).toBe("Bob gagne la partie !");
+    expect(winnerText([player("Bob", 1), player("Ana", 1, 100, true)])).toBe("Égalité entre Bob et toi !");
+    expect(winnerText([player("Bob", 1, 0), player("Ana", 1, 0)])).toBe("Personne n'a marqué cette fois.");
+  });
+
+  it("relit l'état juste à la fin de la phase", () => {
+    expect(nextPoll(room({}))).toBe(1000);
+    expect(nextPoll(room({ remaining_ms: 100 }))).toBe(850);
+    expect(nextPoll(room({ phase: "reveal", remaining_ms: 200 }))).toBe(250);
+    expect(nextPoll(room({ status: "lobby", phase: null, remaining_ms: null }))).toBe(1500);
+  });
+
+  it("lit un code tapé ou un lien collé", () => {
+    expect(parseCode(" ab3-def ")).toBe("AB3DEF");
+    expect(parseCode("https://cursus.exemple.fr/salons/AB3DEF?x=1")).toBe("AB3DEF");
+  });
+});

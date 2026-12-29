@@ -23,6 +23,7 @@ from app.documents.routes import router as documents_router
 from app.exercises.routes import router as exercises_router
 from app.learning.routes import router as learning_router
 from app.profile.routes import router as profile_router
+from app.rooms.routes import router as rooms_router
 from app.usage.routes import router as usage_router
 from app.workshop.routes import router as workshop_router
 
@@ -69,6 +70,7 @@ app.include_router(assistant_router)
 app.include_router(usage_router)
 app.include_router(learning_router)
 app.include_router(culture_router)
+app.include_router(rooms_router)
 app.include_router(cards_router)
 app.include_router(workshop_router)
 app.include_router(exercises_router)
