@@ -33,6 +33,7 @@ import { type PathNode, PathView } from "./PathView";
 import { MapPlacement } from "./MapPlacement";
 import { RegeneratePanel } from "./RegeneratePanel";
 import { AlreadySeen } from "./AlreadySeen";
+import { ReportCourse } from "./ReportCourse";
 import { SharePanel } from "./SharePanel";
 import { NotionsMastery } from "./NotionsMastery";
 
@@ -262,6 +263,12 @@ export function CourseView() {
           {course.error && !course.generating && (
             <ErrorBox message={`La génération s'est arrêtée : ${course.error}`} />
           )}
+          {course.removed_reason && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
+              L&apos;administrateur a retiré ce cours du partage : « {course.removed_reason} ». Il reste dans
+              tes cours et tu peux continuer à le suivre.
+            </p>
+          )}
           {actionError && <ErrorBox message={actionError} />}
           {refreshError}
         </header>
@@ -307,6 +314,7 @@ export function CourseView() {
         <CourseMistakes courseId={course.id} />
         <CourseSources courseId={course.id} owner={owner} version={course.lessons_generated} />
         {deleteLink}
+        {!owner && course.visibility === "public" && <ReportCourse courseId={course.id} />}
       </div>
 
       {/* Du plus utile au moins utile : où j'en suis, ce que je travaille, puis les outils. */}
