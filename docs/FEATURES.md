@@ -303,6 +303,17 @@ Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre 
 | SAL-04 | Fin de partie : classement, XP (bonus au premier), questions à relire, erreurs dans « À revoir », rejouer avec d'autres questions | rooms, culture | ✅ |
 | SAL-05 | Salons dans l'app mobile | mobile | ⬜ |
 
+## Cours à plusieurs auteurs
+Demandés par Timothe le 2026-12-29 (« on co-auteur un cours et on utilise les IA des 2 (ou plus) […] pour que ce soit équitable »). Maquette validée le même jour.
+
+| ID | Fonctionnalité | Module | État |
+|---|---|---|---|
+| COA-01 | Inviter jusqu'à 5 co-auteurs par pseudo (à la création ou plus tard) ; chacun accepte, avec ou sans prêter son IA, et fixe sa limite en dollars pour ce cours ; tous font écrire, ajoutent des documents et réorientent, seul le créateur invite, retire, partage, publie ou supprime | courses | ✅ |
+| COA-02 | Une leçon chacun, peu importe qui l'ouvre : l'IA qui a le moins servi écrit la suivante (le plan compte pour un tour) ; relecture et corrections automatiques restent à l'IA qui a écrit ; une IA en panne ou à sa limite passe son tour | courses, ai | ✅ |
+| COA-03 | « Écrire mes 3 prochaines leçons » : son IA prend de l'avance, les autres rattrapent (utile avec un abonnement Claude, qui ne sert que ce que son titulaire lance) | courses | ✅ |
+| COA-04 | Révision d'un cours à plusieurs : le tour change à chaque séance, la même IA la mène jusqu'au bout | coach | ✅ |
+| COA-05 | Co-auteurs dans l'app mobile | mobile | ⬜ |
+
 ## Cartes de mémorisation (maquette M10)
 
 Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœur »). Pas de chrono.

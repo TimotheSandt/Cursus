@@ -22,6 +22,7 @@
 | Culture générale | (branche de fil) | Quiz façon QuipoQuiz : banque commune écrite par l'IA, thèmes et niveaux, sujet précis, défi du jour, à revoir, « en faire un cours » | CUL-* |
 | Salons de quiz | (branche de fil) | Pseudo, salons par code, lien ou invitation, partie en direct, classement | SAL-*, ACC-07 |
 | Prêter une IA | (branche de fil) | Clé API prêtée à un ami avec une limite par mois, base commune des contenus écrits à plusieurs | AIP-19, AIP-20 |
+| Cours à plusieurs auteurs | (branche de fil) | Co-auteurs invités par pseudo, IA de chacun à tour de rôle avec une limite, leçons d'avance, séances de révision partagées | COA-* |
 | Mécaniques d'apprentissage | `milestone/mecaniques-apprentissage` | XP, série, objectif du jour, badges, maîtrise par notion, carnet d'erreurs, récompenses de fin d'étape ; puis carte du savoir et branches du chemin | MEC-* |
 | Cartes de mémorisation | (branche de thread) | Cartes recto-verso d'un cours écrites par l'IA ou à la main, répétition espacée, séance (M10) | MEM-* |
 
