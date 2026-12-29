@@ -165,6 +165,11 @@ async def publish(session: Session, provider: Provider, course: Course) -> None:
         )
     if not verdict.allowed:
         raise PublishRefused(verdict.reason or "Sujet trop personnel pour être public.")
+    # L'administrateur a pu intervenir pendant la vérification.
+    session.refresh(course, ["removed_reason"])
+    blocked = session.scalar(select(User.sharing_blocked).where(User.id == course.user_id))
+    if blocked or course.removed_reason is not None:
+        raise PublishRefused("L'administrateur a bloqué le partage de ce cours.")
     course.visibility = "public"
     course.published_at = datetime.now(UTC)
     session.commit()

@@ -27,10 +27,30 @@ def current_user(request: Request, session: SessionDep) -> User:
     user = service.user_for_token(session, token) if token else None
     if user is None:
         raise HTTPException(status_code=401, detail="Connexion requise")
+    service.touch(session, user)
     return user
 
 
 UserDep = Annotated[User, Depends(current_user)]
+
+
+def _admin(user: UserDep) -> User:
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Réservé à l'administrateur.")
+    return user
+
+
+AdminDep = Annotated[User, Depends(_admin)]
+
+
+def _sharer(user: UserDep) -> User:
+    if user.sharing_blocked:
+        raise HTTPException(status_code=403, detail=service.SHARING_BLOCKED)
+    return user
+
+
+# Compte qui a le droit de partager : à prendre dans toute route qui publie, partage ou invite.
+SharerDep = Annotated[User, Depends(_sharer)]
 
 
 class Credentials(BaseModel):
@@ -52,12 +72,18 @@ class UsernameIn(BaseModel):
     username: str = Field(max_length=100)
 
 
+class ResetIn(BaseModel):
+    token: str = Field(min_length=1, max_length=200)
+    password: str = Field(min_length=10, max_length=200)
+
+
 class UserOut(BaseModel):
     id: int
     email: str
     # Pseudo montré aux autres comptes ; None tant qu'il n'est pas choisi.
     username: str | None
     is_admin: bool
+    sharing_blocked: bool
 
 
 class _Attempts:
@@ -106,7 +132,13 @@ def _set_cookie(response: Response, settings: Settings, token: str) -> None:
 
 
 def _out(user: User) -> UserOut:
-    return UserOut(id=user.id, email=user.email, username=user.username, is_admin=user.is_admin)
+    return UserOut(
+        id=user.id,
+        email=user.email,
+        username=user.username,
+        is_admin=user.is_admin,
+        sharing_blocked=user.sharing_blocked,
+    )
 
 
 def _username_error(exc: Exception) -> HTTPException:
@@ -119,7 +151,7 @@ def _username_error(exc: Exception) -> HTTPException:
 def register(
     body: RegisterIn, response: Response, session: SessionDep, settings: SettingsDep
 ) -> UserOut:
-    if not settings.allow_registration:
+    if not service.registration_open(session, settings):
         raise HTTPException(status_code=403, detail="Les inscriptions sont fermées")
     try:
         user = service.register(session, settings, body.email, body.password, body.username)
@@ -149,6 +181,10 @@ def login(
         login_attempts.fail(ip)
         raise HTTPException(status_code=401, detail="E-mail ou mot de passe incorrect")
     login_attempts.reset(ip)
+    if user.suspended:
+        raise HTTPException(
+            status_code=403, detail="Ce compte est suspendu : contacte l'administrateur du site."
+        )
     _set_cookie(response, settings, service.open_session(session, settings, user))
     return _out(user)
 
@@ -161,6 +197,16 @@ def logout(request: Request, session: SessionDep) -> Response:
     response = Response(status_code=204)
     response.delete_cookie(COOKIE, path="/")
     return response
+
+
+@router.post("/reset", status_code=204)
+def reset_password(body: ResetIn, session: SessionDep) -> Response:
+    """Choisit un nouveau mot de passe avec le lien donné par l'administrateur."""
+    if not service.reset_password(session, body.token, body.password):
+        raise HTTPException(
+            status_code=404, detail="Lien expiré ou déjà utilisé : demande-en un nouveau."
+        )
+    return Response(status_code=204)
 
 
 @router.get("/me", response_model=UserOut)

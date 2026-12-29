@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.ai import sharing
 from app.ai.registry import get_kind
-from app.auth.routes import UserDep
+from app.auth.routes import SharerDep, UserDep
 from app.db import get_session
 from app.models import AIConnection, AIShare, User
 
@@ -90,7 +90,7 @@ def read_shares(user: UserDep, session: SessionDep) -> SharesOut:
 
 
 @router.post("", response_model=SharesOut, status_code=201)
-def create_share(body: ShareIn, user: UserDep, session: SessionDep) -> SharesOut:
+def create_share(body: ShareIn, user: SharerDep, session: SessionDep) -> SharesOut:
     """Invite un compte, par son pseudo, à utiliser une connexion."""
     try:
         sharing.create(session, user, body.connection_id, body.username, body.limit_usd)

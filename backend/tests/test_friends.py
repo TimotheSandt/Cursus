@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.friends import rules
+from app.friends import rules, service
 from app.learning import rules as learning_rules
 from app.learning import service as learning
 from app.models import QuizRoom, QuizRoomPlayer, TriviaQuiz, User, XPEvent
@@ -361,3 +361,10 @@ def test_simultaneous_crossed_requests(
     assert _names(ana.get("/api/friends").json()["friends"]) == ["Bob"]
     with session_factory() as s:
         assert len(list(s.scalars(select(User)))) == 2
+
+
+def test_a_request_that_could_not_be_saved_is_not_announced_as_sent(
+    ana: TestClient, bob: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(service, "_ask", lambda *_: False)
+    assert ana.post("/api/friends", json={"username": "Bob"}).status_code == 409

@@ -84,6 +84,10 @@ SPECIAL = {
 # Jamais importées, avec la raison.
 SKIPPED = {
     "auth_sessions": "se reconnecter ici",
+    "password_resets": "liens de nouveau mot de passe, propres à l'instance",
+    "instance_settings": "réglages du site d'ici gardés",
+    "admin_actions": "journal de l'administrateur de là-bas",
+    "course_reports": "signalements d'autres comptes",
     "user_settings": "réglages d'IA d'ici gardés",
     "ai_connections": "clés d'IA d'ici gardées (chiffrées avec une autre SECRET_KEY)",
     "ai_roles": "réglages d'IA d'ici gardés",

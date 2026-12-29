@@ -1,0 +1,73 @@
+/** Espace d'administration : types de l'API et textes. */
+
+export type AdminAccount = {
+  id: number;
+  email: string;
+  username: string | null;
+  is_admin: boolean;
+  sharing_blocked: boolean;
+  suspended: boolean;
+  created_at: string;
+  last_seen_at: string | null;
+  courses: number;
+  shared: number;
+  followers: number;
+  public: number;
+};
+
+export type AdminSharedCourse = {
+  id: number;
+  title: string;
+  author: string;
+  public: boolean;
+  link: boolean;
+  followers: number;
+  removed_reason: string | null;
+};
+
+export type AdminReports = {
+  courses: { course_id: number; title: string; author: string; reasons: string[] }[];
+  questions: {
+    question_id: number;
+    question: string;
+    answer: string;
+    explanation: string;
+    reasons: string[];
+    reports: number;
+    hidden: boolean;
+  }[];
+};
+
+export type AdminSite = {
+  registration_open: boolean;
+  actions: { text: string; created_at: string }[];
+};
+
+/** Nom d'un compte, à recopier pour le supprimer (comme le serveur : pseudo, sinon e-mail). */
+export function accountName(a: Pick<AdminAccount, "username" | "email">): string {
+  return a.username ?? a.email;
+}
+
+const plain = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** Comptes dont le pseudo ou l'e-mail contient la recherche (sans tenir compte des accents). */
+export function filterAccounts(accounts: AdminAccount[], query: string): AdminAccount[] {
+  const q = plain(query.trim());
+  return accounts.filter((a) => plain(`${a.username ?? ""} ${a.email}`).includes(q));
+}
+
+/** « vu aujourd'hui », « vu il y a 3 jours »… en jours du calendrier local. */
+export function seenText(lastSeen: string | null, now: Date): string {
+  if (!lastSeen) return "pas vu récemment";
+  const midnight = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.max(0, Math.round((midnight(now) - midnight(new Date(lastSeen))) / 86_400_000));
+  if (days === 0) return "vu aujourd'hui";
+  if (days === 1) return "vu hier";
+  if (days < 60) return `vu il y a ${days} jours`;
+  return `vu il y a ${Math.floor(days / 30)} mois`;
+}
+
+/** Lien à envoyer ; le jeton après « # » n'est jamais écrit dans les journaux du serveur. */
+export function passwordLink(token: string, origin: string): string {
+  return `${origin}/mot-de-passe#${token}`;
+}

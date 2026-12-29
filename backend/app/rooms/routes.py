@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.ai.routes import FactoryDep, SettingsDep
-from app.auth.routes import UserDep
+from app.auth.routes import SharerDep, UserDep
 from app.auth.service import search_username
 from app.culture.routes import CultureAIDep
 from app.db import get_session
@@ -59,7 +59,7 @@ def get_overview(user: UserDep, session: SessionDep) -> RoomsOverview:
 
 
 @router.post("/rooms", response_model=RoomOut, status_code=201)
-def create_room(body: RoomIn, user: UserDep, session: SessionDep, access: AccessDep) -> RoomOut:
+def create_room(body: RoomIn, user: SharerDep, session: SessionDep, access: AccessDep) -> RoomOut:
     try:
         return _state(session, service.create(session, user, body, access), user)
     except service.RoomError as exc:
@@ -102,7 +102,7 @@ def leave_room(code: str, user: UserDep, session: SessionDep) -> None:
 
 
 @router.post("/rooms/{code}/invites", status_code=204)
-def invite(code: str, body: InviteIn, user: UserDep, session: SessionDep) -> None:
+def invite(code: str, body: InviteIn, user: SharerDep, session: SessionDep) -> None:
     try:
         service.invite(session, user, code, body.username)
     except service.RoomError as exc:
