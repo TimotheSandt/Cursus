@@ -181,6 +181,27 @@ def test_username_chosen_at_registration(anonymous_client: TestClient) -> None:
     assert register("b@example.com", "Leo2").status_code == 201
 
 
+@pytest.mark.parametrize(
+    ("email", "username", "expected"),
+    [("b@example.com", "Leo", "pseudo"), ("a@example.com", "Autre", "e-mail")],
+)
+def test_registration_race_is_a_conflict(
+    anonymous_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    email: str,
+    username: str,
+    expected: str,
+) -> None:
+    """Pseudo ou e-mail pris entre la vérification et l'enregistrement : 409, pas une erreur."""
+    first = {"email": "a@example.com", "password": PASSWORD, "username": "Leo"}
+    assert TestClient(app).post("/api/auth/register", json=first).status_code == 201
+    # L'autre inscription n'était pas encore visible quand on a vérifié.
+    monkeypatch.setattr(Session, "scalar", lambda *_args, **_kwargs: None)
+    body = {"email": email, "password": PASSWORD, "username": username}
+    refused = TestClient(app).post("/api/auth/register", json=body)
+    assert refused.status_code == 409 and expected in refused.json()["detail"]
+
+
 # --- Entrer dans un salon ----------------------------------------------------------------
 
 
@@ -352,6 +373,33 @@ def test_simultaneous_reads_advance_only_once(
         clock.forward(seconds)
         with ThreadPoolExecutor(6) as pool:
             assert set(pool.map(read, range(6))) == {expected}
+
+
+def test_finished_game_cannot_be_answered_from_culture(
+    ana: TestClient, bob: TestClient, writer: CultureFake, clock: Clock
+) -> None:
+    """Une question laissée sans réponse ne se rattrape pas après coup, correction sous les yeux."""
+    writer.responses = [batch("histoire")]
+    code = _room(ana, bob)
+    _start(ana, code)
+    missed = _question(clock, [ana, bob], code)
+    _answer(bob, code, missed, good=True)
+    clock.forward(21)
+    assert _state(ana, code)["phase"] == "reveal"
+    for _ in range(9):
+        q = _question(clock, [ana, bob], code)
+        _answer(ana, code, q, good=True)
+        _answer(bob, code, q, good=True)
+    clock.forward(rules.REVEAL_SECONDS)
+    end = _state(ana, code)
+    xp = ana.get("/api/learning").json()["total_xp"]
+    late = ana.post(
+        f"/api/culture/quizzes/{end['quiz_id']}/answers",
+        json={"question_id": missed["id"], "choice": _right(missed)},
+    )
+    assert late.status_code == 409
+    assert ana.get("/api/learning").json()["total_xp"] == xp
+    assert _player(_state(ana, code), "Ana")["correct"] == 9
 
 
 def test_absent_player_is_not_awaited_and_gets_nothing(

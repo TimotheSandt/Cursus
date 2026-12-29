@@ -784,6 +784,9 @@ def answer(
     envoyées en même temps passent l'une après l'autre, donc la dernière voit l'autre, termine
     bien la partie et le score n'en perd aucune."""
     session.refresh(quiz, with_for_update=True)
+    if quiz.finished_at is not None:
+        # Une partie de salon finit avec des questions sans réponse, corrigées à la relecture.
+        raise CultureError("Cette partie est terminée.")
     record_answer(session, user_id, quiz, question_id, choice)
     answers = _answers(session, quiz)
     question = session.get_one(TriviaQuestion, question_id)

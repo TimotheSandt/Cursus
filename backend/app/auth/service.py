@@ -99,7 +99,13 @@ def register(
         username_key=key,
     )
     session.add(user)
-    session.flush()
+    try:
+        session.flush()
+    except IntegrityError as exc:  # e-mail ou pseudo pris au même moment par un autre compte
+        session.rollback()
+        if "username_key" in str(exc.orig):
+            raise UsernameTaken(username) from exc
+        raise EmailTaken(email) from exc
     if is_admin:
         # Cours et documents créés avant les comptes : ils reviennent à l'administrateur.
         for model in (Course, Document):
