@@ -9,24 +9,28 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai import pool
 from app.ai.base import AIError, Provider
 from app.ai.options import RoleIn
 from app.ai.routes import (
+    AI_FAILURE_STATUS,
     FactoryDep,
     RoleOut,
     SettingsDep,
     ai_failure,
     check_use_choice,
     get_provider,
+    require_provider,
     use_provider,
 )
 from app.auth.routes import UserDep
 from app.coach import extras, service
 from app.coach.service import CoachError, Pace, Result
-from app.courses import grading
+from app.config import Settings
+from app.courses import coauthors, grading
 from app.courses.service import get_course
 from app.db import get_session
-from app.models import CoachSession, CoachTurn, Course, CourseLevel, Lesson, Module
+from app.models import CoachSession, CoachTurn, Course, CourseLevel, Lesson, Module, User
 from app.profile.routes import NoteOut, note_out
 from app.usage import meter
 
@@ -48,10 +52,35 @@ def _coach_ai(
     principale."""
 
     def pick(course: Course, coach: CoachSession | None) -> Provider:
+        if coach is not None and coach.ai_payer_id is not None:
+            lent = _lent_ai(session, settings, factory, user.id, coach)
+            if lent is not None:
+                return lent
         chosen = _chosen(coach) if coach is not None else None
-        return use_provider(main, ("coach",), chosen, session, settings, user, factory)
+        provider = use_provider(main, ("coach",), chosen, session, settings, user, factory)
+        return require_provider(provider)
 
     return pick
+
+
+def _lent_ai(
+    session: Session,
+    settings: Settings,
+    factory: Callable[[], Session],
+    user_id: int,
+    coach: CoachSession,
+) -> Provider | None:
+    """Cours à plusieurs auteurs : IA de l'auteur dont c'est le tour, la même pendant toute la
+    séance. Si elle n'est plus prêtée, celle de l'auteur suivant la remplace ; None : aucune."""
+    assert coach.ai_payer_id is not None
+    turns = coauthors.Turns(settings, factory, coach.course_id, user_id)
+    ai = turns.ai_of(session, coach.ai_payer_id)
+    if ai is None:
+        turn = turns.reserve(session, {coach.ai_payer_id})
+        coach.ai_payer_id = turn.user_id if turn is not None else None
+        session.commit()
+        ai = turn.ai if turn is not None else None
+    return ai.main if ai is not None else None
 
 
 CoachAIDep = Annotated[CoachAI, Depends(_coach_ai)]
@@ -174,6 +203,8 @@ class CoachOut(CoachSummaryOut):
     mini: MiniOut | None
     # IA choisie dans la discussion ; None : celle des réglages.
     ai: RoleOut | None
+    # Cours à plusieurs auteurs : pseudo de l'auteur dont l'IA mène la séance (None : la sienne).
+    ai_by: str | None = None
     turns: list[CoachTurnOut]
 
 
@@ -281,6 +312,9 @@ def _out(session: Session, c: CoachSession) -> CoachOut:
             if c.ai_connection_id is not None
             else None
         ),
+        ai_by=payer.username
+        if c.ai_payer_id not in (None, c.user_id) and (payer := session.get(User, c.ai_payer_id))
+        else None,
         turns=[_turn(t) for t in c.turns],
     )
 
@@ -315,6 +349,7 @@ async def start(
     user: UserDep,
     session: SessionDep,
     settings: SettingsDep,
+    factory: FactoryDep,
     ai: CoachAIDep,
 ) -> CoachReply:
     course = get_course(session, user.id, course_id)
@@ -335,25 +370,51 @@ async def start(
         if level is None or module.level_id != level.id:
             raise HTTPException(status_code=404, detail="Petit chapitre introuvable")
     choice = check_use_choice(body.ai, session, settings, user) if body.ai is not None else None
-    try:
-        coach = service.new_session(
-            session, user.id, course, level, body.pace, body.goal, body.point, module
+
+    async def begin(provider: Provider | None, payer_id: int | None) -> CoachReply:
+        try:
+            coach = service.new_session(
+                session, user.id, course, level, body.pace, body.goal, body.point, module
+            )
+        except CoachError as exc:  # rien à réviser dans ce périmètre
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if choice is not None:
+            coach.ai_connection_id = choice.connection_id
+            coach.ai_model = choice.model
+        coach.ai_payer_id = payer_id
+        provider = provider or ai(course, coach)
+        try:
+            _, remembered = await service.step(session, provider, coach)
+        except CoachError as exc:
+            session.rollback()
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except AIError as exc:
+            session.rollback()
+            raise ai_failure(exc, provider, user, "révision avec l'assistant") from exc
+        return CoachReply(
+            session=_out(session, coach), remembered=[note_out(n) for n in remembered]
         )
-    except CoachError as exc:  # rien à réviser dans ce périmètre
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    if choice is not None:
-        coach.ai_connection_id = choice.connection_id
-        coach.ai_model = choice.model
-    provider = ai(course, coach)
-    try:
-        _, remembered = await service.step(session, provider, coach)
-    except CoachError as exc:
-        session.rollback()
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except AIError as exc:
-        session.rollback()
-        raise ai_failure(exc, provider, user, "révision avec l'assistant") from exc
-    return CoachReply(session=_out(session, coach), remembered=[note_out(n) for n in remembered])
+
+    if choice is None and coauthors.shares_ai(session, course.id):
+        # Cours à plusieurs auteurs : une séance = un tour, avec l'IA de l'auteur suivant.
+        turns = coauthors.Turns(settings, factory, course.id, user.id)
+        tried: set[int] = set()
+        while (turn := turns.reserve(session, tried)) is not None:
+            done = False
+            try:
+                reply = await begin(turn.ai.main, turn.user_id)
+                done = True
+                return reply
+            except HTTPException as exc:
+                if exc.status_code != AI_FAILURE_STATUS:
+                    raise
+                tried.add(turn.user_id)
+            finally:
+                if not done:
+                    session.rollback()
+                    pool.cancel(session, turn)
+    # Séance personnelle : sans IA prêtée, l'élève révise avec la sienne.
+    return await begin(None, None)
 
 
 @router.get("/coach/{coach_id}", response_model=CoachOut)
@@ -458,6 +519,7 @@ def set_ai(
     choice = check_use_choice(body.ai, session, settings, user) if body.ai is not None else None
     coach.ai_connection_id = choice.connection_id if choice is not None else None
     coach.ai_model = choice.model if choice is not None else None
+    coach.ai_payer_id = None  # choix de l'élève : sa propre IA
     session.commit()
     return _out(session, coach)
 

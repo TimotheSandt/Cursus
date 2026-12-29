@@ -12,15 +12,16 @@ et peut être relancé.
 import asyncio
 import logging
 from collections import Counter
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from sqlalchemy.orm import Session
 
+from app.ai import pool
 from app.ai.base import AIError, Provider
 from app.ai.roles import AISet
 from app.ai.routes import log_ai_failure
-from app.courses import review, service, sources
+from app.courses import coauthors, review, service, sources
 from app.models import Course, CourseLevel, Lesson
 from app.workshop import service as workshops
 
@@ -133,6 +134,36 @@ async def _review_one(session: Session, ai: AISet, lesson: Lesson, user_id: int)
     return False
 
 
+async def _in_turn(
+    session: Session, ai: AISet, work: Callable[[AISet], Awaitable[str | None]], user_id: int
+) -> tuple[str | None, AISet, int]:
+    """Fait `work` (qui renvoie son message d'erreur éventuel) avec l'IA qui doit le faire :
+    celles de `ai`, ou, dans un cours à plusieurs auteurs, celles de l'auteur dont c'est le
+    tour. Si l'IA d'un auteur échoue ou n'est plus prêtée, son tour est rendu et le suivant
+    essaie. Renvoie l'erreur, les IA employées et leur propriétaire."""
+    turns = coauthors.turns_of(ai)
+    if turns is None:
+        return await work(ai), ai, user_id
+    tried: set[int] = set()
+    error: str = coauthors.NOBODY
+    while (turn := turns.reserve(session, tried)) is not None:
+        used = coauthors.with_turns(turn.ai, turns)
+        done = False
+        try:
+            failure = await work(used)
+            done = failure is None
+        finally:
+            if not done:
+                pool.cancel(session, turn)
+        if failure is None:
+            return None, used, turn.user_id
+        error = failure
+        if error == INTERNAL_ERROR:  # pas la faute de l'IA : inutile de payer un autre essai
+            break
+        tried.add(turn.user_id)
+    return error, ai, user_id
+
+
 def writer_of(ai: AISet, lesson: Lesson) -> Provider:
     """IA qui écrit (et réécrit) cette leçon."""
     return ai.writer(lesson.kind, service.lesson_level(lesson).level, lesson.module.simple)
@@ -212,6 +243,7 @@ async def _rewrite_after_review(session: Session, ai: AISet, lesson: Lesson, use
             return False  # réécrite entre-temps par une autre demande
         feedback = review.feedback_for(lesson)
         kept_review, kept_by = lesson.review, lesson.reviewed_by
+        ai = coauthors.writer_ai(session, ai, lesson)
         error = await _write(session, ai, writer_of(ai, lesson), lesson, user_id, feedback)
         if error:
             lesson.review, lesson.reviewed_by = kept_review, kept_by
@@ -342,7 +374,6 @@ async def _generate_one(
         session.refresh(lesson)
         if lesson.blocks is not None and not force:
             return None
-        provider = writer_of(ai, lesson)
         feedback = review.feedback_for(lesson) if apply_review else None
         rewrites = lesson.review_rewrites + 1 if feedback else 0
         if remark and lesson.blocks is not None:
@@ -350,12 +381,17 @@ async def _generate_one(
                 f"Demande de l'élève : {remark}\n\nVersion actuelle :\n"
                 f"{review.numbered_blocks(lesson.blocks)}"
             )
-        error = await _write(session, ai, provider, lesson, user_id, feedback)
+
+        async def write(used: AISet) -> str | None:
+            return await _write(session, used, writer_of(used, lesson), lesson, user_id, feedback)
+
+        error, ai, writer_id = await _in_turn(session, ai, write, user_id)
         if error:
             lesson.generation_error = error
             session.commit()
             return error
         lesson.review_rewrites = rewrites
+        lesson.written_by_id = writer_id
         session.commit()
     # Hors du verrou : une relecture d'ensemble peut réécrire d'autres leçons (sous leurs
     # propres verrous).
@@ -369,21 +405,25 @@ async def _plan_level(session: Session, ai: AISet, level: CourseLevel, user_id: 
     """Plan détaillé d'un niveau ; en cas d'échec, le niveau passe « failed »."""
     level.status, level.error = "planning", None
     session.commit()
-    try:
-        await service.plan_level(session, ai.main, level)
-    except AIError as exc:
-        log_ai_failure(exc, ai.main, user_id, f"plan du niveau « {level.title} »")
-        session.rollback()
-        level.status, level.error = "failed", str(exc)
+
+    async def plan(used: AISet) -> str | None:
+        try:
+            await service.plan_level(session, used.main, level)
+        except AIError as exc:
+            log_ai_failure(exc, used.main, user_id, f"plan du niveau « {level.title} »")
+            session.rollback()
+            return str(exc)
+        except Exception:
+            logger.exception("Plan du niveau %s", level.id)
+            session.rollback()
+            return INTERNAL_ERROR
+        return None
+
+    error, _, _ = await _in_turn(session, ai, plan, user_id)
+    if error:
+        level.status, level.error = "failed", error
         session.commit()
-        return False
-    except Exception:
-        logger.exception("Plan du niveau %s", level.id)
-        session.rollback()
-        level.status, level.error = "failed", INTERNAL_ERROR
-        session.commit()
-        return False
-    return True
+    return error is None
 
 
 async def write_lesson(
@@ -465,19 +505,24 @@ async def run_plan(factory: SessionFactory, ai: AISet, course_id: int, user_id: 
             course = session.get(Course, course_id)
             if course is None:
                 return
-            try:
-                # Plans : toujours par l'IA principale.
-                await service.plan_course(session, ai.main, course)
-            except AIError as exc:
-                log_ai_failure(exc, ai.main, user_id, "création de cours")
-                session.rollback()
-                course.status, course.error = "failed", str(exc)
-                session.commit()
-                return
-            except Exception:
-                logger.exception("Plan du cours %s", course_id)
-                session.rollback()
-                course.status, course.error = "failed", INTERNAL_ERROR
+
+            async def plan(used: AISet) -> str | None:
+                try:
+                    # Plans : toujours par l'IA principale.
+                    await service.plan_course(session, used.main, course)
+                except AIError as exc:
+                    log_ai_failure(exc, used.main, user_id, "création de cours")
+                    session.rollback()
+                    return str(exc)
+                except Exception:
+                    logger.exception("Plan du cours %s", course_id)
+                    session.rollback()
+                    return INTERNAL_ERROR
+                return None
+
+            error, _, _ = await _in_turn(session, ai, plan, user_id)
+            if error:
+                course.status, course.error = "failed", error
                 session.commit()
                 return
             # Papiers choisis et documents du cours : premier classement des sources.
@@ -536,24 +581,51 @@ async def run_fit_documents(
             if course is None:
                 return
             added = [d for d in course.documents if d.id in set(document_ids)]
-            try:
-                fit = await fit_documents(session, ai.main, course, added)
-                for subject in fit.new_chapters:
-                    level = await service.new_chapter(session, ai.main, course, subject)
-                    jobs.levels.add(level.id)
-                    try:
-                        await _plan_level(session, ai, level, user_id)
-                    finally:
-                        jobs.levels.discard(level.id)
-            except AIError as exc:
-                log_ai_failure(exc, ai.main, user_id, "documents ajoutés")
-                session.rollback()
-                course.error = f"Rangement des documents ajoutés : {exc}"
-                session.commit()
-            except Exception:
-                logger.exception("Documents ajoutés au cours %s", course_id)
-                session.rollback()
-                course.error = f"Rangement des documents ajoutés : {INTERNAL_ERROR}"
+            subjects: list[str] = []
+            created: list[CourseLevel] = []
+
+            async def guarded(used: AISet, call: Callable[[], Awaitable[None]]) -> str | None:
+                try:
+                    await call()
+                except AIError as exc:
+                    log_ai_failure(exc, used.main, user_id, "documents ajoutés")
+                    session.rollback()
+                    return str(exc)
+                except Exception:
+                    logger.exception("Documents ajoutés au cours %s", course_id)
+                    session.rollback()
+                    return INTERNAL_ERROR
+                return None
+
+            async def fit(used: AISet) -> str | None:
+                async def call() -> None:
+                    found = await fit_documents(session, used.main, course, added)
+                    subjects.extend(found.new_chapters)
+
+                return await guarded(used, call)
+
+            error, _, _ = await _in_turn(session, ai, fit, user_id)
+            for subject in subjects:
+
+                async def chapter(used: AISet, subject: str = subject) -> str | None:
+                    async def call() -> None:
+                        created.append(
+                            await service.new_chapter(session, used.main, course, subject)
+                        )
+
+                    return await guarded(used, call)
+
+                error, _, _ = await _in_turn(session, ai, chapter, user_id)
+                if error:
+                    break
+                level = created[-1]
+                jobs.levels.add(level.id)
+                try:
+                    await _plan_level(session, ai, level, user_id)
+                finally:
+                    jobs.levels.discard(level.id)
+            if error:
+                course.error = f"Rangement des documents ajoutés : {error}"
                 session.commit()
     finally:
         jobs.courses.discard(course_id)
@@ -594,6 +666,26 @@ async def run_lesson(
                         return
     finally:
         jobs.end_lesson(lesson_id)  # marque posée par la route qui a lancé la tâche
+
+
+async def run_ahead(
+    factory: SessionFactory, ai: AISet, course_id: int, lesson_ids: list[int], user_id: int
+) -> None:
+    """Leçons écrites d'avance par l'IA d'un auteur (COA-04), dans l'ordre ; s'arrête à la 1re
+    erreur, notée sur la leçon."""
+    left = list(lesson_ids)
+    try:
+        with factory() as session:
+            while left:
+                lesson = session.get(Lesson, left[0])
+                if lesson is not None and await _generate_one(session, ai, lesson, user_id, False):
+                    return
+                jobs.end_lesson(left.pop(0))
+    except Exception:
+        logger.exception("Leçons d'avance du cours %s", course_id)
+    finally:
+        for lesson_id in left:  # marques posées par la route
+            jobs.end_lesson(lesson_id)
 
 
 async def run_review(factory: SessionFactory, ai: AISet, lesson_id: int, user_id: int) -> None:

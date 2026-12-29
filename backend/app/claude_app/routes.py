@@ -16,7 +16,7 @@ from app.auth.routes import UserDep
 from app.claude_app import oauth, tools, writing
 from app.claude_app.desk import NAME, desk
 from app.config import Settings
-from app.courses import jobs, saved_ideas, service
+from app.courses import coauthors, jobs, saved_ideas, service
 from app.courses.routes import OwnedCourseDep, SessionDep, course_out, prepare_reorient
 from app.courses.schemas import CourseCreate, CourseOut, CourseReorient
 
@@ -339,6 +339,12 @@ def choose_writer(
     if course.id in jobs.jobs.courses:
         raise HTTPException(
             status_code=409, detail="Une écriture est en cours : attends sa fin ou arrête-la."
+        )
+    if body.claude_app and coauthors.has_authors(session, course):
+        # Un abonnement ne sert que son titulaire : pas de cours à plusieurs dans l'app Claude.
+        raise HTTPException(
+            status_code=409,
+            detail="Ce cours a des co-auteurs (ou des invitations) : il s'écrit avec vos IA.",
         )
     writing.set_claude(course, body.claude_app)
     if body.claude_app and course.status != "ready":

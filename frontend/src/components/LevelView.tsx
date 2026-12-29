@@ -12,6 +12,7 @@ import {
   LEVEL_LABELS,
   type Role,
 } from "@/lib/api";
+import { canWrite } from "@/lib/coauthors";
 import {
   courseBusy,
   findLevel,
@@ -71,7 +72,7 @@ export function LevelView() {
   }
 
   const { level, index, total, previous, next, fork } = found;
-  const owner = course.role === "owner";
+  const owner = canWrite(course.role);
   const missing = missingInLevel(level);
   const validated = validatedLabel(level);
   const { recap, modules, exam } = splitModules(level);

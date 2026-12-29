@@ -9,6 +9,7 @@ import { usePolling, useResource } from "@/lib/useResource";
 import { routeLabel } from "@/lib/levels";
 import { useAuth } from "./AuthProvider";
 import { PendingShares } from "./AIShares";
+import { AuthorInvitations } from "./AuthorInvitations";
 import { CourseRow } from "./CourseRow";
 import { ErrorBox } from "./ErrorBox";
 import { PendingFriendRequests } from "./FriendRequests";
@@ -49,6 +50,7 @@ export function HomeView() {
       {courses === null && !loadError && <p className="text-zinc-500">Chargement…</p>}
 
       <PendingInvites />
+      <AuthorInvitations />
       <PendingFriendRequests onAnswered={() => setAnswered((n) => n + 1)} />
       <PendingShares />
       <PendingOffers onAccepted={load} />

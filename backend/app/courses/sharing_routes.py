@@ -6,9 +6,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
-from app.ai.routes import SettingsDep, ai_failure, get_provider
+from app.ai.routes import SettingsDep, ai_failure, require_provider
 from app.auth.routes import UserDep
-from app.courses import copies, jobs, service, sharing
+from app.courses import coauthors, copies, jobs, service, sharing
 from app.courses.routes import (
     AIDep,
     FactoryDep,
@@ -18,6 +18,7 @@ from app.courses.routes import (
     get_course_or_404,
     owned_course_or_404,
     summary,
+    writable_course_or_404,
 )
 from app.courses.schemas import (
     CourseDocumentsIn,
@@ -38,7 +39,7 @@ from app.models import Course, CourseOffer
 router = APIRouter(prefix="/api")
 
 SessionDep = Annotated[Session, Depends(get_session)]
-ProviderDep = Annotated[Provider, Depends(get_provider)]
+ProviderDep = Annotated[Provider, Depends(require_provider)]
 
 
 def _sharing_out(session: Session, course: Course) -> SharingOut:
@@ -141,13 +142,13 @@ def set_documents(
     """Cours en chapitres : choisit ses documents parmi ceux du compte. L'assistant s'en sert
     pour réviser ; un document ajouté est rangé par l'IA, qui peut ajouter un chapitre ou
     retoucher un peu la structure (en arrière-plan)."""
-    course = owned_course_or_404(session, user, course_id)
+    course = writable_course_or_404(session, user, course_id)
     if not service.is_chapters(course):
         raise HTTPException(
             status_code=409, detail="Seul un cours peut changer de documents après sa création."
         )
     try:
-        docs = service.owned_documents(session, user.id, sorted(set(body.document_ids)))
+        docs = service.owned_documents(session, user.id, sorted(set(body.document_ids)), course)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     added = sorted({d.id for d in docs} - {d.id for d in course.documents})
@@ -257,8 +258,11 @@ def follow(course_id: int, user: UserDep, session: SessionDep) -> CourseOut:
 
 @router.delete("/courses/{course_id}/follow", status_code=204)
 def unfollow(course_id: int, user: UserDep, session: SessionDep) -> Response:
-    """Retire de « Mes cours » un cours suivi (celui d'un autre auteur)."""
+    """Retire de « Mes cours » un cours suivi (celui d'un autre auteur) ; un co-auteur quitte
+    d'abord le cours."""
     course = get_course_or_404(session, user, course_id)
+    if service.role(session, course, user.id) == "author":
+        coauthors.remove(session, course, user.id)
     sharing.remove_reader(session, course, user.id)
     return Response(status_code=204)
 

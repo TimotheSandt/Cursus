@@ -21,9 +21,10 @@ LevelStatus = Literal["planning", "ready", "failed", "todo"]
 LevelPart = Literal["bases", "coeur", "approfondi", "plus_loin"]
 # waiting : le plan s'écrit depuis l'app Claude de l'auteur (voir app/claude_app).
 CourseStatus = Literal["planning", "ready", "failed", "waiting"]
-# owner : auteur ; reader : suit le cours (partagé, lien, catalogue) ; visitor : cours public
+# owner : créateur ; author : co-auteur (COA-01) ; reader : suit le cours (partagé, lien,
+# catalogue) ; visitor : cours public
 # ouvert sans le suivre.
-Role = Literal["owner", "reader", "visitor"]
+Role = Literal["owner", "author", "reader", "visitor"]
 Visibility = Literal["private", "public"]
 # « parcours » : de débutant à expert en niveaux séparés ; « cours » : un seul niveau (choisi
 # par l'élève ou par l'IA), en chapitres comme un cours classique, pour travailler un cours ou
@@ -329,7 +330,7 @@ class CourseOut(CourseSummary):
 
 class LessonOut(BaseModel):
     id: int
-    # Rôle du compte sur le cours : seul l'auteur (owner) fait écrire ou régénérer.
+    # Rôle du compte sur le cours : seuls les auteurs (owner, author) font écrire ou régénérer.
     role: Role
     course_id: int
     course_title: str
@@ -353,6 +354,8 @@ class LessonOut(BaseModel):
     sources: list[Source]
     # IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »).
     generated_by: str | None
+    # Cours à plusieurs auteurs : pseudo de celui dont l'IA a écrit la leçon.
+    written_by: str | None = None
     # Relecture par l'IA de revue (voir app/courses/review.py) : auteur seulement.
     review: dict[str, Any] | None
     reviewed_by: str | None

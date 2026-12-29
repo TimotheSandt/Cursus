@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai import sharing
-from app.ai.base import AIError, Provider
+from app.ai.base import AIError, AIUnavailable, Provider
 from app.ai.fallback import FallbackProvider, fallback_order
 from app.ai.http import check_url_format
 from app.ai.options import CourseAIOptions, RoleIn, check_levels
@@ -378,11 +378,11 @@ def _levels(start: str | None, end: str | None) -> frozenset[str]:
     return level_range(start if start in LEVELS else LEVELS[0], end if end in LEVELS else LEVELS[0])
 
 
+NO_AI = "Aucun fournisseur d'IA configuré : ajoute-en un dans Réglages."
+
+
 def _no_ai() -> HTTPException:
-    return HTTPException(
-        status_code=503,
-        detail="Aucun fournisseur d'IA configuré : ajoute-en un dans Réglages.",
-    )
+    return HTTPException(status_code=503, detail=NO_AI)
 
 
 def _account_ai(
@@ -400,17 +400,39 @@ def _account_ai(
 AccountAIDep = Annotated[AISet | None, Depends(_account_ai)]
 
 
+class NoProvider:
+    """Compte sans IA : tout appel échoue. Un co-auteur peut lancer une leçon sans avoir d'IA à
+    lui, si un autre auteur prête la sienne ; les autres routes refusent (`require_provider`)."""
+
+    name = "aucune"
+
+    async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        raise AIUnavailable(NO_AI)
+
+
 def get_provider(ai: AccountAIDep) -> Provider:
-    """IA principale du compte qui fait la requête, avec ses propres secrets."""
-    if ai is None:
+    """IA principale du compte qui fait la requête, avec ses propres secrets (NoProvider s'il
+    n'en a pas)."""
+    return ai.main if ai is not None else NoProvider()
+
+
+def require_provider(main: Annotated[Provider, Depends(get_provider)]) -> Provider:
+    """IA principale du compte ; 503 s'il n'en a pas."""
+    if isinstance(main, NoProvider):
         raise _no_ai()
-    return ai.main
+    return main
 
 
 def get_ai(ai: AccountAIDep, main: Annotated[Provider, Depends(get_provider)]) -> AISet:
     """Toutes les IA du compte par rôle. L'IA principale passe par get_provider (que les
     tests remplacent par un faux fournisseur)."""
     return replace(ai, main=main) if ai is not None else AISet(main=main)
+
+
+def require_ai(ai: Annotated[AISet, Depends(get_ai)]) -> AISet:
+    """Toutes les IA du compte ; 503 s'il n'a pas d'IA principale."""
+    require_provider(ai.main)
+    return ai
 
 
 class KindOut(BaseModel):

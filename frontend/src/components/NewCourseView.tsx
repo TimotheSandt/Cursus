@@ -6,12 +6,14 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type CourseFormat, type CourseSummary, type FramingTurn, levelRange } from "@/lib/api";
 import { FORMAT_LABELS, isChapters } from "@/lib/courseFormat";
 import { uploadAll } from "@/lib/fileDrop";
+import { parseOptionalLimit } from "@/lib/coauthors";
 import { courseAIOptions, EMPTY_COURSE_AI, type CourseAIDraft } from "@/lib/aiRoles";
 import { placeFromParams } from "@/lib/ideas";
 import { papersByDefault } from "@/lib/papers";
 import { useResetOnHide, useResource } from "@/lib/useResource";
 import { CostEstimateBox } from "./CostEstimateBox";
 import { CourseAIAdvanced } from "./CourseAIAdvanced";
+import { CoauthorsSection, NO_COAUTHORS } from "./CoauthorsField";
 import { ErrorBox } from "./ErrorBox";
 import { FileDropZone, useDropTarget, useFileDrag } from "./FileDropZone";
 import { IdeaStar, SavedIdeasList, useSavedIdeas } from "./SavedIdeas";
@@ -103,8 +105,13 @@ export function NewCourseView() {
   const saved = useSavedIdeas();
   const typed = topic.trim();
   const [creating, setCreating] = useState(false);
+  // Cours créé, mais une invitation n'est pas partie : on le dit avant d'y aller.
+  const [created, setCreated] = useState<number | null>(null);
   // Au retour sur la page (gardée par Next), le cours créé n'est plus « en création ».
-  useResetOnHide(() => setCreating(false));
+  useResetOnHide(() => {
+    setCreating(false);
+    setCreated(null);
+  });
   // Discussion de cadrage (facultative) et son résumé, modifiable avant la création.
   const [framing, setFraming] = useState(false);
   const [brief, setBrief] = useState("");
@@ -114,6 +121,10 @@ export function NewCourseView() {
   const [writer, setWriter] = useState<"ia" | "claude" | null>(null);
   const claudeApp = (writer ?? (settings?.connections.length === 0 ? "claude" : "ia")) === "claude";
   const generateAll = wantsAll && !claudeApp;
+  const [coauthors, setCoauthors] = useState(NO_COAUTHORS);
+  // Un cours écrit depuis l'app Claude l'est par une seule personne.
+  const invited = claudeApp ? [] : coauthors.names;
+  const wrongLimit = invited.length > 0 && parseOptionalLimit(coauthors.limit) === undefined;
   const [createError, setCreateError] = useState<string | null>(null);
   // Documents déjà pris par un autre cours : cachés, sauf sur demande ou s'ils sont cochés.
   const [showUsed, setShowUsed] = useState(false);
@@ -161,6 +172,20 @@ export function NewCourseView() {
         aiOptions: claudeApp ? null : courseAIOptions(aiDraft),
         claudeApp,
       });
+      const limit = parseOptionalLimit(coauthors.limit) ?? null;
+      const failed: string[] = [];
+      for (const name of invited) {
+        try {
+          await api.inviteAuthor(course.id, name, limit);
+        } catch (err) {
+          failed.push(`${name} (${err instanceof Error ? err.message : String(err)})`);
+        }
+      }
+      if (failed.length > 0) {
+        setCreated(course.id);
+        setCreateError(`Le cours est créé, mais l'invitation n'est pas partie pour ${failed.join(", ")}`);
+        return;
+      }
       router.push(`/courses/${course.id}`);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : String(err));
@@ -334,6 +359,7 @@ export function NewCourseView() {
               />
             </div>
           </fieldset>
+          {!claudeApp && <CoauthorsSection draft={coauthors} onChange={setCoauthors} disabled={creating} />}
           <details
             open={optionsOpen}
             onToggle={(e) => setOptionsOpen(e.currentTarget.open)}
@@ -438,9 +464,13 @@ export function NewCourseView() {
             <button
               type="submit"
               className="btn btn-rust w-fit px-8 py-3 text-base"
-              disabled={creating || topic.trim().length < 2}
+              disabled={creating || topic.trim().length < 2 || wrongLimit}
             >
-              {creating ? "Création…" : claudeApp ? "Créer et continuer dans Claude" : "Tracer le chemin"}
+              {creating && created === null
+                ? "Création…"
+                : claudeApp
+                  ? "Créer et continuer dans Claude"
+                  : "Tracer le chemin"}
             </button>
             {!claudeApp && (
               <CostEstimateBox
@@ -453,6 +483,11 @@ export function NewCourseView() {
             )}
           </div>
           {createError && <ErrorBox message={createError} />}
+          {created !== null && (
+            <Link href={`/courses/${created}`} className="btn w-fit">
+              Ouvrir le cours
+            </Link>
+          )}
         </form>
       </section>
     </>

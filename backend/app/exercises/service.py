@@ -38,7 +38,7 @@ MAX_TEXT = 400_000  # caractères de texte gardés par fichier
 STATUSES = ("a_faire", "en_cours", "fait")
 ROLES = ("sujet", "travail")
 # Lecteurs qui ont reçu le cours (pas ceux qui l'ont trouvé dans le catalogue public).
-SHARED_VIA = ("account", "link")
+SHARED_VIA = ("account", "link", "author")
 
 
 class ExerciseError(ValueError):
