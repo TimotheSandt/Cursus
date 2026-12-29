@@ -298,7 +298,7 @@ async def _next(caller: Caller, seat: Seat) -> str:
             f"Dis-le à l'utilisateur en une ou deux phrases, avec le lien du cours : {link}"
         )
     return (
-        f"Cursus travaille encore ({seat.activity}), par exemple parce qu'une autre IA relit. "
+        f"Cursus travaille encore ({seat.doing}), par exemple parce qu'une autre IA relit. "
         f"Rappelle `consigne_en_cours` avec cours_id {seat.course_id}."
     )
 
@@ -306,7 +306,7 @@ async def _next(caller: Caller, seat: Seat) -> str:
 def _render(seat: Seat, brief: Brief) -> str:
     """Consigne donnée à Claude. Règles et format ne sont donnés qu'une fois par discussion."""
     name = KINDS.get(brief.kind, "contenu")
-    parts = [f"CONSIGNE {brief.id} · {name} · {seat.activity}"]
+    parts = [f"CONSIGNE {brief.id} · {name} · {seat.doing}"]
     if brief.error is not None:
         parts.append(
             "Ta version précédente ne passe pas les contrôles de Cursus :\n"

@@ -83,6 +83,13 @@ class Seat:
     _changed: asyncio.Event = field(default_factory=asyncio.Event)
 
     @property
+    def doing(self) -> str:
+        """`activity`, en disant quand Claude relit ce qu'il vient d'écrire."""
+        if self.current is not None and self.current.kind == "review":
+            return self.activity.replace("écriture de", "relecture de", 1)
+        return self.activity
+
+    @property
     def stopped(self) -> bool:
         return self.error in (LEFT, STOPPED)
 

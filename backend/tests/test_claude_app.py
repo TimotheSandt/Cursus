@@ -364,7 +364,7 @@ def test_claude_writes_plan_lessons_tests_with_review(
 
     # Leçon, relue par Claude lui-même (aucune IA de revue), corrigée, relue.
     text = claude.give(text, LESSON)
-    assert brief(text)[1].strip() == "relecture"
+    assert brief(text)[1:] == ("relecture", "relecture de « Le courant »")
     text = claude.give(text, BAD)
     assert brief(text)[1].strip() == "leçon" and "Volt au lieu d'ohm." in text
     # Règles déjà données : pas répétées.
@@ -533,6 +533,8 @@ def test_start_at_a_chosen_level(web: TestClient) -> None:
     levels = course_of(web, course_id)["levels"]
     assert [lv["status"] for lv in levels] == ["ready", "todo", "todo", "todo"]
     text = claude.call("commencer", cours_id=course_id, lecons=1, niveau_id=levels[1]["id"])
+    now = course_of(web, course_id)["levels"]
+    assert [lv["status"] for lv in now] == ["ready", "planning", "todo", "todo"]
     assert "Étape intermediaire" in text and brief(text)[1].strip() == "plan du cours"
 
 

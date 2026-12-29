@@ -79,9 +79,14 @@ def _status(course: Course) -> tuple[str, str | None]:
 
 def _level_status(level: CourseLevel) -> tuple[str, str | None]:
     """Un plan de niveau « planning » qui ne tourne plus a été interrompu."""
+    if (
+        level.status == "planning"
+        and service.is_claude(level.course)
+        and level.id not in jobs.jobs.levels
+    ):
+        # L'app Claude planifie un niveau à la fois : les autres attendent leur tour.
+        return service.TODO, None
     if level.status == "planning" and level.course_id not in jobs.jobs.courses:
-        if service.is_claude(level.course):
-            return service.TODO, None
         return "failed", INTERRUPTED
     return level.status, level.error
 

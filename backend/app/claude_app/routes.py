@@ -320,7 +320,7 @@ def writing_state(
     return WritingOut(
         **_connector(session, settings, user.id).model_dump(),
         running=running,
-        activity=seat.activity if seat is not None and running else None,
+        activity=seat.doing if seat is not None and running else None,
         written=seat.written if seat is not None else [],
         wanted=seat.wanted if seat is not None else 0,
     )

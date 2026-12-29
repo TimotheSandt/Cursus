@@ -7,7 +7,7 @@ export function CopyLine({ text, label }: { text: string; label: string }) {
     <div className="flex flex-wrap items-center gap-2">
       <code
         aria-label={label}
-        className="min-w-0 flex-1 basis-56 rounded-lg bg-zinc-100 px-3 py-2 text-sm break-words select-all dark:bg-zinc-900"
+        className="min-w-0 flex-1 basis-48 rounded-lg bg-zinc-100 px-3 py-2 text-sm break-words select-all dark:bg-zinc-900"
       >
         {text}
       </code>
@@ -19,7 +19,7 @@ export function CopyLine({ text, label }: { text: string; label: string }) {
 /** Ajouter Cursus à son Claude (une seule fois par compte Claude). */
 export function ConnectSteps({ url }: { url: string }) {
   return (
-    <div className="grid gap-3 text-sm">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 text-sm">
       <p>Copie cette adresse :</p>
       <CopyLine text={url} label="Adresse du connecteur Cursus" />
       <ol className="grid list-decimal gap-1.5 pl-5">
@@ -40,7 +40,7 @@ export function ConnectSteps({ url }: { url: string }) {
       </ol>
       <details className="text-zinc-500">
         <summary className="cursor-pointer">Quel abonnement, et avec Claude Code ?</summary>
-        <div className="mt-2 grid gap-2">
+        <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2">
           <p>
             Tous les abonnements conviennent. Le compte gratuit n&apos;a droit qu&apos;à un connecteur
             personnalisé, et ses limites d&apos;usage sont vite atteintes en écrivant des leçons. Dans une

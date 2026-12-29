@@ -53,7 +53,7 @@ export function ClaudeAccessView() {
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <h2 className="font-sans text-base font-bold">Claude pourra</h2>
-          <ul className="mt-1 grid gap-1 text-sm">
+          <ul className="mt-1 grid list-disc gap-1 pl-5 text-sm">
             <li>
               lire les cours que tu lui confies, leurs documents et ta mémoire d&apos;élève (page Profil)
             </li>
@@ -62,7 +62,7 @@ export function ClaudeAccessView() {
         </div>
         <div>
           <h2 className="font-sans text-base font-bold">Il ne pourra pas</h2>
-          <ul className="mt-1 grid gap-1 text-sm">
+          <ul className="mt-1 grid list-disc gap-1 pl-5 text-sm">
             <li>voir tes autres cours, tes clés d&apos;IA ou tes amis</li>
             <li>supprimer ou partager un cours</li>
           </ul>
