@@ -1,37 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
 import type { Room } from "@/lib/rooms";
+import { usePlayerSearch } from "@/lib/usePlayerSearch";
 import { useResource } from "@/lib/useResource";
 
 /** Faire venir ses amis : le code, le lien, ou une invitation par pseudo. */
 export function InvitePanel({ room }: { room: Room }) {
   const [copied, setCopied] = useState(false);
   const [query, setQuery] = useState("");
-  // Résultats de la dernière recherche, avec le texte cherché.
-  const [found, setFound] = useState<{ query: string; names: string[] } | null>(null);
   const [invited, setInvited] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const { data } = useResource(useCallback(() => api.getRooms(), []));
-  const typed = query.trim();
+  const { data: circle } = useResource(useCallback(() => api.getFriends(), []));
+  const search = usePlayerSearch(query);
   const here = new Set(room.players.map((p) => p.username));
-  const recent = (data?.recent_players ?? []).filter((name) => !here.has(name));
-
-  useEffect(() => {
-    if (typed.length < 2) return;
-    let stopped = false;
-    const timer = setTimeout(() => {
-      api.searchPlayers(typed).then(
-        (names) => !stopped && setFound({ query: typed, names }),
-        (e: unknown) => !stopped && setError(e instanceof Error ? e.message : String(e)),
-      );
-    }, 250);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [typed]);
+  const friends = (circle?.friends ?? []).map((f) => f.username).filter((name) => !here.has(name));
+  const recent = (data?.recent_players ?? []).filter((name) => !here.has(name) && !friends.includes(name));
+  const problem = error ?? search.error;
 
   const copy = () => {
     const link = `${window.location.origin}/salons/${room.code}`;
@@ -89,23 +76,29 @@ export function InvitePanel({ room }: { room: Room }) {
           placeholder="Chercher un pseudo…"
           aria-label="Chercher un pseudo"
         />
-        {typed.length >= 2 && found?.query === typed && (
+        {search.names && (
           <div className="flex flex-wrap gap-2" role="status">
-            {found.names.length > 0 ? (
-              found.names.map(chip)
+            {search.names.length > 0 ? (
+              search.names.map(chip)
             ) : (
               <span className="text-sm text-zinc-500">Personne n&apos;a un pseudo qui commence ainsi.</span>
             )}
           </div>
         )}
-        {typed.length < 2 && recent.length > 0 && (
+        {search.typed.length < 2 && friends.length > 0 && (
+          <div className="grid gap-2">
+            <p className="text-sm text-zinc-500">Tes amis :</p>
+            <div className="flex flex-wrap gap-2">{friends.map(chip)}</div>
+          </div>
+        )}
+        {search.typed.length < 2 && recent.length > 0 && (
           <div className="grid gap-2">
             <p className="text-sm text-zinc-500">Déjà croisés en salon :</p>
             <div className="flex flex-wrap gap-2">{recent.map(chip)}</div>
           </div>
         )}
       </div>
-      {error && <p className="text-sm break-all text-red-600">{error}</p>}
+      {problem && <p className="text-sm break-all text-red-600">{problem}</p>}
     </section>
   );
 }

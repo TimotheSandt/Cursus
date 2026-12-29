@@ -304,6 +304,18 @@ Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre 
 | SAL-05 | Salons dans l'app mobile | mobile | ⬜ |
 | SAL-06 | Salon participatif : les IA des joueurs qui l'acceptent écrivent les questions à tour de rôle, chacun avec sa limite | rooms, ai (pool) | ✅ |
 
+## Amis et classements
+Demandés par Timothe le 2026-12-29 (« un système d'ami, et un petit leaderboard, pour la culture G, les cours, le global, etc. »).
+
+| ID | Fonctionnalité | Module | État |
+|---|---|---|---|
+| AMI-01 | Demande d'ami par pseudo, à accepter ou refuser (sur `/amis` et l'accueil) ; annuler une demande, retirer un ami ; joueurs croisés en salon proposés | friends | ✅ |
+| AMI-02 | Classements entre amis : global (tous les XP), cours, culture G, révisions, sur la semaine, le mois ou depuis toujours ; score au défi du jour | friends | ✅ |
+| AMI-03 | Petit classement de la semaine sur l'accueil, dès qu'on a un ami | friends | ✅ |
+| AMI-04 | Inviter un ami dans un salon en un clic | friends, rooms | ✅ |
+| AMI-06 | Classement de tout le site : consultable par tous, seuls ceux qui l'acceptent y apparaissent (non par défaut, retrait à tout moment) ; 50 premiers, plus soi et celui juste devant | friends | ✅ |
+| AMI-05 | Amis et classements dans l'app mobile | mobile | ⬜ |
+
 ## Cartes de mémorisation (maquette M10)
 
 Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœur »). Pas de chrono.
