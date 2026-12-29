@@ -464,3 +464,32 @@ def test_each_author_adds_documents_without_losing_the_others(world: World) -> N
     assert kept.status_code == 200, kept.text
     assert sorted(d["id"] for d in kept.json()["documents"]) == sorted([mine, hers])
     assert world["lea"].put(url, json={"document_ids": [mine, other]}).status_code == 404
+
+
+def test_readers_never_spend_the_ai_lent_by_the_authors(world: World) -> None:
+    for name in ("timothe", "lea"):
+        connect(world[name])
+    course_id = new_course(world)["id"]
+    join(world, course_id)
+    url = f"/api/courses/{course_id}/coach"
+    world.responses.append(_step())
+    started = world["lea"].post(url, json={}).json()["session"]
+    assert started["ai_by"] is None  # son tour : sa propre IA
+    world.responses.append(_step())
+    started = world["lea"].post(url, json={}).json()["session"]
+    assert started["ai_by"] == "timothe"
+
+    # Retirée des auteurs, Léa finit sa séance avec sa propre IA.
+    left = world["lea"].delete(f"/api/courses/{course_id}/authors/{world.id('lea')}")
+    assert left.status_code == 204
+    world.reset()
+    world.responses.append(_step("Suite."))
+    turn = {"message": "continue"}
+    assert world["lea"].post(f"/api/coach/{started['id']}/turns", json=turn).status_code == 200
+    assert world.calls() == {"lea": 1}
+    # Simple lectrice, ses nouvelles séances n'emploient plus jamais l'IA des auteurs.
+    for _ in range(2):
+        world.responses.append(_step())
+        sent = world["lea"].post(url, json={})
+        assert sent.json()["session"]["ai_by"] is None
+    assert world.calls() == {"lea": 3}
