@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import Provider
 from app.ai.roles import AISet
-from app.ai.routes import course_ai, get_ai, get_provider
+from app.ai.routes import course_ai, require_ai, require_provider
 from app.auth.routes import UserDep
 from app.config import Settings, get_settings
 from app.courses import service as courses
@@ -23,8 +23,8 @@ from app.profile.schemas import AdaptationOut
 router = APIRouter(prefix="/api")
 
 SessionDep = Annotated[Session, Depends(get_session)]
-ProviderDep = Annotated[Provider, Depends(get_provider)]
-AIDep = Annotated[AISet, Depends(get_ai)]
+ProviderDep = Annotated[Provider, Depends(require_provider)]
+AIDep = Annotated[AISet, Depends(require_ai)]
 
 
 def _reviewer(ai: AISet) -> Provider:
