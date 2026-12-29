@@ -27,7 +27,7 @@ export function ConnectionsSection({
   const kinds = new Map(settings.kinds.map((k) => [k.name, k]));
   // Carte ouverte : une connexion à compléter s'ouvre d'elle-même.
   const [open, setOpen] = useState<number | null>(
-    () => settings.connections.find((c) => !c.complete)?.id ?? null,
+    () => settings.connections.find((c) => !c.complete && !c.shared_by)?.id ?? null,
   );
   const [picking, setPicking] = useState(settings.connections.length === 0);
   const [adding, setAdding] = useState("");
@@ -40,7 +40,7 @@ export function ConnectionsSection({
         const kind = kinds.get(c.kind);
         if (!kind) return null;
         const name = connectionName(c, settings);
-        return open === c.id ? (
+        return open === c.id && !c.shared_by ? (
           <div key={c.id} className="sm:col-span-2">
             <ConnectionForm
               kind={kind}
@@ -164,7 +164,7 @@ function ConnectionCard({
           <span className="truncate font-mono text-xs text-zinc-500">{connection.model}</span>
         </span>
         <span className={`tag ${connection.complete ? "tag-moss" : "tag-sun"}`}>
-          {connection.complete ? "prête" : "à compléter"}
+          {connection.shared_by ? "partagée" : connection.complete ? "prête" : "à compléter"}
         </span>
       </div>
       <div className="mt-auto flex flex-wrap items-center gap-2">
@@ -179,12 +179,22 @@ function ConnectionCard({
           ))
         ) : (
           <span className="text-xs text-zinc-500">
-            {connection.secret_hint ? `clé …${connection.secret_hint}` : "aucun rôle"}
+            {connection.shared_by
+              ? `prêtée par ${connection.shared_by}`
+              : connection.secret_hint
+                ? `clé …${connection.secret_hint}`
+                : "aucun rôle"}
           </span>
         )}
-        <button type="button" onClick={onOpen} className={`${secondaryButton} ml-auto`}>
-          Modifier
-        </button>
+        {connection.shared_by ? (
+          <a href="#partage" className={`${secondaryButton} ml-auto`}>
+            Voir la limite
+          </a>
+        ) : (
+          <button type="button" onClick={onOpen} className={`${secondaryButton} ml-auto`}>
+            Modifier
+          </button>
+        )}
       </div>
     </div>
   );

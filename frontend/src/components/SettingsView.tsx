@@ -12,6 +12,7 @@ import { LearnerSettingsSection } from "./LearnerSettingsForm";
 import { WorkshopSettingsSection } from "./WorkshopSettingsSection";
 import { ErrorBox } from "./ErrorBox";
 import { FallbacksForm } from "./FallbacksForm";
+import { AISharesSection } from "./AIShares";
 import { RolesForm } from "./RolesForm";
 import { UsernameForm } from "./UsernameForm";
 
@@ -47,7 +48,7 @@ export function SettingsView() {
         <p className="rounded-lg border border-indigo-200 bg-indigo-50 p-4 text-sm dark:border-indigo-900 dark:bg-indigo-950">
           👋 Compte créé ! Pour que l&apos;IA écrive tes cours, configure ci-dessous au moins un fournisseur
           d&apos;IA (clé API, Ollama sur ton ordinateur…). Tes clés sont chiffrées sur le serveur et ne
-          servent qu&apos;à ton compte.
+          servent qu&apos;à ton compte, sauf si tu en partages une.
         </p>
       )}
       {error && <ErrorBox message={error} onRetry={load} />}
@@ -108,6 +109,13 @@ export function SettingsView() {
             settings={settings}
             onSave={(value) => run(() => api.updateFallbacks(value))}
           />
+        </section>
+      )}
+
+      {settings && (
+        <section className="sheet" id="partage">
+          <h2 className="sheet-title">Partager une IA</h2>
+          <AISharesSection settings={settings} onChange={load} />
         </section>
       )}
 

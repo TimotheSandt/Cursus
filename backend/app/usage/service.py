@@ -85,7 +85,7 @@ class Totals:
         self.co2_g += impact.co2_g
         if cost is None:
             self.unpriced_calls += 1
-        elif row.paid_by_id is not None:
+        elif row.paid_by_id is not None or row.cost_source == "share":  # payeur perdu à l'import
             self.offered_usd += cost
         elif row.provider_kind in SUBSCRIPTION_KINDS:
             self.included_usd += cost

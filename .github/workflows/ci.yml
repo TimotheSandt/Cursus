@@ -119,7 +119,7 @@ jobs:
       - name: Compose de développement valide
         run: docker compose config -q
       - name: Script d'installation (shellcheck)
-        run: shellcheck deploy/install.sh deploy/update.sh deploy/versions.sh deploy/tests/versions.test.sh
+        run: shellcheck deploy/install.sh deploy/update.sh deploy/versions.sh deploy/importer-instance.sh deploy/tests/versions.test.sh
       - name: Anciennes versions (versions.sh, faux docker)
         run: bash deploy/tests/versions.test.sh
       - name: Choix du registre et option --keep (sans démarrage)
@@ -424,6 +424,39 @@ jobs:
           test "$("${D[@]}" exec -T db psql -U cursus -d postgres -tAc \
             "select string_agg(datname, ',' order by datname) from pg_database where datname like 'cursus%'")" = \
             "cursus,cursus_avant_copie"
+      - name: Compte importé de la staging vers la prod, sans rien écraser
+        run: |
+          S=(docker compose --env-file /tmp/staging/deploy/.env -f /tmp/staging/compose.prod.yaml exec -T db psql -U cursus -q -v ON_ERROR_STOP=1)
+          P=(docker compose --env-file /tmp/sans-depot/deploy/.env -f /tmp/sans-depot/compose.prod.yaml exec -T db psql -U cursus -q -v ON_ERROR_STOP=1)
+          # Un cours commencé sur la staging ; un ami inscrit sur la prod entre-temps.
+          "${S[@]}" <<'SQL'
+          WITH u AS (SELECT id FROM users WHERE email = 'admin@cursus.test'),
+            c AS (INSERT INTO courses (user_id, topic, level, title, description, provider, created_at)
+              SELECT id, 'IA', 'debutant', 'Cours de staging', '', 'x', now() FROM u RETURNING id),
+            l AS (INSERT INTO course_levels (course_id, position, level, title, description, notions, status)
+              SELECT id, 0, 'debutant', 'Bases', '', '[]', 'ready' FROM c RETURNING id, course_id),
+            m AS (INSERT INTO modules (course_id, position, title, objectives, level_id)
+              SELECT course_id, 0, 'Module', '[]', id FROM l RETURNING id),
+            le AS (INSERT INTO lessons (module_id, position, title, summary)
+              SELECT id, 0, 'Leçon', '' FROM m RETURNING id)
+          INSERT INTO lesson_progress (user_id, lesson_id, completed_at, score_correct, score_total)
+            SELECT u.id, le.id, now(), 3, 4 FROM u, le;
+          SQL
+          "${P[@]}" -c "INSERT INTO users (email, password_hash, is_admin, created_at) VALUES ('ami@cursus.test', 'x', false, now())"
+          cd /tmp/sans-depot
+          if ./deploy/importer-instance.sh /tmp/sans-depot --compte admin@cursus.test -y; then exit 1; fi
+          ./deploy/importer-instance.sh /tmp/staging --compte admin@cursus.test --essai
+          test "$("${P[@]}" -tAc "select count(*) from courses where title = 'Cours de staging'")" = 0
+          ./deploy/importer-instance.sh /tmp/staging --compte admin@cursus.test -y
+          # Relancé : rien en double.
+          ./deploy/importer-instance.sh /tmp/staging --compte admin@cursus.test -y | grep -q 'Rien à ajouter'
+          test "$("${P[@]}" -tAc "select u.email || ' ' || p.score_correct from courses c
+            join users u on u.id = c.user_id join modules m on m.course_id = c.id
+            join lessons l on l.module_id = m.id join lesson_progress p on p.lesson_id = l.id
+            where c.title = 'Cours de staging'")" = "admin@cursus.test 3"
+          test "$("${P[@]}" -tAc "select count(*) from users where email = 'ami@cursus.test'")" = 1
+          test "$("${P[@]}" -tAc "select count(*) from pg_database where datname = 'cursus_import'")" = 0
+          test "$(find deploy/sauvegardes -name 'avant-import-*.dump' -size +0 | wc -l)" = 1
 
   # Images publiées sur le registre de Timothe, seulement quand tout est vert, sur un push (pas
   # sur une PR). Réglages du dépôt : variable REGISTRY_IMAGES (un dépôt d'images, ex. docker.io/moi/cursus),

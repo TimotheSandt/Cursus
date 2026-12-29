@@ -8,6 +8,7 @@ import { homeCourses, homeStats, resumeCourse } from "@/lib/home";
 import { usePolling, useResource } from "@/lib/useResource";
 import { routeLabel } from "@/lib/levels";
 import { useAuth } from "./AuthProvider";
+import { PendingShares } from "./AIShares";
 import { CourseRow } from "./CourseRow";
 import { ErrorBox } from "./ErrorBox";
 import { KnowledgeMapView } from "./KnowledgeMapView";
@@ -44,6 +45,7 @@ export function HomeView() {
       {courses === null && !loadError && <p className="text-zinc-500">Chargement…</p>}
 
       <PendingInvites />
+      <PendingShares />
       <PendingOffers onAccepted={load} />
 
       {courses && (

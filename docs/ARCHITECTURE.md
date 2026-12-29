@@ -16,7 +16,7 @@ Navigateur ──► frontend/ (Next.js 16, React 19, Tailwind)
 | `config.py` | Réglages lus depuis l'environnement |
 | `db.py` | Connexion PostgreSQL |
 | `auth/` | Comptes : mots de passe (scrypt), sessions (cookie, empreinte du jeton en base), chiffrement des clés (Fernet), `current_user` |
-| `ai/` | Interface `Provider`, implémentations Claude (abonnement ou clé API), Gemini et services HTTP, fournisseurs disponibles par compte, IA par rôle (`roles.py` : principale, économique, revue), réglages `/api/settings` |
+| `ai/` | Interface `Provider`, implémentations Claude (abonnement ou clé API), Gemini et services HTTP, fournisseurs disponibles par compte, IA par rôle (`roles.py` : principale, économique, revue), réglages `/api/settings` ; prêt d'une clé à un ami (`sharing.py`) et base des contenus écrits avec les IA de plusieurs comptes (`pool.py` : accords, limites, tours) |
 | `courses/` | Génération des cours en arrière-plan (`jobs.py`) : deux formes (`Course.format`) : parcours découpé en niveaux (`CourseLevel`), puis par niveau résumé express, modules (leçons + test) et examen ; cours découpé en chapitres (aussi des `CourseLevel`, niveau choisi par l'IA si `level_auto`), chacun avec l'essentiel puis des détails facultatifs (`Module.detail`) ; relecture par l'IA de revue (`review.py`) ; progression par compte, niveaux validés ; partage, publication et catalogue (`sharing.py`) |
 | `papers/` | Vrais papiers scientifiques : recherche (Semantic Scholar, repli arXiv, `client.py`), choix par l'IA parmi les résultats, sources des cours et lectures des leçons (`service.py`) |
 | `documents/` | Import (PDF, DOCX, TXT, MD, page web par son adresse : `web.py`), découpage en passages, recherche BM25 |
