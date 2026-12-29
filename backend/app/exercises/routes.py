@@ -18,7 +18,7 @@ from app.ai.routes import (
     SettingsDep,
     ai_failure,
     check_use_choice,
-    get_provider,
+    require_provider,
     use_provider,
 )
 from app.auth.routes import SharerDep, UserDep
@@ -381,7 +381,7 @@ async def chat(
     session: SessionDep,
     settings: SettingsDep,
     factory: FactoryDep,
-    main: Annotated[Provider, Depends(get_provider)],
+    main: Annotated[Provider, Depends(require_provider)],
     background: BackgroundTasks,
     detector: DetectDep,
 ) -> ChatOut:

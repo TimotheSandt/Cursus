@@ -24,6 +24,7 @@ describe("canRegenerate", () => {
   it("seulement l'auteur, avant de publier, sans génération en cours", () => {
     expect(canRegenerate(course)).toBe(true);
     expect(canRegenerate({ ...course, visibility: "public" })).toBe(false);
+    expect(canRegenerate({ ...course, role: "author" })).toBe(true);
     expect(canRegenerate({ ...course, role: "reader" })).toBe(false);
     expect(canRegenerate({ ...course, generating: true })).toBe(false);
     expect(canRegenerate({ ...course, status: "planning" })).toBe(false);

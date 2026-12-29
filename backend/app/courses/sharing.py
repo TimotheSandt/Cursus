@@ -81,7 +81,7 @@ def readers(session: Session, course: Course) -> list[tuple[User, str]]:
     stmt = (
         select(User, CourseReader.via)
         .join(CourseReader, CourseReader.user_id == User.id)
-        .where(CourseReader.course_id == course.id)
+        .where(CourseReader.course_id == course.id, CourseReader.via != "author")
         .order_by(CourseReader.created_at)
     )
     return [(user, via) for user, via in session.execute(stmt)]

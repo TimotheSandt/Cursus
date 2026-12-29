@@ -327,7 +327,8 @@ function DeleteForm({
       <p>
         C&apos;est définitif : ses cours, ses documents, sa progression et ses clés d&apos;IA sont effacés.
         {a.shared > 0 &&
-          " Ses parcours partagés disparaissent aussi chez ceux qui les suivent. Les copies de cours déjà acceptées restent à leurs propriétaires."}
+          " Ses parcours partagés disparaissent aussi chez ceux qui les suivent. Les copies de cours déjà acceptées restent à leurs propriétaires."}{" "}
+        Un cours écrit à plusieurs dont il est le créateur disparaît aussi chez ses co-auteurs.
       </p>
       {a.public > 0 && (
         <Toggle

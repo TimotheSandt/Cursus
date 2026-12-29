@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api, type Lesson } from "@/lib/api";
+import { canWrite } from "@/lib/coauthors";
 import { PaperCard } from "./PaperCard";
 
 /** « Pour aller plus loin » : papiers cités dans la leçon et lectures proposées. */
@@ -10,7 +11,7 @@ export function LessonReading({ lesson, onChange }: { lesson: Lesson; onChange: 
   const [error, setError] = useState<string | null>(null);
   const cited = lesson.papers.filter((p) => p.cited);
   const suggested = lesson.papers.filter((p) => !p.cited);
-  const owner = lesson.role === "owner";
+  const owner = canWrite(lesson.role);
   if (!owner && lesson.papers.length === 0) return null;
 
   const search = async () => {

@@ -24,6 +24,7 @@ from app.models import (
     AIShare,
     AuthSession,
     Course,
+    CourseAuthor,
     CourseOffer,
     CourseReader,
     CourseReport,
@@ -124,6 +125,13 @@ def set_sharing_blocked(session: Session, user: User, blocked: bool) -> None:
     if blocked:
         _take_down(session, session.scalars(select(Course.id).filter_by(user_id=user.id)).all())
         session.execute(delete(QuizRoomInvite).where(QuizRoomInvite.from_user_id == user.id))
+        # Invitations à écrire ses cours : les co-auteurs qui ont accepté restent.
+        own = select(Course.id).where(Course.user_id == user.id)
+        session.execute(
+            delete(CourseAuthor).where(
+                CourseAuthor.course_id.in_(own), CourseAuthor.accepted_at.is_(None)
+            )
+        )
         # Demandes d'ami sans réponse : les amis déjà acceptés restent.
         session.execute(
             delete(Friendship).where(
@@ -169,7 +177,7 @@ def delete_account(session: Session, admin: User, user: User, keep_public: bool)
             update(Course).where(Course.id.in_(kept)).values(user_id=admin.id, ai_options=None)
         )
         # Auteur désormais : il n'en est plus lecteur, et n'a plus à répondre à une offre.
-        for link in (CourseReader, CourseOffer, CourseReport):
+        for link in (CourseReader, CourseOffer, CourseReport, CourseAuthor):
             session.execute(delete(link).where(link.course_id.in_(kept), link.user_id == admin.id))
     # Accords d'IA de ses contenus à plusieurs : sans clé étrangère, ils ne tombent pas seuls.
     rooms = session.scalars(select(QuizRoom.id).where(QuizRoom.host_id == user.id))

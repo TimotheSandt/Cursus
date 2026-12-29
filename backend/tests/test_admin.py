@@ -18,6 +18,7 @@ from app.models import (
     AIGrant,
     AITurn,
     Course,
+    CourseAuthor,
     CourseReader,
     PasswordReset,
     QuizRoom,
@@ -420,6 +421,56 @@ def test_blocked_account_keeps_friends_and_suspended_one_leaves_the_ranking(
     assert ranked() == ["lea"]
     admin.put("/api/admin/accounts/2", json={"suspended": True})
     assert ranked() == []
+
+
+def test_blocked_or_deleted_creator_and_co_authors(
+    people: People, session_factory: sessionmaker[Session]
+) -> None:
+    admin, lea, maxou = people
+    connect(maxou)
+    with session_factory() as s:
+        course = Course(
+            user_id=2,
+            topic="électricité",
+            title="Électricité",
+            level="debutant",
+            description="",
+            provider="",
+        )
+        s.add(course)
+        s.commit()
+        course_id = course.id
+    authors = f"/api/courses/{course_id}/authors"
+    for name in ("timothe", "max"):
+        assert lea.post(authors, json={"username": name}).status_code == 201
+    invitation = f"/api/author-invitations/{course_id}/accept"
+
+    # Un compte bloqué peut rejoindre le cours, sans y prêter son IA.
+    admin.put("/api/admin/accounts/3", json={"sharing_blocked": True})
+    assert maxou.post(invitation, json={"lends": True}).status_code == 403
+    assert maxou.post(invitation, json={"lends": False}).status_code == 200
+    assert maxou.put(f"{authors}/me", json={"lends": True}).status_code == 403
+    admin.put("/api/admin/accounts/3", json={"sharing_blocked": False})
+    assert maxou.put(f"{authors}/me", json={"lends": True}).status_code == 200
+
+    # Créatrice bloquée : plus d'invitation, celles sans réponse tombent, les auteurs restent.
+    admin.put("/api/admin/accounts/2", json={"sharing_blocked": True})
+    assert admin.get("/api/author-invitations").json() == []
+    assert lea.post(authors, json={"username": "timothe"}).status_code == 403
+    assert [a["username"] for a in lea.get(authors).json()["authors"]] == ["lea", "max"]
+
+    # Cours retiré par l'administrateur : pas de nouvel auteur non plus.
+    admin.put("/api/admin/accounts/2", json={"sharing_blocked": False})
+    with session_factory() as s:
+        s.execute(update(Course).values(removed_reason="Hors sujet"))
+        s.commit()
+    assert lea.post(authors, json={"username": "timothe"}).status_code == 409
+
+    admin.post("/api/admin/accounts/2/delete", json={"confirm": "lea"})
+    assert maxou.get(f"/api/courses/{course_id}").status_code == 404
+    with session_factory() as s:
+        assert s.scalars(select(CourseAuthor)).all() == []
+        assert s.scalars(select(AIGrant)).all() == []
 
 
 def test_blocked_player_keeps_playing_but_no_longer_lends(people: People) -> None:

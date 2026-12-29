@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.ai.base import Provider, sees_images
-from app.ai.routes import get_provider
+from app.ai.routes import require_provider
 from app.auth.routes import UserDep
 from app.courses import service as courses
 from app.db import get_session, get_session_factory
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/api")
 
 SessionDep = Annotated[Session, Depends(get_session)]
 FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]
-ProviderDep = Annotated[Provider, Depends(get_provider)]
+ProviderDep = Annotated[Provider, Depends(require_provider)]
 
 
 class WorkshopOut(BaseModel):

@@ -13,7 +13,7 @@ from app.ai.routes import (
     SettingsDep,
     ai_failure,
     check_use_choice,
-    get_provider,
+    require_provider,
     use_provider,
 )
 from app.assistant.service import save_course_exchange
@@ -59,7 +59,7 @@ async def chat(
     session: Annotated[Session, Depends(get_session)],
     settings: SettingsDep,
     factory: FactoryDep,
-    main: Annotated[Provider, Depends(get_provider)],
+    main: Annotated[Provider, Depends(require_provider)],
 ) -> ChatOut:
     if body.messages[-1].role != "user":
         raise HTTPException(status_code=422, detail="Le dernier message doit venir de l'élève")

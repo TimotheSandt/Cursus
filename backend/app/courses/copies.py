@@ -326,7 +326,7 @@ def _copy_lesson(lesson: Lesson, docs: dict[int, Document]) -> Lesson:
         sources = [
             {**s, "document_id": _doc_id(docs, s.get("document_id"))} for s in lesson.sources
         ]
-    new = _clone(lesson, module_id=None, sources=sources)
+    new = _clone(lesson, module_id=None, sources=sources, written_by_id=None)
     new.papers = [
         LessonPaper(paper_id=p.paper_id, position=p.position, reason=p.reason, cited=p.cited)
         for p in lesson.papers

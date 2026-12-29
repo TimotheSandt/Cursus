@@ -871,10 +871,16 @@ def framing_sources(session: Session, docs: list[Document], course: Course | Non
     return "\n\n".join(part for part in (extracts, listed) if part)
 
 
-def owned_documents(session: Session, user_id: int, ids: list[int]) -> list[Document]:
-    """Les documents du compte (LookupError si l'un n'existe pas ou n'est pas à lui)."""
+def owned_documents(
+    session: Session, user_id: int, ids: list[int], course: Course | None = None
+) -> list[Document]:
+    """Les documents du compte (LookupError si l'un n'existe pas ou n'est pas à lui) ; ceux qui
+    sont déjà dans `course` sont admis aussi, quel que soit l'auteur qui les a ajoutés."""
     stmt = select(Document).where(Document.id.in_(ids), Document.user_id == user_id)
     found = list(session.scalars(stmt)) if ids else []
+    if course is not None:  # document déjà dans le cours, ajouté par un autre auteur
+        known = {d.id for d in found}
+        found += [d for d in course.documents if d.id in ids and d.id not in known]
     missing = set(ids) - {d.id for d in found}
     if missing:
         raise LookupError(f"Documents introuvables : {sorted(missing)}")
@@ -916,12 +922,19 @@ def get_lesson(session: Session, user_id: int, lesson_id: int) -> Lesson | None:
 
 
 def role(session: Session, course: Course, user_id: int) -> str:
-    """« owner » (auteur), « reader » (suit le cours) ou « visitor » (cours public non suivi)."""
+    """« owner » (créateur), « author » (co-auteur), « reader » (suit le cours) ou « visitor »
+    (cours public non suivi)."""
     if course.user_id == user_id:
         return "owner"
-    if session.get(CourseReader, (course.id, user_id)) is not None:
-        return "reader"
-    return "visitor"
+    reader = session.get(CourseReader, (course.id, user_id))
+    if reader is None:
+        return "visitor"
+    return "author" if reader.via == "author" else "reader"
+
+
+def can_write(role: str) -> bool:
+    """Ce rôle fait-il écrire et modifie-t-il le cours ?"""
+    return role in ("owner", "author")
 
 
 def level_lessons(level: CourseLevel) -> list[Lesson]:
@@ -1505,7 +1518,7 @@ def _utc(moment: datetime) -> datetime:
 
 # Du plus faible au plus fort : un accès explicite n'est jamais remplacé par un plus faible
 # (un lecteur venu du catalogue qui reçoit le lien le garde si le cours est dépublié).
-_VIA_RANK = {"public": 0, "link": 1, "account": 2}
+_VIA_RANK = {"public": 0, "link": 1, "account": 2, "author": 3}
 
 
 def add_reader(session: Session, course: Course, user_id: int, via: str) -> None:

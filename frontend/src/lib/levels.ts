@@ -120,7 +120,7 @@ export function missingInLevel(level: Pick<CourseLevel, "lessons_total" | "lesso
   return Math.max(0, level.lessons_total - level.lessons_generated);
 }
 
-function allLessons(course: Pick<Course, "levels">): LessonSummary[] {
+export function allLessons(course: Pick<Course, "levels">): LessonSummary[] {
   return course.levels.flatMap((lv) => lv.modules.flatMap((m) => m.lessons));
 }
 

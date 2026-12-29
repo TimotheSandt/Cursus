@@ -1,7 +1,7 @@
 """espace d'administration : blocage, suspension, signalements, journal, inscriptions
 
 Revision ID: b5d1f8a3c7e9
-Revises: d4a8c1f6e9b2
+Revises: d7e4a1b9c3f6
 Create Date: 2026-12-29 21:00:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'b5d1f8a3c7e9'
-down_revision: Union[str, Sequence[str], None] = 'd4a8c1f6e9b2'
+down_revision: Union[str, Sequence[str], None] = 'd7e4a1b9c3f6'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

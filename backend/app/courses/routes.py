@@ -8,6 +8,7 @@ from pydantic import BaseModel, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai import pool
 from app.ai.base import AIError, Provider
 from app.ai.roles import AISet
 from app.ai.routes import (
@@ -17,11 +18,22 @@ from app.ai.routes import (
     check_course_options,
     course_ai,
     get_ai,
-    get_provider,
+    require_ai,
+    require_provider,
 )
 from app.auth.routes import UserDep
 from app.config import Settings
-from app.courses import framing, grading, ideas, jobs, regenerate, saved_ideas, service, sources
+from app.courses import (
+    coauthors,
+    framing,
+    grading,
+    ideas,
+    jobs,
+    regenerate,
+    saved_ideas,
+    service,
+    sources,
+)
 from app.courses.blocks import OpenAnswerBlock, exercise_count
 from app.courses.classify import Domain, clean_discipline
 from app.courses.schemas import (
@@ -56,7 +68,9 @@ router = APIRouter(prefix="/api")
 
 SessionDep = Annotated[Session, Depends(get_session)]
 AIDep = Annotated[AISet, Depends(get_ai)]
-ProviderDep = Annotated[Provider, Depends(get_provider)]
+# Pour une route qui ne passe jamais par l'IA d'un autre auteur : 503 sans IA à soi.
+RequiredAIDep = Annotated[AISet, Depends(require_ai)]
+ProviderDep = Annotated[Provider, Depends(require_provider)]
 FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]
 
 LOCKED = "Termine d'abord les leçons et les tests du niveau."
@@ -100,7 +114,7 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
         discipline=course.discipline,
         created_at=course.created_at,
         status=status,
-        error=error if role == "owner" else None,
+        error=error if service.can_write(role) else None,
         full_generation=course.full_generation,
         use_papers=course.use_papers,
         generating=status == "ready" and course.id in jobs.jobs.courses,
@@ -201,7 +215,7 @@ def _level_out(
         description=level.description,
         notions=level.notions,
         status=status,
-        error=error if role == "owner" else None,
+        error=error if service.can_write(role) else None,
         generating=level.id in jobs.jobs.levels,
         lessons_total=len(lessons),
         lessons_generated=sum(1 for le in lessons if le.blocks is not None),
@@ -260,7 +274,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
     reason = service.lock_reason(lesson, progress)
     locked = reason is not None
     role = service.role(session, course, user.id)
-    owner = role == "owner"
+    owner = service.can_write(role)
     return LessonOut(
         id=lesson.id,
         role=role,
@@ -281,6 +295,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         lock_reason=reason,
         sources=lesson.sources or [],
         generated_by=lesson.generated_by,
+        written_by=_written_by(session, course, lesson),
         # La relecture est un outil de l'auteur : les lecteurs ne la voient pas.
         review=lesson.review if owner and not locked else None,
         reviewed_by=lesson.reviewed_by if owner else None,
@@ -313,6 +328,13 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
     )
 
 
+def _written_by(session: Session, course: Course, lesson: Lesson) -> str | None:
+    if lesson.written_by_id is None or not coauthors.is_coauthored(session, course):
+        return None
+    writer = session.get(User, lesson.written_by_id)
+    return writer.username if writer is not None else None
+
+
 def get_course_or_404(session: Session, user: User, course_id: int) -> Course:
     course = service.get_course(session, user.id, course_id)
     if course is None:
@@ -328,13 +350,26 @@ def owned_course_or_404(session: Session, user: User, course_id: int) -> Course:
     return course
 
 
+def writable_course_or_404(session: Session, user: User, course_id: int) -> Course:
+    """Cours que le compte fait écrire et modifie : créateur ou co-auteur (403 sinon)."""
+    course = get_course_or_404(session, user, course_id)
+    if not service.can_write(service.role(session, course, user.id)):
+        raise HTTPException(status_code=403, detail="Seul un auteur du cours peut faire ça.")
+    return course
+
+
 def _owned_course(course_id: int, user: UserDep, session: SessionDep) -> Course:
     return owned_course_or_404(session, user, course_id)
+
+
+def _writable_course(course_id: int, user: UserDep, session: SessionDep) -> Course:
+    return writable_course_or_404(session, user, course_id)
 
 
 # À placer AVANT AIDep : le 403 d'un lecteur passe avant la recherche de son IA (sinon
 # un lecteur sans IA recevrait « Aucun fournisseur configuré » au lieu du vrai refus).
 OwnedCourseDep = Annotated[Course, Depends(_owned_course)]
+WritableCourseDep = Annotated[Course, Depends(_writable_course)]
 
 
 def _ai_of(
@@ -345,7 +380,11 @@ def _ai_of(
     user: User,
     factory: Callable[[], Session],
 ) -> AISet:
-    """IA du compte, remplacées par les paramètres avancés du cours (coûts suivis)."""
+    """IA du compte, remplacées par les paramètres avancés du cours (coûts suivis). Cours où des
+    auteurs prêtent leur IA : à tour de rôle (coauthors)."""
+    if coauthors.shares_ai(session, course.id):
+        return coauthors.with_turns(ai, coauthors.Turns(settings, factory, course.id, user.id))
+    require_ai(ai)
     try:
         return course_ai(ai, course.ai_options, session, settings, user, factory)
     except AIError as exc:
@@ -433,7 +472,7 @@ def _check_reorientable(course: Course) -> None:
 @router.post("/courses/{course_id}/reframe", response_model=framing.FramingTurn)
 async def reframe_course(
     body: framing.ReframeIn,
-    course: OwnedCourseDep,
+    course: WritableCourseDep,
     user: UserDep,
     session: SessionDep,
     provider: ProviderDep,
@@ -459,7 +498,7 @@ async def reframe_course(
 
 
 @router.post("/courses/{course_id}/sources/check", response_model=list[regenerate.SourceCheck])
-async def check_course_sources(course: OwnedCourseDep) -> list[regenerate.SourceCheck]:
+async def check_course_sources(course: WritableCourseDep) -> list[regenerate.SourceCheck]:
     """Relit les pages web du cours et dit lesquelles ont changé depuis leur import."""
     return await regenerate.check_sources(list(course.documents))
 
@@ -467,7 +506,7 @@ async def check_course_sources(course: OwnedCourseDep) -> list[regenerate.Source
 @router.post("/courses/{course_id}/reorient", response_model=CourseOut, status_code=202)
 def reorient_course(
     body: CourseReorient,
-    course: OwnedCourseDep,
+    course: WritableCourseDep,
     user: UserDep,
     session: SessionDep,
     ai: AIDep,
@@ -492,7 +531,7 @@ def reorient_course(
     docs = None
     if body.document_ids is not None:
         try:
-            docs = service.owned_documents(session, user.id, body.document_ids)
+            docs = service.owned_documents(session, user.id, body.document_ids, course)
         except LookupError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
@@ -520,7 +559,7 @@ def create_course(
     body: CourseCreate,
     user: UserDep,
     session: SessionDep,
-    ai: AIDep,
+    ai: RequiredAIDep,
     settings: SettingsDep,
     factory: FactoryDep,
     background: BackgroundTasks,
@@ -562,7 +601,7 @@ def create_course(
 
 @router.post("/courses/{course_id}/generate", response_model=CourseOut, status_code=202)
 def generate_course(
-    course: OwnedCourseDep,
+    course: WritableCourseDep,
     user: UserDep,
     session: SessionDep,
     ai: AIDep,
@@ -594,7 +633,7 @@ def generate_course(
 )
 def generate_level(
     level_id: int,
-    course: OwnedCourseDep,
+    course: WritableCourseDep,
     user: UserDep,
     session: SessionDep,
     ai: AIDep,
@@ -681,7 +720,7 @@ def get_sources(course_id: int, user: UserDep, session: SessionDep) -> CourseSou
 
 @router.post("/courses/{course_id}/sources/rank", response_model=CourseSourcesOut)
 async def rank_sources(
-    course: OwnedCourseDep,
+    course: WritableCourseDep,
     user: UserDep,
     session: SessionDep,
     ai: AIDep,
@@ -705,6 +744,7 @@ async def rank_sources(
 @router.delete("/courses/{course_id}", status_code=204)
 def delete_course(course_id: int, user: UserDep, session: SessionDep) -> Response:
     session.delete(owned_course_or_404(session, user, course_id))
+    pool.close(session, coauthors.context(course_id))
     session.commit()
     return Response(status_code=204)
 
@@ -731,9 +771,9 @@ def _writable_lesson(lesson_id: int, user: UserDep, session: SessionDep) -> Less
     """Leçon que le compte peut faire écrire (vérifié avant de chercher son IA)."""
     lesson = _get_lesson_or_404(session, user, lesson_id)
     course = lesson.module.course
-    if course.user_id != user.id:
+    if not service.can_write(service.role(session, course, user.id)):
         raise HTTPException(
-            status_code=403, detail="Seul l'auteur du cours peut faire écrire ses leçons."
+            status_code=403, detail="Seul un auteur du cours peut faire écrire ses leçons."
         )
     # L'auteur peut faire écrire ses leçons à l'avance (comme « Tout générer ») ; seul
     # l'examen attend qu'il soit ouvert, comme avant.
@@ -805,6 +845,7 @@ def review_lesson(
     ai = _ai_of(ai, lesson.module.course, session, settings, user, factory)
     if lesson.blocks is None:
         raise HTTPException(status_code=409, detail="La leçon n'a pas encore été générée")
+    ai = coauthors.writer_ai(session, ai, lesson)
     if ai.review is None:
         raise HTTPException(
             status_code=422, detail="Choisis d'abord une IA de revue dans Réglages."
