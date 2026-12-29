@@ -1,6 +1,9 @@
 """Culture générale : banque de questions, parties, défi du jour, révisions, signalements."""
 
+import asyncio
 import os
+import threading
+import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -11,6 +14,7 @@ from sqlalchemy import select
 
 from app.ai.base import AIError
 from app.culture import generate, rules
+from app.culture import jobs as culture_jobs
 from app.culture.routes import CultureAI, culture_ai
 from app.learning import rules as learning_rules
 from app.learning import service as learning
@@ -825,3 +829,100 @@ def sport_topic(session_factory: Any, qid: int) -> str:
         row = session.get(TriviaQuestion, qid)
         assert row is not None
         return str(row.topic)
+
+
+# --- Préparation en arrière-plan (CUL-14) ---------------------------------------------------
+
+
+class SlowFake(CultureFake):
+    """IA qui n'écrit qu'une fois `release` donné."""
+
+    def __init__(self, responses: list[Any]) -> None:
+        super().__init__(responses)
+        self.release = threading.Event()
+
+    async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        while not self.release.is_set():
+            await asyncio.sleep(0.005)
+        return await super().complete_json(system, prompt, schema)
+
+
+@pytest.fixture
+def slow(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Iterator[SlowFake]:
+    monkeypatch.setattr(culture_jobs, "WAIT", 0.02)
+    provider = SlowFake([batch("nature")])
+    app.dependency_overrides[culture_ai] = lambda: CultureAI(provider, None)
+    # Garde la même boucle asyncio d'une requête à l'autre, comme le vrai serveur.
+    with client:
+        yield provider
+
+
+def _wait_end(client: TestClient, preparation_id: str) -> dict[str, Any]:
+    for _ in range(400):
+        out: dict[str, Any] = client.get(f"/api/culture/preparations/{preparation_id}").json()
+        if out["status"] != "running":
+            return out
+        time.sleep(0.01)
+    raise AssertionError("la préparation ne finit pas")
+
+
+VOLCANOES = {"kind": "subject", "subject": "Les volcans"}
+
+
+def test_slow_quiz_is_prepared_in_the_background(
+    client: TestClient, slow: SlowFake, new_client: Callable[[str], TestClient]
+) -> None:
+    """Erreur 524 : la requête ne doit pas attendre que l'IA ait fini d'écrire."""
+    response = client.post("/api/culture/quizzes", json=VOLCANOES)
+    assert response.status_code == 202, response.text
+    waiting = response.json()
+    assert waiting["status"] == "running" and waiting["subject"] == "Les volcans"
+    # Retrouvée en revenant sur la page ; la même demande ne relance pas l'IA.
+    preparing = client.get("/api/culture").json()["preparing"]
+    assert preparing["preparation_id"] == waiting["preparation_id"]
+    again = client.post("/api/culture/quizzes", json=VOLCANOES)
+    assert again.status_code == 202
+    assert again.json()["preparation_id"] == waiting["preparation_id"]
+    assert client.post("/api/culture/quizzes", json={"kind": "mix"}).status_code == 409
+    # Invisible pour un autre compte.
+    other = new_client("autre@example.com")
+    path = f"/api/culture/preparations/{waiting['preparation_id']}"
+    assert other.get(path).status_code == 404
+    assert other.get("/api/culture").json()["preparing"] is None
+
+    slow.release.set()
+    done = _wait_end(client, waiting["preparation_id"])
+    assert done["status"] == "done"
+    quiz = client.get(f"/api/culture/quizzes/{done['quiz_id']}").json()
+    assert quiz["title"] == "Les volcans" and len(quiz["questions"]) == 10
+    assert len(slow.prompts) == 1
+    assert client.get("/api/culture").json()["preparing"] is None
+
+
+def test_background_failure_is_reported_then_can_be_retried(
+    client: TestClient, slow: SlowFake
+) -> None:
+    slow.responses = [{"refused": "Il s'agit d'une personne privée."}, batch("nature")]
+    waiting = client.post("/api/culture/quizzes", json=VOLCANOES).json()
+    slow.release.set()
+    # Page quittée pendant ce temps : l'échec est annoncé au retour, une seule fois.
+    for _ in range(400):
+        preparing = client.get("/api/culture").json()["preparing"]
+        if preparing["status"] == "failed":
+            break
+        time.sleep(0.01)
+    assert preparing["preparation_id"] == waiting["preparation_id"]
+    failed = _wait_end(client, waiting["preparation_id"])
+    assert failed["status"] == "failed" and "personne privée" in failed["error"]
+    assert client.get("/api/culture").json()["preparing"] is None
+    retry = client.post("/api/culture/quizzes", json=VOLCANOES)
+    assert retry.status_code in (201, 202)
+
+
+def test_silent_ai_is_stopped(
+    client: TestClient, slow: SlowFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(culture_jobs, "LIMIT", 0.05)
+    waiting = client.post("/api/culture/quizzes", json=VOLCANOES).json()
+    failed = _wait_end(client, waiting["preparation_id"])
+    assert failed["status"] == "failed" and "trop de temps" in failed["error"]

@@ -1,20 +1,21 @@
 """Routes de la culture générale (`/api/culture`)."""
 
+import asyncio
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
-from app.ai.base import AIError, Provider
-from app.ai.routes import AccountAIDep, ai_failure
+from app.ai.base import Provider
+from app.ai.routes import AccountAIDep, FactoryDep
 from app.auth.routes import UserDep
-from app.culture import service
-from app.culture.generate import Refused
+from app.culture import jobs, service
 from app.culture.schemas import (
     AnswerIn,
     AnswerOut,
     CultureOverview,
+    PreparationOut,
     QuizIn,
     QuizOut,
     RatingIn,
@@ -60,28 +61,78 @@ def _quiz(session: Session, user_id: int, quiz_id: int) -> TriviaQuiz:
 
 @router.get("", response_model=CultureOverview)
 def get_overview(user: UserDep, session: SessionDep, ai: CultureAIDep) -> CultureOverview:
-    return service.overview(session, user.id, ai.writer is not None)
+    out = service.overview(session, user.id, ai.writer is not None)
+    preparation = jobs.preparations.pending(user.id)
+    if preparation is not None:
+        out.preparing = _preparation_out(preparation)
+    return out
 
 
-@router.post("/quizzes", response_model=QuizOut, status_code=201)
+def _preparation_out(p: jobs.Preparation) -> PreparationOut:
+    status: Literal["running", "done", "failed"] = "running"
+    if not p.running:
+        status = "failed" if p.error else "done"
+    return PreparationOut(
+        preparation_id=p.id,
+        status=status,
+        kind=p.kind,
+        theme=p.theme,
+        subject=p.subject,
+        quiz_id=p.quiz_id,
+        error=p.error[1] if p.error else None,
+    )
+
+
+@router.post(
+    "/quizzes",
+    response_model=QuizOut | PreparationOut,
+    status_code=201,
+    responses={202: {"model": PreparationOut, "description": "Partie en préparation"}},
+)
 async def create_quiz(
-    body: QuizIn, user: UserDep, session: SessionDep, ai: CultureAIDep
-) -> QuizOut:
+    body: QuizIn,
+    user: UserDep,
+    session: SessionDep,
+    factory: FactoryDep,
+    ai: CultureAIDep,
+    response: Response,
+) -> QuizOut | PreparationOut:
     """Nouvelle partie de 10 questions. L'IA du compte n'écrit des questions que s'il en
-    manque de jamais vues dans la banque commune."""
-    try:
-        quiz = await service.create_quiz(
-            session, user, body.kind, body.theme, body.subject, ai.writer, ai.reviewer
+    manque de jamais vues dans la banque commune. Prête en quelques secondes, la partie est
+    renvoyée (201) ; sinon elle continue en arrière-plan (202, à suivre avec
+    `GET /preparations/{id}`)."""
+    subject = " ".join(body.subject.split())
+    preparation = jobs.preparations.running(user.id)
+    if preparation is None:
+        preparation = jobs.start(
+            factory, user.id, body.kind, body.theme, subject, ai.writer, ai.reviewer
         )
-    except service.CultureError as exc:
-        raise _error(exc) from exc
-    except Refused as exc:
-        raise HTTPException(status_code=422, detail=f"Sujet refusé : {exc}") from exc
-    except AIError as exc:
-        if ai.writer is None:  # sans IA, service lève CultureError : ne devrait pas arriver
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
-        raise ai_failure(exc, ai.writer, user, "questions de culture générale") from exc
-    return service.quiz_out(session, user.id, quiz)
+    elif not preparation.same_request(body.kind, body.theme, subject):
+        raise HTTPException(
+            status_code=409, detail="Une autre partie se prépare déjà : attends qu'elle soit prête."
+        )
+    if preparation.task is not None:
+        # asyncio.wait n'arrête pas la tâche à la fin du délai.
+        await asyncio.wait({preparation.task}, timeout=jobs.WAIT)
+    if preparation.error is not None:
+        preparation.seen = True
+        status, detail = preparation.error
+        raise HTTPException(status_code=status, detail=detail)
+    if preparation.quiz_id is None:
+        response.status_code = 202
+        return _preparation_out(preparation)
+    return service.quiz_out(session, user.id, _quiz(session, user.id, preparation.quiz_id))
+
+
+@router.get("/preparations/{preparation_id}", response_model=PreparationOut)
+def get_preparation(preparation_id: str, user: UserDep) -> PreparationOut:
+    found = jobs.preparations.get(user.id, preparation_id)
+    if found is None:
+        raise HTTPException(
+            status_code=404, detail="La préparation a été interrompue : relance la partie."
+        )
+    found.seen = found.error is not None
+    return _preparation_out(found)
 
 
 @router.get("/quizzes/{quiz_id}", response_model=QuizOut)

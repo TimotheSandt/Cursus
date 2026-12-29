@@ -52,6 +52,19 @@ class QuizSummary(BaseModel):
     finished: bool
 
 
+class PreparationOut(BaseModel):
+    """Partie qui se prépare en arrière-plan (CUL-14)."""
+
+    preparation_id: str
+    status: Literal["running", "done", "failed"]
+    # La partie demandée.
+    kind: QuizKind
+    theme: str | None
+    subject: str
+    quiz_id: int | None = None
+    error: str | None = None
+
+
 class CultureOverview(BaseModel):
     themes: list[ThemeOut]
     daily: DailyOut
@@ -63,6 +76,8 @@ class CultureOverview(BaseModel):
     correct: int
     # Le compte peut faire écrire des questions (une IA est configurée).
     has_ai: bool
+    # Partie du compte en cours de préparation, ou dont il n'a pas encore vu l'échec.
+    preparing: PreparationOut | None = None
 
 
 class QuizIn(BaseModel):

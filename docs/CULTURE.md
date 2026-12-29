@@ -77,6 +77,11 @@ défi, les sujets précis et les révisions ne changent pas le niveau.
   au moment d'être servies (partie, défi du jour, À revoir) par l'IA du compte qui joue.
   Fausses, elles sont retirées pour tous et remplacées. Sans IA, seules les contradictions
   évidentes sont retirées.
+- **Préparation en arrière-plan** (CUL-14, `jobs.py`) : écrire puis vérifier un lot peut durer
+  plus que les 100 s permises par Cloudflare (erreur 524). `POST /quizzes` attend 5 s : la
+  partie prête est renvoyée (201), sinon une préparation (202) que la page suit avec
+  `GET /preparations/{id}`. Une seule à la fois par compte, arrêtée après 15 minutes, gardée en
+  mémoire (perdue si le backend redémarre).
 - **Signalements** : une question signalée disparaît tout de suite pour celui qui la signale ;
   à 2 signalements de comptes différents (ou 1 de l'administrateur), elle est retirée pour tout
   le monde.
@@ -91,7 +96,8 @@ compte qui a déjà vu une question du défi peut la retrouver : c'est accepté.
 
 ## Côté code
 - `backend/app/culture/` : `themes.py` (thèmes), `rules.py` (règles pures : composition,
-  niveau, XP, rang), `generate.py` (IA : écriture et relecture d'un lot), `service.py` (banque,
+  niveau, XP, rang), `generate.py` (IA : écriture et relecture d'un lot), `jobs.py` (préparation en arrière-plan),
+  `service.py` (banque,
   parties, réponses, défi, révisions, signalements), `routes.py` (`/api/culture`).
 - Tables : `trivia_questions`, `trivia_quizzes`, `trivia_answers`, `trivia_progress`,
   `trivia_reviews`, `trivia_reports`, `trivia_daily`.
