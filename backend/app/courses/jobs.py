@@ -297,7 +297,7 @@ async def _review_rounds(
         rewrites += 1
 
 
-async def _review_written(session: Session, ai: AISet, lesson: Lesson, user_id: int) -> None:
+async def review_written(session: Session, ai: AISet, lesson: Lesson, user_id: int) -> None:
     """Relecture automatique après l'écriture d'une leçon, selon ce que la revue lit d'un
     coup : la leçon seule tout de suite, sinon son ensemble quand il est entièrement écrit."""
     if not ai.review_auto or ai.review is None:
@@ -333,9 +333,11 @@ async def _generate_one(
     user_id: int,
     force: bool,
     apply_review: bool = False,
+    remark: str | None = None,
 ) -> str | None:
     """Génère une leçon sous son verrou, puis la fait relire (et réécrire) si le compte l'a
-    demandé ; renvoie le message d'erreur éventuel de la génération."""
+    demandé ; renvoie le message d'erreur éventuel de la génération. `remark` : ce que l'élève
+    veut changer dans une leçon déjà écrite."""
     async with jobs.locks.hold(lesson.id):
         session.refresh(lesson)
         if lesson.blocks is not None and not force:
@@ -343,6 +345,11 @@ async def _generate_one(
         provider = writer_of(ai, lesson)
         feedback = review.feedback_for(lesson) if apply_review else None
         rewrites = lesson.review_rewrites + 1 if feedback else 0
+        if remark and lesson.blocks is not None:
+            feedback = (
+                f"Demande de l'élève : {remark}\n\nVersion actuelle :\n"
+                f"{review.numbered_blocks(lesson.blocks)}"
+            )
         error = await _write(session, ai, provider, lesson, user_id, feedback)
         if error:
             lesson.generation_error = error
@@ -352,7 +359,7 @@ async def _generate_one(
         session.commit()
     # Hors du verrou : une relecture d'ensemble peut réécrire d'autres leçons (sous leurs
     # propres verrous).
-    await _review_written(session, ai, lesson, user_id)
+    await review_written(session, ai, lesson, user_id)
     if not _scope_reviewed(ai):
         await _auto_workshops(session, ai.main, lesson)
     return None
@@ -377,6 +384,29 @@ async def _plan_level(session: Session, ai: AISet, level: CourseLevel, user_id: 
         session.commit()
         return False
     return True
+
+
+async def write_lesson(
+    session: Session,
+    ai: AISet,
+    lesson: Lesson,
+    user_id: int,
+    force: bool = False,
+    remark: str | None = None,
+) -> str | None:
+    """Écrit (ou réécrit, `force`) une leçon et la fait relire, pour une écriture menée ailleurs
+    (app Claude) ; renvoie le message d'erreur éventuel."""
+    return await _generate_one(session, ai, lesson, user_id, force, remark=remark)
+
+
+async def plan_one(session: Session, ai: AISet, level: CourseLevel, user_id: int) -> str | None:
+    """Plan d'un niveau, pour une écriture menée ailleurs (app Claude) ; renvoie le message
+    d'erreur éventuel."""
+    jobs.levels.add(level.id)
+    try:
+        return None if await _plan_level(session, ai, level, user_id) else level.error
+    finally:
+        jobs.levels.discard(level.id)
 
 
 async def _plan_missing(session: Session, ai: AISet, course: Course, user_id: int) -> None:

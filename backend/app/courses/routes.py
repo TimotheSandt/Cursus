@@ -60,12 +60,19 @@ ProviderDep = Annotated[Provider, Depends(get_provider)]
 FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]
 
 LOCKED = "Termine d'abord les leçons et les tests du niveau."
+INTERRUPTED_CLAUDE = "Écriture interrompue (redémarrage du serveur) : relance-la depuis Claude."
+BY_CLAUDE = (
+    "Ce cours s'écrit depuis ton app Claude : demande-lui la suite, ou choisis une autre IA sur la "
+    "page du cours."
+)
 INTERRUPTED = "Génération interrompue (redémarrage du serveur) : relance-la."
 
 
 def _status(course: Course) -> tuple[str, str | None]:
     """État affiché : un plan « planning » qui ne tourne plus a été interrompu."""
     if course.status == "planning" and course.id not in jobs.jobs.courses:
+        if service.is_claude(course):
+            return "waiting", INTERRUPTED_CLAUDE
         return "failed", INTERRUPTED
     return course.status, course.error
 
@@ -73,6 +80,8 @@ def _status(course: Course) -> tuple[str, str | None]:
 def _level_status(level: CourseLevel) -> tuple[str, str | None]:
     """Un plan de niveau « planning » qui ne tourne plus a été interrompu."""
     if level.status == "planning" and level.course_id not in jobs.jobs.courses:
+        if service.is_claude(level.course):
+            return service.TODO, None
         return "failed", INTERRUPTED
     return level.status, level.error
 
@@ -101,6 +110,7 @@ def _summary(course: Course, role: str, progress: service.Progress) -> CourseSum
         created_at=course.created_at,
         status=status,
         error=error if role == "owner" else None,
+        claude_app=service.is_claude(course),
         full_generation=course.full_generation,
         use_papers=course.use_papers,
         generating=status == "ready" and course.id in jobs.jobs.courses,
@@ -327,6 +337,12 @@ def owned_course_or_404(session: Session, user: User, course_id: int) -> Course:
     return course
 
 
+def _not_by_claude(course: Course) -> None:
+    """Le serveur n'écrit pas un cours confié à l'app Claude : deux IA s'y mélangeraient."""
+    if service.is_claude(course):
+        raise HTTPException(status_code=409, detail=BY_CLAUDE)
+
+
 def _owned_course(course_id: int, user: UserDep, session: SessionDep) -> Course:
     return owned_course_or_404(session, user, course_id)
 
@@ -463,25 +479,9 @@ async def check_course_sources(course: OwnedCourseDep) -> list[regenerate.Source
     return await regenerate.check_sources(list(course.documents))
 
 
-@router.post("/courses/{course_id}/reorient", response_model=CourseOut, status_code=202)
-def reorient_course(
-    body: CourseReorient,
-    course: OwnedCourseDep,
-    user: UserDep,
-    session: SessionDep,
-    ai: AIDep,
-    settings: SettingsDep,
-    factory: FactoryDep,
-    background: BackgroundTasks,
-) -> CourseOut:
-    """Régénère le cours (nouvelles attentes, nouveautés de Cursus ou sources changées) : leçons
-    et progressions sont remplacées, sauf les modules que l'IA choisit de garder si on le lui
-    permet (`keep`), replacés tels quels dans le nouveau plan.
-
-    Seulement avant la publication. Si le nouveau plan échoue, l'ancien contenu reste
-    (« Relancer » refait le plan avec les nouvelles attentes)."""
+def prepare_reorient(session: Session, course: Course, user: User, body: CourseReorient) -> None:
+    """Vérifie et enregistre la demande ; le nouveau plan reste à lancer."""
     _check_reorientable(course)
-    ai = _ai_of(ai, course, session, settings, user, factory)
     if _busy(course):
         raise HTTPException(
             status_code=409,
@@ -509,6 +509,28 @@ def reorient_course(
         )
     except service.ReorientRefused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/courses/{course_id}/reorient", response_model=CourseOut, status_code=202)
+def reorient_course(
+    body: CourseReorient,
+    course: OwnedCourseDep,
+    user: UserDep,
+    session: SessionDep,
+    ai: AIDep,
+    settings: SettingsDep,
+    factory: FactoryDep,
+    background: BackgroundTasks,
+) -> CourseOut:
+    """Régénère le cours (nouvelles attentes, nouveautés de Cursus ou sources changées) : leçons
+    et progressions sont remplacées, sauf les modules que l'IA choisit de garder si on le lui
+    permet (`keep`), replacés tels quels dans le nouveau plan.
+
+    Seulement avant la publication. Si le nouveau plan échoue, l'ancien contenu reste
+    (« Relancer » refait le plan avec les nouvelles attentes)."""
+    _not_by_claude(course)
+    ai = _ai_of(ai, course, session, settings, user, factory)
+    prepare_reorient(session, course, user, body)
     jobs.jobs.courses.add(course.id)
     background.add_task(jobs.run_plan, factory, ai, course.id, user.id)
     return course_out(session, course, user)
@@ -570,6 +592,7 @@ def generate_course(
     background: BackgroundTasks,
 ) -> CourseOut:
     """Génère tout ce qui manque ; reprend après une erreur. Plan raté : relance le plan."""
+    _not_by_claude(course)
     ai = _ai_of(ai, course, session, settings, user, factory)
     if course.id in jobs.jobs.courses:
         raise HTTPException(status_code=409, detail="Une génération est déjà en cours.")
@@ -602,6 +625,7 @@ def generate_level(
     background: BackgroundTasks,
 ) -> CourseOut:
     """Génère tout ce qui manque d'un niveau (et relance son plan s'il a échoué)."""
+    _not_by_claude(course)
     ai = _ai_of(ai, course, session, settings, user, factory)
     level = next((lv for lv in course.levels if lv.id == level_id), None)
     if level is None:
@@ -774,6 +798,7 @@ def generate_lesson(
         force = True
     if lesson.blocks is not None and not force:
         return _lesson_out(session, lesson, user)
+    _not_by_claude(lesson.module.course)
     if lesson.module.course.visibility == "public":
         # Le contenu public a été vérifié avant publication : le réécrire le contournerait.
         raise HTTPException(

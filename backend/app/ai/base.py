@@ -5,7 +5,7 @@ import json
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol, cast
+from typing import Any, Protocol, cast, runtime_checkable
 
 from pydantic import BaseModel, ValidationError
 
@@ -45,6 +45,17 @@ class VisionProvider(Provider, Protocol):
     async def complete_json_images(
         self, system: str, prompt: str, schema: dict[str, Any], images: Sequence[Image]
     ) -> Any: ...
+
+
+@runtime_checkable
+class ChatProvider(Provider, Protocol):
+    """Fournisseur qui garde la demande en tête : on lui renvoie seulement l'erreur."""
+
+    attempts: int
+
+    async def correct_json(self, error: str) -> Any:
+        """Nouvelle version de la dernière réponse, corrigée."""
+        ...
 
 
 def sees_images(provider: Provider) -> bool:
@@ -101,11 +112,18 @@ async def generate[T: BaseModel](
     `lenient` : variante de `model` plus tolérante (ex. qui écarte un exercice fautif au lieu
     de tout refuser), utilisée seulement pour valider le dernier essai."""
     schema = to_json_schema(model)
+    # Une IA qui garde la discussion en tête (l'app Claude) ne reçoit que l'erreur à corriger, et
+    # a droit à plus d'essais : son travail est déjà payé par l'élève.
+    chat = provider if isinstance(provider, ChatProvider) else None
+    if chat is not None:
+        attempts = max(attempts, chat.attempts)
     current = prompt
     last_error = ""
     seeing = cast(VisionProvider, provider) if images and sees_images(provider) else None
     for attempt in range(1, attempts + 1):
-        if seeing is not None:
+        if chat is not None and last_error:
+            data = await chat.correct_json(last_error)
+        elif seeing is not None:
             data = await seeing.complete_json_images(system, current, schema, images)
         else:
             data = await provider.complete_json(system, current, schema)

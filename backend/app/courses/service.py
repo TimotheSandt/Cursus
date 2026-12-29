@@ -396,6 +396,11 @@ def is_chapters(course: Course) -> bool:
     return course.format == "cours"
 
 
+def is_claude(course: Course) -> bool:
+    """Cours dont l'écriture est confiée à l'app Claude de son auteur (voir app/claude_app)."""
+    return bool((course.ai_options or {}).get("claude_app"))
+
+
 def essentials(level: CourseLevel) -> list[Module]:
     """Cours en chapitres : modules de l'essentiel du chapitre (ceux qui font avancer)."""
     return [m for m in level.modules if m.kind == "module" and not m.detail]
@@ -1259,7 +1264,7 @@ def chosen_path(course: Course, progress: Progress) -> Path:
     return max(current or started, key=last_step, default=())
 
 
-def _full_route(course: Course, path: Path) -> Path:
+def full_route(course: Course, path: Path) -> Path:
     """`path` prolongé jusqu'au bout d'un chemin (par défaut : le premier à chaque fois)."""
     paths = paths_of(course)
     while following := next_paths(paths, path):
@@ -1271,7 +1276,7 @@ def followed_levels(course: Course, progress: Progress) -> list[CourseLevel]:
     """Niveaux que suit le compte : tout le cours ; si le parcours se sépare, le tronc commun
     et les chemins commencés, chacun jusqu'à un bout (le premier tant que rien n'est choisi)."""
     started = _started_paths(course, progress)
-    routes = [_full_route(course, p) for p in started or [()]]
+    routes = [full_route(course, p) for p in started or [()]]
     return [lv for lv in core_levels(course) if any(leads_to(path_of(lv), r) for r in routes)]
 
 
@@ -1324,7 +1329,7 @@ def course_next_lesson(course: Course, progress: Progress) -> Lesson | None:
 
     Parcours qui se sépare : le tronc commun, puis le chemin où en est le compte (sinon le
     premier). Un chemin fini suffit : les autres restent ouverts, sans être proposés d'office."""
-    levels = levels_to(course, _full_route(course, chosen_path(course, progress)))
+    levels = levels_to(course, full_route(course, chosen_path(course, progress)))
     core = {lv.id for lv in levels}
     if is_chapters(course):
         return next_lesson(

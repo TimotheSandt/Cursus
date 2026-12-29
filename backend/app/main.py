@@ -12,6 +12,7 @@ from app.assistant.routes import router as assistant_router
 from app.auth.routes import router as auth_router
 from app.cards.routes import router as cards_router
 from app.chat.routes import router as chat_router
+from app.claude_app.routes import router as claude_router
 from app.coach.routes import router as coach_router
 from app.config import get_settings
 from app.courses.routes import router as courses_router
@@ -35,6 +36,11 @@ def _allowed_origins() -> set[str]:
     return {o.rstrip("/") for o in get_settings().cors_origins}
 
 
+# Appelées par les serveurs de Claude, avec un jeton et jamais le cookie du site : une page
+# d'une autre origine n'y gagnerait rien.
+TOKEN_ONLY_PATHS = frozenset({"/api/mcp", "/api/oauth/token", "/api/oauth/register"})
+
+
 @app.middleware("http")
 async def check_origin(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -44,6 +50,7 @@ async def check_origin(
     origin = request.headers.get("origin")
     if (
         request.method not in ("GET", "HEAD", "OPTIONS")
+        and request.url.path not in TOKEN_ONLY_PATHS
         and origin
         and origin.rstrip("/") not in _allowed_origins()
     ):
@@ -64,6 +71,7 @@ app.include_router(courses_router)
 app.include_router(sharing_router)
 app.include_router(documents_router)
 app.include_router(chat_router)
+app.include_router(claude_router)
 app.include_router(coach_router)
 app.include_router(profile_router)
 app.include_router(assistant_router)

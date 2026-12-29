@@ -26,6 +26,8 @@ class CourseAIOptions(BaseModel):
     """Paramètres avancés d'un cours : remplacent les réglages du compte pour ce cours.
     Un champ absent (None) reprend le réglage du compte."""
 
+    # Cours écrit depuis l'app Claude de l'élève (voir app/claude_app), pas par le serveur.
+    claude_app: bool | None = None
     main: RoleIn | None = None
     light: RoleIn | None = None
     review: RoleIn | None = None
