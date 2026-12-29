@@ -87,7 +87,6 @@
 | DEP-11 | Copie des données de la prod dans la staging (`deploy/copie-prod.sh`), prod seulement lue | 9 | ✅ |
 | DEP-12 | Anciennes versions : historique, liste, suppression, nombre gardé (`deploy/versions.sh` : list, remove, clean, keep), nettoyage après chaque mise à jour | 9 | ✅ |
 | DEP-13 | Images légères : frontend en sortie « standalone » de Next, backend sans uv ni cache de téléchargement | 9 | ✅ |
-| DEP-14 | Import d'un compte depuis une autre instance (staging vers prod) sans rien écraser (`deploy/importer-instance.sh`) : bilan avant accord, sauvegarde, relançable | 9 | ✅ |
 
 ## ACC : comptes
 | ID | Fonctionnalité | Jalon | État |
