@@ -94,6 +94,7 @@ SKIPPED = {
     "trivia_daily": "le défi du jour est commun à l'instance",
     "course_readers": "partages avec d'autres comptes",
     "course_offers": "partages avec d'autres comptes",
+    "course_authors": "partages avec d'autres comptes",
     "exercise_shares": "partages avec d'autres comptes",
     "quiz_rooms": "salons en direct, sans intérêt une fois finis (les parties jouées suivent)",
     "quiz_room_players": "salons en direct",
