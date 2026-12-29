@@ -97,6 +97,7 @@ export function CoauthorsField({
 /** Pseudo demandé avant d'inviter : c'est lui que les autres auteurs voient. */
 export function CoauthorsSection(props: Parameters<typeof CoauthorsField>[0]) {
   const { user } = useAuth();
+  if (user?.sharing_blocked) return null;
   return (
     <section className="grid gap-2 text-sm" aria-labelledby="a-plusieurs">
       <h2 id="a-plusieurs" className="font-sans font-bold text-zinc-600 dark:text-zinc-400">

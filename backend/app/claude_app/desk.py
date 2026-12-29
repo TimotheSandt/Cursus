@@ -207,6 +207,13 @@ class Desk:
                 return seat
         return None
 
+    def stop_account(self, user_id: int) -> None:
+        """Arrête les écritures d'un compte (coupé, suspendu ou supprimé), depuis n'importe quel
+        fil : l'arrêt se fait dans la boucle où tourne l'écriture."""
+        for seat in list(self.seats.values()):
+            if seat.user_id == user_id and not seat.done and seat.task is not None:
+                seat.task.get_loop().call_soon_threadsafe(seat.stop)
+
     def clear(self) -> None:
         self.seats.clear()
 

@@ -315,6 +315,18 @@ Demandés par Timothe le 2026-12-29 (« on co-auteur un cours et on utilise les 
 | COA-04 | Révision d'un cours à plusieurs : le tour change à chaque séance, la même IA la mène jusqu'au bout | coach | ✅ |
 | COA-05 | Co-auteurs dans l'app mobile | mobile | ⬜ |
 
+## Administration du site
+Demandée par Timothe le 2026-12-29 (« est ce que j'ai un espace admin »), maquette validée le même jour. Page `/administration`, dans le menu de l'avatar du seul administrateur.
+
+| ID | Fonctionnalité | Module | État |
+|---|---|---|---|
+| ADM-01 | Comptes : liste, recherche, dernière visite, nombre de cours et de lecteurs ; bloquer le partage (plus de publication, de partage ni d'invitation ; liens coupés, parcours sortis du catalogue) ; suspendre (plus de connexion ni d'IA prêtée ou empruntée, réversible) | admin | ✅ |
+| ADM-02 | Supprimer un compte (nom recopié pour confirmer), en gardant ou non ses parcours du catalogue, qui passent alors à l'administrateur | admin | ✅ |
+| ADM-03 | Lien de nouveau mot de passe à usage unique (24 h), à envoyer soi-même | admin, auth | ✅ |
+| ADM-04 | Cours partagés : retirer du catalogue ou couper le lien avec une raison montrée à l'auteur, qui ne peut plus partager ce cours tant que ce n'est pas levé | admin | ✅ |
+| ADM-05 | Signalements : bouton « Signaler ce cours » dans le catalogue, questions de Culture G signalées à remettre ou à laisser retirées | admin | ✅ |
+| ADM-06 | Inscriptions ouvertes ou fermées depuis le site ; journal des actions d'administration | admin | ✅ |
+
 ## Amis et classements
 Demandés par Timothe le 2026-12-29 (« un système d'ami, et un petit leaderboard, pour la culture G, les cours, le global, etc. »).
 

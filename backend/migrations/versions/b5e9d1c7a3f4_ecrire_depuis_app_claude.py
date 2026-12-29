@@ -1,7 +1,7 @@
 """écrire ses cours depuis l'app Claude : accès accordés à l'app
 
 Revision ID: b5e9d1c7a3f4
-Revises: d7e4a1b9c3f6
+Revises: b5d1f8a3c7e9
 Create Date: 2026-12-29 21:30:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'b5e9d1c7a3f4'
-down_revision: Union[str, Sequence[str], None] = 'd7e4a1b9c3f6'
+down_revision: Union[str, Sequence[str], None] = 'b5d1f8a3c7e9'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -19,7 +19,7 @@ from app.ai import pool
 from app.ai.base import AIError, Provider
 from app.ai.routes import ai_failure
 from app.ai.sharing import find_grant
-from app.auth.service import username_key
+from app.auth.service import SHARING_BLOCKED, username_key
 from app.culture import rules as culture_rules
 from app.culture import service as culture
 from app.culture.generate import Refused
@@ -209,6 +209,8 @@ def contribute(
         return room
     if not room.shared_ai:
         raise RoomError("Dans ce salon, c'est l'IA de l'hôte qui écrit les questions.")
+    if user.sharing_blocked and find_grant(session, writing.context(room.id), user.id) is None:
+        raise RoomError(SHARING_BLOCKED, 403)
     if not _allow(session, access, room, user, limit):
         raise RoomError(
             "Aucune de tes IA ne peut servir ici : ajoute la tienne dans Réglages, ou choisis "
@@ -229,7 +231,11 @@ def configure(
     room.error = None
     room.updated_at = now()
     session.commit()
-    if joins and find_grant(session, writing.context(room.id), user.id) is None:
+    if (
+        joins
+        and not user.sharing_blocked
+        and find_grant(session, writing.context(room.id), user.id) is None
+    ):
         _allow(session, access, room, user, None)
     return room
 

@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from app.admin.routes import router as admin_router
 from app.ai.routes import router as settings_router
 from app.ai.sharing_routes import router as ai_sharing_router
 from app.assistant.routes import router as assistant_router
@@ -69,6 +70,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(auth_router)
+app.include_router(admin_router)
 app.include_router(settings_router)
 app.include_router(courses_router)
 app.include_router(sharing_router)

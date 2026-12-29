@@ -138,7 +138,7 @@ def contributor_ai(
     d'accord, a atteint sa limite ou n'a pas d'IA utilisable ici."""
     user = session.get(User, user_id)
     grant = find_grant(session, context, user_id)
-    if user is None or grant is None or not grant_left(session, context, grant):
+    if user is None or user.suspended or grant is None or not grant_left(session, context, grant):
         return None
     shared = SharedBy(
         owner_id=user.id,

@@ -22,6 +22,7 @@ from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.auth.security import new_token, token_hash
+from app.claude_app.desk import desk
 from app.config import Settings
 from app.models import ClaudeGrant, User
 
@@ -204,7 +205,8 @@ def exchange_code(
         or not secrets.compare_digest(_challenge(verifier), found.challenge)
     ):
         raise OAuthError("invalid_grant", "Code invalide ou expiré.")
-    if session.get(User, found.user_id) is None:
+    user = session.get(User, found.user_id)
+    if user is None or user.suspended:
         raise OAuthError("invalid_grant", "Compte introuvable.")
     now = datetime.now(UTC)
     session.execute(delete(ClaudeGrant).where(ClaudeGrant.refresh_expires_at < now))
@@ -248,7 +250,13 @@ def refresh(session: Session, token: str) -> dict[str, object]:
         if known is not None
         else None
     )
-    if grant is None or sent not in (grant.refresh_hash, grant.previous_refresh_hash):
+    user = session.get(User, grant.user_id) if grant is not None else None
+    if (
+        grant is None
+        or sent not in (grant.refresh_hash, grant.previous_refresh_hash)
+        or user is None
+        or user.suspended
+    ):
         raise OAuthError("invalid_grant", "Connexion expirée : reconnecte Cursus dans Claude.")
     # Le jeton remplacé en premier garde son délai : le délai ne se prolonge pas tout seul.
     if sent == grant.refresh_hash:
@@ -265,11 +273,12 @@ def user_for_access(session: Session, token: str) -> User | None:
             ClaudeGrant.access_hash == token_hash(token), ClaudeGrant.access_expires_at > now
         )
     )
-    if grant is None:
+    user = session.get(User, grant.user_id) if grant is not None else None
+    if grant is None or user is None or user.suspended:
         return None
     session.execute(update(ClaudeGrant).where(ClaudeGrant.id == grant.id).values(last_used_at=now))
     session.commit()
-    return session.get(User, grant.user_id)
+    return user
 
 
 def grants(session: Session, user_id: int) -> list[ClaudeGrant]:
@@ -283,6 +292,9 @@ def grants(session: Session, user_id: int) -> list[ClaudeGrant]:
 
 
 def disconnect(session: Session, user_id: int) -> None:
-    """Coupe l'accès de toutes les apps Claude à ce compte."""
+    """Coupe l'accès de toutes les apps Claude à ce compte, et arrête ce qu'elles écrivaient."""
+    for key in [k for k, c in list(_codes.items()) if c.user_id == user_id]:
+        _codes.pop(key, None)
     session.execute(delete(ClaudeGrant).where(ClaudeGrant.user_id == user_id))
     session.commit()
+    desk.stop_account(user_id)

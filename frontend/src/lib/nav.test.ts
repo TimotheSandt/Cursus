@@ -66,6 +66,7 @@ describe("navigation", () => {
   it("repère les pages du menu du compte", () => {
     expect(inAccountMenu("/settings")).toBe(true);
     expect(inAccountMenu("/profil")).toBe(true);
+    expect(inAccountMenu("/administration")).toBe(true);
     expect(inAccountMenu("/amis")).toBe(true);
     expect(inAccountMenu("/carte")).toBe(false);
   });
@@ -94,7 +95,7 @@ describe("assistantContext", () => {
   });
 
   it("n'affiche pas de bouton sur l'assistant, la connexion, un partage et les leçons", () => {
-    for (const path of ["/assistant", "/login", "/lessons/4", "/partage/abc"]) {
+    for (const path of ["/assistant", "/login", "/mot-de-passe", "/lessons/4", "/partage/abc"]) {
       expect(assistantContext(path)).toBeNull();
     }
   });

@@ -67,6 +67,7 @@ CLOUDFLARE_ONLY=oui ADMIN_EMAIL=toi@exemple.fr ALLOW_REGISTRATION=oui SITE_PASSW
 ```
 
 Ajouter `NGINX_MODE=hote BACKEND_PORT=8000 FRONTEND_PORT=3000` pour le nginx du serveur.
+`ALLOW_REGISTRATION` ne compte plus dès que les inscriptions ont été ouvertes ou fermées dans l'espace admin du site.
 `--no-start` écrit seulement la configuration. `HTTP_PORT` et `HTTPS_PORT` changent les ports du serveur (80 et 443 par défaut).
 
 ## Avec le nginx déjà installé sur le serveur

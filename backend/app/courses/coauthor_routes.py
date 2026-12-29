@@ -6,7 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from app.ai.routes import SettingsDep
-from app.auth.routes import UserDep
+from app.auth.routes import SharerDep, UserDep
 from app.courses import coauthors, jobs, service
 from app.courses.routes import (
     AIDep,
@@ -124,7 +124,7 @@ def read_authors(
 def invite_author(
     course_id: int,
     body: InviteIn,
-    user: UserDep,
+    user: SharerDep,
     session: SessionDep,
     settings: SettingsDep,
     factory: FactoryDep,

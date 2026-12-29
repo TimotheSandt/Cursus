@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from app.ai.options import CourseAIOptions
 from app.courses.regenerate import Keep
@@ -326,6 +326,8 @@ class CourseOut(CourseSummary):
     # Auteur seulement : étapes qu'il doit encore faire avant de pouvoir publier (None pour
     # les autres comptes).
     author_steps_left: int | None = None
+    # Auteur seulement : pourquoi l'administrateur a retiré le cours du partage.
+    removed_reason: str | None = None
 
 
 class LessonOut(BaseModel):
@@ -437,6 +439,14 @@ class SharedOut(BaseModel):
 
     course: CourseOut | None = None
     offer: OfferOut | None = None
+
+
+class ReportIn(BaseModel):
+    """Signalement d'un cours du catalogue."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    reason: str = Field(min_length=3, max_length=500)
 
 
 class ReshareOut(BaseModel):

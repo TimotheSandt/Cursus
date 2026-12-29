@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.auth.routes import UserDep
+from app.auth.routes import SharerDep, UserDep
 from app.db import get_session
 from app.friends import service
 from app.friends.rules import Board, Period, Scope
@@ -26,7 +26,7 @@ def get_friends(user: UserDep, session: SessionDep) -> FriendsOut:
 
 
 @router.post("/friends", response_model=FriendsOut)
-def ask_friend(body: FriendIn, user: UserDep, session: SessionDep) -> FriendsOut:
+def ask_friend(body: FriendIn, user: SharerDep, session: SessionDep) -> FriendsOut:
     """Envoie une demande d'ami par pseudo (ou accepte celle déjà reçue)."""
     try:
         service.request(session, user, body.username)

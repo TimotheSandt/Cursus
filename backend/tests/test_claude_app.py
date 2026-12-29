@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.ai.roles import AISet
 from app.claude_app import oauth, tools
 from app.claude_app.desk import LEFT, desk
-from app.courses import service
+from app.courses import jobs, service
 from app.main import app
 from app.models import ClaudeGrant, Course, Lesson
 from tests.conftest import (
@@ -750,3 +750,45 @@ def test_new_documents_do_not_start_the_server_ai(web: TestClient) -> None:
     sent = web.put(f"/api/courses/{course_id}/documents", json={"document_ids": [document_id]})
     assert (sent.status_code, "app Claude" in sent.json()["detail"]) == (409, True)
     assert course_of(web, course_id)["documents"] == []
+
+
+@pytest.mark.parametrize("cut", ["disconnect", "suspend", "delete", "password"])
+def test_cut_account_loses_its_claude_app_and_its_writing(web: TestClient, cut: str) -> None:
+    """`web`, premier compte, est l'administrateur ; l'élève écrit un cours avec son app."""
+    student = register(TestClient(app), "ami@example.com")
+    student.portal = web.portal
+    course_id = new_course(student)["id"]
+    claude = connect(student)
+    claude.call("commencer", cours_id=course_id, lecons=1)
+    seat = desk.seats[course_id]
+    pending = code_of(ask_access(student))
+    user_id = student.get("/api/auth/me").json()["id"]
+    account = f"/api/admin/accounts/{user_id}"
+    if cut == "disconnect":
+        assert student.delete("/api/claude").status_code == 200
+    elif cut == "suspend":
+        assert web.put(account, json={"suspended": True}).status_code == 200
+    elif cut == "delete":
+        body = {"confirm": "ami@example.com", "keep_public": False}
+        assert web.post(f"{account}/delete", json=body).status_code == 204
+    else:
+        token = web.post(f"{account}/password-link").json()["token"]
+        reset = web.post("/api/auth/reset", json={"token": token, "password": "nouveau-mot-1"})
+        assert reset.is_success, reset.text
+
+    ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+    headers = {"Authorization": f"Bearer {claude.token}"}
+    assert web.post("/api/mcp", json=ping, headers=headers).status_code == 401
+    assert exchange(web, pending).json()["error"] == "invalid_grant"
+    assert web.portal is not None
+
+    async def ended() -> None:
+        assert seat.task is not None
+        await asyncio.wait_for(seat.task, 5)
+
+    web.portal.call(ended)
+    assert (seat.done, seat.stopped) == (True, True)
+    assert course_id not in jobs.jobs.courses
+    if cut == "suspend":  # réactivé, il doit reconnecter son app
+        assert web.put(account, json={"suspended": False}).status_code == 200
+        assert web.post("/api/mcp", json=ping, headers=headers).status_code == 401

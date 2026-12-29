@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { api, ApiError, UNAUTHORIZED_EVENT, type User } from "@/lib/api";
 import {
   ACCOUNT_NAV,
+  ADMIN_NAV,
   assistantContext,
   inAccountMenu,
   isActive,
@@ -28,7 +29,7 @@ export function useAuth(): AuthState {
 }
 
 /** Pages accessibles sans compte. */
-const PUBLIC_PATHS = ["/login"];
+const PUBLIC_PATHS = ["/login", "/mot-de-passe"];
 
 /**
  * Charge le compte connecté et protège les pages : sans compte, on est envoyé sur /login
@@ -111,6 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 <AccountMenu
                   email={user.email}
                   username={user.username}
+                  isAdmin={user.is_admin}
                   pathname={pathname}
                   onLogout={logout}
                 />
@@ -176,11 +178,13 @@ function NavLink({ item, current }: { item: NavItem; current: string }) {
 function AccountMenu({
   email,
   username,
+  isAdmin,
   pathname,
   onLogout,
 }: {
   email: string;
   username: string | null;
+  isAdmin: boolean;
   pathname: string;
   onLogout: () => void;
 }) {
@@ -225,7 +229,7 @@ function AccountMenu({
               <LearningChips />
             </div>
           </div>
-          {ACCOUNT_NAV.map((item) => (
+          {[...ACCOUNT_NAV, ...(isAdmin ? [ADMIN_NAV] : [])].map((item) => (
             <Link
               key={item.href}
               href={item.href}

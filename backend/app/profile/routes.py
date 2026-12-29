@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.ai.base import Provider
 from app.ai.roles import AISet
 from app.ai.routes import course_ai, require_ai, require_provider
-from app.auth.routes import UserDep
+from app.auth.routes import AdminDep, UserDep
 from app.config import Settings, get_settings
 from app.courses import service as courses
 from app.db import get_session, get_session_factory
@@ -224,15 +224,6 @@ def delete_note(note_id: int, user: UserDep, session: SessionDep) -> Response:
     session.delete(note)
     session.commit()
     return Response(status_code=204)
-
-
-def _admin(user: UserDep) -> User:
-    if not user.is_admin:
-        raise HTTPException(status_code=403, detail="Réservé à l'administrateur.")
-    return user
-
-
-AdminDep = Annotated[User, Depends(_admin)]
 
 
 @router.get("/memory/global", response_model=list[NoteOut])
