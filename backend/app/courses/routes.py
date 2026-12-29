@@ -172,6 +172,7 @@ def course_out(session: Session, course: Course, user: User) -> CourseOut:
         papers=[paper_out(cp.paper) for cp in course.papers],
         levels=[_level_out(lv, role, progress, mastery[lv.id], seen) for lv in course.levels],
         author_steps_left=service.author_steps_left(course, progress) if role == "owner" else None,
+        removed_reason=course.removed_reason if role == "owner" else None,
     )
 
 

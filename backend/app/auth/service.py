@@ -10,7 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.auth.security import hash_password, new_token, token_hash, verify_password
 from app.config import Settings
-from app.models import AuthSession, Course, Document, User
+from app.models import AuthSession, Course, Document, InstanceSettings, PasswordReset, User
+
+SEEN_EVERY = timedelta(minutes=10)
+RESET_LIFETIME = timedelta(hours=24)
 
 
 class EmailTaken(Exception):
@@ -78,6 +81,14 @@ def search_username(session: Session, query: str, exclude_id: int, limit: int = 
 
 def normalize_email(email: str) -> str:
     return email.strip().lower()
+
+
+def registration_open(session: Session, settings: Settings) -> bool:
+    """Réglage de l'espace admin, sinon celui du serveur (ALLOW_REGISTRATION)."""
+    row = session.get(InstanceSettings, 1)
+    if row is None or row.registration_open is None:
+        return settings.allow_registration
+    return row.registration_open
 
 
 def register(
@@ -149,7 +160,54 @@ def user_for_token(session: Session, token: str) -> User | None:
         session.delete(auth)
         session.commit()
         return None
+    if auth.user.suspended:
+        return None
     return auth.user
+
+
+def touch(session: Session, user: User) -> None:
+    """Note la visite du compte, au plus une fois toutes les SEEN_EVERY."""
+    now = datetime.now(UTC)
+    seen = user.last_seen_at
+    if seen is not None and seen.tzinfo is None:  # SQLite ne garde pas le fuseau
+        seen = seen.replace(tzinfo=UTC)
+    if seen is None or now - seen > SEEN_EVERY:
+        user.last_seen_at = now
+        session.commit()
+
+
+def create_reset(session: Session, user: User) -> str:
+    """Jeton de nouveau mot de passe, qui remplace le précédent (sans valider la transaction)."""
+    token = new_token()
+    session.execute(delete(PasswordReset).where(PasswordReset.user_id == user.id))
+    session.add(
+        PasswordReset(
+            token_hash=token_hash(token),
+            user_id=user.id,
+            expires_at=datetime.now(UTC) + RESET_LIFETIME,
+        )
+    )
+    return token
+
+
+def reset_password(session: Session, token: str, password: str) -> bool:
+    """Change le mot de passe avec un jeton (une seule fois) et ferme les sessions ouvertes."""
+    user_id = session.scalar(
+        delete(PasswordReset)
+        .where(
+            PasswordReset.token_hash == token_hash(token),
+            PasswordReset.expires_at > datetime.now(UTC),
+        )
+        .returning(PasswordReset.user_id)
+    )
+    if user_id is None:
+        return False
+    session.execute(
+        update(User).where(User.id == user_id).values(password_hash=hash_password(password))
+    )
+    session.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
+    session.commit()
+    return True
 
 
 def close_session(session: Session, token: str) -> None:

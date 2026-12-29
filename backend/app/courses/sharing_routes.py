@@ -3,11 +3,13 @@
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
 from app.ai.routes import SettingsDep, ai_failure, get_provider
-from app.auth.routes import UserDep
+from app.auth.routes import SharerDep, UserDep
 from app.courses import copies, jobs, service, sharing
 from app.courses.routes import (
     AIDep,
@@ -26,6 +28,7 @@ from app.courses.schemas import (
     Level,
     OfferOut,
     ReaderOut,
+    ReportIn,
     ReshareOut,
     ShareAccountIn,
     SharedOut,
@@ -33,12 +36,20 @@ from app.courses.schemas import (
     SimilarCourse,
 )
 from app.db import get_session
-from app.models import Course, CourseOffer
+from app.models import Course, CourseOffer, CourseReport
 
 router = APIRouter(prefix="/api")
 
 SessionDep = Annotated[Session, Depends(get_session)]
 ProviderDep = Annotated[Provider, Depends(get_provider)]
+
+
+def _shareable(course: Course) -> None:
+    if course.removed_reason is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"L'administrateur a retiré ce cours du partage : {course.removed_reason}",
+        )
 
 
 def _sharing_out(session: Session, course: Course) -> SharingOut:
@@ -82,9 +93,10 @@ def get_sharing(course_id: int, user: UserDep, session: SessionDep) -> SharingOu
 
 
 @router.post("/courses/{course_id}/sharing/link", response_model=SharingOut)
-def enable_link(course_id: int, user: UserDep, session: SessionDep) -> SharingOut:
+def enable_link(course_id: int, user: SharerDep, session: SessionDep) -> SharingOut:
     """Crée un lien de partage, ou le remplace (l'ancien ne marche plus)."""
     course = owned_course_or_404(session, user, course_id)
+    _shareable(course)
     sharing.enable_link(session, course)
     return _sharing_out(session, course)
 
@@ -98,9 +110,10 @@ def disable_link(course_id: int, user: UserDep, session: SessionDep) -> SharingO
 
 @router.post("/courses/{course_id}/sharing/accounts", response_model=SharingOut)
 def share_with_account(
-    course_id: int, body: ShareAccountIn, user: UserDep, session: SessionDep
+    course_id: int, body: ShareAccountIn, user: SharerDep, session: SessionDep
 ) -> SharingOut:
     course = owned_course_or_404(session, user, course_id)
+    _shareable(course)
     try:
         sharing.add_account(session, course, body.email)
     except LookupError as exc:
@@ -118,12 +131,13 @@ def remove_reader(course_id: int, reader_id: int, user: UserDep, session: Sessio
 
 
 @router.post("/courses/{course_id}/sharing/reshare", response_model=ReshareOut)
-def reshare(course_id: int, user: UserDep, session: SessionDep) -> ReshareOut:
+def reshare(course_id: int, user: SharerDep, session: SessionDep) -> ReshareOut:
     """Cours en chapitres : repartage à ceux qui ont déjà accepté (ses documents ont changé) ;
     chacun doit de nouveau accepter."""
     course = owned_course_or_404(session, user, course_id)
     if not service.is_chapters(course):
         raise HTTPException(status_code=409, detail="Seul un cours se repartage.")
+    _shareable(course)
     return ReshareOut(receivers=copies.reshare(session, course))
 
 
@@ -210,9 +224,10 @@ def decline_offer(offer_id: int, user: UserDep, session: SessionDep) -> Response
 
 @router.post("/courses/{course_id}/publish", response_model=CourseOut)
 async def publish(
-    course: OwnedCourseDep, user: UserDep, session: SessionDep, provider: ProviderDep
+    course: OwnedCourseDep, user: SharerDep, session: SessionDep, provider: ProviderDep
 ) -> CourseOut:
     """Publie dans le catalogue : cours complet, sujet général (vérifié par l'IA)."""
+    _shareable(course)
     try:
         await sharing.publish(session, provider, course)
     except sharing.PublishRefused as exc:
@@ -260,6 +275,29 @@ def unfollow(course_id: int, user: UserDep, session: SessionDep) -> Response:
     """Retire de « Mes cours » un cours suivi (celui d'un autre auteur)."""
     course = get_course_or_404(session, user, course_id)
     sharing.remove_reader(session, course, user.id)
+    return Response(status_code=204)
+
+
+@router.post("/courses/{course_id}/report", status_code=204)
+def report(course_id: int, body: ReportIn, user: UserDep, session: SessionDep) -> Response:
+    """Signale un cours du catalogue à l'administrateur (un signalement par compte)."""
+    course = get_course_or_404(session, user, course_id)
+    if course.visibility != "public" or course.user_id == user.id:
+        raise HTTPException(
+            status_code=409, detail="Seul un cours du catalogue, d'un autre auteur, se signale."
+        )
+    mine = select(CourseReport).where(
+        CourseReport.course_id == course.id, CourseReport.user_id == user.id
+    )
+    found = session.scalars(mine).first()
+    if found is not None:
+        found.reason = body.reason
+    else:
+        session.add(CourseReport(course_id=course.id, user_id=user.id, reason=body.reason))
+    try:
+        session.commit()
+    except IntegrityError:  # double clic : le premier signalement suffit
+        session.rollback()
     return Response(status_code=204)
 
 
