@@ -12,6 +12,7 @@ from app.auth.security import hash_password, new_token, token_hash, verify_passw
 from app.config import Settings
 from app.models import AuthSession, Course, Document, InstanceSettings, PasswordReset, User
 
+SHARING_BLOCKED = "L'administrateur a bloqué le partage pour ton compte."
 SEEN_EVERY = timedelta(minutes=10)
 RESET_LIFETIME = timedelta(hours=24)
 
@@ -72,7 +73,11 @@ def search_username(session: Session, query: str, exclude_id: int, limit: int = 
     return list(
         session.scalars(
             select(User)
-            .where(User.username_key.startswith(key, autoescape=True), User.id != exclude_id)
+            .where(
+                User.username_key.startswith(key, autoescape=True),
+                User.id != exclude_id,
+                User.suspended.is_(False),
+            )
             .order_by(User.username_key)
             .limit(limit)
         )

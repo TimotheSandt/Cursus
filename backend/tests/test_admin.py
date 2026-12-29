@@ -30,6 +30,7 @@ from tests.test_ai_sharing import SHARES, ai_calls, ai_of, connect, people, shar
 
 People = tuple[TestClient, TestClient, TestClient]
 __all__ = ["ai_calls", "people"]  # fixtures reprises
+ROOM = {"kind": "mix", "seconds": 20, "shared_ai": True}
 Make = Callable[[str], TestClient]
 OK = {"allowed": True, "reason": ""}
 
@@ -392,6 +393,26 @@ def test_blocked_or_suspended_account_and_its_lent_ai(
     asyncio.run(ai.main.complete_json("s", "p", {}))
 
 
+def test_blocked_player_keeps_playing_but_no_longer_lends(people: People) -> None:
+    admin, lea, maxou = people
+    connect(lea)
+    connect(maxou)
+    code = admin.post("/api/rooms", json=ROOM).json()["code"]
+    for player in (lea, maxou):
+        assert player.post(f"/api/rooms/{code}/join").status_code == 200
+    lend = f"/api/rooms/{code}/ai"
+    assert lea.put(lend, json={"on": True, "limit_usd": 5}).status_code == 200
+    for user_id in (2, 3):
+        admin.put(f"/api/admin/accounts/{user_id}", json={"sharing_blocked": True})
+
+    # Pas de nouvel accord, mais celui déjà donné peut encore baisser ou s'arrêter.
+    assert maxou.put(lend, json={"on": True}).status_code == 403
+    assert maxou.get(f"/api/rooms/{code}").status_code == 200
+    assert lea.put(lend, json={"on": True, "limit_usd": 1}).status_code == 200
+    assert lea.put(lend, json={"on": False}).status_code == 200
+    assert lea.put(lend, json={"on": True}).status_code == 403
+
+
 def test_suspended_contributor_is_skipped_and_deletion_clears_agreements(
     people: People, session_factory: sessionmaker[Session], settings: Settings
 ) -> None:
@@ -407,6 +428,7 @@ def test_suspended_contributor_is_skipped_and_deletion_clears_agreements(
             pool.allow(s, context, user_id, None)
 
     admin.put("/api/admin/accounts/2", json={"suspended": True})
+    assert admin.get("/api/players", params={"q": "lea"}).json() == []
     with session_factory() as s:
         turn = pool.reserve(s, settings, session_factory, context, 3)
         assert turn is not None and turn.user_id == 3

@@ -45,9 +45,7 @@ AdminDep = Annotated[User, Depends(_admin)]
 
 def _sharer(user: UserDep) -> User:
     if user.sharing_blocked:
-        raise HTTPException(
-            status_code=403, detail="L'administrateur a bloqué le partage pour ton compte."
-        )
+        raise HTTPException(status_code=403, detail=service.SHARING_BLOCKED)
     return user
 
 
