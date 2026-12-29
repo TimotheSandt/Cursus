@@ -92,7 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {!bare && (
         <header className="topbar">
           <Link href="/" className="brand">
-            Cursus <i>· carnet</i>
+            Cursus <i className="md:hidden lg:inline">· carnet</i>
           </Link>
           {user && (
             <>
@@ -102,7 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 ))}
               </nav>
               <span className="ml-auto flex items-center gap-3">
-                <span className="hidden lg:flex">
+                <span className="hidden xl:flex">
                   <LearningChips />
                 </span>
                 <Link href="/nouveau" className="btn btn-rust btn-sm hidden sm:inline-flex">
@@ -162,7 +162,7 @@ function NavLink({ item, current }: { item: NavItem; current: string }) {
   return (
     <Link
       href={item.href}
-      className="navlink"
+      className="navlink px-2 lg:px-3.5"
       aria-current={isActive(item.href, current, course) ? "page" : undefined}
     >
       {item.label}
@@ -223,7 +223,7 @@ function AccountMenu({
         <div role="menu" className="menu pop">
           {username && <p className="truncate px-3 pt-1 font-bold">{username}</p>}
           <p className="truncate px-3 pt-1 pb-2 text-sm text-zinc-500">{email}</p>
-          <div className="lg:hidden">
+          <div className="xl:hidden">
             <div className="px-3 pb-3">
               <LearningChips />
             </div>

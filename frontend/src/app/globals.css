@@ -328,7 +328,7 @@
     color: var(--muted);
     font-weight: 600;
     font-size: 15px;
-    padding: 8px 14px;
+    padding-block: 8px;
     border-radius: 10px;
     white-space: nowrap;
   }
@@ -813,6 +813,22 @@
   background: var(--soft);
   padding: 0.1rem 0.3rem;
   border-radius: 0.25rem;
+}
+/* Code et formules plus larges que le texte : ils défilent chez eux, sans élargir la page. */
+.prose-cursus pre {
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  overflow-x: auto;
+  background: var(--soft);
+  border-radius: 0.5rem;
+}
+.prose-cursus pre code {
+  padding: 0;
+  background: none;
+}
+.prose-cursus .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 .prose-cursus h1,
 .prose-cursus h2,

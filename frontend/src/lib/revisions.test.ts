@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CourseSummary, Mistake, MistakeBook } from "./api";
-import { dueMistakes, dueMistakesIn, dueText, revisionRows } from "./revisions";
+import { dueMistakes, dueMistakesIn, dueText, firstTab, revisionRows } from "./revisions";
 
 const course = (id: number, title: string) => ({ id, title }) as CourseSummary;
 const mistake = (id: number, course_id: number) => ({ id, course_id }) as Mistake;
@@ -34,6 +34,13 @@ describe("revisions", () => {
   it("garde seulement les erreurs des cours donnés", () => {
     expect(dueMistakesIn(book, [course(1, "Bases"), course(3, "Ondes")]).map((m) => m.id)).toEqual([3]);
     expect(dueMistakesIn(book, [])).toEqual([]);
+  });
+
+  it("ouvre « Plus tard » seulement pour un cours qui n'a rien à revoir aujourd'hui", () => {
+    expect(firstTab(book, 3)).toBe("later");
+    expect(firstTab(book, 2)).toBe("due");
+    expect(firstTab(book, 4)).toBe("due");
+    expect(firstTab(book, 0)).toBe("due");
   });
 
   it("dit combien il reste à réviser", () => {

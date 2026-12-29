@@ -26,3 +26,12 @@ export function revisionRows(courses: CourseSummary[], book: MistakeBook): Revis
 export function dueText(due: number): string {
   return due === 0 ? "Rien à réviser aujourd'hui" : `${due} à réviser`;
 }
+
+export type MistakeTab = "due" | "later" | "fixed";
+
+/** Onglet ouvert en arrivant sur le carnet : « Plus tard » si on vient d'un cours qui n'a rien
+ * à revoir aujourd'hui mais a des erreurs programmées. */
+export function firstTab(book: MistakeBook, courseId: number): MistakeTab {
+  const has = (list: Mistake[]) => list.some((m) => m.course_id === courseId);
+  return !has(book.due) && has(book.later) ? "later" : "due";
+}

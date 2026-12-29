@@ -105,7 +105,7 @@ export function RevisionsView() {
                 </button>
               )}
               {due + later > 0 && (
-                <Link href={`/courses/${course.id}#erreurs`} className="btn btn-ghost btn-sm">
+                <Link href={`/erreurs?cours=${course.id}`} className="btn btn-ghost btn-sm">
                   Voir les erreurs
                 </Link>
               )}
