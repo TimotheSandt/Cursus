@@ -22,6 +22,17 @@ export type CultureTheme = {
 
 export type CultureSubject = { subject: string; theme: string; questions: number; unseen: number };
 
+/** Sujets mis en avant (CUL-16). */
+export type Popular = { today: CultureSubject[]; month: CultureSubject[]; ideas: CultureSubject[] };
+
+/** Ce qui attend l'élève sur un sujet : jouable tout de suite, ou questions à faire écrire. */
+export function subjectNote(s: CultureSubject): string {
+  if (s.unseen >= 10) return "Prêt à jouer";
+  return s.questions > 0 && s.unseen < s.questions
+    ? "Déjà joué · l'IA écrira la suite"
+    : "L'IA écrira les questions";
+}
+
 export type QuizSummary = {
   id: number;
   kind: QuizKind;
@@ -39,6 +50,7 @@ export type CultureOverview = {
   reviews_due: number;
   reviews_open: number;
   subjects: CultureSubject[];
+  popular: Popular;
   recent: QuizSummary[];
   answered: number;
   correct: number;

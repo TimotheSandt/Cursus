@@ -25,6 +25,7 @@ from app.culture.generate import (
     contradicts,
     write_batch,
 )
+from app.culture.popular import popular
 from app.culture.schemas import (
     AnswerStats,
     CultureOverview,
@@ -994,21 +995,22 @@ def overview(session: Session, user_id: int, has_ai: bool) -> CultureOverview:
                 ),
             )
         )
+    by_key = {
+        key: SubjectOut(
+            subject=rows[0][2],
+            theme=Counter(r[1] for r in rows).most_common(1)[0][0],
+            questions=len(rows),
+            unseen=sum(1 for r in rows if r[0] not in seen),
+        )
+        for key, rows in subjects.items()
+    }
     ready = sorted(
-        (
-            SubjectOut(
-                subject=rows[0][2],
-                theme=Counter(r[1] for r in rows).most_common(1)[0][0],
-                questions=len(rows),
-                unseen=sum(1 for r in rows if r[0] not in seen),
-            )
-            for rows in subjects.values()
-            if len(rows) >= rules.QUIZ_SIZE
-        ),
+        (s for s in by_key.values() if s.questions >= rules.QUIZ_SIZE),
         key=lambda s: (-s.unseen, -s.questions, s.subject),
     )[:MAX_SUBJECTS]
 
-    today = learning.today_of(session, user_id).isoformat()
+    local_day = learning.today_of(session, user_id)
+    today = local_day.isoformat()
     mine = _open_daily(session, user_id, today)
     players = session.scalar(
         select(func.count())
@@ -1055,6 +1057,7 @@ def overview(session: Session, user_id: int, has_ai: bool) -> CultureOverview:
         reviews_due=sum(1 for d in reviews if d <= today),
         reviews_open=len(reviews),
         subjects=ready,
+        popular=popular(session, local_day, by_key, has_ai),
         recent=[_summary(session, q) for q in recent],
         answered=total,
         correct=good,

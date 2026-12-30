@@ -31,6 +31,7 @@
 - **Q32. Espace admin** (2026-12-29, ADM-*) : maquette et liste des fonctions validées par Timothe. Choix faits seul, à valider : un cours retiré par l'administrateur ne peut plus être partagé tant que ce n'est pas levé (« Autoriser de nouveau ») ; un compte bloqué ne crée plus de salon ; les accès donnés à un compte précis restent après un blocage ; un cours partagé seulement avec des comptes précis n'est pas montré à l'administrateur ; le réglage des inscriptions fait dans le site passe avant `ALLOW_REGISTRATION`.
 
 - **Q33. Écrire depuis l'app Claude** (2026-12-29, CLA-*) : demandé par Timothe : cours créé sur le site, écrit par Claude dans l'app, qui en discute et fait choisir le nombre de leçons, avec la relecture. Règles d'Anthropic : garder un token d'abonnement ou faire passer nos demandes par lui est interdit ; ici l'élève lance tout dans l'app officielle, par une fonction officielle (connecteur). Aucun texte n'autorise nommément cet usage : ne jamais automatiser le lancement. Choix faits seul, à valider : 20 leçons au plus par demande, tests en plus ; Claude relit lui-même chaque leçon s'il n'y a pas d'IA de revue ; arrêt après 45 minutes sans nouvelle ; Claude proposé d'office aux comptes sans IA ; accès coupé après 90 jours sans s'en servir.
+- **Q35. Sujets populaires** (2026-12-30, CUL-16) : choix faits seul, à valider : « populaire » = sur Cursus, pas dans l'actualité ; au moins 2 comptes ; 30 jours glissants pour « du mois » ; idées choisies d'avance quand il y a peu de parties.
 
 ## Réglées
 

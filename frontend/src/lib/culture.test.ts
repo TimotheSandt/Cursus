@@ -15,6 +15,7 @@ import {
   replayRequest,
   requestKey,
   scoreComment,
+  subjectNote,
   successRate,
   type TriviaQuestion,
 } from "./culture";
@@ -155,5 +156,14 @@ describe("partie préparée en arrière-plan", () => {
     expect(preparationText({ ...preparation, kind: "theme", theme: "sport" })).toContain("Sport");
     expect(requestKey(preparation)).toBe("subject");
     expect(requestKey({ kind: "theme", theme: "arts" })).toBe("theme:arts");
+  });
+});
+
+describe("subjectNote", () => {
+  const subject = { subject: "Le jazz", theme: "musique" };
+  it("dit si un sujet se joue tout de suite ou si l'IA doit écrire", () => {
+    expect(subjectNote({ ...subject, questions: 12, unseen: 12 })).toBe("Prêt à jouer");
+    expect(subjectNote({ ...subject, questions: 12, unseen: 2 })).toMatch(/^Déjà joué/);
+    expect(subjectNote({ ...subject, questions: 0, unseen: 0 })).toBe("L'IA écrira les questions");
   });
 });
