@@ -16,7 +16,10 @@ export function LearningChips() {
   if (!data) return null;
   const { streak, today } = data;
   return (
-    <span className="flex items-center gap-2 text-sm font-semibold" aria-label="Ma progression">
+    <span
+      className="flex flex-wrap items-center gap-2 text-sm font-semibold whitespace-nowrap"
+      aria-label="Ma progression"
+    >
       <span
         className={`chip ${streak.active_today ? "text-red-600" : "text-zinc-500"}`}
         title={

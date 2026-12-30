@@ -8,6 +8,7 @@ import { canWrite } from "@/lib/coauthors";
 import { canRegenerate } from "@/lib/publish";
 import { countUnits, isChapters, unitWords } from "@/lib/courseFormat";
 import {
+  allLessons,
   courseBusy,
   currentLevel,
   findLevel,
@@ -39,6 +40,7 @@ import { ReportCourse } from "./ReportCourse";
 import { AuthorsCard } from "./AuthorsCard";
 import { SharePanel } from "./SharePanel";
 import { NotionsMastery } from "./NotionsMastery";
+import { StopButton, StoppedNote } from "./StopGeneration";
 
 export function CourseView() {
   const { id } = useParams<{ id: string }>();
@@ -168,6 +170,14 @@ export function CourseView() {
         <p className="text-sm text-zinc-500">
           Ça prend en général une à deux minutes. Tu peux quitter la page, ça continue sans toi.
         </p>
+        {writer && (
+          <StopButton
+            courseId={course.id}
+            onStopped={setData}
+            hint="Le plan en cours sera abandonné ; tu pourras le relancer."
+            className="justify-center"
+          />
+        )}
         {refreshError}
       </div>
     );
@@ -176,7 +186,14 @@ export function CourseView() {
     return (
       <div className="grid gap-4">
         <h1 className="text-2xl font-bold">{course.topic}</h1>
-        <ErrorBox message={`La création du plan a échoué : ${course.error ?? "erreur inconnue"}`} />
+        {course.stopped ? (
+          <StoppedNote
+            title="Création du plan arrêtée."
+            text="Rien n'a été gardé de ce plan : relance-le quand tu veux."
+          />
+        ) : (
+          <ErrorBox message={`La création du plan a échoué : ${course.error ?? "erreur inconnue"}`} />
+        )}
         {writer && (
           <div className="flex flex-wrap gap-3">
             <button type="button" className={`${buttonClass} w-fit`} onClick={replan}>
@@ -199,7 +216,12 @@ export function CourseView() {
   // Niveaux que Claude n'a pas encore planifiés (« pour aller plus loin » : facultatif).
   const unplanned = course.levels.some((l) => l.status !== "ready" && !isFurther(l));
   const toWrite = course.generating || unplanned || (missing > 0 && !chapters);
-  const failedLevels = course.levels.some((l) => l.status === "failed");
+  // Plan d'un niveau du parcours raté, ou jamais fait (génération arrêtée avant).
+  const unplannedLevels = course.levels.some(
+    (l) => l.status === "failed" || (l.status === "todo" && !isFurther(l)),
+  );
+  // Une leçon s'écrit seule (demandée, ou prise d'avance), hors de toute génération du cours.
+  const writingAlone = course.generating ? undefined : allLessons(course).find((l) => l.generating);
   const current = currentLevel(course.levels, course.chosen_path);
   const tree = pathTree(course.levels);
   // Plusieurs chemins peuvent être en cours en même temps, chacun à son rythme.
@@ -224,7 +246,9 @@ export function CourseView() {
           : level.status === "todo"
             ? claude && !isFurther(level)
               ? "à écrire par Claude"
-              : "Facultatif · préparé quand tu l'ouvres"
+              : !isFurther(level)
+                ? "plan pas encore écrit"
+                : "Facultatif · préparé quand tu l'ouvres"
             : level.status === "failed"
               ? "⚠️ préparation échouée"
               : `${chapters ? `${unit.One} ${i + 1}` : LEVEL_LABELS[level.level]} · ${validated ?? `${level.lessons_completed}/${level.lessons_total} étapes`}${
@@ -253,7 +277,7 @@ export function CourseView() {
   const coursePct = course.steps_total ? Math.round((course.steps_completed / course.steps_total) * 100) : 0;
 
   return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[auto_1fr] lg:gap-y-6">
       <div className="grid grid-cols-1 content-start gap-6">
         <header className="grid gap-2">
           <p className="eyebrow">
@@ -287,10 +311,12 @@ export function CourseView() {
                 Ajouter à mes cours
               </button>
             )}
-            {writer && !chapters && (missing > 0 || failedLevels) && !course.generating && !claude && (
+            {writer && !chapters && (missing > 0 || unplannedLevels) && !course.generating && !claude && (
               <>
                 <button type="button" onClick={generateAll} className="btn btn-ghost">
-                  {course.error ? "Reprendre la génération" : "Tout générer"}
+                  {course.error || (course.stopped && course.full_generation)
+                    ? "Reprendre la génération"
+                    : "Tout générer"}
                 </button>
                 {owner && (
                   <button
@@ -304,16 +330,36 @@ export function CourseView() {
               </>
             )}
           </div>
-          {course.generating && !chapters && !claude && (
-            <div className="grid gap-1 text-sm" role="status">
-              <p>
-                ✨ Génération du cours : {course.lessons_generated}/{course.lessons_total} étapes écrites
-              </p>
-              <div className="bar">
-                <span style={{ width: `${pct}%` }} />
-              </div>
+          {course.generating && !claude && (
+            <div className="grid gap-2 text-sm">
+              {chapters ? (
+                <p role="status">✨ L&apos;IA prépare les chapitres du cours…</p>
+              ) : (
+                <div className="grid gap-1" role="status">
+                  <p>
+                    ✨ Génération du cours : {course.lessons_generated}/{course.lessons_total} étapes écrites
+                  </p>
+                  <div className="bar">
+                    <span style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              )}
+              {writer && (
+                <StopButton
+                  courseId={course.id}
+                  onStopped={setData}
+                  hint={chapters ? "Les chapitres déjà prêts restent." : undefined}
+                />
+              )}
             </div>
           )}
+          {writingAlone && writer && !claude && (
+            <div className="grid gap-2 text-sm">
+              <p role="status">✨ L&apos;IA écrit « {writingAlone.title} »…</p>
+              <StopButton courseId={course.id} onStopped={setData} label="Arrêter l'écriture" />
+            </div>
+          )}
+          {course.stopped && !course.generating && !writingAlone && <StoppedNote text={course.stopped} />}
           {course.error && !course.generating && (
             <ErrorBox message={`La génération s'est arrêtée : ${course.error}`} />
           )}
@@ -367,13 +413,10 @@ export function CourseView() {
           )}
         </section>
         <CourseMistakes courseId={course.id} />
-        <CourseSources courseId={course.id} owner={writer} version={course.lessons_generated} />
-        {deleteLink}
-        {!owner && course.visibility === "public" && <ReportCourse courseId={course.id} />}
       </div>
 
       {/* Du plus utile au moins utile : où j'en suis, ce que je travaille, puis les outils. */}
-      <aside className="grid content-start gap-4" aria-label="À propos de ce cours">
+      <aside className="grid content-start gap-4 lg:row-span-2" aria-label="À propos de ce cours">
         {writer && chapters && <CourseDocuments course={course} onChange={setData} />}
         {current && current.status === "ready" && !chapters && (
           <div className="card grid gap-2">
@@ -491,6 +534,13 @@ export function CourseView() {
         <MapPlacement course={course} onChange={setData} />
         {owner && <SharePanel course={course} onChange={setData} />}
       </aside>
+
+      {/* Sous le chemin sur grand écran ; tout en bas, après la colonne, sur une seule colonne. */}
+      <div className="grid grid-cols-1 content-start gap-6">
+        <CourseSources courseId={course.id} owner={writer} version={course.lessons_generated} />
+        {deleteLink}
+        {!owner && course.visibility === "public" && <ReportCourse courseId={course.id} />}
+      </div>
     </div>
   );
 }

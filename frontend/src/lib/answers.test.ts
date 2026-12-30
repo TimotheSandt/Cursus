@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  choiceOrder,
   checkFillBlank,
   checkNumeric,
   checkOrdering,
   normalizeText,
   parseNumber,
+  quizOrders,
   shuffleDeterministic,
 } from "./answers";
 
@@ -64,38 +64,52 @@ describe("shuffleDeterministic", () => {
   });
 });
 
-describe("choiceOrder", () => {
-  it("mélange les choix de façon stable et garde chaque choix une fois", () => {
-    const choices = ["Rembrandt", "Vermeer", "Van Gogh", "Rubens"];
-    const order = choiceOrder(choices, "Qui a peint ?");
-    expect([...order].sort()).toEqual([0, 1, 2, 3]);
-    expect(order).not.toEqual([0, 1, 2, 3]);
-    expect(choiceOrder(choices, "Qui a peint ?")).toEqual(order);
+describe("quizOrders", () => {
+  const quiz = (n: number, correct_index: number, choices = ["a", "b", "c", "d"]) => ({
+    question: `Question ${n} ?`,
+    choices,
+    correct_index,
   });
 
-  it("la bonne réponse ne reste pas toujours à la même place", () => {
+  it("garde chaque choix une fois, et le même ordre à chaque affichage", () => {
+    const quizzes = Array.from({ length: 10 }, (_, n) => quiz(n, n % 4));
+    const orders = quizOrders(quizzes);
+    for (const order of orders) expect([...order].sort()).toEqual([0, 1, 2, 3]);
+    expect(quizOrders(quizzes)).toEqual(orders);
+    // Un QCM changé à la fin de la leçon ne déplace pas les choix des précédents.
+    expect(quizOrders([...quizzes.slice(0, 9), quiz(99, 0)]).slice(0, 9)).toEqual(orders.slice(0, 9));
+  });
+
+  it.each([0, 1, 2, 3])("répartit les bonnes réponses, écrites par l'IA en %i", (correct) => {
+    const total = [0, 0, 0, 0];
+    for (let test = 0; test < 1000; test++) {
+      const quizzes = Array.from({ length: 10 }, (_, n) => quiz(100 * test + n, correct));
+      const places = [0, 0, 0, 0];
+      for (const order of quizOrders(quizzes)) places[order.indexOf(correct)]++;
+      expect(Math.max(...places) - Math.min(...places)).toBeLessThanOrEqual(2);
+      places.forEach((n, i) => (total[i] += n));
+    }
+    // 25 % chacune, à 2 points près.
+    for (const n of total) expect(Math.abs(n / 10000 - 0.25)).toBeLessThan(0.02);
+  });
+
+  it("ne laisse pas un QCM seul favoriser une place", () => {
+    const total = [0, 0, 0, 0];
+    for (let n = 0; n < 10000; n++) total[quizOrders([quiz(n, 1)])[0].indexOf(1)]++;
+    for (const n of total) expect(Math.abs(n / 10000 - 0.25)).toBeLessThan(0.02);
+  });
+
+  it("mélange aussi les nombres : triés, la bonne réponse serait souvent au milieu", () => {
     const places = new Set(
-      Array.from({ length: 40 }, (_, n) => choiceOrder(["a", "b", "c", "d"], `question ${n}`).indexOf(1)),
+      Array.from({ length: 40 }, (_, n) =>
+        quizOrders([quiz(n, 1, ["1914", "1918", "1939", "1945"])])[0].indexOf(1),
+      ),
     );
     expect(places.size).toBe(4);
   });
 
-  it("range les nombres et les dates dans l'ordre", () => {
-    expect(choiceOrder(["88", "76", "92", "85"], "x")).toEqual([1, 3, 0, 2]);
-    expect(choiceOrder(["42,195 km", "40 km", "45 km", "41,5 km"], "x")).toEqual([1, 3, 0, 2]);
-    expect(choiceOrder(["1 200", "950", "1 050"], "x")).toEqual([1, 2, 0]);
-    expect(choiceOrder(["12 kilomètres", "3 kilomètres", "7 kilomètres"], "x")).toEqual([1, 2, 0]);
-  });
-
-  it("mélange quand ce ne sont pas des nombres comparables", () => {
-    const mixed = ["3 étapes", "3D", "2 jours", "2 mois"];
-    expect(choiceOrder(mixed, "x")).toEqual(shuffleDeterministic([0, 1, 2, 3], "x"));
-    const units = ["12 km", "5 %", "3 pommes", "8 m"];
-    expect(choiceOrder(units, "y")).toEqual(shuffleDeterministic([0, 1, 2, 3], "y"));
-  });
-
   it("garde Vrai puis Faux", () => {
-    expect(choiceOrder(["Vrai", "Faux"], "x")).toEqual([0, 1]);
-    expect(choiceOrder(["Faux", "Vrai"], "x")).toEqual([1, 0]);
+    expect(quizOrders([quiz(1, 0, ["Vrai", "Faux"])])).toEqual([[0, 1]]);
+    expect(quizOrders([quiz(1, 0, ["Faux", "Vrai"])])).toEqual([[1, 0]]);
   });
 });
