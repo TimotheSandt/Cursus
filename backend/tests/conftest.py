@@ -1,3 +1,4 @@
+import itertools
 import os
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -21,6 +22,7 @@ from app.courses.jobs import jobs
 from app.culture.jobs import preparations
 from app.db import Base, get_session, get_session_factory
 from app.main import app
+from app.models import User
 from app.profile.jobs import jobs as profile_jobs
 from app.workshop import service as workshops
 
@@ -262,8 +264,13 @@ def anonymous_client(
     app.dependency_overrides.clear()
 
 
+_numbers = itertools.count(1)
+
+
 def register(client: TestClient, email: str) -> TestClient:
-    response = client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
+    """Inscrit un compte, avec un pseudo quelconque."""
+    body = {"email": email, "password": PASSWORD, "username": f"eleve-{next(_numbers)}"}
+    response = client.post("/api/auth/register", json=body)
     assert response.status_code == 201, response.text
     return client
 
@@ -276,6 +283,23 @@ def new_client(anonymous_client: TestClient) -> Callable[[str], TestClient]:
         return register(TestClient(app), email)
 
     return make
+
+
+@pytest.fixture
+def before_usernames(
+    session_factory: sessionmaker[Session],
+) -> Callable[[TestClient], TestClient]:
+    """Retire son pseudo à un compte, comme ceux créés avant qu'il soit obligatoire."""
+
+    def forget(client: TestClient) -> TestClient:
+        user_id = client.get("/api/auth/me").json()["id"]
+        with session_factory() as s:
+            user = s.get_one(User, user_id)
+            user.username = user.username_key = None
+            s.commit()
+        return client
+
+    return forget
 
 
 @pytest.fixture

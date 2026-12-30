@@ -215,9 +215,13 @@ def test_delete_account_with_or_without_its_public_courses(
     new_client: Make,
     session_factory: sessionmaker[Session],
     fake_provider: FakeProvider,
+    before_usernames: Callable[[TestClient], TestClient],
     keep: bool,
 ) -> None:
-    author, reader = new_client("auteur@example.com"), new_client("ami@example.com")
+    author, reader = (
+        before_usernames(new_client("auteur@example.com")),
+        new_client("ami@example.com"),
+    )
     course_id = _public_course(author, session_factory, fake_provider)
     fake_provider.responses.extend(PLAN)
     private_id = author.post("/api/courses", json={"topic": "secret"}).json()["id"]
@@ -343,7 +347,7 @@ def test_reported_question_is_kept_or_hidden(
 def test_admin_closes_registrations(client: TestClient, new_client: Make) -> None:
     assert client.get("/api/admin/site").json()["registration_open"] is True
     client.put("/api/admin/site", json={"registration_open": False})
-    body = {"email": "tard@example.com", "password": PASSWORD}
+    body = {"email": "tard@example.com", "password": PASSWORD, "username": "tard"}
     assert client.post("/api/auth/register", json=body).status_code == 403
     client.put("/api/admin/site", json={"registration_open": True})
     new_client("tard@example.com")
