@@ -101,6 +101,7 @@
 | ACC-06 | Mot de passe oublié (e-mail) | plus tard | ⬜ |
 | ACC-08 | Mots de passe plus sûrs : 12 caractères au moins et difficiles à deviner (mots courants, suites, dates, pseudo et e-mail refusés), à l'inscription, au changement et avec le lien de nouveau mot de passe ; les comptes existants se connectent toujours | auth | ✅ |
 | ACC-09 | Changer son mot de passe dans Réglages (l'ancien est redemandé) ; ferme les autres sessions et l'accès de l'app Claude | auth | ✅ |
+| ACC-10 | Se connecter avec Google, GitHub ou Discord : bouton affiché seulement si le service est configuré ; compte créé sans mot de passe (pseudo demandé ensuite) ; un compte existant n'est relié qu'après connexion avec son mot de passe, ou depuis Réglages, où l'on peut aussi retirer un service | auth | ✅ |
 
 ## Fournisseurs d'IA par compte (jalon 6)
 
@@ -332,6 +333,7 @@ Demandée par Timothe le 2026-12-29 (« est ce que j'ai un espace admin »), maq
 | ADM-05 | Signalements : bouton « Signaler ce cours » dans le catalogue, questions de Culture G signalées à remettre ou à laisser retirées | admin | ✅ |
 | ADM-06 | Inscriptions ouvertes ou fermées depuis le site ; journal des actions d'administration | admin | ✅ |
 | ADM-07 | Autoriser les mots de passe non sécurisés (4 caractères au moins), désactivé par défaut | admin, auth | ✅ |
+| ADM-08 | Configurer les services de connexion depuis le site : adresse de retour à copier, étapes, identifiant et secret (chiffré, jamais réaffiché) vérifiés à l'enregistrement | admin, auth | ✅ |
 
 ## Amis et classements
 Demandés par Timothe le 2026-12-29 (« un système d'ami, et un petit leaderboard, pour la culture G, les cours, le global, etc. »).

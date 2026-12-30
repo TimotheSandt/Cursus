@@ -12,7 +12,15 @@ from app.auth import passwords
 from app.auth.security import hash_password, new_token, token_hash, verify_password
 from app.claude_app import oauth
 from app.config import Settings
-from app.models import AuthSession, Course, Document, InstanceSettings, PasswordReset, User
+from app.models import (
+    AuthSession,
+    Course,
+    Document,
+    InstanceSettings,
+    LoginIdentity,
+    PasswordReset,
+    User,
+)
 
 SHARING_BLOCKED = "L'administrateur a bloqué le partage pour ton compte."
 SEEN_EVERY = timedelta(minutes=10)
@@ -114,6 +122,15 @@ def register(
 ) -> User:
     """Crée un compte. La force du mot de passe se vérifie avant (check_password). Lève
     EmailTaken, BadUsername ou UsernameTaken."""
+    user = create_account(session, settings, email, password, username)
+    session.commit()
+    return user
+
+
+def create_account(
+    session: Session, settings: Settings, email: str, password: str | None, username: str | None
+) -> User:
+    """Comme `register`, sans valider la transaction. Sans mot de passe : créé avec un service."""
     email = normalize_email(email)
     if session.scalar(select(User).where(User.email == email)):
         raise EmailTaken(email)
@@ -124,7 +141,7 @@ def register(
         is_admin = not session.scalar(select(func.count()).select_from(User))
     user = User(
         email=email,
-        password_hash=hash_password(password),
+        password_hash=hash_password(password) if password is not None else None,
         is_admin=is_admin,
         username=name,
         username_key=key,
@@ -141,13 +158,12 @@ def register(
         # Cours et documents créés avant les comptes : ils reviennent à l'administrateur.
         for model in (Course, Document):
             session.execute(update(model).where(model.user_id.is_(None)).values(user_id=user.id))
-    session.commit()
     return user
 
 
 def authenticate(session: Session, email: str, password: str) -> User | None:
     user = session.scalar(select(User).where(User.email == normalize_email(email)))
-    if user is None:
+    if user is None or user.password_hash is None:
         # Même coût qu'un vrai essai, pour ne pas révéler quels comptes existent.
         verify_password(password, _DUMMY_HASH)
         return None
@@ -212,7 +228,9 @@ def create_reset(session: Session, user: User) -> str:
 
 def reset_password(session: Session, token: str, password: str) -> bool:
     """Change le mot de passe avec un jeton (une seule fois) et ferme les sessions ouvertes,
-    app Claude comprise. Lève WeakPassword, et le lien reste alors utilisable."""
+    app Claude comprise. Les services reliés (Google…) sont retirés aussi : on refait le mot
+    de passe quand quelqu'un d'autre a pu entrer, et il a pu relier le sien. Lève WeakPassword,
+    et le lien reste alors utilisable."""
     user_id = session.scalar(
         delete(PasswordReset)
         .where(
@@ -231,6 +249,7 @@ def reset_password(session: Session, token: str, password: str) -> bool:
         raise
     user.password_hash = hash_password(password)
     session.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
+    session.execute(delete(LoginIdentity).where(LoginIdentity.user_id == user_id))
     session.commit()
     oauth.disconnect(session, user_id)
     return True

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.auth import passwords, service
+from app.auth import external, passwords, service
 from app.auth.security import verify_password
 from app.config import Settings, get_settings
 from app.db import get_session
@@ -77,8 +77,14 @@ class ResetIn(BaseModel):
 
 
 class PasswordIn(BaseModel):
-    current_password: str = Field(max_length=passwords.MAX_LENGTH)
+    # Ignoré pour un compte qui n'a pas encore de mot de passe.
+    current_password: str = Field(default="", max_length=passwords.MAX_LENGTH)
     password: str = Field(max_length=passwords.MAX_LENGTH)
+
+
+class ProviderOut(BaseModel):
+    kind: external.Kind
+    label: str
 
 
 class OptionsOut(BaseModel):
@@ -86,6 +92,8 @@ class OptionsOut(BaseModel):
 
     password_min_length: int
     weak_passwords_allowed: bool
+    # Services de connexion configurés (external.py) : les autres ne sont pas proposés.
+    providers: list[ProviderOut]
 
 
 class UserOut(BaseModel):
@@ -95,6 +103,8 @@ class UserOut(BaseModel):
     username: str | None
     is_admin: bool
     sharing_blocked: bool
+    # Faux : compte créé avec un service (Google…), sans mot de passe pour l'instant.
+    has_password: bool
 
 
 class _Attempts:
@@ -131,7 +141,7 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "inconnu"
 
 
-def _set_cookie(response: Response, settings: Settings, token: str) -> None:
+def set_session_cookie(response: Response, settings: Settings, token: str) -> None:
     response.set_cookie(
         COOKIE,
         token,
@@ -150,6 +160,7 @@ def _out(user: User) -> UserOut:
         username=user.username,
         is_admin=user.is_admin,
         sharing_blocked=user.sharing_blocked,
+        has_password=user.password_hash is not None,
     )
 
 
@@ -160,9 +171,16 @@ def _username_error(exc: Exception) -> HTTPException:
 
 
 @router.get("/options", response_model=OptionsOut)
-def options(session: SessionDep) -> OptionsOut:
+def options(session: SessionDep, settings: SettingsDep) -> OptionsOut:
     weak = service.weak_passwords_allowed(session)
-    return OptionsOut(password_min_length=passwords.min_length(weak), weak_passwords_allowed=weak)
+    return OptionsOut(
+        password_min_length=passwords.min_length(weak),
+        weak_passwords_allowed=weak,
+        providers=[
+            ProviderOut(kind=kind, label=external.SERVICES[kind].label)
+            for kind in external.available(session, settings)
+        ],
+    )
 
 
 @router.post("/register", response_model=UserOut, status_code=201)
@@ -182,7 +200,7 @@ def register(
         raise _username_error(exc) from exc
     except passwords.WeakPassword as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    _set_cookie(response, settings, service.open_session(session, settings, user))
+    set_session_cookie(response, settings, service.open_session(session, settings, user))
     return _out(user)
 
 
@@ -206,7 +224,7 @@ def login(
         raise HTTPException(
             status_code=403, detail="Ce compte est suspendu : contacte l'administrateur du site."
         )
-    _set_cookie(response, settings, service.open_session(session, settings, user))
+    set_session_cookie(response, settings, service.open_session(session, settings, user))
     return _out(user)
 
 
@@ -242,7 +260,10 @@ def change_password(
     key = f"compte {user.id}"
     if login_attempts.blocked(key):
         raise HTTPException(status_code=429, detail=_TOO_MANY)
-    if not verify_password(body.current_password, user.password_hash):
+    # Compte créé avec un service (Google…) : pas encore de mot de passe à redemander.
+    if user.password_hash is not None and not verify_password(
+        body.current_password, user.password_hash
+    ):
         login_attempts.fail(key)
         raise HTTPException(status_code=422, detail="Mot de passe actuel incorrect")
     login_attempts.reset(key)

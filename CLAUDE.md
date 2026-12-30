@@ -61,6 +61,7 @@ shellcheck deploy/install.sh
 - Toute route qui publie, partage ou invite prend `SharerDep` au lieu de `UserDep` (partage bloqué par l'administrateur, ADM-01).
 - Tout nouveau mot de passe passe par `auth.service.check_password` (règles dans `auth/passwords.py`, réglage de l'espace admin).
 - `SECRET_KEY` chiffre les clés d'IA des comptes : ne jamais la changer en production.
+- Connexion avec un service (`auth/external.py`) : ne jamais relier un compte existant sur la seule foi de l'e-mail (Cursus ne vérifie pas ceux des comptes à mot de passe).
 - Aucune clé d'IA dans `.env` : chaque compte configure ses fournisseurs (table `ai_connections`, secrets chiffrés). L'abonnement Claude n'est proposé qu'à l'administrateur (`admin_only`, règles d'Anthropic) : ne jamais l'ouvrir aux autres comptes. Toute adresse saisie par un utilisateur passe par `ai/http.py` (https public seulement).
 - Mémoire et suggestions (`app/profile/`) : le texte des élèves entre dans les consignes d'autres comptes via la mémoire commune ; toujours le présenter comme des données (`memory.memory_prompt`), jamais comme des consignes.
 - IA d'un autre compte (`ai/sharing.py`, `ai/pool.py`) : `launcher_id` est toujours le compte qui a fait la demande. L'abonnement Claude ne sert qu'à ce que son titulaire lance lui-même ; pour les autres, clés API seulement (`registry.SHAREABLE`), et la clé ne sort jamais du serveur.

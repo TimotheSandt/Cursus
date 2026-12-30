@@ -5,6 +5,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.auth.external import Kind
+
 
 class AccountOut(BaseModel):
     id: int
@@ -94,6 +96,25 @@ class SiteOut(BaseModel):
     registration_open: bool
     allow_weak_passwords: bool
     actions: list[ActionOut]
+
+
+class LoginProviderOut(BaseModel):
+    kind: Kind
+    label: str
+    client_id: str | None
+    # Un secret est enregistré ; faux aussi s'il n'est plus lisible (SECRET_KEY changée).
+    ready: bool
+    # À recopier telle quelle chez le service.
+    callback_url: str
+    console_url: str
+    # Comptes qui se connectent avec ce service.
+    accounts: int
+
+
+class LoginProviderIn(BaseModel):
+    client_id: str = Field(min_length=1, max_length=300, pattern=r"^\S+$")
+    # None : garde le secret déjà enregistré.
+    secret: str | None = Field(default=None, min_length=1, max_length=500, pattern=r"^\S+$")
 
 
 class SiteIn(BaseModel):

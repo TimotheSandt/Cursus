@@ -85,6 +85,8 @@ SPECIAL = {
 SKIPPED = {
     "auth_sessions": "se reconnecter ici",
     "claude_grants": "reconnecter l'app Claude ici",
+    "login_providers": "services de connexion d'ici gardés",
+    "login_identities": "relier de nouveau Google, GitHub ou Discord ici",
     "password_resets": "liens de nouveau mot de passe, propres à l'instance",
     "instance_settings": "réglages du site d'ici gardés",
     "admin_actions": "journal de l'administrateur de là-bas",
