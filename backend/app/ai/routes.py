@@ -304,14 +304,22 @@ def _ranking(session: Session, user: User, connections: dict[int, Connection]) -
 def _follow_model(session: Session, user: User, row: AIConnection, before: str) -> None:
     """Le modèle par défaut d'une connexion a changé (`before` → `row.model`) : la ligne de la
     liste suit, avec ses rôles, sauf si le nouveau modèle a déjà la sienne."""
-    lines = [line for line in _stored_ranking(session, user) if line.connection_id == row.id]
-    if before == row.model or any(line.model == row.model for line in lines):
+    lines = {
+        line.model: line for line in _stored_ranking(session, user) if line.connection_id == row.id
+    }
+    if before == row.model:
         return
-    for line in lines:
-        if line.model == before:
-            line.model = row.model
-    for role in _role_rows(session, user).values():
-        if role.connection_id == row.id and role.model == before:
+    roles = [r for r in _role_rows(session, user).values() if r.connection_id == row.id]
+    if row.model in lines:
+        # Deux lignes distinctes : un rôle qui suivait le modèle par défaut reste sur la sienne.
+        for role in roles:
+            if role.model is None and before in lines:
+                role.model = before
+        return
+    if before in lines:
+        lines[before].model = row.model
+    for role in roles:
+        if role.model == before:
             role.model = None
 
 

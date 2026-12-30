@@ -395,7 +395,7 @@ def _questions(factory: Factory) -> int:
 def test_regular_players_add_new_questions(
     client: TestClient, ai: Fake, session_factory: Factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(contribute, "EVERY", 2)
+    monkeypatch.setattr(contribute, "MIN_EVERY", 2)
     _add(session_factory, "", 60)
     ai.responses = [batch("histoire"), batch("histoire")]
     _play(client, kind="mix")
@@ -413,16 +413,31 @@ def test_regular_players_add_new_questions(
     assert len(ai.prompts) == 1
 
 
+def test_the_fuller_the_bank_the_rarer_the_contribution() -> None:
+    steps = [contribute.every(n) for n in (0, 200, 400, 1200, 2000, 100_000)]
+    assert steps == [5, 5, 10, 30, 50, 50]
+
+
 def test_contribution_can_be_turned_off(
     client: TestClient, ai: Fake, session_factory: Factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(contribute, "EVERY", 1)
+    monkeypatch.setattr(contribute, "MIN_EVERY", 1)
     _add(session_factory, "", 60)
     assert client.get("/api/culture/bank").json()["contribute"] is True
     assert client.put("/api/culture/bank/contribution", json={"on": False}).status_code == 204
     _play(client, kind="mix")
     assert client.get("/api/culture/bank").json()["contribute"] is False
     assert ai.prompts == []
+
+
+def test_missing_questions_are_written_even_with_the_contribution_off(
+    client: TestClient, ai: Fake, session_factory: Factory
+) -> None:
+    client.put("/api/culture/bank/contribution", json={"on": False})
+    ai.responses = [batch("histoire"), batch("histoire")]
+    for written in (12, 24):  # banque vide, puis plus que 2 questions jamais vues
+        quiz = _play(client, kind="theme", theme="histoire")
+        assert len(quiz["questions"]) == 10 and _questions(session_factory) == written
 
 
 def test_a_lent_ai_never_contributes(session_factory: Factory) -> None:

@@ -98,8 +98,8 @@ function AdvancedFields({ draft, onChange, disabled }: Props) {
             </select>
           </label>
           {draft[name].connection !== "" && draft[name].connection !== "off" && (
-            <label className="grid gap-1" htmlFor={`course-ai-${name}-model`}>
-              Modèle (vide : celui de la connexion)
+            <div className="grid gap-1">
+              <label htmlFor={`course-ai-${name}-model`}>Modèle (vide : celui de la connexion)</label>
               <ModelPicker
                 key={draft[name].connection}
                 id={`course-ai-${name}-model`}
@@ -111,7 +111,7 @@ function AdvancedFields({ draft, onChange, disabled }: Props) {
                 onChange={(model) => setRole(name, { model })}
                 className={field}
               />
-            </label>
+            </div>
           )}
         </div>
       ))}

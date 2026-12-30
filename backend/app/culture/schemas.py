@@ -116,9 +116,8 @@ class BankOut(BaseModel):
     # Vide sans IA : le compte ne peut pas faire écrire de questions.
     options: list[BankOptionOut]
     job: BankJobOut | None
-    # Contribution régulière à la banque (CUL-22), et nombre de parties entre deux lots.
+    # Contribution régulière à la banque (CUL-22).
     contribute: bool
-    contribute_every: int
 
 
 class ContributeIn(BaseModel):

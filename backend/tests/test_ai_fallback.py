@@ -431,6 +431,12 @@ def test_new_default_model_of_a_connection_updates_its_line(client: TestClient) 
     assert _listed(data) == [(gemini, "argon"), (conn, "opus-6")]
     assert _held(data) == {"main": "opus-6", "assistant": "opus-6"}
 
+    # Le nouveau modèle a déjà sa ligne : les rôles restent sur la leur.
+    _rank(client, (conn, "opus-6", ["main"]), (conn, "sonnet-5", ["review"]))
+    data = client.put(f"/api/settings/connections/{conn}", json={"model": "sonnet-5"}).json()
+    assert _listed(data) == [(conn, "opus-6"), (conn, "sonnet-5")]
+    assert _held(data) == {"main": "opus-6", "review": "sonnet-5"}
+
 
 def test_options_are_saved_without_touching_the_roles(client: TestClient) -> None:
     conn = add(client, "anthropic", model="opus-5", secret="k1")

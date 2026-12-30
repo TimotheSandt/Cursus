@@ -52,6 +52,8 @@ export function AIList({
 }) {
   const [draft, setDraft] = useState<AIListDraft>(() => listDraft(settings));
   const [seen, setSeen] = useState(settings);
+  // Dernière IA retirée alors qu'elle tenait des rôles, et la liste d'avant pour revenir.
+  const [removed, setRemoved] = useState<{ line: AILine; before: AILine[] } | null>(null);
   const saver = useAutoSave(onSave);
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -71,7 +73,13 @@ export function AIList({
     saver.schedule(listInput(next));
   };
   const setLines = (lines: AILine[]) => {
-    if (lines !== draft.lines) update({ lines });
+    if (lines === draft.lines) return;
+    setRemoved(null);
+    update({ lines });
+  };
+  const remove = (line: AILine) => {
+    setLines(draft.lines.filter((l) => l !== line));
+    if (line.roles.length > 0) setRemoved({ line, before: draft.lines });
   };
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over) return;
@@ -95,12 +103,28 @@ export function AIList({
                 onMove={(to) => setLines(moveLine(draft.lines, index, to))}
                 onModel={(model) => setLines(changeModel(draft.lines, line.id, model))}
                 onRole={(role) => setLines(toggleRole(draft.lines, line.id, role))}
-                onRemove={() => setLines(draft.lines.filter((l) => l !== line))}
+                onRemove={() => remove(line)}
               />
             ))}
           </ol>
         </SortableContext>
       </DndContext>
+
+      {removed && (
+        <p
+          role="status"
+          className="flex flex-wrap items-center gap-2 text-sm text-amber-700 dark:text-amber-400"
+        >
+          {modelLabel(removed.line.model)} est retirée : plus personne pour{" "}
+          {AI_HOLDERS.filter((h) => removed.line.roles.includes(h.name))
+            .map((h) => `${h.icon} ${h.label}`)
+            .join(", ")}
+          .
+          <button type="button" onClick={() => setLines(removed.before)} className={smallButton}>
+            Annuler
+          </button>
+        </p>
+      )}
 
       <AddLine
         settings={settings}
@@ -344,8 +368,8 @@ function AddLine({
       </label>
       {conn && (
         <>
-          <label className="grid gap-1 text-sm" htmlFor="ajout-modele">
-            Modèle
+          <div className="grid gap-1 text-sm">
+            <label htmlFor="ajout-modele">Modèle</label>
             <ModelPicker
               key={conn.id}
               id="ajout-modele"
@@ -358,7 +382,7 @@ function AddLine({
               priceNote={includedNote(conn.kind)}
               className={fieldBase}
             />
-          </label>
+          </div>
           <button
             type="button"
             onClick={() => {
