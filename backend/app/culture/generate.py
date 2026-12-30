@@ -619,9 +619,10 @@ SAME_TEXT = 0.8
 
 
 def _facts(text: str) -> tuple[str, list[str]]:
-    """Ce qu'une correction ne doit jamais toucher : les chiffres et les négations."""
+    """Ce qu'une correction ne doit jamais toucher : les nombres, leur signe et les négations."""
     return (
-        "".join(re.findall(r"\d", text)),
+        # Signe seulement devant un nombre isolé : pas le tiret de « 1914-1918 ».
+        "".join(re.findall(r"(?<!\S)-(?=\d)|\d", re.sub("[−–]", "-", text))),
         re.findall(r"\b(?:pas|jamais|aucune?|non)\b", text.casefold()),
     )
 

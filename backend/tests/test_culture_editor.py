@@ -259,7 +259,11 @@ def test_small_corrections_keep_it_human(client: TestClient, ai: CultureFake) ->
 
 def test_correction_never_changes_a_fact(client: TestClient, ai: CultureFake) -> None:
     kept = "Le mercure ne gèle pas à 0 °C, il fond à -39 °C : il est donc liquide chez soi."
-    for wrong in (kept.replace("39", "38"), kept.replace("ne gèle pas", "gèle")):
+    for wrong in (
+        kept.replace("39", "38"),
+        kept.replace("-39", "39"),
+        kept.replace("ne gèle pas", "gèle"),
+    ):
         ai.responses = [{"texts": [DRAFT["question"], wrong, *DRAFT["choices"]]}]
         typed = {**DRAFT, "explanation": kept}
         draft = _run(client, "/assist", kind="fix", draft=typed)["job"]["draft"]
