@@ -28,7 +28,7 @@ CLAUDE_CALLBACKS = frozenset(
 CLAUDE = "App Claude"
 CLAUDE_CODE = "Claude Code"
 
-# Adresses de retour des apps connues (vérifiées le 2026-12-30, voir docs/QUESTIONS.md Q42).
+# Adresses de retour des apps connues (vérifiées le 2026-12-30, voir docs/QUESTIONS.md Q43).
 KNOWN: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"https://claude\.(ai|com)/api/mcp/auth_callback"), CLAUDE),
     (
