@@ -2,11 +2,14 @@
 
 import { useState } from "react";
 import type { ModelRule } from "@/lib/api";
+import { modelLabel, priceText } from "@/lib/models";
 import { toggleModel } from "@/lib/shares";
+import { useConnectionModels } from "@/lib/useConnectionModels";
 import { ModelPicker } from "./ModelPicker";
-import { field, fieldBase, secondaryButton } from "./RolesForm";
+import { field } from "./RolesForm";
 
-/** Modèles qu'on permet sur une IA prêtée : tous, seulement certains, ou tous sauf certains. */
+/** Modèles qu'on permet sur une IA prêtée : tous, seulement certains, ou tous sauf certains. La
+ * liste part vide ; on y ajoute des modèles avec la recherche. */
 export function ModelRuleField({
   id,
   rule,
@@ -21,25 +24,22 @@ export function ModelRuleField({
   known: string[];
   connectionId: number;
 }) {
-  const [other, setOther] = useState("");
-  const listed = [...known, ...rule.models.filter((m) => !known.includes(m))];
+  const { prices, ready } = useConnectionModels(connectionId, known);
+  // Une liste par choix : passer de « seulement » à « sauf » ne retourne pas le sens de la liste.
+  const [lists, setLists] = useState<Partial<Record<ModelRule["models_mode"], string[]>>>({});
   const only = rule.models_mode === "only";
-  const add = () => {
-    const name = other.trim();
-    if (!name) return;
-    if (!rule.models.includes(name)) onChange(toggleModel(rule, name));
-    setOther("");
-  };
   return (
-    <div className="grid gap-2 text-sm">
+    <div className="grid gap-3 text-sm">
       <label className="grid gap-1" htmlFor={id}>
         Modèles permis
         <select
           id={id}
           value={rule.models_mode}
-          onChange={(e) =>
-            onChange({ models_mode: e.target.value as ModelRule["models_mode"], models: rule.models })
-          }
+          onChange={(e) => {
+            const mode = e.target.value as ModelRule["models_mode"];
+            setLists({ ...lists, [rule.models_mode]: rule.models });
+            onChange({ models_mode: mode, models: lists[mode] ?? [] });
+          }}
           className={`${field} sm:max-w-xs`}
         >
           <option value="all">Tous les modèles</option>
@@ -49,46 +49,57 @@ export function ModelRuleField({
       </label>
       {rule.models_mode !== "all" && (
         <>
-          <div className="flex flex-wrap gap-2" role="group" aria-label={only ? "Permis" : "Interdits"}>
-            {listed.map((m) => {
-              const on = rule.models.includes(m);
-              return (
-                <button
-                  key={m}
-                  type="button"
-                  className="chip font-mono"
-                  aria-pressed={on}
-                  onClick={() => onChange(toggleModel(rule, m))}
-                >
-                  {on ? (only ? "✓ " : "✕ ") : ""}
-                  {m}
-                </button>
-              );
-            })}
-          </div>
-          <div className="grid gap-1">
-            <label htmlFor={`${id}-autre`}>Un autre modèle</label>
+          {rule.models.length > 0 && (
+            <ul
+              aria-label={only ? "Modèles permis" : "Modèles interdits"}
+              className="grid divide-y divide-zinc-200 rounded-xl border border-zinc-200 dark:divide-zinc-700 dark:border-zinc-700"
+            >
+              {rule.models.map((name) => (
+                <li key={name} className="flex items-center gap-3 px-3 py-2">
+                  <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3">
+                    <span className="min-w-0 font-medium break-words" title={name}>
+                      {modelLabel(name)}
+                    </span>
+                    <span className="text-xs text-zinc-500 tabular-nums">
+                      {ready ? priceText(prices[name]) : "…"}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Retirer ${modelLabel(name)}`}
+                    title="Retirer"
+                    className="grid size-8 shrink-0 place-items-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                    onClick={() => onChange(toggleModel(rule, name))}
+                  >
+                    ✕
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <label className="grid gap-1" htmlFor={`${id}-recherche`}>
+            {only ? "Ajouter un modèle permis" : "Ajouter un modèle interdit"}
             <ModelPicker
-              id={`${id}-autre`}
+              id={`${id}-recherche`}
+              adding
+              label={only ? "Ajouter un modèle permis" : "Ajouter un modèle interdit"}
+              value=""
+              exclude={rule.models}
               known={known}
               connectionId={connectionId}
-              placeholder="nom du modèle"
-              value={other}
-              onChange={setOther}
-              className={`${fieldBase} min-w-40 flex-1 basis-48 font-mono`}
-              actions={
-                <button type="button" className={secondaryButton} disabled={!other.trim()} onClick={add}>
-                  Ajouter
-                </button>
-              }
+              placeholder="Cherche un modèle"
+              onChange={(name) => onChange(toggleModel(rule, name))}
+              className={field}
             />
-          </div>
+          </label>
           <p className="text-zinc-500">
             {rule.models.length === 0
-              ? "Choisis au moins un modèle."
-              : only
-                ? "Ton ami ne verra que ces modèles."
-                : "Ton ami ne pourra pas utiliser ces modèles. Un nouveau modèle du fournisseur sera permis."}
+              ? "Ajoute au moins un modèle."
+              : `${
+                  only
+                    ? "Ton ami ne verra que ces modèles."
+                    : "Ton ami ne pourra pas utiliser ces modèles. Un nouveau modèle du fournisseur sera permis."
+                } Prix pour 1 million de tokens.`}
           </p>
         </>
       )}

@@ -132,7 +132,7 @@
 | AIP-18 | Gemini : schémas envoyés sans bornes (longueurs, nombre d'éléments, minimum…), dites dans les descriptions et toujours vérifiées sur la réponse ; sinon Gemini refuse la relecture d'un niveau (400 « too many states for serving ») ; schéma refusé quand même : essai en JSON simple ; types de blocs donnés en « enum », et un type inventé d'après son champ (« markdown » pour « text ») est corrigé au lieu de refaire la leçon | 13 | ✅ |
 | AIP-19 | Prêter une clé API à un ami, par pseudo, avec une limite en dollars par mois : il accepte, s'en sert comme d'une IA à lui sans voir la clé ; pause, limite modifiable, arrêt des deux côtés ; dépenses visibles dans Coûts. Pas l'abonnement Claude ni Ollama | 13 | ✅ |
 | AIP-20 | Base commune des contenus écrits à plusieurs (salons, cours à plusieurs auteurs) : accord et limite de chacun par contenu, tours équitables réservés en base, compte qui lance et compte qui paie notés (`ai/pool.py`). Serveur seulement, pas encore branchée à un écran | 13 | 🟡 |
-| AIP-21 | Modèles d'une IA prêtée au choix du propriétaire, en plus de la limite : tous, seulement certains, ou tous sauf certains, modifiable en cours de prêt. L'ami ne voit que les modèles permis, et peut tester l'IA (compté dans la limite) | 13 | ✅ |
+| AIP-21 | Modèles d'une IA prêtée au choix du propriétaire, en plus de la limite : tous, seulement certains, ou tous sauf certains, modifiable en cours de prêt. La liste part vide : on ajoute les modèles avec un champ de recherche qui montre leur prix. L'ami ne voit que les modèles permis, et peut tester l'IA (compté dans la limite) | 13 | ✅ |
 
 ## Niveaux, tests et génération complète (jalon 7)
 
@@ -225,6 +225,7 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 | CST-06 | Coûts regroupés par connexion d'IA, pas par nom : renommer une connexion garde ses coûts sur la même ligne, sous son nom actuel (le dernier nom si elle a été supprimée) ; l'historique déjà enregistré est rattaché à sa connexion | coûts | ✅ |
 | CST-07 | Tarifs de Claude, Gemini, OpenAI et Mistral relevés automatiquement (toutes les 6 h, catalogue public de LiteLLM) ; tarif saisi par le compte toujours prioritaire, derniers prix connus gardés en cas de panne, coûts passés inchangés | coûts | ✅ |
 | CST-08 | Modèles proposés à jour : liste lue toute seule chez le fournisseur avec la clé du compte (gardée 6 h), sinon modèles du relevé automatique, sans ceux qui sont retirés | coûts | ✅ |
+| CST-09 | Prix de chaque modèle visible au moment de le choisir : dollars par million de tokens lus et écrits, dans la liste et sous le modèle choisi, au tarif de celui qui paie | coûts | ✅ |
 
 ## Refonte de l'interface (style « Carnet lumineux »)
 

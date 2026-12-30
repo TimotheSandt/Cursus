@@ -1,4 +1,5 @@
 import type { AIShare, ModelRule } from "./api";
+import { modelLabel } from "./models";
 import { formatUsd } from "./costs";
 
 export const LIMIT_MIN = 0.1;
@@ -56,5 +57,5 @@ export function toggleModel(rule: ModelRule, model: string): ModelRule {
 /** « Tous les modèles », « Seulement a, b », « Tous sauf a ». */
 export function ruleLine(rule: ModelRule): string {
   if (rule.models_mode === "all") return "Tous les modèles";
-  return `${rule.models_mode === "only" ? "Seulement" : "Tous sauf"} ${rule.models.join(", ")}`;
+  return `${rule.models_mode === "only" ? "Seulement" : "Tous sauf"} ${rule.models.map(modelLabel).join(", ")}`;
 }
