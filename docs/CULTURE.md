@@ -143,13 +143,18 @@ et jamais tirés dans une autre partie. Un sujet d'avant le rangement, pas encor
 l'ancienne règle (fini par 2 comptes) jusqu'à ce que l'IA le range.
 
 ## Contribution de chacun (CUL-22)
-Même quand la banque suffit, l'IA d'un compte écrit un lot de 12 questions neuves toutes les 10
-parties depuis ses dernières questions écrites : qui joue beaucoup contribue plus
-(`contribute.py`). Le thème le moins rempli d'abord.
+Même quand la banque suffit, l'IA d'un compte écrit un lot de 12 questions neuves de temps
+en temps (`contribute.py`). La fréquence dépend de deux choses : le compte (on compte ses parties
+depuis ses dernières questions écrites, donc qui joue beaucoup contribue plus) et la banque (un
+lot toutes les 5 parties jusqu'à 200 questions générales, 10 à 400, 50 au plus à partir de 2 000). Le thème le moins rempli d'abord.
+- **Quand il manque des questions** pour la partie demandée, ce n'est pas une contribution : l'IA en
+  écrit toujours, tout de suite, même case décochée.
 - En arrière-plan, après le lancement d'une partie par le titulaire de l'IA : rien n'est retardé.
 - Jamais avec une IA prêtée par un ami, ni pour un compte sans IA ou au partage bloqué.
 - Annoncé en une phrase, sans chiffres (demande de Timothe), sur la page Culture G, où une case
   le coupe ; dépense sur la page Coûts.
+- Écrit par l'IA économique du compte, sinon la principale ; vérifié par son IA de revue, sinon
+  par celle qui écrit.
 - 6 h au moins entre deux essais, pour ne pas insister sur une IA en panne.
 
 ## Espace admin (ADM-09)

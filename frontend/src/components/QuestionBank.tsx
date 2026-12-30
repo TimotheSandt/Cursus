@@ -328,8 +328,8 @@ export function QuestionBank({
             }}
           />
           <span>
-            <strong>Contribuer en jouant.</strong> De temps en temps, mais rarement, ton IA peut écrire
-            quelques nouvelles questions.
+            <strong>Contribuer en jouant.</strong> Permet de créer des questions avec ton IA pour alimenter la
+            banque.
           </span>
         </label>
       )}
