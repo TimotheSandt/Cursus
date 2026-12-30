@@ -213,25 +213,3 @@ def detach(kind: Kind, user: UserDep, session: SessionDep, settings: SettingsDep
     session.delete(row)
     session.commit()
     return Response(status_code=204)
-
-
-class ProviderOut(BaseModel):
-    kind: Kind
-    label: str
-
-
-class OptionsOut(BaseModel):
-    providers: list[ProviderOut]
-
-
-options_router = APIRouter(prefix="/api/auth")
-
-
-@options_router.get("/options", response_model=OptionsOut)
-def options(session: SessionDep, settings: SettingsDep) -> OptionsOut:
-    return OptionsOut(
-        providers=[
-            ProviderOut(kind=kind, label=external.SERVICES[kind].label)
-            for kind in external.available(session, settings)
-        ]
-    )

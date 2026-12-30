@@ -325,7 +325,7 @@ def actions(session: Session) -> list[ActionOut]:
 
 
 def login_providers(session: Session, settings: Settings) -> list[LoginProviderOut]:
-    """Services de connexion possibles (ACC-08) ; le secret n'est jamais renvoyé."""
+    """Services de connexion possibles (ACC-10) ; le secret n'est jamais renvoyé."""
     saved = {row.kind: row.client_id for row in session.scalars(select(LoginProvider))}
     ready = external.available(session, settings)
     used = select(LoginIdentity.kind, func.count()).group_by(LoginIdentity.kind)
@@ -365,11 +365,22 @@ def remove_login_provider(session: Session, kind: external.Kind) -> None:
     session.commit()
 
 
-def set_registration(session: Session, is_open: bool) -> None:
+def _site_row(session: Session) -> InstanceSettings:
     row = session.get(InstanceSettings, 1)
     if row is None:
         row = InstanceSettings(id=1)
         session.add(row)
-    row.registration_open = is_open
+    return row
+
+
+def set_registration(session: Session, is_open: bool) -> None:
+    _site_row(session).registration_open = is_open
     _log(session, f"Inscriptions {'ouvertes' if is_open else 'fermées'}")
+    session.commit()
+
+
+def set_weak_passwords(session: Session, allowed: bool) -> None:
+    """Vaut pour les prochains mots de passe choisis ; ceux qui existent ne changent pas."""
+    _site_row(session).allow_weak_passwords = allowed
+    _log(session, f"Mots de passe faibles {'autorisés' if allowed else 'refusés'}")
     session.commit()

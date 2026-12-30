@@ -1,4 +1,4 @@
-/** Connexion avec un service extérieur (ACC-08). Le serveur ne donne que ceux qui sont configurés. */
+/** Connexion avec un service extérieur (ACC-10). Le serveur ne donne que ceux qui sont configurés. */
 
 export type ServiceKind = "google" | "github" | "discord";
 export type LoginService = { kind: ServiceKind; label: string };
@@ -43,6 +43,8 @@ export function serviceFailure(params: { get(name: string): string | null }): st
       return "Ce compte est suspendu : contacte l'administrateur du site.";
     case "autre-compte":
       return `Ce compte ${label} sert déjà à un autre compte Cursus.`;
+    case "autre-service":
+      return `Ton compte Cursus utilise un autre service : connecte-toi avec lui, puis relie ${label} dans Réglages.`;
     case "deja-relie":
       return `Un autre compte ${label} est déjà relié : retire-le d'abord.`;
     default:

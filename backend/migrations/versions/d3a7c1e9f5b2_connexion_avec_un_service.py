@@ -1,7 +1,7 @@
 """connexion avec un service extérieur (Google, GitHub, Discord)
 
 Revision ID: d3a7c1e9f5b2
-Revises: b5e9d1c7a3f4
+Revises: c8e2a6f4d1b9
 Create Date: 2026-12-30 01:10:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'd3a7c1e9f5b2'
-down_revision: Union[str, Sequence[str], None] = 'b5e9d1c7a3f4'
+down_revision: Union[str, Sequence[str], None] = 'c8e2a6f4d1b9'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

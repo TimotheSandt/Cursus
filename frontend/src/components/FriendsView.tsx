@@ -9,7 +9,6 @@ import { useAuth } from "./AuthProvider";
 import { ErrorBox } from "./ErrorBox";
 import { RequestList } from "./FriendRequests";
 import { LeaderboardCard } from "./Leaderboard";
-import { UsernameGate } from "./UsernameForm";
 
 /** Amis et classements (AMI-*). */
 export function FriendsView() {
@@ -22,7 +21,7 @@ export function FriendsView() {
           Avance à ton rythme, et regarde qui apprend le plus cette semaine.
         </p>
       </header>
-      {user?.username ? <Circle username={user.username} /> : <UsernameGate />}
+      {user?.username && <Circle username={user.username} />}
     </>
   );
 }

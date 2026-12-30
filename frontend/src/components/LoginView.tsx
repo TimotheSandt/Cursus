@@ -8,6 +8,7 @@ import { useResource } from "@/lib/useResource";
 import { useAuth } from "./AuthProvider";
 import { LoginServiceButtons } from "./LoginServices";
 import { ServiceIcon } from "./ServiceIcon";
+import { NewPasswordField } from "./PasswordField";
 
 /** Page de retour après connexion : chemin interne seulement (pas de redirection ouverte). */
 export function safeNext(next: string | null): string {
@@ -140,19 +141,21 @@ export function LoginView() {
                 </span>
               </label>
             )}
-            <label className="grid gap-1 text-sm">
-              Mot de passe
-              <input
-                type="password"
-                required
-                minLength={mode === "register" ? 10 : undefined}
-                autoComplete={mode === "login" ? "current-password" : "new-password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="input"
-              />
-              {mode === "register" && <span className="text-xs text-zinc-500">10 caractères au moins.</span>}
-            </label>
+            {mode === "register" ? (
+              <NewPasswordField value={password} onChange={setPassword} />
+            ) : (
+              <label className="grid gap-1 text-sm">
+                Mot de passe
+                <input
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="input"
+                />
+              </label>
+            )}
             {(error ?? linkError) && (
               <p role="alert" className="text-sm text-red-600">
                 {error ?? linkError}

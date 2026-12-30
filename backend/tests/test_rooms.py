@@ -144,9 +144,14 @@ def test_code_is_easy_to_dictate() -> None:
 
 
 def test_username_is_unique_without_case_or_accents(
-    client: TestClient, new_client: NewClient
+    client: TestClient,
+    new_client: NewClient,
+    before_usernames: Callable[[TestClient], TestClient],
 ) -> None:
-    assert client.get("/api/auth/me").json()["username"] is None
+    # Un compte d'avant l'obligation se connecte toujours, et choisit son pseudo ensuite.
+    before_usernames(client)
+    login = {"email": "eleve@example.com", "password": PASSWORD}
+    assert client.post("/api/auth/login", json=login).json()["username"] is None
     _named(client, "Timothé")
     assert client.get("/api/auth/me").json()["username"] == "Timothé"
     other = new_client("autre@example.com")
@@ -205,8 +210,12 @@ def test_registration_race_is_a_conflict(
 # --- Entrer dans un salon ----------------------------------------------------------------
 
 
-def test_a_username_is_needed(client: TestClient, writer: CultureFake) -> None:
-    refused = client.post("/api/rooms", json={})
+def test_a_username_is_needed(
+    client: TestClient,
+    writer: CultureFake,
+    before_usernames: Callable[[TestClient], TestClient],
+) -> None:
+    refused = before_usernames(client).post("/api/rooms", json={})
     assert refused.status_code == 409 and "pseudo" in refused.json()["detail"]
 
 

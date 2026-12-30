@@ -8,6 +8,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth import passwords
 from app.auth.security import hash_password, new_token, token_hash, verify_password
 from app.claude_app import oauth
 from app.config import Settings
@@ -105,9 +106,22 @@ def registration_open(session: Session, settings: Settings) -> bool:
     return row.registration_open
 
 
+def weak_passwords_allowed(session: Session) -> bool:
+    """Réglage de l'espace admin."""
+    row = session.get(InstanceSettings, 1)
+    return row is not None and row.allow_weak_passwords
+
+
+def check_password(session: Session, password: str, *personal: str | None) -> None:
+    """Règles du site pour un nouveau mot de passe. Lève WeakPassword."""
+    passwords.check(password, weak_passwords_allowed(session), *personal)
+
+
 def register(
     session: Session, settings: Settings, email: str, password: str, username: str | None = None
 ) -> User:
+    """Crée un compte. La force du mot de passe se vérifie avant (check_password). Lève
+    EmailTaken, BadUsername ou UsernameTaken."""
     user = create_account(session, settings, email, password, username)
     session.commit()
     return user
@@ -116,11 +130,11 @@ def register(
 def create_account(
     session: Session, settings: Settings, email: str, password: str | None, username: str | None
 ) -> User:
-    """Nouveau compte, sans valider la transaction. Sans mot de passe : créé avec un service."""
+    """Comme `register`, sans valider la transaction. Sans mot de passe : créé avec un service."""
     email = normalize_email(email)
     if session.scalar(select(User).where(User.email == email)):
         raise EmailTaken(email)
-    name, key = _free_username(session, username, None) if username else (None, None)
+    name, key = _free_username(session, username, None) if username is not None else (None, None)
     if settings.admin_email:
         is_admin = email == normalize_email(settings.admin_email)
     else:
@@ -215,7 +229,8 @@ def create_reset(session: Session, user: User) -> str:
 def reset_password(session: Session, token: str, password: str) -> bool:
     """Change le mot de passe avec un jeton (une seule fois) et ferme les sessions ouvertes,
     app Claude comprise. Les services reliés (Google…) sont retirés aussi : on refait le mot
-    de passe quand quelqu'un d'autre a pu entrer, et il a pu relier le sien."""
+    de passe quand quelqu'un d'autre a pu entrer, et il a pu relier le sien. Lève WeakPassword,
+    et le lien reste alors utilisable."""
     user_id = session.scalar(
         delete(PasswordReset)
         .where(
@@ -226,14 +241,32 @@ def reset_password(session: Session, token: str, password: str) -> bool:
     )
     if user_id is None:
         return False
-    session.execute(
-        update(User).where(User.id == user_id).values(password_hash=hash_password(password))
-    )
+    user = session.get_one(User, user_id)
+    try:
+        check_password(session, password, user.email, user.username)
+    except passwords.WeakPassword:
+        session.rollback()
+        raise
+    user.password_hash = hash_password(password)
     session.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
     session.execute(delete(LoginIdentity).where(LoginIdentity.user_id == user_id))
     session.commit()
     oauth.disconnect(session, user_id)
     return True
+
+
+def change_password(session: Session, user: User, password: str, token: str | None) -> None:
+    """Change le mot de passe et ferme les autres sessions (`token` : celle qui reste), app
+    Claude comprise. L'appelant a vérifié l'ancien mot de passe. Lève WeakPassword."""
+    check_password(session, password, user.email, user.username)
+    user.password_hash = hash_password(password)
+    others = delete(AuthSession).where(AuthSession.user_id == user.id)
+    if token:
+        others = others.where(AuthSession.token_hash != token_hash(token))
+    session.execute(others)
+    session.execute(delete(PasswordReset).where(PasswordReset.user_id == user.id))
+    session.commit()
+    oauth.disconnect(session, user.id)
 
 
 def close_session(session: Session, token: str) -> None:

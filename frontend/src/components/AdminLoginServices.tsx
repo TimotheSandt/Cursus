@@ -8,7 +8,7 @@ import { CopyLine } from "./ClaudeSteps";
 import { ErrorBox } from "./ErrorBox";
 import { ServiceIcon } from "./ServiceIcon";
 
-/** Espace admin : services de connexion (ACC-08). Un service configuré apparaît aussitôt. */
+/** Espace admin : services de connexion (ACC-10). Un service configuré apparaît aussitôt. */
 export function AdminLoginServices() {
   const { data, error, reload, setData } = useResource(useCallback(() => api.adminLoginServices(), []));
   return (

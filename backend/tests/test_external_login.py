@@ -1,4 +1,4 @@
-"""Connexion avec Google, GitHub ou Discord (ACC-08)."""
+"""Connexion avec Google, GitHub ou Discord (ACC-10)."""
 
 from collections.abc import Callable, Iterator
 from urllib.parse import parse_qs, urlsplit
@@ -331,3 +331,27 @@ def test_deleting_the_account_frees_the_service(
         assert s.get(User, user_id) is None
         s.commit()
     assert go(TestClient(app), services) == "/settings?welcome=1"
+
+
+def test_same_email_as_an_account_without_password(
+    visitor: TestClient, services: FakeServices
+) -> None:
+    go(visitor, services, "google")
+    assert failure(go(TestClient(app), services, "github")) == "autre-service"
+    assert go(visitor, services, "github", link=True) == "/settings#connexion"
+    assert go(TestClient(app), services, "github") == "/"
+
+
+def test_choose_a_first_password(visitor: TestClient, services: FakeServices) -> None:
+    go(visitor, services)
+    assert visitor.get("/api/auth/me").json()["has_password"] is False
+    weak = visitor.put("/api/auth/password", json={"password": "azerty"})
+    assert weak.status_code == 422
+    assert visitor.put("/api/auth/password", json={"password": PASSWORD}).status_code == 204
+    assert visitor.get("/api/auth/me").json()["has_password"] is True
+    # Ensuite, l'actuel est redemandé.
+    again = visitor.put("/api/auth/password", json={"password": PASSWORD + "-2"})
+    assert again.status_code == 422
+    login = {"email": EMAIL, "password": PASSWORD}
+    assert TestClient(app).post("/api/auth/login", json=login).status_code == 200
+    assert visitor.delete("/api/auth/external/google").status_code == 204

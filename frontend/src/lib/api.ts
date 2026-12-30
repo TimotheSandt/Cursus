@@ -1029,7 +1029,14 @@ export type CourseAIOptions = Partial<Record<AIRoleName, AIRoleChoice>> & {
 export type ConnectionTest = { ok: boolean; message: string };
 /** Modèles donnés par le fournisseur ; `error` : pourquoi la liste manque. */
 export type ProviderModels = { models: string[]; error: string | null };
-/** `username` : pseudo montré aux autres comptes, null tant qu'il n'est pas choisi. */
+/** Règles du site, connues avant d'avoir un compte. */
+export type AuthOptions = {
+  password_min_length: number;
+  weak_passwords_allowed: boolean;
+  providers: LoginService[];
+};
+
+/** `username` : pseudo montré aux autres comptes ; null : AuthProvider le demande avant tout. */
 export type User = {
   id: number;
   email: string;
@@ -1037,6 +1044,8 @@ export type User = {
   is_admin: boolean;
   /** L'administrateur a bloqué le partage de ce compte. */
   sharing_blocked: boolean;
+  /** Faux : compte créé avec un service (Google…), sans mot de passe. */
+  has_password: boolean;
 };
 
 /** Coûts des IA (montants en dollars, comme les fournisseurs les facturent). */
@@ -1763,11 +1772,8 @@ export const api = {
     }),
   adminRemoveLoginService: (kind: ServiceKind) =>
     request<AdminLoginService[]>(`/api/admin/login-providers/${kind}`, { method: "DELETE" }),
-  adminSetRegistration: (open: boolean) =>
-    request<AdminSite>("/api/admin/site", {
-      method: "PUT",
-      body: JSON.stringify({ registration_open: open }),
-    }),
+  adminSetSite: (changes: Partial<Pick<AdminSite, "registration_open" | "allow_weak_passwords">>) =>
+    request<AdminSite>("/api/admin/site", { method: "PUT", body: JSON.stringify(changes) }),
   similar: (topic: string) =>
     request<{ course: CourseSummary; score: number }[]>(
       `/api/catalog/similar?${new URLSearchParams({ topic })}`,
@@ -1834,6 +1840,7 @@ export const api = {
   deletePrice: (model: string) =>
     request<ModelPrices>(`/api/usage/prices?${new URLSearchParams({ model })}`, { method: "DELETE" }),
   me: () => request<User>("/api/auth/me"),
+  authOptions: () => request<AuthOptions>("/api/auth/options"),
   login: (email: string, password: string) =>
     request<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   register: (email: string, password: string, username: string) =>
@@ -1846,7 +1853,6 @@ export const api = {
   /** Nouveau mot de passe avec le lien donné par l'administrateur. */
   resetPassword: (token: string, password: string) =>
     request<void>("/api/auth/reset", { method: "POST", body: JSON.stringify({ token, password }) }),
-  authOptions: () => request<{ providers: LoginService[] }>("/api/auth/options"),
   /** Adresse du service (Google…) où envoyer le navigateur. `link` : relier au compte connecté. */
   startService: (kind: ServiceKind, next: string, link = false) =>
     request<{ url: string }>(`/api/auth/external/${kind}/start`, {
@@ -1858,6 +1864,12 @@ export const api = {
   /** Service reconnu, en attente d'être relié au compte qui a le même e-mail. */
   pendingLink: () => request<PendingLink>("/api/auth/external/pending"),
   attachService: () => request<void>("/api/auth/external/attach", { method: "POST" }),
+  /** Ferme aussi les autres sessions du compte et l'accès de l'app Claude. */
+  changePassword: (current: string, password: string) =>
+    request<void>("/api/auth/password", {
+      method: "PUT",
+      body: JSON.stringify({ current_password: current, password }),
+    }),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
 };
 

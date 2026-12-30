@@ -1,4 +1,4 @@
-"""Connexion avec un service extérieur (ACC-08) : Google, GitHub ou Discord, en OAuth 2 (code +
+"""Connexion avec un service extérieur (ACC-10) : Google, GitHub ou Discord, en OAuth 2 (code +
 PKCE).
 
 L'administrateur configure chaque service dans l'espace admin ; un service non configuré n'est
@@ -34,7 +34,15 @@ from app.models import LoginIdentity, LoginProvider, User
 Kind = Literal["google", "github", "discord"]
 # Pourquoi la connexion n'a pas abouti ; le site en fait un message (lib/loginServices.ts).
 Failure = Literal[
-    "annule", "expire", "echec", "email", "ferme", "suspendu", "autre-compte", "deja-relie"
+    "annule",
+    "expire",
+    "echec",
+    "email",
+    "ferme",
+    "suspendu",
+    "autre-compte",
+    "deja-relie",
+    "autre-service",
 ]
 FLOW_TTL = 10 * 60
 PENDING_TTL = 15 * 60
@@ -327,7 +335,10 @@ def sign_in(session: Session, settings: Settings, flow: Flow, identity: Identity
         if user.suspended:
             raise LoginRefused("suspendu")
         return user
-    if session.scalar(select(User.id).where(User.email == identity.email)) is not None:
+    same_email = session.scalar(select(User).where(User.email == identity.email))
+    if same_email is not None:
+        if same_email.password_hash is None:  # rien à taper : relier depuis Réglages
+            raise LoginRefused("autre-service")
         return Pending(
             kind=flow.kind,
             subject=identity.subject,

@@ -40,6 +40,7 @@ export type AdminReports = {
 
 export type AdminSite = {
   registration_open: boolean;
+  allow_weak_passwords: boolean;
   actions: { text: string; created_at: string }[];
 };
 
