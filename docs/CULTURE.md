@@ -20,10 +20,13 @@ erreurs, et « en faire un cours » quand un sujet donne envie d'aller plus loin
 - **Thèmes** (10) : Histoire, Géographie, Sciences, Nature et animaux, Arts et littérature,
   Cinéma et séries, Musique, Sport, Société et économie, Langue française ; plus « Mélange ».
   Chaque thème a un niveau propre (facile, moyen, difficile).
+- **Sujets populaires** (CUL-16) : les sujets précis les plus joués aujourd'hui, puis ces 30
+  derniers jours (voir plus bas), au-dessus des thèmes généraux, qui restent tels quels.
 - **Un sujet précis** : l'élève tape « Les volcans » ou « La Rome antique » ; l'IA classe le
   sujet dans un thème et écrit les questions. Un sujet sur une personne privée ou avec des
   informations personnelles est refusé (les questions sont communes à tous les comptes).
-- **Quiz prêts** : sujets déjà joués par quelqu'un et qui ont assez de questions (pas d'IA).
+- **Quiz prêts** : sujets qui ont assez de questions (pas d'IA) et déjà finis par au moins
+  2 comptes, ou choisis d'avance (`IDEAS`) ; chacun y voit aussi les siens (CUL-16).
 - **À revoir** : les questions ratées reviennent le lendemain, puis 3 jours plus tard ;
   justes deux fois de suite, elles sont acquises (mêmes règles que le carnet d'erreurs).
 
@@ -115,6 +118,19 @@ Choisi à la première demande du jour (jour local du compte qui le demande) : 1
 actives de thèmes variés, surtout de niveau moyen, celles qui ont le moins servi en premier.
 S'il n'y a pas assez de questions, un lot « mélange » est écrit par l'IA de ce compte. Un
 compte qui a déjà vu une question du défi peut la retrouver : c'est accepté.
+
+## Sujets populaires (CUL-16)
+Compte les parties **finies** sur un sujet précis, seul ou en salon (`popular.py`).
+- **Classement** : le plus de comptes différents, puis le plus de parties. Rejouer seul ne
+  suffit pas.
+- **Au moins 2 comptes** : un sujet joué par un seul compte n'est jamais dit populaire. La page
+  ne dit ni qui a joué, ni combien.
+- **Aujourd'hui** : jour local de l'élève. **Ces 30 derniers jours** : glissants, pour ne pas
+  repartir de zéro le 1er ; un sujet déjà montré « aujourd'hui » n'y est pas répété.
+- **Peu de parties** : des idées choisies d'avance (`IDEAS`, dans un ordre qui change chaque
+  jour, le même pour tous) complètent jusqu'à 6 sujets, sous « À essayer aujourd'hui ».
+- « Prêt à jouer » : assez de questions jamais vues. Sinon l'IA du compte en écrit ; sans IA,
+  seuls les sujets prêts sont montrés.
 
 ## Côté code
 - `backend/app/culture/` : `themes.py` (thèmes), `rules.py` (règles pures : composition,

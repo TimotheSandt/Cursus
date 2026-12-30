@@ -20,6 +20,7 @@ import {
   replayRequest,
   requestKey,
   scoreComment,
+  subjectNote,
   successRate,
   type TriviaQuestion,
 } from "./culture";
@@ -211,5 +212,14 @@ describe("explanationParts", () => {
     const plain = { before: "Un fait.", key: "", after: "" };
     expect(explanationParts("Un fait.", null)).toEqual(plain);
     expect(explanationParts("Un fait.", "autre")).toEqual(plain);
+  });
+});
+
+describe("subjectNote", () => {
+  const subject = { subject: "Le jazz", theme: "musique" };
+  it("dit si un sujet se joue tout de suite ou si l'IA doit écrire", () => {
+    expect(subjectNote({ ...subject, questions: 12, unseen: 12 })).toBe("Prêt à jouer");
+    expect(subjectNote({ ...subject, questions: 12, unseen: 2 })).toMatch(/^Déjà joué/);
+    expect(subjectNote({ ...subject, questions: 0, unseen: 0 })).toBe("L'IA écrira les questions");
   });
 });

@@ -41,6 +41,16 @@ class SubjectOut(BaseModel):
     unseen: int
 
 
+class PopularOut(BaseModel):
+    """Sujets mis en avant (CUL-16)."""
+
+    # Joués par plusieurs comptes aujourd'hui, puis ces 30 derniers jours (sans répétition).
+    today: list[SubjectOut]
+    month: list[SubjectOut]
+    # Sujets choisis d'avance, quand il y a peu de sujets populaires.
+    ideas: list[SubjectOut]
+
+
 class QuizSummary(BaseModel):
     id: int
     kind: QuizKind
@@ -106,6 +116,7 @@ class CultureOverview(BaseModel):
     reviews_due: int
     reviews_open: int
     subjects: list[SubjectOut]
+    popular: PopularOut
     recent: list[QuizSummary]
     answered: int
     correct: int

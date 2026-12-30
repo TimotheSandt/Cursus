@@ -8,6 +8,7 @@ import { type CultureTheme, preparationText, successRate, tasteLabel } from "@/l
 import { useResource } from "@/lib/useResource";
 import { useQuizStart } from "@/lib/useQuizStart";
 import { ErrorBox } from "./ErrorBox";
+import { PopularSubjects } from "./PopularSubjects";
 import { QuestionBank } from "./QuestionBank";
 import { PendingInvites } from "./RoomInvites";
 
@@ -130,6 +131,12 @@ export function CultureView() {
           )}
         </section>
       </div>
+
+      <PopularSubjects
+        popular={data.popular}
+        disabled={busy !== null}
+        onPlay={(s) => start({ kind: "subject", subject: s })}
+      />
 
       <section className="card flex flex-wrap items-center justify-between gap-4" aria-labelledby="salons">
         <div className="grid gap-1">
