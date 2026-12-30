@@ -55,7 +55,7 @@ def _log_name(user: User) -> str:
     return user.username or f"n° {user.id}"
 
 
-def _log(session: Session, text: str) -> None:
+def log(session: Session, text: str) -> None:
     session.add(AdminAction(text=text))
 
 
@@ -149,7 +149,7 @@ def set_sharing_blocked(session: Session, user: User, blocked: bool) -> None:
         session.execute(
             delete(AIShare).where(AIShare.connection_id.in_(mine), AIShare.accepted_at.is_(None))
         )
-    _log(session, f"Partage {'bloqué' if blocked else 'débloqué'} pour le compte {_log_name(user)}")
+    log(session, f"Partage {'bloqué' if blocked else 'débloqué'} pour le compte {_log_name(user)}")
     session.commit()
 
 
@@ -159,7 +159,7 @@ def set_suspended(session: Session, user: User, suspended: bool) -> None:
     user.suspended = suspended
     if suspended:
         session.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
-    _log(session, f"Compte {_log_name(user)} {'suspendu' if suspended else 'réactivé'}")
+    log(session, f"Compte {_log_name(user)} {'suspendu' if suspended else 'réactivé'}")
     session.commit()
     if suspended:
         oauth.disconnect(session, user.id)
@@ -167,7 +167,7 @@ def set_suspended(session: Session, user: User, suspended: bool) -> None:
 
 def new_password_link(session: Session, user: User) -> str:
     token = create_reset(session, user)
-    _log(session, f"Lien de nouveau mot de passe créé pour le compte {_log_name(user)}")
+    log(session, f"Lien de nouveau mot de passe créé pour le compte {_log_name(user)}")
     session.commit()
     return token
 
@@ -197,7 +197,7 @@ def delete_account(session: Session, admin: User, user: User, keep_public: bool)
     name, user_id = _log_name(user), user.id
     session.execute(delete(User).where(User.id == user_id))
     end = f", {len(kept)} parcours du catalogue gardé{'s' if len(kept) > 1 else ''}" if kept else ""
-    _log(session, f"Compte {name} supprimé{end}")
+    log(session, f"Compte {name} supprimé{end}")
     session.commit()
     oauth.disconnect(session, user_id)
 
@@ -243,13 +243,13 @@ def shared_courses(session: Session) -> list[SharedCourseOut]:
 def remove_course(session: Session, course: Course, reason: str) -> None:
     course.removed_reason = reason
     _take_down(session, [course.id])
-    _log(session, f"« {course.title} » retiré du partage : {reason}")
+    log(session, f"« {course.title} » retiré du partage : {reason}")
     session.commit()
 
 
 def allow_course(session: Session, course: Course) -> None:
     course.removed_reason = None
-    _log(session, f"« {course.title} » peut de nouveau être partagé")
+    log(session, f"« {course.title} » peut de nouveau être partagé")
     session.commit()
 
 
@@ -305,14 +305,14 @@ def reports(session: Session) -> ReportsOut:
 
 def dismiss_course(session: Session, course: Course) -> None:
     session.execute(delete(CourseReport).where(CourseReport.course_id == course.id))
-    _log(session, f"Signalement traité, « {course.title} » gardé au catalogue")
+    log(session, f"Signalement traité, « {course.title} » gardé au catalogue")
     session.commit()
 
 
 def settle_question(session: Session, question: TriviaQuestion, keep: bool) -> None:
     question.status = "active" if keep else "hidden"
     session.execute(delete(TriviaReport).where(TriviaReport.question_id == question.id))
-    _log(session, f"Question « {question.question} » {'gardée' if keep else 'retirée'}")
+    log(session, f"Question « {question.question} » {'gardée' if keep else 'retirée'}")
     session.commit()
 
 
@@ -354,14 +354,14 @@ def save_login_provider(
         session.add(row)
     row.client_id = client_id
     row.secret = crypto.encrypt(settings.secret_key, secret)
-    _log(session, f"Connexion avec {external.SERVICES[kind].label} configurée")
+    log(session, f"Connexion avec {external.SERVICES[kind].label} configurée")
     session.commit()
 
 
 def remove_login_provider(session: Session, kind: external.Kind) -> None:
     """Les comptes gardent leur lien : il resservira si le service est configuré de nouveau."""
     session.execute(delete(LoginProvider).where(LoginProvider.kind == kind))
-    _log(session, f"Connexion avec {external.SERVICES[kind].label} retirée")
+    log(session, f"Connexion avec {external.SERVICES[kind].label} retirée")
     session.commit()
 
 
@@ -375,12 +375,12 @@ def _site_row(session: Session) -> InstanceSettings:
 
 def set_registration(session: Session, is_open: bool) -> None:
     _site_row(session).registration_open = is_open
-    _log(session, f"Inscriptions {'ouvertes' if is_open else 'fermées'}")
+    log(session, f"Inscriptions {'ouvertes' if is_open else 'fermées'}")
     session.commit()
 
 
 def set_weak_passwords(session: Session, allowed: bool) -> None:
     """Vaut pour les prochains mots de passe choisis ; ceux qui existent ne changent pas."""
     _site_row(session).allow_weak_passwords = allowed
-    _log(session, f"Mots de passe faibles {'autorisés' if allowed else 'refusés'}")
+    log(session, f"Mots de passe faibles {'autorisés' if allowed else 'refusés'}")
     session.commit()
