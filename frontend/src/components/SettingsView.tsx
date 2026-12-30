@@ -14,6 +14,7 @@ import { WorkshopSettingsSection } from "./WorkshopSettingsSection";
 import { ErrorBox } from "./ErrorBox";
 import { FallbacksForm } from "./FallbacksForm";
 import { AISharesSection } from "./AIShares";
+import { LinkedServicesSection } from "./LoginServices";
 import { RolesForm } from "./RolesForm";
 import { UsernameForm } from "./UsernameForm";
 
@@ -62,6 +63,8 @@ export function SettingsView() {
         </p>
         <UsernameForm />
       </section>
+
+      <LinkedServicesSection />
 
       {settings && (
         <section className="sheet" id="ia">

@@ -37,7 +37,8 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True)
-    password_hash: Mapped[str] = mapped_column(String(300))
+    # None : compte créé avec un service (Google…), qui n'a pas choisi de mot de passe.
+    password_hash: Mapped[str | None] = mapped_column(String(300), nullable=True)
     # Pseudo montré aux autres comptes (salons de quiz) ; vide tant qu'il n'est pas choisi.
     username: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # Pseudo sans majuscules ni accents : unique, sert à retrouver quelqu'un.
@@ -65,6 +66,36 @@ class AuthSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship()
+
+
+class LoginProvider(Base):
+    """Service de connexion (Google, GitHub, Discord) configuré par l'administrateur (ACC-08)."""
+
+    __tablename__ = "login_providers"
+
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(300))
+    # Chiffré avec SECRET_KEY (app/auth/crypto.py), jamais renvoyé.
+    secret: Mapped[str] = mapped_column(Text)
+
+
+class LoginIdentity(Base):
+    """Compte d'un service extérieur relié à un compte Cursus : il suffit pour s'y connecter."""
+
+    __tablename__ = "login_identities"
+    __table_args__ = (
+        UniqueConstraint("kind", "subject"),
+        UniqueConstraint("user_id", "kind"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(20))
+    # Identifiant du compte chez le service : lui seul le désigne, l'e-mail peut changer.
+    subject: Mapped[str] = mapped_column(String(255))
+    # E-mail chez le service, montré dans Réglages.
+    email: Mapped[str] = mapped_column(String(320))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class ClaudeGrant(Base):

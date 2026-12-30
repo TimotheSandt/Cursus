@@ -5,6 +5,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import { type AdminAccount, accountName, filterAccounts, passwordLink, seenText } from "@/lib/admin";
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
+import { AdminLoginServices } from "./AdminLoginServices";
 import { useAuth } from "./AuthProvider";
 import { ErrorBox } from "./ErrorBox";
 
@@ -12,7 +13,7 @@ const TABS = [
   ["accounts", "Comptes"],
   ["courses", "Cours partagés"],
   ["reports", "Signalements"],
-  ["site", "Inscriptions et journal"],
+  ["site", "Connexion et journal"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -599,6 +600,7 @@ function Site() {
           Décoché : plus personne ne peut créer de compte. Les comptes existants continuent.
         </Toggle>
       </section>
+      <AdminLoginServices />
       <section className="card grid gap-2">
         <h2 className="text-xl font-bold">Journal</h2>
         {data.actions.length === 0 && (

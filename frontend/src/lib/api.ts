@@ -2,6 +2,13 @@ import type { Block, OpenAnswerBlock } from "./blocks";
 import type { AdminAccount, AdminReports, AdminSharedCourse, AdminSite } from "./admin";
 import type { AnswerOut, CultureOverview, Preparation, Quiz, QuizRequest, Rating } from "./culture";
 import type { Board, Friends, Leaderboard, Period, Scope } from "./friends";
+import type {
+  AdminLoginService,
+  LinkedService,
+  LoginService,
+  PendingLink,
+  ServiceKind,
+} from "./loginServices";
 import type { Room, RoomSettings, RoomsOverview } from "./rooms";
 
 export type Health = { status: string; database: boolean };
@@ -1747,6 +1754,15 @@ export const api = {
   adminSettleQuestion: (id: number, keep: boolean) =>
     request<void>(`/api/admin/questions/${id}`, { method: "POST", body: JSON.stringify({ keep }) }),
   adminSite: () => request<AdminSite>("/api/admin/site"),
+  adminLoginServices: () => request<AdminLoginService[]>("/api/admin/login-providers"),
+  /** `secret` absent : garde celui déjà enregistré. */
+  adminSaveLoginService: (kind: ServiceKind, access: { client_id: string; secret?: string }) =>
+    request<AdminLoginService[]>(`/api/admin/login-providers/${kind}`, {
+      method: "PUT",
+      body: JSON.stringify(access),
+    }),
+  adminRemoveLoginService: (kind: ServiceKind) =>
+    request<AdminLoginService[]>(`/api/admin/login-providers/${kind}`, { method: "DELETE" }),
   adminSetRegistration: (open: boolean) =>
     request<AdminSite>("/api/admin/site", {
       method: "PUT",
@@ -1830,6 +1846,18 @@ export const api = {
   /** Nouveau mot de passe avec le lien donné par l'administrateur. */
   resetPassword: (token: string, password: string) =>
     request<void>("/api/auth/reset", { method: "POST", body: JSON.stringify({ token, password }) }),
+  authOptions: () => request<{ providers: LoginService[] }>("/api/auth/options"),
+  /** Adresse du service (Google…) où envoyer le navigateur. `link` : relier au compte connecté. */
+  startService: (kind: ServiceKind, next: string, link = false) =>
+    request<{ url: string }>(`/api/auth/external/${kind}/start`, {
+      method: "POST",
+      body: JSON.stringify({ next, link }),
+    }),
+  linkedServices: () => request<LinkedService[]>("/api/auth/external"),
+  unlinkService: (kind: ServiceKind) => request<void>(`/api/auth/external/${kind}`, { method: "DELETE" }),
+  /** Service reconnu, en attente d'être relié au compte qui a le même e-mail. */
+  pendingLink: () => request<PendingLink>("/api/auth/external/pending"),
+  attachService: () => request<void>("/api/auth/external/attach", { method: "POST" }),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
 };
 

@@ -10,6 +10,8 @@ from app.admin.schemas import (
     AccountIn,
     AccountOut,
     DeleteIn,
+    LoginProviderIn,
+    LoginProviderOut,
     QuestionIn,
     RemoveIn,
     ReportsOut,
@@ -18,6 +20,7 @@ from app.admin.schemas import (
     SiteIn,
     SiteOut,
 )
+from app.auth import crypto, external
 from app.auth.routes import AdminDep, SettingsDep
 from app.auth.service import RESET_LIFETIME, registration_open
 from app.config import Settings
@@ -141,3 +144,42 @@ def site(_: AdminDep, session: SessionDep, settings: SettingsDep) -> SiteOut:
 def update_site(body: SiteIn, _: AdminDep, session: SessionDep, settings: SettingsDep) -> SiteOut:
     service.set_registration(session, body.registration_open)
     return _site(session, settings)
+
+
+@router.get("/login-providers", response_model=list[LoginProviderOut])
+def login_providers(
+    _: AdminDep, session: SessionDep, settings: SettingsDep
+) -> list[LoginProviderOut]:
+    return service.login_providers(session, settings)
+
+
+@router.put("/login-providers/{kind}", response_model=list[LoginProviderOut])
+def save_login_provider(
+    kind: external.Kind,
+    body: LoginProviderIn,
+    _: AdminDep,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> list[LoginProviderOut]:
+    saved = external.credentials(session, settings, kind)
+    secret = body.secret or (saved[1] if saved else None)
+    if secret is None:
+        raise HTTPException(status_code=422, detail="Il manque le secret.")
+    if external.credentials_refused(settings, kind, body.client_id, secret):
+        label = external.SERVICES[kind].label
+        raise HTTPException(
+            status_code=422, detail=f"{label} refuse cet identifiant ou ce secret : vérifie-les."
+        )
+    try:
+        service.save_login_provider(session, settings, kind, body.client_id, secret)
+    except crypto.KeyStoreError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return service.login_providers(session, settings)
+
+
+@router.delete("/login-providers/{kind}", response_model=list[LoginProviderOut])
+def remove_login_provider(
+    kind: external.Kind, _: AdminDep, session: SessionDep, settings: SettingsDep
+) -> list[LoginProviderOut]:
+    service.remove_login_provider(session, kind)
+    return service.login_providers(session, settings)

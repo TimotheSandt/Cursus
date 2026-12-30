@@ -10,14 +10,17 @@ from app.admin.schemas import (
     AccountOut,
     ActionOut,
     CourseReportOut,
+    LoginProviderOut,
     QuestionReportOut,
     ReportsOut,
     SharedCourseOut,
 )
 from app.ai import pool
 from app.ai.registry import AIContext
+from app.auth import crypto, external
 from app.auth.service import create_reset
 from app.claude_app import oauth
+from app.config import Settings
 from app.courses.copies import PENDING
 from app.models import (
     AdminAction,
@@ -31,6 +34,8 @@ from app.models import (
     CourseReport,
     Friendship,
     InstanceSettings,
+    LoginIdentity,
+    LoginProvider,
     QuizRoom,
     QuizRoomInvite,
     TriviaQuestion,
@@ -317,6 +322,47 @@ def settle_question(session: Session, question: TriviaQuestion, keep: bool) -> N
 def actions(session: Session) -> list[ActionOut]:
     stmt = select(AdminAction).order_by(AdminAction.id.desc()).limit(LOG_LENGTH)
     return [ActionOut(text=a.text, created_at=a.created_at) for a in session.scalars(stmt)]
+
+
+def login_providers(session: Session, settings: Settings) -> list[LoginProviderOut]:
+    """Services de connexion possibles (ACC-08) ; le secret n'est jamais renvoyé."""
+    saved = {row.kind: row.client_id for row in session.scalars(select(LoginProvider))}
+    ready = external.available(session, settings)
+    used = select(LoginIdentity.kind, func.count()).group_by(LoginIdentity.kind)
+    accounts = {kind: count for kind, count in session.execute(used)}
+    return [
+        LoginProviderOut(
+            kind=kind,
+            label=info.label,
+            client_id=saved.get(kind),
+            ready=kind in ready,
+            callback_url=external.callback_url(settings, kind),
+            console_url=info.console_url,
+            accounts=accounts.get(kind, 0),
+        )
+        for kind, info in external.SERVICES.items()
+    ]
+
+
+def save_login_provider(
+    session: Session, settings: Settings, kind: external.Kind, client_id: str, secret: str
+) -> None:
+    """Enregistre l'accès. Lève KeyStoreError sans SECRET_KEY."""
+    row = session.get(LoginProvider, kind)
+    if row is None:
+        row = LoginProvider(kind=kind)
+        session.add(row)
+    row.client_id = client_id
+    row.secret = crypto.encrypt(settings.secret_key, secret)
+    _log(session, f"Connexion avec {external.SERVICES[kind].label} configurée")
+    session.commit()
+
+
+def remove_login_provider(session: Session, kind: external.Kind) -> None:
+    """Les comptes gardent leur lien : il resservira si le service est configuré de nouveau."""
+    session.execute(delete(LoginProvider).where(LoginProvider.kind == kind))
+    _log(session, f"Connexion avec {external.SERVICES[kind].label} retirée")
+    session.commit()
 
 
 def set_registration(session: Session, is_open: bool) -> None:

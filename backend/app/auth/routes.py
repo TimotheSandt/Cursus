@@ -119,7 +119,7 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "inconnu"
 
 
-def _set_cookie(response: Response, settings: Settings, token: str) -> None:
+def set_session_cookie(response: Response, settings: Settings, token: str) -> None:
     response.set_cookie(
         COOKIE,
         token,
@@ -161,7 +161,7 @@ def register(
         ) from exc
     except (service.BadUsername, service.UsernameTaken) as exc:
         raise _username_error(exc) from exc
-    _set_cookie(response, settings, service.open_session(session, settings, user))
+    set_session_cookie(response, settings, service.open_session(session, settings, user))
     return _out(user)
 
 
@@ -185,7 +185,7 @@ def login(
         raise HTTPException(
             status_code=403, detail="Ce compte est suspendu : contacte l'administrateur du site."
         )
-    _set_cookie(response, settings, service.open_session(session, settings, user))
+    set_session_cookie(response, settings, service.open_session(session, settings, user))
     return _out(user)
 
 

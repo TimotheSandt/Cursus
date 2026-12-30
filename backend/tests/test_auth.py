@@ -160,4 +160,4 @@ def test_users_are_stored_without_plain_password(
 ) -> None:
     with session_factory() as s:
         user = s.query(User).one()
-        assert PASSWORD not in user.password_hash
+        assert user.password_hash and PASSWORD not in user.password_hash

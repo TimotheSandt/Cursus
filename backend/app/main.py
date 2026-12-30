@@ -11,6 +11,8 @@ from app.admin.routes import router as admin_router
 from app.ai.routes import router as settings_router
 from app.ai.sharing_routes import router as ai_sharing_router
 from app.assistant.routes import router as assistant_router
+from app.auth.external_routes import options_router
+from app.auth.external_routes import router as external_login_router
 from app.auth.routes import router as auth_router
 from app.cards.routes import router as cards_router
 from app.chat.routes import router as chat_router
@@ -70,6 +72,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(auth_router)
+app.include_router(external_login_router)
+app.include_router(options_router)
 app.include_router(admin_router)
 app.include_router(settings_router)
 app.include_router(courses_router)
