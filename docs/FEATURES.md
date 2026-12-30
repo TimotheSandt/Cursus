@@ -98,6 +98,9 @@
 | ACC-04 | Abonnement Claude réservé à l'administrateur (voir AIP-02 : plus de clés du serveur) | 5 | ✅ |
 | ACC-05 | Pages connexion / inscription, réglages des clés | 5 | ✅ |
 | ACC-06 | Mot de passe oublié (e-mail) | plus tard | ⬜ |
+| ACC-08 | Mots de passe plus sûrs : 12 caractères au moins et difficiles à deviner (mots courants, suites, dates, pseudo et e-mail refusés), à l'inscription, au changement et avec le lien de nouveau mot de passe ; les comptes existants se connectent toujours | auth | ✅ |
+| ACC-09 | Changer son mot de passe dans Réglages (l'ancien est redemandé) ; ferme les autres sessions et l'accès de l'app Claude | auth | ✅ |
+| ACC-10 | Se connecter avec Google, GitHub ou Discord : bouton affiché seulement si le service est configuré ; compte créé sans mot de passe (pseudo demandé ensuite) ; un compte existant n'est relié qu'après connexion avec son mot de passe, ou depuis Réglages, où l'on peut aussi retirer un service | auth | ✅ |
 
 ## Fournisseurs d'IA par compte (jalon 6)
 
@@ -297,7 +300,7 @@ Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre 
 
 | ID | Fonctionnalité | Module | État |
 |---|---|---|---|
-| ACC-07 | Pseudo unique (sans tenir compte des majuscules ni des accents), choisi à l'inscription, dans Réglages ou en entrant dans un salon ; recherche d'un joueur par le début de son pseudo, sans jamais montrer son e-mail | auth | ✅ |
+| ACC-07 | Pseudo unique (sans tenir compte des majuscules ni des accents), obligatoire depuis le 2026-12-30 : choisi à l'inscription, modifiable dans Réglages, demandé avant toute page aux comptes qui n'en ont pas ; recherche d'un joueur par le début de son pseudo, sans jamais montrer son e-mail | auth | ✅ |
 | SAL-01 | Créer un salon (mélange, thème ou sujet précis ; 10, 20 ou 30 s par question), le rejoindre par code ou par lien | rooms | ✅ |
 | SAL-02 | Inviter par pseudo ou parmi ceux avec qui on a déjà joué ; l'invitation s'affiche sur l'accueil, la culture G et les salons | rooms | ✅ |
 | SAL-03 | Partie en direct : mêmes 10 questions au même moment, points selon la vitesse, correction et explication après chaque question, classement en direct | rooms | ✅ |
@@ -327,6 +330,8 @@ Demandée par Timothe le 2026-12-29 (« est ce que j'ai un espace admin »), maq
 | ADM-04 | Cours partagés : retirer du catalogue ou couper le lien avec une raison montrée à l'auteur, qui ne peut plus partager ce cours tant que ce n'est pas levé | admin | ✅ |
 | ADM-05 | Signalements : bouton « Signaler ce cours » dans le catalogue, questions de Culture G signalées à remettre ou à laisser retirées | admin | ✅ |
 | ADM-06 | Inscriptions ouvertes ou fermées depuis le site ; journal des actions d'administration | admin | ✅ |
+| ADM-07 | Autoriser les mots de passe non sécurisés (4 caractères au moins), désactivé par défaut | admin, auth | ✅ |
+| ADM-08 | Configurer les services de connexion depuis le site : adresse de retour à copier, étapes, identifiant et secret (chiffré, jamais réaffiché) vérifiés à l'enregistrement | admin, auth | ✅ |
 
 ## Amis et classements
 Demandés par Timothe le 2026-12-29 (« un système d'ami, et un petit leaderboard, pour la culture G, les cours, le global, etc. »).

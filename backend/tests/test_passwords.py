@@ -54,7 +54,7 @@ def test_admin_allows_weak_passwords(client: TestClient, anonymous_client: TestC
     assert (site["allow_weak_passwords"], site["registration_open"]) == (True, True)
     assert site["actions"][0]["text"] == "Mots de passe faibles autorisés"
     options = TestClient(app).get("/api/auth/options").json()
-    assert options == {"password_min_length": 4, "weak_passwords_allowed": True}
+    assert options["password_min_length"] == 4 and options["weak_passwords_allowed"] is True
     assert _register("zoe@example.com", "zoe", "abc").status_code == 422
     assert _register("zoe@example.com", "zoe", "abcd").status_code == 201
 

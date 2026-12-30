@@ -76,8 +76,8 @@ export function LinkedServicesSection() {
     <section className="sheet" id="connexion">
       <h2 className="sheet-title">Se connecter avec un service</h2>
       <p className="text-sm text-zinc-500">
-        Relie un service pour entrer sans mot de passe. Cursus n&apos;en garde que ton adresse e-mail et ton
-        numéro de compte, sans accès au reste.
+        Relie un service pour entrer sans mot de passe. Cursus n&apos;en garde que ton adresse e-mail et
+        l&apos;identifiant de ton compte, sans accès au reste.
       </p>
       {(error ?? failure) && <ErrorBox message={error ?? failure ?? ""} />}
       <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">

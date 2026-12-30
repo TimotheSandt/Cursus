@@ -378,6 +378,22 @@ $DC down               # arrêt (les données restent dans le volume db-data)
 - Connexion : cookie de session `HttpOnly`, `Secure`, `SameSite=Lax` (30 jours) ; 10 échecs
   de connexion par adresse IP bloquent les essais pendant 15 minutes.
 
+## Connexion avec Google, GitHub ou Discord
+
+Rien à faire sur le serveur : tout se règle sur le site, dans Administration > Connexion et
+journal > Connexion avec un service. Chaque service y donne son adresse de retour à copier et ses
+étapes. Le bouton apparaît sur la page de connexion dès que l'identifiant et le secret sont
+enregistrés, et disparaît quand on les retire. Le secret est chiffré avec `SECRET_KEY`.
+
+- Adresse de retour : `https://<site>/api/auth/external/<google|github|discord>/callback`.
+- Production et staging : ajouter les deux adresses à la même application, puis saisir
+  l'identifiant et le secret sur chaque site. Après `copie-prod.sh`, la staging a déjà ceux de la
+  production (avec `--sans-cles`, le secret est à ressaisir).
+- Google : tant que l'application est « en test », seuls les comptes de test ajoutés dans
+  « Audience » peuvent se connecter. La publier suffit : l'e-mail n'est pas une donnée sensible.
+  Un changement d'adresse peut prendre de cinq minutes à quelques heures.
+- Le serveur doit pouvoir joindre `googleapis.com`, `github.com` et `discord.com`.
+
 ## Connecteur Claude
 
 Rien à régler : l'adresse à donner à Claude est `https://<site>/api/mcp` (affichée dans l'app). Claude appelle le site depuis ses serveurs (`160.79.104.0/21`), à travers Cloudflare : si la connexion échoue, regarder Cloudflare > Sécurité > Événements et laisser passer ces adresses pour `/api/mcp`, `/api/oauth/` et `/.well-known/oauth-`. Le mot de passe nginx du site, s'il y en a un, ne s'applique pas aux adresses que Claude appelle (la page où l'on donne son accord, elle, reste derrière). Pas de blocage par adresse IP sur ces chemins : tous les élèves y arrivent depuis les mêmes adresses d'Anthropic. Les accords en attente et les écritures en cours sont en mémoire, comme les générations : garder un seul processus uvicorn.

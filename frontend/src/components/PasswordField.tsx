@@ -39,7 +39,7 @@ export function NewPasswordField({
           {options &&
             (options.weak_passwords_allowed
               ? `${min} caractères au moins.`
-              : `${min} caractères au moins, difficiles à deviner : par exemple quatre mots sans rapport.`)}
+              : `${min} caractères au moins. Quatre mots sans rapport font un bon mot de passe.`)}
         </span>
         <button
           type="button"
