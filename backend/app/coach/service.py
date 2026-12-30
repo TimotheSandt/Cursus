@@ -46,6 +46,7 @@ from app.courses.blocks import (
 from app.documents import service as documents
 from app.exercises.context import course_context as exercises_context
 from app.learning import service as learning
+from app.mcq import rank_prompt
 from app.models import CoachSession, CoachTurn, Course, CourseLevel, Lesson, MemoryNote, Module
 from app.profile import service as profile
 from app.usage import meter
@@ -651,7 +652,7 @@ async def step(
     prompt, lessons = _prompt(session, coach, course, level, message, results, finish)
     with meter.context(purpose="coach", **meter.of(course, level)):
         result: CoachStep = await generate(
-            provider, SYSTEM, prompt, CoachStep, lenient=LenientCoachStep
+            provider, SYSTEM, prompt + rank_prompt(), CoachStep, lenient=LenientCoachStep
         )
 
     # Deux envois du même tour (double clic, deux onglets) : seul le premier compte. La séance

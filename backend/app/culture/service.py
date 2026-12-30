@@ -41,7 +41,7 @@ from app.culture.schemas import (
 from app.culture.themes import THEME_BY_CODE, THEMES
 from app.learning import rules as learning_rules
 from app.learning import service as learning
-from app.mcq import cue_problems
+from app.mcq import cue_problems, display_orders, spread_ranks
 from app.models import (
     TriviaAnswer,
     TriviaDaily,
@@ -201,8 +201,24 @@ def _answers(session: Session, quiz: TriviaQuiz) -> dict[int, TriviaAnswer]:
     }
 
 
+def display_order(session: Session, question_ids: Sequence[int]) -> dict[int, list[int]]:
+    """Ordre d'affichage des choix de chaque question d'une partie. Il ne dépend que de ses
+    questions : le même à chaque relecture, et pour tous les joueurs d'un salon."""
+    found = {
+        q.id: q
+        for q in session.scalars(select(TriviaQuestion).where(TriviaQuestion.id.in_(question_ids)))
+    }
+    ids = [qid for qid in question_ids if qid in found]
+    orders = display_orders(
+        [(list(found[qid].choices), found[qid].correct_index) for qid in ids],
+        seed=",".join(map(str, question_ids)),
+    )
+    return dict(zip(ids, orders, strict=True))
+
+
 def question_out(
     q: TriviaQuestion,
+    order: list[int],
     answer: TriviaAnswer | None,
     stats: AnswerStats | None,
     reported: bool,
@@ -218,6 +234,7 @@ def question_out(
         kind="qcm" if q.kind == "qcm" else "vrai_faux",
         question=q.question,
         choices=list(q.choices),
+        order=order,
         reported=reported,
     )
     if answer is not None:
@@ -265,6 +282,7 @@ def quiz_out(session: Session, user_id: int, quiz: TriviaQuiz) -> QuizOut:
             select(TriviaQuestion).where(TriviaQuestion.id.in_(quiz.question_ids))
         )
     }
+    orders = display_order(session, quiz.question_ids)
     answers = _answers(session, quiz)
     # Partie de salon finie : les questions restées sans réponse montrent aussi la leur.
     revealed = quiz.kind == "room" and quiz.finished_at is not None
@@ -286,6 +304,7 @@ def quiz_out(session: Session, user_id: int, quiz: TriviaQuiz) -> QuizOut:
         questions=[
             question_out(
                 questions[qid],
+                orders[qid],
                 answers.get(qid),
                 stats.get(qid),
                 qid in reported,
@@ -450,6 +469,10 @@ async def confirm(
     return removed
 
 
+def _quiz_of(q: TriviaQuestion) -> tuple[list[str], int]:
+    return list(q.choices), q.correct_index
+
+
 async def _pick_confirmed(
     session: Session,
     verifier: Provider | None,
@@ -458,7 +481,7 @@ async def _pick_confirmed(
 ) -> list[int]:
     """Choisit les questions d'une partie, vérifie celles qui ne l'ont jamais été et remplace
     celles qui sont écartées."""
-    pool = list(found)
+    pool = spread_ranks(found, _quiz_of)
     ids: list[int] = []
     for _ in range(CONFIRM_ROUNDS):
         ids = rules.pick([(q.id, q.difficulty) for q in pool], wanted)
@@ -547,6 +570,7 @@ def _pick_daily(session: Session) -> list[int]:
             per_theme[q.theme] += 1
     chosen = {q.id for q in spread}
     spread += [q for q in pool if q.id not in chosen]
+    spread = spread_ranks(spread, _quiz_of)
     return rules.pick([(q.id, q.difficulty) for q in spread], {1: 3, 2: 5, 3: 2})
 
 
@@ -841,6 +865,7 @@ def answer(
     stats = _stats(session, [question_id]).get(question_id)
     out = question_out(
         question,
+        display_order(session, quiz.question_ids)[question_id],
         answers[question_id],
         stats,
         question_id in _reported(session, user_id),

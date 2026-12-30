@@ -27,6 +27,7 @@ const question = (id: number, choice: number | null): TriviaQuestion => ({
   kind: "vrai_faux",
   question: "?",
   choices: ["Vrai", "Faux"],
+  order: [0, 1],
   choice,
   correct: null,
   correct_index: null,

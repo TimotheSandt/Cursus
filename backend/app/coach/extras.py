@@ -37,6 +37,7 @@ from app.courses.blocks import (
     _check_asides,
 )
 from app.learning import service as learning
+from app.mcq import rank_prompt
 from app.models import CoachSession, Course, CourseLevel
 from app.usage import meter
 
@@ -240,7 +241,7 @@ async def new_mini(session: Session, provider: Provider, coach: CoachSession) ->
     course, level, context = _context(session, coach)
     with meter.context(purpose="coach", **meter.of(course, level)):
         result = await generate(
-            provider, MINI_SYSTEM, context, MiniAnswer, lenient=LenientMiniAnswer
+            provider, MINI_SYSTEM, context + rank_prompt(), MiniAnswer, lenient=LenientMiniAnswer
         )
     # Relu sous verrou après l'appel à l'IA (un score enregistré pendant l'attente reste).
     session.execute(select(CoachSession.id).where(CoachSession.id == coach.id).with_for_update())

@@ -37,6 +37,8 @@ erreurs, et « en faire un cours » quand un sujet donne envie d'aller plus loin
   chargée de détails précis (elle se devine), au moins un « Vrai » et un « Faux » : les faux
   sont des pièges plausibles (un élément changé : un autre lac pour « le plus profond »).
   « Le saviez-vous ? » n'est jamais répété dans l'explication (CUL-11).
+- L'ordre des choix est décidé par le serveur (`mcq.display_orders`) : place de la bonne réponse
+  tirée au sort et équilibrée sur la partie, la même pour tous les joueurs d'un salon.
 - Après chaque réponse : juste ou faux, la bonne réponse, l'explication, « X % des joueurs ont
   trouvé (N réponses) » (première réponse de chaque compte), et deux liens : **Signaler une
   erreur** et **En faire un cours** (ouvre la création de cours sur un sujet plus large que
