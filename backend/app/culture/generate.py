@@ -208,9 +208,14 @@ class AIVerdict(BaseModel):
     number: int = Field(description="Numéro de la question vérifiée")
     answer: int = Field(description="Numéro du choix juste d'après toi")
     explained: int = Field(description="Numéro du choix que l'explication démontre, ou -1")
-    clear: bool = Field(description="L'explication dit clairement pourquoi ce choix est le bon")
+    # Un oubli de l'IA sur ces champs n'écarte que la question concernée, pas tout le lot.
+    clear: bool = Field(
+        default=False, description="L'explication dit clairement pourquoi ce choix est le bon"
+    )
     rewrite: str = Field(default="", description="Explication réécrite si clear = false")
-    highlight: str = Field(description="Passage de l'explication qui montre la réponse, recopié")
+    highlight: str = Field(
+        default="", description="Passage de l'explication qui montre la réponse, recopié"
+    )
     keep: bool
     reason: str = Field(default="", max_length=300)
 
@@ -344,7 +349,10 @@ def find_highlight(explanation: str, passage: str) -> str:
     l'explication, sinon la première phrase, qui donne la réponse. Vide s'il n'y a rien à
     distinguer (l'explication entière)."""
     passage = passage.strip().strip('«»"').strip()
-    if len(passage) < 3 or passage not in explanation:
+    # L'écran surligne la première occurrence : elle doit être faite de mots entiers.
+    at = explanation.find(passage)
+    around = explanation[max(at - 1, 0) : at] + explanation[at + len(passage) :][:1]
+    if len(passage) < 2 or at < 0 or any(c.isalnum() for c in around):
         first = _SENTENCE.match(explanation)
         passage = first.group() if first else ""
     return "" if passage == explanation.strip() else passage

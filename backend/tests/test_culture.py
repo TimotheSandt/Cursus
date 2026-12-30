@@ -576,6 +576,9 @@ def test_highlight_is_a_real_passage_of_the_explanation() -> None:
     assert generate.find_highlight(text, "300 avant notre ère").startswith("Elle date de 300 av.")
     clear = CLEAR + " Le dauphin écoute leur écho."
     assert generate.find_highlight(clear, "") == CLEAR
+    # Un bout de mot (« son » dans « infrasons ») n'est pas un passage ; un nombre, si.
+    assert generate.find_highlight(clear, "son") == CLEAR
+    assert generate.find_highlight("Un piano a 88 touches.", "88") == "88"
     # Tout mettre en avant ne distingue rien.
     assert generate.find_highlight(CLEAR, CLEAR) == ""
 
@@ -595,6 +598,17 @@ def test_highlight_is_shown_only_after_the_answer(client: TestClient, writer: Cu
         json={"question_id": question["id"], "choice": 0},
     ).json()
     assert answered["question"]["highlight"] == "Voici la preuve attendue ici."
+
+
+def test_forgotten_fields_do_not_lose_the_batch() -> None:
+    """L'IA oublie `clear` (question écartée) ou `highlight` (première phrase mise en avant)."""
+    good = generate.ToCheck(DOLPHIN.question, DOLPHIN.choices, CLEAR + " Et un détail.", 1)
+    first = {"number": 1, "answer": 1, "explained": 1, "keep": True}
+    second = {**first, "number": 2, "clear": True}
+    verifier = FakeProvider([{"verdicts": [first, second]}])
+    result = asyncio.run(generate.check(verifier, [good, good]))
+    assert [r.good for r in result] == [False, True]
+    assert result[1].highlight == CLEAR
 
 
 def test_failed_second_check_settles_nothing() -> None:
