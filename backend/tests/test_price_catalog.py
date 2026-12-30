@@ -2,7 +2,7 @@
 
 import asyncio
 import copy
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.ai import routes as ai_routes
+from app.ai.base import AIError
 from app.ai.http import _HttpProvider
 from app.models import AIUsage, PriceCatalog, User
 from app.usage import catalog, pricing
@@ -223,5 +224,41 @@ def test_provider_model_list_is_cached_until_refresh_or_new_key(
     assert client.get(f"{url}?refresh=true").json()["models"] == ["m2"]
     client.put(f"/api/settings/connections/{conn_id}", json={"model": "m", "secret": "k2"})
     assert client.get(url).json()["models"] == ["m3"]
-    monkeypatch.setattr(ai_routes, "MODELS_TTL", 0.0)
-    assert client.get(url).json()["models"] == ["m4"]
+    monkeypatch.setattr(ai_routes, "MODELS_TTL", 0.0)  # liste lue ensuite : expirée d'emblée
+    assert client.get(f"{url}?refresh=true").json()["models"] == ["m4"]
+    assert client.get(url).json()["models"] == ["m5"]
+
+
+def test_failed_model_list_is_kept_a_moment_and_never_shown_to_a_friend(
+    client: TestClient,
+    new_client: Callable[[str], TestClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    async def fail(conn: Any, is_admin: bool) -> list[str]:
+        calls.append(conn.kind)
+        raise AIError("https://ia.interne.example injoignable")
+
+    monkeypatch.setattr(ai_routes, "list_models", fail)
+    friend = new_client("lea@example.com")
+    friend.put("/api/auth/username", json={"username": "lea"})
+    client.put("/api/auth/username", json={"username": "timothe"})
+    body = {
+        "kind": "openai_compatible",
+        "model": "m",
+        "secret": "k",
+        "base_url": "https://ia.interne.example/v1",
+    }
+    conn_id = client.post("/api/settings/connections", json=body).json()["connections"][-1]["id"]
+    share = {"connection_id": conn_id, "username": "lea", "limit_usd": 1}
+    share_id = client.post("/api/settings/shares", json=share).json()["given"][-1]["id"]
+    friend.post(f"/api/settings/shares/{share_id}/accept")
+
+    url = f"/api/settings/connections/{conn_id}/models"
+    assert "interne" in client.get(url).json()["error"]
+    assert "interne" in client.get(url).json()["error"]
+    assert len(calls) == 1
+    assert friend.get(url).json()["error"] == "Service injoignable."
+    client.get(f"{url}?refresh=true")
+    assert len(calls) == 3
