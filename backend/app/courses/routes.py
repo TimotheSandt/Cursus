@@ -705,8 +705,10 @@ async def stop_generation(
     """Arrête tout ce que l'IA écrit ou relit sur le cours. Ce qui est écrit reste ; l'étape en
     cours est abandonnée (`stopped` le dit). Reprise : les mêmes boutons que pour lancer."""
     # async : l'arrêt se fait dans la boucle où tournent les générations.
+    course_id = course.id
+    session.rollback()  # rend la connexion : l'attente peut durer plusieurs secondes
     try:
-        await jobs.stop(course.id)
+        await jobs.stop(course_id)
     except TimeoutError as exc:
         raise HTTPException(
             status_code=503,
