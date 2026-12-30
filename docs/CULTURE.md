@@ -26,8 +26,7 @@ erreurs, et « en faire un cours » quand un sujet donne envie d'aller plus loin
   sujet dans un thème et écrit les questions. Un sujet sur une personne privée ou avec des
   informations personnelles est refusé (les questions sont communes à tous les comptes).
   Son nom est corrigé, et un sujet déjà en banque sous un autre nom est réutilisé (CUL-18).
-- **Chercher un sujet** (CUL-21) : en tapant, les sujets existants s'affichent, avec leur nombre
-  de questions ; « Voir tous les sujets » donne la liste complète, à plat.
+- **Chercher un sujet** (CUL-21) : en tapant, les sujets existants s'affichent ; « Voir tous les sujets » donne la liste complète, à plat.
 - **Quiz prêts** : sujets qui ont assez de questions (pas d'IA), selon la règle « Qui voit quoi »
   plus bas ; chacun y voit aussi les siens.
 - **À revoir** : les questions ratées reviennent le lendemain, puis 3 jours plus tard ;
