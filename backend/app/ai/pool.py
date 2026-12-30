@@ -15,13 +15,15 @@ l'écriture échoue. Emploi :
             tried.add(turn.user_id)
 
 Règles :
-- seules les connexions du contributeur servent, jamais celles qu'un ami lui prête ;
+- servent les connexions du contributeur, et celles qu'un ami lui prête : la dépense compte alors
+  aussi dans la limite du prêt, au nom du contributeur, et l'ami la paie ;
 - l'IA d'un autre que celui qui lance : clés API partageables seulement (registry.SHAREABLE) ;
 - abonnement Claude (et Ollama) : seulement pour ce que son titulaire lance lui-même, même si le
   résultat est ensuite partagé (conditions d'Anthropic). `launcher_id` est donc toujours le compte
   qui a fait la demande, jamais un compte choisi par l'appelant ;
 - l'accord et la limite sont revérifiés avant chaque appel ;
-- l'appel est noté dans ai_usage au nom de celui qui lance, `paid_by_id` = le contributeur.
+- l'appel est noté dans ai_usage au nom de celui qui lance (d'un prêt : au nom du contributeur),
+  `paid_by_id` = le titulaire de l'IA, `contributor_id` = celui dont c'est le tour.
 
 Qui peut donner son accord (être dans le salon, être co-auteur) se vérifie chez l'appelant.
 """
@@ -33,10 +35,10 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError
-from app.ai.registry import SHAREABLE, AIContext, SharedBy
+from app.ai.registry import SHAREABLE, AIContext, Connection, SharedBy
 from app.ai.roles import AISet
 from app.ai.routes import _connections, _labels, build_set
-from app.ai.sharing import context_spent, find_grant, grant_left
+from app.ai.sharing import context_spent, find_grant, grant_left, loan_problem
 from app.config import Settings
 from app.models import AIGrant, AITurn, User
 from app.usage.service import custom_prices
@@ -136,10 +138,43 @@ def contributor_ai(
 ) -> AISet | None:
     """IA d'un contributeur pour ce contenu, sans requête de sa part ; None s'il n'est pas
     d'accord, a atteint sa limite ou n'a pas d'IA utilisable ici."""
+    try:
+        return _build(session, settings, factory, context, user_id, launcher_id)
+    except AIError:  # IA principale inutilisable (modèle sans tarif connu…)
+        return None
+
+
+def problem(
+    session: Session,
+    settings: Settings,
+    factory: Callable[[], Session],
+    context: AIContext,
+    user_id: int,
+) -> str | None:
+    """Pourquoi les IA de ce compte ne peuvent pas servir à ce qu'il lance ici, dit à lui seul
+    (le message parle de ses réglages) ; None si elles le peuvent."""
+    try:
+        _build(session, settings, factory, context, user_id, user_id)
+    except AIError as exc:
+        return str(exc)
+    return None
+
+
+def _build(
+    session: Session,
+    settings: Settings,
+    factory: Callable[[], Session],
+    context: AIContext,
+    user_id: int,
+    launcher_id: int,
+) -> AISet:
     user = session.get(User, user_id)
     grant = find_grant(session, context, user_id)
-    if user is None or user.suspended or grant is None or not grant_left(session, context, grant):
-        return None
+    if user is None or user.suspended or grant is None:
+        raise AIError("Ton IA ne participe pas ici.")
+    if not grant_left(session, context, grant):
+        spent = f"{context_spent(session, context, user_id):.2f}".replace(".", ",")
+        raise AIError(f"Tu as déjà dépensé {spent} $ ici : choisis une limite plus haute.")
     shared = SharedBy(
         owner_id=user.id,
         owner=user.username or "un participant",
@@ -147,22 +182,40 @@ def contributor_ai(
         used_by_id=launcher_id,
         prices=custom_prices(session, user.id),
         context=context,
+        contributor_id=user.id,
+        launcher_id=launcher_id,
     )
-    connections = {
-        conn_id: replace(conn, shared=shared)
-        for conn_id, conn in _connections(session, settings, user).items()
-        if conn.shared is None and (not shared.lent or conn.kind in SHAREABLE)
-    }
+    found = _connections(session, settings, user)
+    if not found:
+        raise AIError("Tu n'as pas encore d'IA : ajoutes-en une dans Réglages.")
+    connections: dict[int, Connection] = {}
+    problems: list[str] = []
+    for conn_id, conn in found.items():
+        if conn.shared is None:
+            if not shared.lent or conn.kind in SHAREABLE:
+                connections[conn_id] = replace(conn, shared=shared)
+            continue
+        # Prêtée par un ami : le prêt garde son titulaire, ses tarifs et sa limite.
+        if why := loan_problem(session, conn.shared):
+            problems.append(why)
+            continue
+        loan = replace(
+            conn.shared, context=context, contributor_id=user.id, launcher_id=launcher_id
+        )
+        connections[conn_id] = replace(conn, shared=loan)
     labels = _labels(session, user)
     if shared.lent:
-        labels = {
+        labels |= {
             conn_id: f"{conn.kind_label} (de {shared.owner})"
             for conn_id, conn in connections.items()
+            if conn.shared is shared
         }
-    try:
-        return build_set(session, user, connections, labels, factory)
-    except AIError:  # IA principale inutilisable (modèle sans tarif connu…)
-        return None
+    ai = build_set(session, user, connections, labels, factory)
+    if ai is None:
+        raise AIError(
+            " ".join(problems) or "La configuration de ton IA est à compléter dans Réglages."
+        )
+    return ai
 
 
 def reserve(

@@ -100,6 +100,8 @@ class Meter:
     # Contenu écrit à plusieurs (ai/pool.py) : « room » ou « course », et son identifiant.
     context_kind: str | None = None
     context_id: int | None = None
+    # Compte dont c'était le tour : sa limite pour ce contenu compte l'appel.
+    contributor_id: int | None = None
 
     def save(self, reports: list[Report]) -> None:
         """Enregistre les relevés ; une panne ici ne doit jamais faire échouer la génération."""
@@ -132,6 +134,7 @@ class Meter:
                             paid_by_id=self.paid_by_id,
                             context_kind=self.context_kind,
                             context_id=self.context_id,
+                            contributor_id=self.contributor_id,
                         )
                     )
                 session.commit()

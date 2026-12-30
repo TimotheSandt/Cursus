@@ -844,6 +844,9 @@ class AIUsage(Base):
     # Contenu écrit à plusieurs (ai/pool.py), sans clé étrangère.
     context_kind: Mapped[str | None] = mapped_column(String(10), nullable=True)
     context_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Compte dont c'était le tour d'écrire (son IA, ou celle qu'un ami lui prête), sans clé
+    # étrangère. None : hors d'un contenu à plusieurs, ou appel d'avant ce suivi.
+    contributor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class AIPrice(Base):

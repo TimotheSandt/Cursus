@@ -230,6 +230,7 @@ def _build(
                 price=price,
                 context_kind=shared.context.kind if shared.context else None,
                 context_id=shared.context.id if shared.context else None,
+                contributor_id=shared.contributor_id,
             )
     return LabeledProvider(provider, f"{name} · {choice.model}", usage)
 
