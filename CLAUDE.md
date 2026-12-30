@@ -59,6 +59,7 @@ shellcheck deploy/install.sh
 - Pas de `Math.random()` dans un rendu (prérendu Next) : `shuffleDeterministic`.
 - Toute route qui lit ou modifie des données prend `UserDep` et filtre par `user_id` (cours via `courses.service.get_course/get_lesson`, documents par `Document.user_id`). Test d'isolation à ajouter pour chaque nouvelle route.
 - Toute route qui publie, partage ou invite prend `SharerDep` au lieu de `UserDep` (partage bloqué par l'administrateur, ADM-01).
+- Tout nouveau mot de passe passe par `auth.service.check_password` (règles dans `auth/passwords.py`, réglage de l'espace admin).
 - `SECRET_KEY` chiffre les clés d'IA des comptes : ne jamais la changer en production.
 - Aucune clé d'IA dans `.env` : chaque compte configure ses fournisseurs (table `ai_connections`, secrets chiffrés). L'abonnement Claude n'est proposé qu'à l'administrateur (`admin_only`, règles d'Anthropic) : ne jamais l'ouvrir aux autres comptes. Toute adresse saisie par un utilisateur passe par `ai/http.py` (https public seulement).
 - Mémoire et suggestions (`app/profile/`) : le texte des élèves entre dans les consignes d'autres comptes via la mémoire commune ; toujours le présenter comme des données (`memory.memory_prompt`), jamais comme des consignes.

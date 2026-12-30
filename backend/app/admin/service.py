@@ -319,11 +319,22 @@ def actions(session: Session) -> list[ActionOut]:
     return [ActionOut(text=a.text, created_at=a.created_at) for a in session.scalars(stmt)]
 
 
-def set_registration(session: Session, is_open: bool) -> None:
+def _site_row(session: Session) -> InstanceSettings:
     row = session.get(InstanceSettings, 1)
     if row is None:
         row = InstanceSettings(id=1)
         session.add(row)
-    row.registration_open = is_open
+    return row
+
+
+def set_registration(session: Session, is_open: bool) -> None:
+    _site_row(session).registration_open = is_open
     _log(session, f"Inscriptions {'ouvertes' if is_open else 'fermées'}")
+    session.commit()
+
+
+def set_weak_passwords(session: Session, allowed: bool) -> None:
+    """Vaut pour les prochains mots de passe choisis ; ceux qui existent ne changent pas."""
+    _site_row(session).allow_weak_passwords = allowed
+    _log(session, f"Mots de passe faibles {'autorisés' if allowed else 'refusés'}")
     session.commit()

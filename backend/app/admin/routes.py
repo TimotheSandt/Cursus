@@ -19,7 +19,7 @@ from app.admin.schemas import (
     SiteOut,
 )
 from app.auth.routes import AdminDep, SettingsDep
-from app.auth.service import RESET_LIFETIME, registration_open
+from app.auth.service import RESET_LIFETIME, registration_open, weak_passwords_allowed
 from app.config import Settings
 from app.db import get_session
 from app.models import Course, TriviaQuestion, User
@@ -128,7 +128,9 @@ def settle_question(
 
 def _site(session: Session, settings: Settings) -> SiteOut:
     return SiteOut(
-        registration_open=registration_open(session, settings), actions=service.actions(session)
+        registration_open=registration_open(session, settings),
+        allow_weak_passwords=weak_passwords_allowed(session),
+        actions=service.actions(session),
     )
 
 
@@ -139,5 +141,8 @@ def site(_: AdminDep, session: SessionDep, settings: SettingsDep) -> SiteOut:
 
 @router.put("/site", response_model=SiteOut)
 def update_site(body: SiteIn, _: AdminDep, session: SessionDep, settings: SettingsDep) -> SiteOut:
-    service.set_registration(session, body.registration_open)
+    if body.registration_open is not None:
+        service.set_registration(session, body.registration_open)
+    if body.allow_weak_passwords is not None:
+        service.set_weak_passwords(session, body.allow_weak_passwords)
     return _site(session, settings)

@@ -92,8 +92,12 @@ class ActionOut(BaseModel):
 
 class SiteOut(BaseModel):
     registration_open: bool
+    allow_weak_passwords: bool
     actions: list[ActionOut]
 
 
 class SiteIn(BaseModel):
-    registration_open: bool
+    """Champs absents : inchangés."""
+
+    registration_open: bool | None = None
+    allow_weak_passwords: bool | None = None

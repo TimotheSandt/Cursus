@@ -209,7 +209,9 @@ def test_pause_and_stop_apply_to_running_work(
 
 
 def test_what_can_be_shared_and_with_whom(
-    people: tuple[TestClient, TestClient, TestClient], new_client: Callable[[str], TestClient]
+    people: tuple[TestClient, TestClient, TestClient],
+    new_client: Callable[[str], TestClient],
+    before_usernames: Callable[[TestClient], TestClient],
 ) -> None:
     owner, _, _ = people
     conn_id = connect(owner)
@@ -227,7 +229,7 @@ def test_what_can_be_shared_and_with_whom(
     assert not kinds["claude_subscription"] and not kinds["ollama"] and kinds["gemini"]
     share(owner, conn_id)
     assert refused(owner) == 409  # déjà partagée avec Léa
-    unnamed = new_client("sans-pseudo@example.com")
+    unnamed = before_usernames(new_client("sans-pseudo@example.com"))
     assert refused(unnamed, connection_id=connect(unnamed)) == 409
 
 

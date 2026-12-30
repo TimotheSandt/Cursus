@@ -1028,7 +1028,10 @@ export type CourseAIOptions = Partial<Record<AIRoleName, AIRoleChoice>> & {
 export type ConnectionTest = { ok: boolean; message: string };
 /** Modèles donnés par le fournisseur ; `error` : pourquoi la liste manque. */
 export type ProviderModels = { models: string[]; error: string | null };
-/** `username` : pseudo montré aux autres comptes, null tant qu'il n'est pas choisi. */
+/** Règles du site, connues avant d'avoir un compte. */
+export type AuthOptions = { password_min_length: number; weak_passwords_allowed: boolean };
+
+/** `username` : pseudo montré aux autres comptes ; null : AuthProvider le demande avant tout. */
 export type User = {
   id: number;
   email: string;
@@ -1755,11 +1758,8 @@ export const api = {
   adminSettleQuestion: (id: number, keep: boolean) =>
     request<void>(`/api/admin/questions/${id}`, { method: "POST", body: JSON.stringify({ keep }) }),
   adminSite: () => request<AdminSite>("/api/admin/site"),
-  adminSetRegistration: (open: boolean) =>
-    request<AdminSite>("/api/admin/site", {
-      method: "PUT",
-      body: JSON.stringify({ registration_open: open }),
-    }),
+  adminSetSite: (changes: Partial<Pick<AdminSite, "registration_open" | "allow_weak_passwords">>) =>
+    request<AdminSite>("/api/admin/site", { method: "PUT", body: JSON.stringify(changes) }),
   similar: (topic: string) =>
     request<{ course: CourseSummary; score: number }[]>(
       `/api/catalog/similar?${new URLSearchParams({ topic })}`,
@@ -1826,6 +1826,7 @@ export const api = {
   deletePrice: (model: string) =>
     request<ModelPrices>(`/api/usage/prices?${new URLSearchParams({ model })}`, { method: "DELETE" }),
   me: () => request<User>("/api/auth/me"),
+  authOptions: () => request<AuthOptions>("/api/auth/options"),
   login: (email: string, password: string) =>
     request<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   register: (email: string, password: string, username: string) =>
@@ -1838,6 +1839,12 @@ export const api = {
   /** Nouveau mot de passe avec le lien donné par l'administrateur. */
   resetPassword: (token: string, password: string) =>
     request<void>("/api/auth/reset", { method: "POST", body: JSON.stringify({ token, password }) }),
+  /** Ferme aussi les autres sessions du compte et l'accès de l'app Claude. */
+  changePassword: (current: string, password: string) =>
+    request<void>("/api/auth/password", {
+      method: "PUT",
+      body: JSON.stringify({ current_password: current, password }),
+    }),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
 };
 

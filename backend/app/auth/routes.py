@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.auth import service
+from app.auth import passwords, service
+from app.auth.security import verify_password
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.models import User
@@ -53,14 +54,12 @@ def _sharer(user: UserDep) -> User:
 SharerDep = Annotated[User, Depends(_sharer)]
 
 
-class Credentials(BaseModel):
+class RegisterIn(BaseModel):
     email: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-    password: str = Field(min_length=10, max_length=200)
-
-
-class RegisterIn(Credentials):
-    # Facultatif : il se choisit aussi plus tard (Réglages, ou en entrant dans un salon).
-    username: str | None = Field(default=None, max_length=100)
+    # Les règles (longueur, facile à deviner) sont dans auth/passwords.py : elles dépendent d'un
+    # réglage du site.
+    password: str = Field(max_length=passwords.MAX_LENGTH)
+    username: str = Field(max_length=100)
 
 
 class LoginIn(BaseModel):
@@ -74,13 +73,25 @@ class UsernameIn(BaseModel):
 
 class ResetIn(BaseModel):
     token: str = Field(min_length=1, max_length=200)
-    password: str = Field(min_length=10, max_length=200)
+    password: str = Field(max_length=passwords.MAX_LENGTH)
+
+
+class PasswordIn(BaseModel):
+    current_password: str = Field(max_length=passwords.MAX_LENGTH)
+    password: str = Field(max_length=passwords.MAX_LENGTH)
+
+
+class OptionsOut(BaseModel):
+    """Ce que la page de connexion doit savoir avant qu'on ait un compte."""
+
+    password_min_length: int
+    weak_passwords_allowed: bool
 
 
 class UserOut(BaseModel):
     id: int
     email: str
-    # Pseudo montré aux autres comptes ; None tant qu'il n'est pas choisi.
+    # Pseudo montré aux autres comptes ; None : l'app le demande avant tout.
     username: str | None
     is_admin: bool
     sharing_blocked: bool
@@ -113,6 +124,7 @@ class _Attempts:
 
 
 login_attempts = _Attempts()
+_TOO_MANY = "Trop d'essais : réessaie dans 15 minutes"
 
 
 def _client_ip(request: Request) -> str:
@@ -147,6 +159,12 @@ def _username_error(exc: Exception) -> HTTPException:
     return HTTPException(status_code=422, detail=str(exc))
 
 
+@router.get("/options", response_model=OptionsOut)
+def options(session: SessionDep) -> OptionsOut:
+    weak = service.weak_passwords_allowed(session)
+    return OptionsOut(password_min_length=passwords.min_length(weak), weak_passwords_allowed=weak)
+
+
 @router.post("/register", response_model=UserOut, status_code=201)
 def register(
     body: RegisterIn, response: Response, session: SessionDep, settings: SettingsDep
@@ -154,6 +172,7 @@ def register(
     if not service.registration_open(session, settings):
         raise HTTPException(status_code=403, detail="Les inscriptions sont fermées")
     try:
+        service.check_password(session, body.password, body.email, body.username)
         user = service.register(session, settings, body.email, body.password, body.username)
     except service.EmailTaken as exc:
         raise HTTPException(
@@ -161,6 +180,8 @@ def register(
         ) from exc
     except (service.BadUsername, service.UsernameTaken) as exc:
         raise _username_error(exc) from exc
+    except passwords.WeakPassword as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     _set_cookie(response, settings, service.open_session(session, settings, user))
     return _out(user)
 
@@ -175,7 +196,7 @@ def login(
 ) -> UserOut:
     ip = _client_ip(request)
     if login_attempts.blocked(ip):
-        raise HTTPException(status_code=429, detail="Trop d'essais : réessaie dans 15 minutes")
+        raise HTTPException(status_code=429, detail=_TOO_MANY)
     user = service.authenticate(session, body.email, body.password)
     if user is None:
         login_attempts.fail(ip)
@@ -202,10 +223,33 @@ def logout(request: Request, session: SessionDep) -> Response:
 @router.post("/reset", status_code=204)
 def reset_password(body: ResetIn, session: SessionDep) -> Response:
     """Choisit un nouveau mot de passe avec le lien donné par l'administrateur."""
-    if not service.reset_password(session, body.token, body.password):
+    try:
+        done = service.reset_password(session, body.token, body.password)
+    except passwords.WeakPassword as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not done:
         raise HTTPException(
             status_code=404, detail="Lien expiré ou déjà utilisé : demande-en un nouveau."
         )
+    return Response(status_code=204)
+
+
+@router.put("/password", status_code=204)
+def change_password(
+    body: PasswordIn, request: Request, user: UserDep, session: SessionDep
+) -> Response:
+    """Change son mot de passe ; l'ancien est redemandé (session laissée ouverte, cookie volé)."""
+    key = f"compte {user.id}"
+    if login_attempts.blocked(key):
+        raise HTTPException(status_code=429, detail=_TOO_MANY)
+    if not verify_password(body.current_password, user.password_hash):
+        login_attempts.fail(key)
+        raise HTTPException(status_code=422, detail="Mot de passe actuel incorrect")
+    login_attempts.reset(key)
+    try:
+        service.change_password(session, user, body.password, request.cookies.get(COOKIE))
+    except passwords.WeakPassword as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return Response(status_code=204)
 
 

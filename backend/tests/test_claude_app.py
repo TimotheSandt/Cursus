@@ -769,7 +769,8 @@ def test_cut_account_loses_its_claude_app_and_its_writing(web: TestClient, cut: 
     elif cut == "suspend":
         assert web.put(account, json={"suspended": True}).status_code == 200
     elif cut == "delete":
-        body = {"confirm": "ami@example.com", "keep_public": False}
+        name = student.get("/api/auth/me").json()["username"]
+        body = {"confirm": name, "keep_public": False}
         assert web.post(f"{account}/delete", json=body).status_code == 204
     else:
         token = web.post(f"{account}/password-link").json()["token"]

@@ -9,20 +9,16 @@ import { notifyLearning } from "@/lib/learning";
 import { byRank, medal, type Room, roomTitle, winnerText, writingText } from "@/lib/rooms";
 import { playCorrect, playFanfare, playFinish } from "@/lib/sounds";
 import { useRoom } from "@/lib/useRoom";
-import { useAuth } from "./AuthProvider";
 import { ErrorBox } from "./ErrorBox";
 import { InvitePanel } from "./InvitePanel";
 import { RoomAI } from "./RoomAI";
 import { RoomSettingsForm } from "./RoomSettingsForm";
-import { UsernameGate } from "./UsernameForm";
 
 type Send = (request: Promise<Room>) => Promise<boolean>;
 
 /** Un salon : l'attente, la partie en direct, le classement. */
 export function RoomView() {
   const { code } = useParams<{ code: string }>();
-  const { user } = useAuth();
-  if (!user?.username) return <UsernameGate />;
   return <Live key={code} code={code} />;
 }
 

@@ -38,7 +38,8 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True)
     password_hash: Mapped[str] = mapped_column(String(300))
-    # Pseudo montré aux autres comptes (salons de quiz) ; vide tant qu'il n'est pas choisi.
+    # Pseudo montré aux autres comptes ; vide seulement pour un compte d'avant qu'il soit
+    # obligatoire, à qui l'app le demande avant tout (ACC-07).
     username: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # Pseudo sans majuscules ni accents : unique, sert à retrouver quelqu'un.
     username_key: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
@@ -106,6 +107,10 @@ class InstanceSettings(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     # None : jamais réglé ici, ALLOW_REGISTRATION (.env) décide.
     registration_open: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # Accepte les mots de passe courts ou faciles à deviner (ACC-08) : non par défaut.
+    allow_weak_passwords: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
 
 
 class AdminAction(Base):

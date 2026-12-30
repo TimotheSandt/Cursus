@@ -161,7 +161,12 @@ def test_declined_request_cannot_be_repeated(
     assert _names(_ask(bob, "Ana").json()["sent"]) == ["Ana"]
 
 
-def test_bad_requests(client: TestClient, new_client: NewClient) -> None:
+def test_bad_requests(
+    client: TestClient,
+    new_client: NewClient,
+    before_usernames: Callable[[TestClient], TestClient],
+) -> None:
+    before_usernames(client)
     bob = _named(new_client("bob@example.com"), "Bob")
     assert _ask(client, "Bob").status_code == 409  # pas encore de pseudo
     assert _ask(bob, "bob").status_code == 409
@@ -292,8 +297,13 @@ def test_site_board_shows_only_accounts_that_agreed(
     assert _board(bob, scope="site") == [("Ana", 10, 1)]
 
 
-def test_site_board_needs_a_username(client: TestClient) -> None:
-    assert client.put("/api/leaderboard/site", json={"joined": True}).status_code == 409
+def test_site_board_needs_a_username(
+    client: TestClient, before_usernames: Callable[[TestClient], TestClient]
+) -> None:
+    assert (
+        before_usernames(client).put("/api/leaderboard/site", json={"joined": True}).status_code
+        == 409
+    )
 
 
 def test_friend_shows_level_and_streak(
