@@ -198,6 +198,7 @@ async def _reuse(session: Session, job: BankJob, ai: Provider) -> None:
     words = similar.stems([job.subject])
     others.sort(key=lambda s: (-similar.word_score(s[1], words), -len(s[2])))
     others = others[: similar.MAX_SUBJECTS]
+    session.commit()  # rend la connexion à la base pendant l'attente de l'IA
     found = await similar.find_related(ai, job.subject, [name for _, name, _ in others])
     related = set(found.related)
     if found.same is not None and key not in subjects:
@@ -210,6 +211,7 @@ async def _reuse(session: Session, job: BankJob, ai: Provider) -> None:
     already = subjects[key][1] if key in subjects else set()
     wanted = words | similar.stems(found.keywords)
     candidates = _candidates(session, already, close, wanted)
+    session.commit()
     kept = await similar.fitting(ai, job.subject, [text for _, text in candidates])
     ids = [candidates[n][0] for n in kept]
     job.reused = service.link_questions(session, ids, job.subject)
@@ -241,6 +243,9 @@ def start(
     current = bank_jobs.get(user_id)
     if current is not None and current.status == "running":
         raise CultureError("Des questions s'écrivent déjà : attends la fin ou arrête-les.")
+    if current is not None and current.task is not None and not current.task.done():
+        # Arrêtée, mais l'IA tarde à rendre la main : un seul remplissage à la fois.
+        raise CultureError("L'arrêt se termine : réessaie dans quelques secondes.")
     job = BankJob(user_id, kind, theme if kind == "theme" else None, clean, count)
     if kind == "subject":
         job.step = "search"

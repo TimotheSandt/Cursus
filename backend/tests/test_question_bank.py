@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.culture import bank, similar
+from app.culture import bank, service, similar
 from app.culture.routes import CultureAI, culture_ai
 from app.main import app
 from tests.test_culture import CultureFake, batch
@@ -213,3 +213,32 @@ def test_blocked_account_cannot_fill_the_common_bank(
     client.put("/api/admin/accounts/2", json={"sharing_blocked": True})
     assert other.post("/api/culture/bank", json={"kind": "general"}).status_code == 403
     assert ai.prompts == []
+
+
+def test_no_new_fill_while_the_stopped_one_is_still_ending(
+    client: TestClient, ai: BankFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Une IA lente à rendre la main : pas deux remplissages en même temps."""
+    monkeypatch.setattr(bank, "STOP_WAIT", 0.01)
+    release = threading.Event()
+
+    async def stubborn(*_: Any, **__: Any) -> int:
+        while not release.is_set():
+            try:
+                await asyncio.sleep(0.005)
+            except asyncio.CancelledError:
+                continue
+        return 0
+
+    monkeypatch.setattr(service, "fill_bank", stubborn)
+    body = {"kind": "general", "count": 12}
+    client.post("/api/culture/bank", json=body)
+    client.get("/api/culture/bank")  # laisse la tâche démarrer
+    assert client.post("/api/culture/bank/stop").json()["status"] == "stopped"
+    assert client.post("/api/culture/bank", json=body).status_code == 409
+    release.set()
+    for _ in range(200):
+        if client.post("/api/culture/bank", json=body).status_code == 202:
+            return
+        time.sleep(0.01)
+    raise AssertionError("le remplissage arrêté ne finit pas")
