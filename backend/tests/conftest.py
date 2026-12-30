@@ -22,6 +22,7 @@ from app.culture.jobs import preparations
 from app.db import Base, get_session, get_session_factory
 from app.main import app
 from app.profile.jobs import jobs as profile_jobs
+from app.usage import pricing
 from app.workshop import service as workshops
 
 # Clé Fernet de test (32 octets en base64 url).
@@ -201,6 +202,16 @@ def short_courses(monkeypatch: pytest.MonkeyPatch) -> None:
     défaut), comme pour un parcours créé avant que tous aillent des bases à l'expert. Le vrai
     comportement se teste avec `full_range`."""
     monkeypatch.setattr(service, "level_bounds", lambda _format, level, end: (level, end or level))
+
+
+@pytest.fixture(autouse=True)
+def no_price_download(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Un test qui démarre l'application entière (`with client`) ne relève pas les vrais tarifs :
+    chaque test part des tarifs intégrés."""
+    monkeypatch.setattr(get_settings(), "ai_prices_url", "")
+    pricing.set_live(None)
+    yield
+    pricing.set_live(None)
 
 
 @pytest.fixture
