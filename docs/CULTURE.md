@@ -84,6 +84,15 @@ défi, les sujets précis et les révisions ne changent pas le niveau.
   partie prête est renvoyée (201), sinon une préparation (202) que la page suit avec
   `GET /preparations/{id}`. Une seule à la fois par compte, arrêtée après 15 minutes, gardée en
   mémoire (perdue si le backend redémarre).
+- **Remplir la banque** (CUL-15, `bank.py`) : « Ajouter des questions » sur la page Culture G,
+  pour tout compte qui a une IA. Tous les thèmes, un thème, ou un sujet précis ; 12, 24 ou 48
+  questions par lancement, avec le coût estimé. Pour un sujet précis (`similar.py`), un premier
+  appel compare le sujet à ceux de la banque : le même sujet autrement dit est complété au lieu
+  d'en ouvrir un autre. Un second relit les questions des sujets proches et celles qui
+  contiennent les mots du sujet (80 au plus), et garde celles qui conviennent. Elles servent
+  alors aux deux sujets sans être copiées (`trivia_question_subjects`). L'IA n'écrit que ce qui
+  manque, par lots vérifiés comme les autres. En arrière-plan, un seul à la fois par compte,
+  arrêtable : les lots déjà enregistrés restent.
 - **Signalements** : une question signalée disparaît tout de suite pour celui qui la signale ;
   à 2 signalements de comptes différents (ou 1 de l'administrateur), elle est retirée pour tout
   le monde.
@@ -102,7 +111,7 @@ compte qui a déjà vu une question du défi peut la retrouver : c'est accepté.
   `service.py` (banque,
   parties, réponses, défi, révisions, signalements), `routes.py` (`/api/culture`).
 - Tables : `trivia_questions`, `trivia_quizzes`, `trivia_answers`, `trivia_progress`,
-  `trivia_reviews`, `trivia_reports`, `trivia_daily`.
+  `trivia_reviews`, `trivia_reports`, `trivia_daily`, `trivia_question_subjects`.
 - Frontend : `/culture` (`CultureView`), `/culture/partie/[id]` (`TriviaPlayer`),
   `lib/culture.ts`. Entrée « Culture G » dans la navigation principale ; « En faire un cours »
   ouvre `/nouveau?sujet=…`.
