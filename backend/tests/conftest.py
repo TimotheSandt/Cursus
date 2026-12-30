@@ -224,6 +224,7 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     login_attempts._failures.clear()
     ai_routes._last_test.clear()
     ai_routes._last_models.clear()
+    ai_routes._models_cache.clear()
     jobs.clear()
     desk.clear()
     card_jobs.clear()
@@ -235,6 +236,7 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     login_attempts._failures.clear()
     ai_routes._last_test.clear()
     ai_routes._last_models.clear()
+    ai_routes._models_cache.clear()
 
 
 @pytest.fixture

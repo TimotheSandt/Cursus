@@ -347,7 +347,7 @@ function Daily({ data }: { data: CostSummary }) {
   );
 }
 
-/** Tarifs saisis par le compte (prioritaires) et tarifs intégrés. */
+/** Tarifs saisis par le compte (prioritaires) et tarifs connus, relevés automatiquement. */
 function Prices({ onChange }: { onChange: () => void }) {
   const { data, error, reload, setData } = useResource(useCallback(() => api.prices(), []));
   const [model, setModel] = useState("");
@@ -386,8 +386,9 @@ function Prices({ onChange }: { onChange: () => void }) {
     <section id="tarifs" className="sheet">
       <h2 className="sheet-title">Tarifs</h2>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        En dollars par million de jetons. Ton tarif passe avant le tarif intégré : utile pour un modèle
-        inconnu (service compatible OpenAI…) ou un prix qui a changé.
+        En dollars par million de jetons. Les tarifs de Claude, Gemini, OpenAI et Mistral se mettent à jour
+        tout seuls. Le tarif que tu saisis ici passe avant : utile pour un modèle inconnu (service compatible
+        OpenAI…) ou sorti à l&apos;instant.
       </p>
       {(error || actionError) && <ErrorBox message={(actionError ?? error) as string} onRetry={reload} />}
       {data && data.custom.length > 0 && (
@@ -440,7 +441,8 @@ function Prices({ onChange }: { onChange: () => void }) {
       {data && (
         <details className="text-sm">
           <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">
-            Tarifs intégrés (relevés le {data.prices_date})
+            {data.automatic ? "Tarifs connus, mis à jour le" : "Tarifs livrés avec Cursus, relevés le"}{" "}
+            {data.prices_date}
           </summary>
           <table className="mt-2 w-full text-left tabular-nums">
             <thead>

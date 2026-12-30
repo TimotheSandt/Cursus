@@ -1,13 +1,16 @@
-"""Tarifs intégrés des modèles, en dollars par million de jetons (entrée, sortie).
+"""Tarifs des modèles, en dollars par million de jetons (entrée, sortie).
 
-Relevés le 2026-12-17 sur les pages de prix publiques des fournisseurs (tarif standard,
-requêtes courtes). Ils changent : un compte peut saisir son propre tarif pour un modèle
-(table ai_prices), qui passe avant. Un modèle absent d'ici et sans tarif saisi a un coût
-inconnu : ses jetons sont comptés, pas son prix.
+Par priorité : tarif saisi par le compte (table ai_prices), dernier relevé automatique
+(catalog.py), puis tarifs intégrés ci-dessous, relevés le 2026-12-17 sur les pages de prix
+publiques des fournisseurs, qui servent tant qu'aucun relevé n'a réussi. Tarif standard,
+requêtes courtes. Un modèle absent partout a un coût inconnu : ses jetons sont comptés, pas
+son prix.
 """
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 
 PRICES_DATE = "2026-12-17"
 
@@ -59,6 +62,60 @@ PRICES: dict[str, Price] = {
     "codestral-latest": Price(0.30, 0.90),
 }
 
+
+@dataclass(frozen=True)
+class Listed(Price):
+    """Modèle du relevé automatique."""
+
+    provider: str
+    # False : retiré par le fournisseur ou sorti du catalogue ; son prix sert encore.
+    current: bool = True
+
+
+@dataclass(frozen=True)
+class Live:
+    """Dernier relevé automatique (catalog.py)."""
+
+    fetched_at: datetime
+    models: Mapping[str, Listed]
+
+
+_live: Live | None = None
+
+
+def set_live(live: Live | None) -> None:
+    global _live
+    _live = live
+
+
+def prices_date() -> str:
+    return _live.fetched_at.date().isoformat() if _live else PRICES_DATE
+
+
+def is_live() -> bool:
+    return _live is not None
+
+
+def known_prices() -> dict[str, Price]:
+    """Tarifs à afficher : le relevé (modèles encore proposés), complété des intégrés."""
+    live = _live.models if _live else {}
+    current = {name: m for name, m in live.items() if m.current}
+    return dict(sorted({**{k: p for k, p in PRICES.items() if k not in live}, **current}.items()))
+
+
+def current_models(provider: str) -> list[str]:
+    """Modèles que ce fournisseur propose, d'après le dernier relevé."""
+    if _live is None:
+        return []
+    return sorted(n for n, m in _live.models.items() if m.provider == provider and m.current)
+
+
+def is_retired(model: str) -> bool:
+    """Modèle que le dernier relevé dit retiré."""
+    found = _live.models.get(normalize(model)) if _live else None
+    return found is not None and not found.current
+
+
 # Pour compter prudemment un appel dont le prix manque (limite d'une connexion partagée).
 HIGHEST_PRICE = Price(
     max(p.input_per_mtok for p in PRICES.values()), max(p.output_per_mtok for p in PRICES.values())
@@ -75,18 +132,31 @@ def normalize(model: str) -> str:
     return model.strip().lower().rsplit("/", 1)[-1]
 
 
+def custom_price(model: str, custom: Mapping[str, Price]) -> Price | None:
+    """Tarif saisi par le compte pour ce modèle."""
+    if model in custom:
+        return custom[model]
+    return {normalize(k): v for k, v in custom.items()}.get(normalize(model))
+
+
+# Version datée ou alias d'un modèle du relevé. Rien de plus large : avec des centaines de noms,
+# « gpt-6-nouveau » prendrait sinon le prix de « gpt-6 ».
+_VERSION = re.compile(r"[-@](?:latest|\d{3,8}|\d{4}-\d{2}-\d{2}|\d{2}-\d{4})$")
+
+
 def find_price(model: str, custom: Mapping[str, Price] | None = None) -> Price | None:
-    """Tarif d'un modèle : celui du compte d'abord, puis le tarif intégré. Un nom daté ou
-    suffixé (« claude-opus-5-5-20261101 », « gemini-2.5-flash-001 ») prend le tarif du plus
-    long nom connu qui le commence."""
-    if custom:
-        if model in custom:
-            return custom[model]
-        lowered = {normalize(k): v for k, v in custom.items()}
-        if normalize(model) in lowered:
-            return lowered[normalize(model)]
+    """Tarif d'un modèle : celui du compte d'abord, puis le relevé automatique, puis le tarif
+    intégré. Un nom daté ou suffixé (« claude-opus-5-5-20261101 », « gemini-2.5-flash-001 »)
+    prend le tarif du plus long nom intégré qui le commence."""
+    if custom and (own := custom_price(model, custom)) is not None:
+        return own
     name = normalize(model)
+    live = _live.models if _live else {}
+    if name in live:
+        return live[name]
     if name in PRICES:
         return PRICES[name]
+    if (base := _VERSION.sub("", name)) in live:
+        return live[base]
     candidates = [k for k in PRICES if name.startswith(k + "-") or name.startswith(k + "@")]
     return PRICES[max(candidates, key=len)] if candidates else None

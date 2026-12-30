@@ -864,7 +864,8 @@ def test_model_list_requests_are_spaced(
     )
     url = f"/api/settings/connections/{add(client, 'openai', model='m', secret='k')}/models"
     assert client.get(url).status_code == 200
-    assert client.get(url).status_code == 429
+    assert client.get(url).status_code == 200  # déjà lue : pas de nouvel appel
+    assert client.get(f"{url}?refresh=true").status_code == 429
 
 
 def test_ollama_and_anthropic_model_lists(monkeypatch: pytest.MonkeyPatch) -> None:

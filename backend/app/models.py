@@ -847,7 +847,7 @@ class AIUsage(Base):
 
 
 class AIPrice(Base):
-    """Tarif d'un modèle saisi par un compte (prioritaire sur les tarifs intégrés)."""
+    """Tarif d'un modèle saisi par un compte (prioritaire sur tous les autres)."""
 
     __tablename__ = "ai_prices"
     __table_args__ = (UniqueConstraint("user_id", "model"),)
@@ -858,6 +858,17 @@ class AIPrice(Base):
     # Dollars par million de jetons.
     input_per_mtok: Mapped[float] = mapped_column(Float)
     output_per_mtok: Mapped[float] = mapped_column(Float)
+
+
+class PriceCatalog(Base):
+    """Dernier relevé automatique des tarifs (usage/catalog.py) : une seule ligne, id 1."""
+
+    __tablename__ = "price_catalog"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # {modèle: {input_per_mtok, output_per_mtok, provider, current}}
+    models: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
 # --- Mécaniques d'apprentissage (XP, série, badges, carnet d'erreurs) -----------------

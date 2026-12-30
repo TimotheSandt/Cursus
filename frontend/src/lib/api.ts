@@ -1131,7 +1131,13 @@ export type CostEstimate = {
   carbon: CarbonInfo;
 };
 export type ModelPrice = { model: string; input_per_mtok: number; output_per_mtok: number };
-export type ModelPrices = { prices_date: string; builtin: ModelPrice[]; custom: ModelPrice[] };
+export type ModelPrices = {
+  prices_date: string;
+  /** Tarifs relevés automatiquement ; false : ceux livrés avec Cursus. */
+  automatic: boolean;
+  builtin: ModelPrice[];
+  custom: ModelPrice[];
+};
 
 /** Événement émis quand l'API répond 401 : la session a expiré ou n'existe pas. */
 export const UNAUTHORIZED_EVENT = "cursus:unauthorized";
@@ -1651,7 +1657,8 @@ export const api = {
   deleteConnection: (id: number) =>
     request<AppSettings>(`/api/settings/connections/${id}`, { method: "DELETE" }),
   /** `model` : tester un autre modèle avec la même clé. */
-  connectionModels: (id: number) => request<ProviderModels>(`/api/settings/connections/${id}/models`),
+  connectionModels: (id: number, refresh = false) =>
+    request<ProviderModels>(`/api/settings/connections/${id}/models${refresh ? "?refresh=true" : ""}`),
   testConnection: (id: number, model?: string) =>
     request<ConnectionTest>(
       `/api/settings/connections/${id}/test${model ? `?model=${encodeURIComponent(model)}` : ""}`,
