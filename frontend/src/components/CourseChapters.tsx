@@ -5,6 +5,7 @@ import { useCallback, useState } from "react";
 import { api, type Course } from "@/lib/api";
 import { canWrite } from "@/lib/coauthors";
 import { partHeading } from "@/lib/courseFormat";
+import { isFurther } from "@/lib/levels";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 
@@ -99,7 +100,11 @@ export function CourseChapters({ course, onChange }: { course: Course; onChange:
                         className="btn btn-ghost btn-sm"
                         onClick={() => void prepare(level.id)}
                       >
-                        {level.status === "failed" ? "⚠️ Relancer la préparation" : "Préparer (facultatif)"}
+                        {level.status === "failed"
+                          ? "⚠️ Relancer la préparation"
+                          : isFurther(level)
+                            ? "Préparer (facultatif)"
+                            : "Préparer"}
                       </button>
                     )}
                 </div>
