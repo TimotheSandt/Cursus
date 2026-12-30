@@ -16,7 +16,9 @@ from app.ai.registry import AIContext
 from app.ai.roles import AISet
 from app.ai.routes import log_ai_failure
 from app.config import Settings
+from app.culture import rules
 from app.culture import service as culture
+from app.culture.generate import BATCH_SIZE
 from app.models import QuizRoom, User
 
 
@@ -30,6 +32,11 @@ class AIAccess:
 
 def context(room_id: int) -> AIContext:
     return AIContext("room", room_id)
+
+
+def mix(room: QuizRoom) -> dict[int, int]:
+    """Nombre de questions par difficulté de la prochaine partie du salon."""
+    return rules.quiz_mix(room.difficulty, room.question_count)
 
 
 def _writer(ai: AISet) -> Provider:
@@ -69,6 +76,7 @@ async def write(
                 room.kind,
                 room.theme,
                 room.subject,
+                mix(room),
             )
             return None
         except AIError as exc:
@@ -109,11 +117,20 @@ async def questions(
     room: QuizRoom,
     launcher_id: int,
     players: list[int],
-) -> list[int]:
-    """Questions d'une partie participative ; lève CultureError ou Refused."""
+) -> dict[int, int]:
+    """Questions d'une partie participative, avec leur difficulté ; lève CultureError ou Refused."""
     failed: str | None = None
-    if culture.needs_questions(session, players, room.kind, room.theme, room.subject):
+    wanted = mix(room)
+    # Un tour par lot : une longue partie passe par plusieurs IA.
+    for n in range(rules.max_batches(room.question_count, BATCH_SIZE)):
+        missing = culture.missing_level(
+            session, players, room.kind, room.theme, room.subject, wanted, balance=n == 0
+        )
+        if missing is None:
+            break
         failed = await write(session, access, room, launcher_id, players)
+        if failed:
+            break
     try:
         return await culture.group_questions(
             session,
@@ -124,6 +141,7 @@ async def questions(
             room.subject,
             None,
             verifier(session, access, room.id, launcher_id),
+            wanted,
         )
     except culture.CultureError as exc:
         raise culture.CultureError(

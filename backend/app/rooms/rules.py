@@ -8,6 +8,7 @@ CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 CODE_LENGTH = 6
 
 MIN_PLAYERS, MAX_PLAYERS = 2, 12
+MIN_QUESTIONS, MAX_QUESTIONS = 3, 30
 
 READY_SECONDS = 4.0  # compte à rebours avant la première question
 # Questions prêtes aussitôt : la partie part du clic de l'hôte. Au-delà (une IA a écrit), il

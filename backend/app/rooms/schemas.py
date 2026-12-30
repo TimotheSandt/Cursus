@@ -4,7 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.culture.schemas import QuestionOut
+from app.culture.schemas import Difficulty, QuestionOut
+from app.rooms.rules import MAX_QUESTIONS, MIN_QUESTIONS
 
 RoomKind = Literal["theme", "mix", "subject"]
 
@@ -15,6 +16,8 @@ class RoomIn(BaseModel):
     kind: RoomKind = "mix"
     theme: str | None = None
     subject: str = Field(default="", max_length=120)
+    difficulty: Difficulty = "croissante"
+    question_count: int = Field(default=10, ge=MIN_QUESTIONS, le=MAX_QUESTIONS)
     seconds: Literal[10, 20, 30] = 20
     # Secondes de correction avant la suite ; 0 : l'hôte passe à la main.
     reveal_seconds: Literal[0, 5, 10, 20, 30] = 10
@@ -65,6 +68,9 @@ class RoomOut(BaseModel):
     kind: RoomKind
     theme: str | None
     subject: str
+    difficulty: Difficulty
+    # Réglage pour la prochaine partie ; `total` est celui de la partie en cours ou finie.
+    question_count: int
     seconds: int
     reveal_seconds: int
     shared_ai: bool

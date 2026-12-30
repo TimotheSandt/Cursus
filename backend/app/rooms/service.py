@@ -156,6 +156,8 @@ def _apply(room: QuizRoom, body: RoomIn) -> None:
     room.kind = body.kind
     room.theme = body.theme if body.kind == "theme" else None
     room.subject = subject
+    room.difficulty = body.difficulty
+    room.question_count = body.question_count
     room.seconds = body.seconds
     room.reveal_seconds = body.reveal_seconds
     if room.shared_ai != body.shared_ai:
@@ -219,17 +221,22 @@ def contribute(
     return room
 
 
+def _questions_wanted(room: QuizRoom) -> tuple[str, str | None, str, str, int]:
+    """Réglages dont dépendent les questions."""
+    return room.kind, room.theme, room.subject, room.difficulty, room.question_count
+
+
 def configure(
     session: Session, user: User, code: str, body: RoomIn, access: writing.AIAccess
 ) -> QuizRoom:
     room = _host_room(session, user, code)
     if room.status not in ("lobby", "prepared", "finished"):
         raise RoomError("Attends la fin de la partie pour changer les réglages.")
-    before = (room.kind, room.theme, room.subject)
+    before = _questions_wanted(room)
     # L'hôte qui active l'option participe d'office (son clic) ; il peut se retirer.
     joins = body.shared_ai and not room.shared_ai
     _apply(room, body)
-    if room.status == "prepared" and before != (room.kind, room.theme, room.subject):
+    if room.status == "prepared" and before != _questions_wanted(room):
         room.status = "lobby"  # les questions prêtes ne sont plus celles voulues
     room.error = None
     room.updated_at = now()
@@ -445,7 +452,10 @@ def write_share(
     if why := writing.problem(session, access, room.id, user.id):
         raise RoomError(why)
     players = [p.user_id for p, _ in _members(session, room)]
-    if not culture.needs_questions(session, players, room.kind, room.theme, room.subject):
+    missing = culture.missing_level(
+        session, players, room.kind, room.theme, room.subject, writing.mix(room)
+    )
+    if missing is None:
         raise RoomError("Il y a déjà assez de questions nouvelles pour la prochaine partie.")
     before = room.status
     preparing[room.id] = None
@@ -521,7 +531,7 @@ async def _prepare(
     launched_at: datetime,
 ) -> None:
     error: str | None = None
-    ids: list[int] = []
+    questions: dict[int, int] = {}
     try:
         with factory() as session:
             room = session.get(QuizRoom, room_id)
@@ -532,9 +542,9 @@ async def _prepare(
             try:
                 async with asyncio.timeout(PREPARE_LIMIT):
                     if room.shared_ai:
-                        ids = await writing.questions(session, access, room, host_id, players)
+                        questions = await writing.questions(session, access, room, host_id, players)
                     else:
-                        ids = await culture.group_questions(
+                        questions = await culture.group_questions(
                             session,
                             host_id,
                             players,
@@ -543,6 +553,7 @@ async def _prepare(
                             room.subject,
                             writer,
                             reviewer,
+                            writing.mix(room),
                         )
             except AIError as exc:
                 error = str(exc)
@@ -562,13 +573,17 @@ async def _prepare(
         error = "Erreur interne pendant la préparation de la partie."
     try:
         with factory() as session:
-            _prepared(session, room_id, ids, error, launched_at)
+            _prepared(session, room_id, questions, error, launched_at)
     finally:
         preparing.pop(room_id, None)
 
 
 def _prepared(
-    session: Session, room_id: int, ids: list[int], error: str | None, launched_at: datetime
+    session: Session,
+    room_id: int,
+    questions: dict[int, int],
+    error: str | None,
+    launched_at: datetime,
 ) -> None:
     """Fin de la préparation : la partie part si l'hôte vient de cliquer, sinon elle l'attend."""
     room = session.get(QuizRoom, room_id, with_for_update=True)
@@ -580,7 +595,8 @@ def _prepared(
         room.status, room.error = "lobby", error
         session.commit()
         return
-    room.status, room.question_ids, room.position = "prepared", ids, 0
+    room.status, room.position = "prepared", 0
+    room.question_ids, room.levels = list(questions), list(questions.values())
     enough = len(_ready(session, room)) >= rules.MIN_PLAYERS
     if enough and _seconds_since(launched_at) < rules.QUICK_START_SECONDS:
         _begin(session, room)
@@ -614,6 +630,7 @@ def _begin(session: Session, room: QuizRoom) -> None:
             subject=room.subject,
             day=learning.today_of(session, p.user_id).isoformat(),
             question_ids=ids,
+            levels=room.levels,
         )
         session.add(quiz)
         session.flush()
@@ -888,6 +905,7 @@ def state(session: Session, room: QuizRoom, user: User) -> RoomOut:
             culture.stats_of(session, question.id) if reveal else None,
             reported=False,
             revealed=reveal,
+            level=culture.levels_of(room).get(question.id),
         )
         if my_answer is not None:
             out_question.choice = my_answer.choice
@@ -898,6 +916,8 @@ def state(session: Session, room: QuizRoom, user: User) -> RoomOut:
         kind=room.kind,
         theme=room.theme,
         subject=room.subject,
+        difficulty=room.difficulty,
+        question_count=room.question_count,
         seconds=room.seconds,
         reveal_seconds=room.reveal_seconds,
         shared_ai=room.shared_ai,

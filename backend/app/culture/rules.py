@@ -1,15 +1,21 @@
 """Règles de la culture générale : fonctions pures, testées sans base."""
 
 import hashlib
+import math
 import random
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 QUIZ_SIZE = 10
 MIN_LEVEL, MAX_LEVEL = 1, 3
 LEVEL_LABELS = {1: "Facile", 2: "Moyen", 3: "Difficile"}
+# Difficulté choisie au lancement (CUL-24) : une seule du début à la fin, ou « croissante ».
+# « niveau » : adaptée au niveau du compte dans le thème.
+FIXED = {"facile": 1, "moyen": 2, "difficile": 3}
+RISING, BY_LEVEL = "croissante", "niveau"
 # Fin d'une partie de thème : au moins UP bonnes réponses fait monter, au plus DOWN descendre.
 LEVEL_UP, LEVEL_DOWN = 8, 4
 
@@ -73,6 +79,61 @@ def level_mix(level: int) -> dict[int, int]:
         else:
             mix[level] += 2
     return mix
+
+
+def rising_mix(size: int = QUIZ_SIZE) -> dict[int, int]:
+    """Du plus facile au plus difficile : 3 faciles, 4 moyennes et 3 difficiles sur 10."""
+    ends = (size * 3 + 5) // 10
+    return {1: ends, 2: size - 2 * ends, 3: ends}
+
+
+def quiz_mix(difficulty: str, size: int = QUIZ_SIZE) -> dict[int, int]:
+    """Nombre de questions par difficulté pour la difficulté choisie."""
+    return {FIXED[difficulty]: size} if difficulty in FIXED else rising_mix(size)
+
+
+def only_level(wanted: dict[int, int]) -> int | None:
+    """La difficulté demandée quand il n'y en a qu'une."""
+    return next(iter(wanted)) if len(wanted) == 1 else None
+
+
+def to_write(
+    have: Counter[int], wanted: dict[int, int], need: int, *, balance: bool = True
+) -> int | None:
+    """Ce qu'il manque pour prendre `need` questions en suivant `wanted`, sachant qu'on en a
+    `have` par difficulté : None (rien), une difficulté, ou 0 (de toutes). Avec `balance`, il
+    manque aussi quelque chose quand une difficulté qui compte (un quart des questions ou plus)
+    n'a pas la moitié de ce qu'il en faut."""
+    only = only_level(wanted)
+    if only is not None:
+        return only if have[only] < need else None
+    if have.total() < need:
+        return 0
+    if not balance:
+        return None
+    size = sum(wanted.values())
+    short = [d for d, n in wanted.items() if 4 * n >= size and have[d] < (min(n, need) + 1) // 2]
+    if not short:
+        return None
+    return short[0] if len(short) == 1 else 0
+
+
+def max_batches(size: int, batch: int) -> int:
+    """Lots à écrire au plus pour une partie : un de plus que nécessaire, car la vérification
+    écarte des questions."""
+    return math.ceil(size / batch) + 1
+
+
+def rising_order(levels: dict[int, int], rates: dict[int, tuple[int, int]]) -> dict[int, int]:
+    """Questions (id → difficulté) de la plus facile à la plus difficile ; à difficulté égale,
+    celles que les joueurs trouvent le plus souvent d'abord. `rates` : (justes, réponses) ;
+    peu de réponses pèsent peu, comme si 3 joueurs sur 5 avaient déjà trouvé."""
+
+    def key(qid: int) -> tuple[int, float]:
+        good, count = rates.get(qid, (0, 0))
+        return levels[qid], -(good + 3) / (count + 5)
+
+    return {qid: levels[qid] for qid in sorted(levels, key=key)}
 
 
 def pick(
