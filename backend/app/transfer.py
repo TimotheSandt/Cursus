@@ -135,6 +135,7 @@ RULES = {
             "connection_id": None,
             "paid_by_id": None,
             "context_id": None,
+            "contributor_id": None,
         },
     ),
     "ai_prices": Rule(("user_id", "model")),

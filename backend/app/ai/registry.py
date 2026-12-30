@@ -198,6 +198,10 @@ class SharedBy:
     context: AIContext | None = None
     # Modèles que le propriétaire permet.
     rule: ModelRule = ModelRule()
+    # Contenu à plusieurs : compte dont c'est le tour (l'IA est à lui, ou un ami la lui prête),
+    # et compte qui a lancé la demande.
+    contributor_id: int | None = None
+    launcher_id: int | None = None
 
     @property
     def lent(self) -> bool:

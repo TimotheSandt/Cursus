@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { THEME_INFO } from "@/lib/culture";
-import { type RoomSettings, SECONDS_CHOICES } from "@/lib/rooms";
+import { REVEAL_CHOICES, type RoomSettings, SECONDS_CHOICES } from "@/lib/rooms";
 
 /**
  * Questions et temps d'un salon. Chaque choix part tout de suite (`onChange`) ; un sujet précis
@@ -85,6 +85,22 @@ export function RoomSettingsForm({
               onClick={() => onChange({ ...value, seconds: s.value })}
             >
               {s.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="grid gap-2" role="group" aria-label="Après la bonne réponse">
+        <p className="eyebrow">Après la bonne réponse, question suivante</p>
+        <div className="flex flex-wrap gap-2">
+          {REVEAL_CHOICES.map((r) => (
+            <button
+              key={r.value}
+              type="button"
+              className="chip"
+              aria-pressed={value.reveal_seconds === r.value}
+              onClick={() => onChange({ ...value, reveal_seconds: r.value })}
+            >
+              {r.label}
             </button>
           ))}
         </div>

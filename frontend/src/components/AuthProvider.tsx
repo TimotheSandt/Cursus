@@ -17,6 +17,7 @@ import {
 import { useCourseNavEntry } from "@/lib/navCourse";
 import { AssistantDock } from "./AssistantDock";
 import { LearningChips } from "./LearningChips";
+import { RoomBubble } from "./RoomBubble";
 import { UsernameStep } from "./UsernameForm";
 
 type AuthState = { user: User | null; setUser: (user: User | null) => void; logout: () => Promise<void> };
@@ -137,6 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         </main>
       )}
       {user && !unnamed && <Assistant pathname={pathname} />}
+      {user?.username && !isPublic && <RoomBubble key={user.email} pathname={pathname} />}
       {!bare && user && (
         <nav aria-label="Navigation principale (mobile)" className="tabbar md:hidden">
           {PRIMARY_NAV.map((item) => (

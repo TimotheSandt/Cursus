@@ -245,15 +245,9 @@ def lend(
     if grant is None and user is not None and user.sharing_blocked:
         raise AuthorError(SHARING_BLOCKED, 403)
     pool.allow(session, ctx, user_id, limit_usd)
-    if grant is None and (
-        pool.contributor_ai(session, settings, factory, ctx, user_id, user_id) is None
-    ):
+    if grant is None and (why := pool.problem(session, settings, factory, ctx, user_id)):
         pool.withdraw(session, ctx, user_id)
-        raise AuthorError(
-            "Configure d'abord une IA à toi dans Réglages (une IA qu'un ami te partage ne se "
-            "prête pas), ou continue sans prêter la tienne.",
-            409,
-        )
+        raise AuthorError(f"{why} Tu peux aussi continuer sans prêter ton IA.", 409)
 
 
 def stop_lending(session: Session, course_id: int, user_id: int) -> None:

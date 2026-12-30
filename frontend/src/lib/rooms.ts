@@ -10,6 +10,8 @@ export type RoomSettings = {
   theme: string | null;
   subject: string;
   seconds: number;
+  /** Secondes de correction avant la suite ; 0 : l'hôte passe à la main. */
+  reveal_seconds: number;
   /** Participatif : les IA des joueurs d'accord écrivent à tour de rôle, pas celle de l'hôte. */
   shared_ai: boolean;
 };
@@ -22,6 +24,7 @@ export type RoomPlayer = {
   present: boolean;
   /** Joue la partie en cours ; sinon attend la prochaine. */
   playing: boolean;
+  /** A validé sa réponse : elle ne change plus. */
   answered: boolean;
   score: number;
   rank: number | null;
@@ -41,7 +44,7 @@ export type Room = RoomSettings & {
   writer: string | null;
   /** Mon accord pour ce salon ; null : mon IA ne participe pas. */
   my_ai: { limit_usd: number | null; spent_usd: number } | null;
-  status: "lobby" | "writing" | "preparing" | "running" | "finished";
+  status: "lobby" | "writing" | "preparing" | "prepared" | "running" | "finished";
   error: string | null;
   is_host: boolean;
   host: string;
@@ -57,8 +60,18 @@ export type Room = RoomSettings & {
   xp: number | null;
 };
 
+export type RoomSummary = {
+  code: string;
+  title: string;
+  host: string;
+  players: number;
+  status: Room["status"];
+  /** Quelqu'un y est, ou y était il y a moins de 10 minutes. */
+  active: boolean;
+};
+
 export type RoomsOverview = {
-  rooms: { code: string; title: string; host: string; players: number; status: Room["status"] }[];
+  rooms: RoomSummary[];
   invites: { code: string; title: string; sender: string; players: number }[];
   recent_players: string[];
 };
@@ -74,8 +87,17 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   theme: null,
   subject: "",
   seconds: 20,
+  reveal_seconds: 10,
   shared_ai: false,
 };
+
+export const REVEAL_CHOICES: { value: number; label: string }[] = [
+  { value: 5, label: "5 s" },
+  { value: 10, label: "10 s" },
+  { value: 20, label: "20 s" },
+  { value: 30, label: "30 s" },
+  { value: 0, label: "👑 L'hôte passe à la suite" },
+];
 
 export const AI_LIMITS: { value: number | null; label: string }[] = [
   { value: null, label: "sans limite" },
@@ -99,7 +121,7 @@ export function writingText(room: Pick<Room, "status" | "shared_ai" | "writer" |
       ? `${who} écrit celles qui manquent`
       : "S'il en manque de nouvelles pour vous tous, une IA du salon en écrit"
     : `S'il en manque de nouvelles pour vous tous, l'IA de ${room.host} en écrit`;
-  return `${missing} et les vérifie : cela peut prendre quelques minutes. La partie démarre toute seule, restez dans le salon.`;
+  return `${missing} et les vérifie : cela peut prendre quelques minutes. Ensuite, ${room.host} commence la partie.`;
 }
 
 export function roomTitle(room: Pick<RoomSettings, "kind" | "theme" | "subject">): string {
@@ -112,9 +134,20 @@ export const STATUS_LABELS: Record<Room["status"], string> = {
   lobby: "en attente",
   writing: "questions en préparation",
   preparing: "questions en préparation",
+  prepared: "questions prêtes",
   running: "partie en cours",
   finished: "partie finie",
 };
+
+/**
+ * Salon où revenir depuis une autre page (bulle), ou null : une partie en cours d'abord, sinon le
+ * plus récent. Rien sur les pages des salons, qui le montrent déjà.
+ */
+export function roomToRejoin(rooms: RoomSummary[], pathname: string): RoomSummary | null {
+  if (pathname === "/salons" || pathname.startsWith("/salons/")) return null;
+  const active = rooms.filter((r) => r.active);
+  return active.find((r) => r.status === "running") ?? active[0] ?? null;
+}
 
 /** Joueurs du premier au dernier ; ceux qui attendent la prochaine partie à la fin. */
 export function byRank(players: RoomPlayer[]): RoomPlayer[] {

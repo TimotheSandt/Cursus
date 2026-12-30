@@ -552,16 +552,95 @@ def test_subscription_serves_only_what_its_holder_starts(
         assert lent.main.label == "OpenAI (de timothe) · gpt-6.2-sol"
 
 
-def test_an_ai_lent_by_a_friend_is_never_lent_again(
-    people: tuple[TestClient, TestClient, TestClient], session_factory: Factory, settings: Settings
+def test_an_ai_lent_by_a_friend_serves_within_both_limits(
+    people: tuple[TestClient, TestClient, TestClient],
+    session_factory: Factory,
+    settings: Settings,
+    ai_calls: list[httpx2.Request],
 ) -> None:
+    """Timothe prête son IA à Léa ; elle sert dans un salon où Léa participe, même si Max lance.
+    La dépense compte dans la limite du prêt et dans celle de Léa ici, pas dans celle de Timothe."""
     owner, friend, _ = people
     share_id = share(owner, connect(owner))
     friend.post(f"{SHARES}/{share_id}/accept")
     user = ids(session_factory)
     with session_factory() as s:
         pool.allow(s, ROOM, user["lea"], None)
-        assert pool.reserve(s, settings, session_factory, ROOM, user["max"]) is None
+        pool.allow(s, ROOM, user["timothe"], None)
+        s.get_one(AIShare, share_id).limit_usd = 3 * CALL_COST
+        s.commit()
+        turn = pool.reserve(s, settings, session_factory, ROOM, user["max"], {user["timothe"]})
+        assert turn is not None and turn.user_id == user["lea"]
+        ask(turn.ai)
+        row = s.query(AIUsage).one()
+        assert (row.user_id, row.paid_by_id) == (user["lea"], user["timothe"])
+        assert (row.contributor_id, row.context_id) == (user["lea"], ROOM.id)
+        assert context_spent(s, ROOM, user["lea"]) == pytest.approx(CALL_COST)
+        assert context_spent(s, ROOM, user["timothe"]) == 0
+        assert owner.get(SHARES).json()["given"][0]["spent_usd"] == pytest.approx(CALL_COST)
+
+        # Tour de Timothe lancé par Léa : son IA à lui, le prêt ne bouge pas.
+        own = pool.contributor_ai(s, settings, session_factory, ROOM, user["timothe"], user["lea"])
+        ask(own)
+        assert context_spent(s, ROOM, user["timothe"]) == pytest.approx(CALL_COST)
+        assert owner.get(SHARES).json()["given"][0]["spent_usd"] == pytest.approx(CALL_COST)
+
+        # Accord de Léa retiré, puis limite du prêt, puis pause : la génération en cours s'arrête.
+        pool.withdraw(s, ROOM, user["lea"])
+        with pytest.raises(AIUnavailable, match="lea ne prête plus"):
+            ask(turn.ai)
+        pool.allow(s, ROOM, user["lea"], None)
+        ask(turn.ai)
+        ask(turn.ai)
+        with pytest.raises(AIUnavailable, match="Limite du mois"):
+            ask(turn.ai)
+        assert "Limite du mois" in (
+            pool.problem(s, settings, session_factory, ROOM, user["lea"]) or ""
+        )
+        owner.put(f"{SHARES}/{share_id}", json={"limit_usd": 5, "paused": True})
+        s.expire_all()
+        with pytest.raises(AIUnavailable, match="en pause"):
+            ask(turn.ai)
+
+        # Modèle interdit par Timothe (AIP-21) : refusé aussi dans un contenu à plusieurs.
+        rule = {"limit_usd": 5, "paused": False, "models_mode": "except", "models": ["gpt-6.2-sol"]}
+        owner.put(f"{SHARES}/{share_id}", json=rule)
+        s.expire_all()
+        sent = len(ai_calls)
+        with pytest.raises(AIUnavailable, match="ne te permet pas"):
+            ask(turn.ai)
+        assert len(ai_calls) == sent
+
+
+def test_the_real_reason_is_given(
+    people: tuple[TestClient, TestClient, TestClient], session_factory: Factory, settings: Settings
+) -> None:
+    owner, friend, _ = people
+    user = ids(session_factory)["lea"]
+    with session_factory() as s:
+
+        def why() -> str:
+            return pool.problem(s, settings, session_factory, ROOM, user) or ""
+
+        pool.allow(s, ROOM, user, None)
+        assert "pas encore d'IA" in why()
+        share_id = share(owner, connect(owner, model="modele-inconnu"))
+        friend.post(f"{SHARES}/{share_id}/accept")
+        assert "pas encore de tarif connu pour modele-inconnu" in why()
+        connect(friend)
+        s.add(
+            AIUsage(
+                user_id=user,
+                provider_kind="openai",
+                model="m",
+                cost_usd=1.5,
+                context_kind="room",
+                context_id=ROOM.id,
+            )
+        )
+        s.commit()
+        pool.allow(s, ROOM, user, 1)
+        assert "déjà dépensé 1,50 $" in why()
 
 
 def test_simultaneous_reservations_pick_different_people(

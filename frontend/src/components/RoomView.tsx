@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { DIFFICULTY_LABELS, rightAnswerText, THEME_INFO, type TriviaQuestion } from "@/lib/culture";
 import { notifyLearning } from "@/lib/learning";
@@ -83,12 +83,26 @@ function Live({ code }: { code: string }) {
         </p>
       )}
       {error && <ErrorBox message={error} />}
+      <HostAway room={room} send={send} />
       {room.status === "running" ? (
         <Game room={room} deadline={deadline} send={send} />
       ) : (
         <Waiting room={room} send={send} />
       )}
     </>
+  );
+}
+
+/** Sans son hôte, rien ne commence ni n'avance : un autre joueur peut prendre sa place. */
+function HostAway({ room, send }: { room: Room; send: Send }) {
+  if (room.is_host || room.players.some((p) => p.is_host && p.present)) return null;
+  return (
+    <div className="panel-ko flex flex-wrap items-center justify-between gap-3" role="status">
+      <p>{room.host} est absent, et c&apos;est l&apos;hôte du salon.</p>
+      <button type="button" className="btn btn-sm" onClick={() => void send(api.hostRoom(room.code))}>
+        Devenir l&apos;hôte
+      </button>
+    </div>
   );
 }
 
@@ -113,6 +127,7 @@ function useRoomSounds(room: Room | null) {
 
 function Waiting({ room, send }: { room: Room; send: Send }) {
   const preparing = room.status === "preparing" || room.status === "writing";
+  const prepared = room.status === "prepared";
   const here = room.players.filter((p) => p.present).length;
   return (
     <>
@@ -122,6 +137,28 @@ function Waiting({ room, send }: { room: Room; send: Send }) {
         <p className="panel-ok" role="status">
           <strong>Questions en préparation…</strong> {writingText(room)}
         </p>
+      )}
+      {prepared && (
+        <div className="panel-ok flex flex-wrap items-center justify-between gap-3" role="status">
+          <p>
+            <strong>Les questions sont prêtes !</strong>{" "}
+            {room.is_host
+              ? here < 2
+                ? "Attends qu'un autre joueur soit là."
+                : "Commence quand tout le monde est là."
+              : `${room.host} va commencer la partie.`}
+          </p>
+          {room.is_host && (
+            <button
+              type="button"
+              className="btn btn-rust"
+              disabled={here < 2}
+              onClick={() => void send(api.beginRoom(room.code))}
+            >
+              Commencer la partie
+            </button>
+          )}
+        </div>
       )}
       <div className="grid gap-4 md:grid-cols-2 md:items-start">
         <div className="grid gap-4">
@@ -146,22 +183,24 @@ function Waiting({ room, send }: { room: Room; send: Send }) {
             {room.is_host && !preparing ? (
               <>
                 <RoomSettingsForm value={room} onChange={(s) => void send(api.configureRoom(room.code, s))} />
-                <button
-                  type="button"
-                  className="btn btn-rust w-fit"
-                  disabled={here < 2}
-                  onClick={() => void send(api.startRoom(room.code))}
-                >
-                  {room.status === "finished" ? "Rejouer" : "Lancer la partie"}
-                </button>
-                {here < 2 && (
+                {!prepared && (
+                  <button
+                    type="button"
+                    className="btn btn-rust w-fit"
+                    disabled={here < 2}
+                    onClick={() => void send(api.startRoom(room.code))}
+                  >
+                    {room.status === "finished" ? "Rejouer" : "Lancer la partie"}
+                  </button>
+                )}
+                {!prepared && here < 2 && (
                   <p className="text-sm text-zinc-500">Il faut être au moins deux dans le salon.</p>
                 )}
               </>
             ) : (
               <p>
                 10 questions · {roomTitle(room)} · {room.seconds} s par question.
-                {!preparing && ` ${room.host} lance la partie quand tout le monde est là.`}
+                {!preparing && !prepared && ` ${room.host} lance la partie quand tout le monde est là.`}
               </p>
             )}
           </section>
@@ -314,18 +353,27 @@ function Question({
   canPlay: boolean;
   send: Send;
 }) {
-  // Choix cliqué, montré tout de suite ; oublié si le serveur le refuse.
+  // Choix cliqué, montré tout de suite ; oublié si le serveur le refuse. Les clics partent l'un
+  // après l'autre : le dernier est toujours celui que le serveur garde.
   const [picked, setPicked] = useState<number | null>(null);
   const reveal = room.phase === "reveal";
-  const choice = q.choice ?? (reveal ? null : picked);
+  const choice = reveal ? q.choice : (picked ?? q.choice);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const validated = room.players.some((p) => p.is_me && p.answered);
+  const [validating, setValidating] = useState(false);
+  const locked = reveal || validated || validating || !canPlay;
   const theme = THEME_INFO[q.theme];
   const waiting = room.players.filter((p) => p.playing && p.present && !p.answered).length;
 
-  const answer = (i: number) => {
+  const answer = (i: number, validate: boolean) => {
     setPicked(i);
-    void send(api.answerRoom(room.code, q.id, i)).then((ok) => {
-      if (!ok) setPicked(null);
-    });
+    if (validate) setValidating(true);
+    queue.current = queue.current.then(() =>
+      send(api.answerRoom(room.code, q.id, i, validate)).then((ok) => {
+        if (!ok) setPicked(null);
+        if (validate) setValidating(false);
+      }),
+    );
   };
 
   return (
@@ -352,15 +400,15 @@ function Question({
               else if (i === choice) style = "border-red-500 bg-red-50 dark:bg-red-950";
               else style = "border-zinc-200 opacity-60 dark:border-zinc-800";
             } else if (i === choice) style = "border-indigo-500 bg-indigo-50 dark:bg-indigo-950";
-            else if (choice !== null) style = "border-zinc-200 opacity-60 dark:border-zinc-800";
+            else if (locked) style = "border-zinc-200 opacity-60 dark:border-zinc-800";
             const pickers = reveal ? room.players.filter((p) => p.last_choice === i) : [];
             return (
               <button
                 key={i}
                 type="button"
-                disabled={reveal || choice !== null || !canPlay}
+                disabled={locked}
                 aria-pressed={choice === i}
-                onClick={() => answer(i)}
+                onClick={() => answer(i, false)}
                 className={`grid content-start gap-1 rounded-2xl border-2 px-5 py-4 text-left text-lg font-bold transition ${style}`}
               >
                 {q.choices[i]}
@@ -373,9 +421,26 @@ function Question({
             );
           })}
         </div>
-        {!reveal && choice !== null && (
+        {!reveal && canPlay && !validated && (
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              className="btn btn-rust"
+              disabled={choice === null || locked}
+              onClick={() => choice !== null && answer(choice, true)}
+            >
+              Valider ma réponse
+            </button>
+            <p className="min-w-0 flex-1 basis-56 text-sm text-zinc-500">
+              {choice === null
+                ? "Choisis une réponse, puis valide-la."
+                : "Tu peux encore changer. Sans validation, ton choix compte à la fin du temps, avec moins de points."}
+            </p>
+          </div>
+        )}
+        {!reveal && validated && (
           <p className="text-sm text-zinc-500" role="status">
-            Réponse envoyée. {waiting > 0 && `On attend encore ${waiting} joueur${waiting > 1 ? "s" : ""}…`}
+            Réponse validée. {waiting > 0 && `On attend encore ${waiting} joueur${waiting > 1 ? "s" : ""}…`}
           </p>
         )}
       </section>
@@ -406,7 +471,11 @@ function Reveal({
     <section className={`pop grid gap-3 ${q.correct || !canPlay ? "panel-ok" : "panel-ko"}`} role="status">
       <p className="text-lg font-bold">{title}</p>
       {q.explanation && <TriviaExplanation text={q.explanation} highlight={q.highlight} />}
-      <Countdown key={`r${room.number}`} deadline={deadline} total={room.phase_ms} />
+      {room.phase_ms !== null ? (
+        <Countdown key={`r${room.number}`} deadline={deadline} total={room.phase_ms} />
+      ) : (
+        !room.is_host && <p className="text-sm">{room.host} passe à la suite quand vous êtes prêts.</p>
+      )}
       {room.is_host && (
         <button
           type="button"

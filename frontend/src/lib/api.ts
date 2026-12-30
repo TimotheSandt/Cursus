@@ -1343,8 +1343,8 @@ async function request<T>(
   return (await response.json()) as T;
 }
 
-function roomBody({ kind, theme, subject, seconds, shared_ai }: RoomSettings): string {
-  return JSON.stringify({ kind, theme, subject, seconds, shared_ai });
+function roomBody({ kind, theme, subject, seconds, reveal_seconds, shared_ai }: RoomSettings): string {
+  return JSON.stringify({ kind, theme, subject, seconds, reveal_seconds, shared_ai });
 }
 
 export const api = {
@@ -1594,10 +1594,15 @@ export const api = {
     }),
   /** Fait écrire des questions par mon IA avant la partie. */
   writeInRoom: (code: string) => request<Room>(`/api/rooms/${code}/write`, { method: "POST" }),
-  answerRoom: (code: string, questionId: number, choice: number) =>
+  /** L'hôte commence la partie, une fois les questions prêtes. */
+  beginRoom: (code: string) => request<Room>(`/api/rooms/${code}/begin`, { method: "POST" }),
+  /** Prend la place de l'hôte absent. */
+  hostRoom: (code: string) => request<Room>(`/api/rooms/${code}/host`, { method: "POST" }),
+  /** Choisit une réponse, ou la valide définitivement. */
+  answerRoom: (code: string, questionId: number, choice: number, validate: boolean) =>
     request<Room>(`/api/rooms/${code}/answers`, {
       method: "POST",
-      body: JSON.stringify({ question_id: questionId, choice }),
+      body: JSON.stringify({ question_id: questionId, choice, validate_choice: validate }),
     }),
   nextInRoom: (code: string, number: number) =>
     request<Room>(`/api/rooms/${code}/next`, { method: "POST", body: JSON.stringify({ number }) }),

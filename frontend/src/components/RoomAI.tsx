@@ -78,11 +78,11 @@ export function RoomAI({ room, send }: { room: Room; send: (request: Promise<Roo
       )}
       {!mine && (
         <p className="text-sm text-zinc-500">
-          Il te faut une IA à toi dans tes{" "}
+          Il te faut une IA dans tes{" "}
           <Link href="/settings" className="underline">
             Réglages
-          </Link>
-          .
+          </Link>{" "}
+          : la tienne, ou celle qu&apos;un ami te prête (à ses frais, dans la limite de son prêt).
         </p>
       )}
     </section>
