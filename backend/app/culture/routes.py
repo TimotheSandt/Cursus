@@ -10,10 +10,13 @@ from sqlalchemy.orm import Session
 from app.ai.base import Provider
 from app.ai.routes import AccountAIDep, FactoryDep
 from app.auth.routes import UserDep
-from app.culture import jobs, service
+from app.culture import bank, jobs, service
 from app.culture.schemas import (
     AnswerIn,
     AnswerOut,
+    BankIn,
+    BankJobOut,
+    BankOut,
     CultureOverview,
     PreparationOut,
     QuizIn,
@@ -133,6 +136,69 @@ def get_preparation(preparation_id: str, user: UserDep) -> PreparationOut:
         )
     found.seen = found.error is not None
     return _preparation_out(found)
+
+
+def _bank_job_out(job: bank.BankJob) -> BankJobOut:
+    return BankJobOut(
+        kind=job.kind,
+        theme=job.theme,
+        subject=job.subject,
+        count=job.count,
+        status=job.status,
+        step=job.step,
+        reused=job.reused,
+        added=job.added,
+        sources=job.sources,
+        error=job.error,
+    )
+
+
+@router.get("/bank", response_model=BankOut)
+def get_bank(user: UserDep, session: SessionDep, ai: CultureAIDep) -> BankOut:
+    """Remplissage de la banque lancé par le compte, et coût estimé d'un nouveau (CUL-15)."""
+    job = bank.bank_jobs.get(user.id)
+    return BankOut(
+        options=bank.options(session, user.id, ai.writer, ai.reviewer) if ai.writer else [],
+        job=_bank_job_out(job) if job else None,
+    )
+
+
+@router.post("/bank", response_model=BankJobOut, status_code=202)
+async def fill_bank(
+    body: BankIn, user: UserDep, factory: FactoryDep, ai: CultureAIDep
+) -> BankJobOut:
+    """Ajoute des questions à la banque commune, en arrière-plan, avec l'IA du compte. Pour un
+    sujet précis, reprend d'abord les questions déjà écrites qui conviennent."""
+    try:
+        job = bank.start(
+            factory,
+            user.id,
+            body.kind,
+            body.theme,
+            body.subject,
+            body.count,
+            ai.writer,
+            ai.reviewer,
+        )
+    except service.CultureError as exc:
+        raise _error(exc) from exc
+    return _bank_job_out(job)
+
+
+@router.post("/bank/stop", response_model=BankJobOut)
+async def stop_bank(user: UserDep) -> BankJobOut:
+    """Arrête le remplissage du compte ; les questions déjà enregistrées restent."""
+    job = bank.bank_jobs.get(user.id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Aucune écriture de questions en cours")
+    await bank.stop(job)
+    return _bank_job_out(job)
+
+
+@router.delete("/bank/report", status_code=204)
+def dismiss_bank_report(user: UserDep) -> None:
+    """Le bilan du dernier remplissage a été lu."""
+    bank.bank_jobs.forget(user.id)
 
 
 @router.get("/quizzes/{quiz_id}", response_model=QuizOut)

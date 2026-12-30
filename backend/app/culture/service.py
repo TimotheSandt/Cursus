@@ -10,7 +10,7 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime
 
-from sqlalchemy import Select, case, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, case, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -46,6 +46,7 @@ from app.models import (
     TriviaDaily,
     TriviaProgress,
     TriviaQuestion,
+    TriviaQuestionSubject,
     TriviaQuiz,
     TriviaRating,
     TriviaReport,
@@ -99,7 +100,28 @@ def _active(
     stmt = select(TriviaQuestion).where(TriviaQuestion.status == "active")
     if theme:
         stmt = stmt.where(TriviaQuestion.theme == theme)
-    return stmt.where(TriviaQuestion.subject_key == subject_key)
+    if not subject_key:
+        return stmt.where(TriviaQuestion.subject_key == "")
+    return stmt.where(_on_subject(subject_key))
+
+
+def _on_subject(subject_key: str) -> ColumnElement[bool]:
+    """Questions écrites pour ce sujet, ou reprises d'ailleurs pour lui (CUL-15)."""
+    linked = select(TriviaQuestionSubject.question_id).where(
+        TriviaQuestionSubject.subject_key == subject_key
+    )
+    return or_(TriviaQuestion.subject_key == subject_key, TriviaQuestion.id.in_(linked))
+
+
+def _subject_name(session: Session, subject_key: str) -> str | None:
+    """Orthographe du sujet déjà en banque, s'il l'est."""
+    return session.scalar(
+        select(TriviaQuestion.subject).where(TriviaQuestion.subject_key == subject_key).limit(1)
+    ) or session.scalar(
+        select(TriviaQuestionSubject.subject)
+        .where(TriviaQuestionSubject.subject_key == subject_key)
+        .limit(1)
+    )
 
 
 def _ratings(
@@ -353,10 +375,39 @@ def store(
     return added
 
 
+def link_questions(session: Session, question_ids: Iterable[int], subject: str) -> int:
+    """Fait servir aussi ces questions pour `subject` ; renvoie le nombre rattaché."""
+    name = subject.strip()[:120]
+    key = rules.normalize(subject)[:120]
+    linked = 0
+    for qid in question_ids:
+        try:
+            with session.begin_nested():
+                session.add(TriviaQuestionSubject(question_id=qid, subject_key=key, subject=name))
+        except IntegrityError:
+            continue  # rattachée en même temps par un autre compte
+        linked += 1
+    session.commit()
+    return linked
+
+
+async def fill_bank(
+    session: Session,
+    user_id: int,
+    writer: Provider,
+    reviewer: Provider | None,
+    theme: str | None,
+    subject: str,
+) -> int:
+    """Écrit et vérifie un lot pour tous, sans tenir compte des goûts du compte ; renvoie le
+    nombre ajouté. Refused et AIError remontent."""
+    return await _fill(session, user_id, writer, reviewer, theme, subject, tastes=False)
+
+
 def _recent_questions(session: Session, theme: str | None, subject_key: str) -> list[str]:
     stmt = select(TriviaQuestion.question).order_by(TriviaQuestion.id.desc()).limit(AVOID)
     if subject_key:
-        stmt = stmt.where(TriviaQuestion.subject_key == subject_key)
+        stmt = stmt.where(_on_subject(subject_key))
     elif theme:
         stmt = stmt.where(TriviaQuestion.theme == theme)
     return list(session.scalars(stmt))
@@ -391,6 +442,8 @@ async def _fill(
     reviewer: Provider | None,
     theme: str | None,
     subject: str,
+    *,
+    tastes: bool = True,
 ) -> int:
     """Fait écrire un lot de questions par l'IA du compte. Lève CultureError sans IA ;
     Refused et AIError remontent."""
@@ -401,7 +454,10 @@ async def _fill(
             503,
         )
     key = rules.normalize(subject)
-    likes, dislikes = ([], []) if subject else _rated_topics(session, user_id, theme)
+    likes: list[str] = []
+    dislikes: list[str] = []
+    if tastes and not subject:
+        likes, dislikes = _rated_topics(session, user_id, theme)
     written = await write_batch(
         writer,
         reviewer,
@@ -649,17 +705,13 @@ async def create_quiz(
         found = _unseen(session, uid, _active(session, subject_key=key[:120]))
         if len(found) < MIN_UNSEEN:
             # Garde l'orthographe du sujet déjà connu, s'il l'est.
-            known = session.scalar(
-                select(TriviaQuestion.subject).where(TriviaQuestion.subject_key == key[:120])
-            )
+            known = _subject_name(session, key[:120])
             await _fill(session, uid, writer, reviewer, None, known or clean)
             found = _unseen(session, uid, _active(session, subject_key=key[:120]))
         ids = await _pick_confirmed(session, verifier, found, {1: 3, 2: 4, 3: 3})
         if len(ids) < rules.QUIZ_SIZE:
             raise CultureError("Pas assez de questions sur ce sujet pour l'instant : réessaie.")
-        stored = session.scalar(
-            select(TriviaQuestion.subject).where(TriviaQuestion.subject_key == key[:120])
-        )
+        stored = _subject_name(session, key[:120])
         return _new_quiz(session, uid, "subject", ids, subject=stored or clean)
 
     raise CultureError("Sorte de partie inconnue.", 422)
@@ -956,6 +1008,16 @@ def overview(session: Session, user_id: int, has_ai: bool) -> CultureOverview:
         available[theme] += 1
         if qid not in seen:
             unseen[theme] += 1
+    theme_by_id = {qid: theme for qid, theme, _, _ in active}
+    for qid, key, subject in session.execute(
+        select(
+            TriviaQuestionSubject.question_id,
+            TriviaQuestionSubject.subject_key,
+            TriviaQuestionSubject.subject,
+        )
+    ):
+        if qid in theme_by_id and qid not in hidden_for_me:
+            subjects.setdefault(key, []).append((qid, theme_by_id[qid], subject))
     per_theme = {
         theme: (int(total), int(good or 0))
         for theme, total, good in session.execute(

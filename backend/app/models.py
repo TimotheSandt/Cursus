@@ -1033,6 +1033,19 @@ class TriviaQuestion(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class TriviaQuestionSubject(Base):
+    """Question reprise pour un autre sujet précis que le sien (CUL-15) : elle sert aux deux,
+    sans être copiée."""
+
+    __tablename__ = "trivia_question_subjects"
+
+    question_id: Mapped[int] = mapped_column(
+        ForeignKey("trivia_questions.id", ondelete="CASCADE"), primary_key=True
+    )
+    subject_key: Mapped[str] = mapped_column(String(120), primary_key=True, index=True)
+    subject: Mapped[str] = mapped_column(String(120))
+
+
 class TriviaQuiz(Base):
     """Partie de 10 questions d'un compte."""
 

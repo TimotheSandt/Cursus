@@ -899,6 +899,11 @@ class ScriptedProvider:
                 "notions": [f"{wish} : base", f"{wish} : usage"],
                 "part": "approfondi",
             }
+        if "related" in properties:  # sujets proches de la banque (CUL-15)
+            listed = [line for line in prompt.splitlines() if line[:1].isdigit()]
+            return {"related": list(range(1, len(listed) + 1)), "keywords": []}
+        if "fitting" in properties:  # questions reprises : les 5 premières
+            return {"fitting": [1, 2, 3, 4, 5]}
         if "refused" in properties:  # questions de culture générale (CUL-01)
             return culture_batch("<sujet>" in prompt)
         if "verdicts" in properties:  # vérification des questions (CUL-10)

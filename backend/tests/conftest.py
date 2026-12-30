@@ -18,6 +18,7 @@ from app.claude_app.desk import desk
 from app.config import Settings, get_settings
 from app.courses import ideas, service, sources
 from app.courses.jobs import jobs
+from app.culture.bank import bank_jobs
 from app.culture.jobs import preparations
 from app.db import Base, get_session, get_session_factory
 from app.main import app
@@ -229,6 +230,7 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     card_jobs.clear()
     profile_jobs.clear()
     preparations.clear()
+    bank_jobs.clear()
     ideas.cache.clear()
     workshops.running.clear()
     yield
