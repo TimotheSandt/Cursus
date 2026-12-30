@@ -85,7 +85,8 @@ défi, les sujets précis et les révisions ne changent pas le niveau.
   `GET /preparations/{id}`. Une seule à la fois par compte, arrêtée après 15 minutes, gardée en
   mémoire (perdue si le backend redémarre).
 - **Remplir la banque** (CUL-15, `bank.py`) : « Ajouter des questions » sur la page Culture G,
-  pour tout compte qui a une IA. Tous les thèmes, un thème, ou un sujet précis ; 12, 24 ou 48
+  pour tout compte qui a une IA (sauf partage bloqué par l'administrateur : ces questions vont
+  à tous). Tous les thèmes, un thème, ou un sujet précis ; 12, 24 ou 48
   questions par lancement, avec le coût estimé. Pour un sujet précis (`similar.py`), un premier
   appel compare le sujet à ceux de la banque : le même sujet autrement dit est complété au lieu
   d'en ouvrir un autre. Un second relit les questions des sujets proches et celles qui

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import Provider
 from app.ai.routes import AccountAIDep, FactoryDep
-from app.auth.routes import UserDep
+from app.auth.routes import SharerDep, UserDep
 from app.culture import bank, jobs, service
 from app.culture.schemas import (
     AnswerIn,
@@ -165,7 +165,7 @@ def get_bank(user: UserDep, session: SessionDep, ai: CultureAIDep) -> BankOut:
 
 @router.post("/bank", response_model=BankJobOut, status_code=202)
 async def fill_bank(
-    body: BankIn, user: UserDep, factory: FactoryDep, ai: CultureAIDep
+    body: BankIn, user: SharerDep, factory: FactoryDep, ai: CultureAIDep
 ) -> BankJobOut:
     """Ajoute des questions à la banque commune, en arrière-plan, avec l'IA du compte. Pour un
     sujet précis, reprend d'abord les questions déjà écrites qui conviennent."""

@@ -204,3 +204,12 @@ def test_limits_and_cost(client: TestClient, ai: BankFake) -> None:
 def test_word_search_and_numbers_from_the_ai() -> None:
     assert similar.word_score("L'éruption du volcan", similar.stems(["Volcans", "de"])) == 1
     assert similar._numbers([0, 2, 2, 9], 3) == [1]
+
+
+def test_blocked_account_cannot_fill_the_common_bank(
+    client: TestClient, ai: BankFake, new_client: Callable[[str], TestClient]
+) -> None:
+    other = new_client("autre@example.com")
+    client.put("/api/admin/accounts/2", json={"sharing_blocked": True})
+    assert other.post("/api/culture/bank", json={"kind": "general"}).status_code == 403
+    assert ai.prompts == []
