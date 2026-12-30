@@ -60,8 +60,18 @@ export type Room = RoomSettings & {
   xp: number | null;
 };
 
+export type RoomSummary = {
+  code: string;
+  title: string;
+  host: string;
+  players: number;
+  status: Room["status"];
+  /** Quelqu'un y est, ou y était il y a moins de 10 minutes. */
+  active: boolean;
+};
+
 export type RoomsOverview = {
-  rooms: { code: string; title: string; host: string; players: number; status: Room["status"] }[];
+  rooms: RoomSummary[];
   invites: { code: string; title: string; sender: string; players: number }[];
   recent_players: string[];
 };
@@ -128,6 +138,16 @@ export const STATUS_LABELS: Record<Room["status"], string> = {
   running: "partie en cours",
   finished: "partie finie",
 };
+
+/**
+ * Salon où revenir depuis une autre page (bulle), ou null : une partie en cours d'abord, sinon le
+ * plus récent. Rien sur les pages des salons, qui le montrent déjà.
+ */
+export function roomToRejoin(rooms: RoomSummary[], pathname: string): RoomSummary | null {
+  if (pathname === "/salons" || pathname.startsWith("/salons/")) return null;
+  const active = rooms.filter((r) => r.active);
+  return active.find((r) => r.status === "running") ?? active[0] ?? null;
+}
 
 /** Joueurs du premier au dernier ; ceux qui attendent la prochaine partie à la fin. */
 export function byRank(players: RoomPlayer[]): RoomPlayer[] {

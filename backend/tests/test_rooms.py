@@ -633,3 +633,24 @@ def test_settings_are_checked(ana: TestClient) -> None:
     code = _room(ana)
     changed = ana.put(f"/api/rooms/{code}", json={"kind": "theme", "theme": "arts", "seconds": 30})
     assert (changed.json()["theme"], changed.json()["seconds"]) == ("arts", 30)
+
+
+def test_a_room_stays_active_while_someone_is_there(
+    ana: TestClient, bob: TestClient, clock: Clock
+) -> None:
+    """De quoi afficher « revenir au salon » sur les autres pages, sans la garder pour rien."""
+    code = _room(ana, bob)
+
+    def active(client: TestClient) -> list[bool]:
+        return [r["active"] for r in client.get("/api/rooms").json()["rooms"]]
+
+    clock.forward(400)
+    _state(bob, code)
+    clock.forward(400)
+    assert active(ana) == [True]  # Bob y était il y a moins de 10 minutes
+    clock.forward(400)
+    assert active(ana) == active(bob) == [False]
+    _state(ana, code)
+    assert active(ana) == [True]
+    ana.post(f"/api/rooms/{code}/leave")
+    assert active(ana) == []

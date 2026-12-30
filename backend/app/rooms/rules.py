@@ -18,6 +18,8 @@ ANSWER_GRACE = 0.7
 
 # Sans nouvelles depuis ce délai, un joueur est montré absent et on ne l'attend plus.
 PRESENT_SECONDS = 10.0
+# Salon où plus personne n'est passé depuis ce temps : plus proposé sur les autres pages.
+ACTIVE_SECONDS = 600.0
 # Il joue la partie qui démarre s'il était là depuis moins longtemps que cela.
 JOINS_GAME_SECONDS = 60.0
 

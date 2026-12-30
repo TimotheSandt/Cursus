@@ -185,14 +185,15 @@ def create(session: Session, user: User, body: RoomIn, access: writing.AIAccess)
 
 def _allow(
     session: Session, access: writing.AIAccess, room: QuizRoom, user: User, limit: float | None
-) -> bool:
-    """Note l'accord du joueur ; retiré aussitôt s'il n'a pas d'IA utilisable ici."""
+) -> str | None:
+    """Note l'accord du joueur ; retiré aussitôt s'il n'a pas d'IA utilisable ici (renvoie
+    pourquoi)."""
     context = writing.context(room.id)
     pool.allow(session, context, user.id, limit)
-    if writing.usable(session, access, room.id, user.id):
-        return True
-    pool.withdraw(session, context, user.id)
-    return False
+    why = writing.problem(session, access, room.id, user.id)
+    if why is not None:
+        pool.withdraw(session, context, user.id)
+    return why
 
 
 def contribute(
@@ -212,11 +213,8 @@ def contribute(
         raise RoomError("Dans ce salon, c'est l'IA de l'hôte qui écrit les questions.")
     if user.sharing_blocked and find_grant(session, writing.context(room.id), user.id) is None:
         raise RoomError(SHARING_BLOCKED, 403)
-    if not _allow(session, access, room, user, limit):
-        raise RoomError(
-            "Aucune de tes IA ne peut servir ici : ajoute la tienne dans Réglages, ou choisis "
-            "une limite plus haute que ce que tu as déjà dépensé dans ce salon."
-        )
+    if why := _allow(session, access, room, user, limit):
+        raise RoomError(why)
     return room
 
 
@@ -335,12 +333,16 @@ def overview(session: Session, user: User) -> RoomsOverview:
     """Mes salons ouverts, mes invitations et ceux avec qui j'ai joué."""
     host = aliased(User)
     counts = (
-        select(QuizRoomPlayer.room_id, func.count().label("n"))
+        select(
+            QuizRoomPlayer.room_id,
+            func.count().label("n"),
+            func.max(QuizRoomPlayer.seen_at).label("seen"),
+        )
         .group_by(QuizRoomPlayer.room_id)
         .subquery()
     )
     mine = session.execute(
-        select(QuizRoom, host, counts.c.n)
+        select(QuizRoom, host, counts.c.n, counts.c.seen)
         .join(QuizRoomPlayer, QuizRoomPlayer.room_id == QuizRoom.id)
         .join(host, host.id == QuizRoom.host_id)
         .join(counts, counts.c.room_id == QuizRoom.id)
@@ -358,8 +360,15 @@ def overview(session: Session, user: User) -> RoomsOverview:
     ).all()
     return RoomsOverview(
         rooms=[
-            RoomSummary(code=r.code, title=title(r), host=_name(h), players=n, status=r.status)
-            for r, h, n in mine
+            RoomSummary(
+                code=r.code,
+                title=title(r),
+                host=_name(h),
+                players=n,
+                status=r.status,
+                active=_seconds_since(seen) < rules.ACTIVE_SECONDS,
+            )
+            for r, h, n, seen in mine
         ],
         invites=[
             InviteOut(code=r.code, title=title(r), sender=_name(s), players=n)
@@ -430,8 +439,10 @@ def write_share(
         raise RoomError("Dans ce salon, c'est l'IA de l'hôte qui écrit les questions.")
     if room.status not in ("lobby", "finished"):
         raise RoomError("Attends que le salon soit libre pour écrire ta part.")
-    if not writing.usable(session, access, room.id, user.id):
-        raise RoomError("Coche d'abord « Mon IA participe » (ou relève ta limite).")
+    if find_grant(session, writing.context(room.id), user.id) is None:
+        raise RoomError("Coche d'abord « Mon IA participe ».")
+    if why := writing.problem(session, access, room.id, user.id):
+        raise RoomError(why)
     players = [p.user_id for p, _ in _members(session, room)]
     if not culture.needs_questions(session, players, room.kind, room.theme, room.subject):
         raise RoomError("Il y a déjà assez de questions nouvelles pour la prochaine partie.")

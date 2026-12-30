@@ -8,6 +8,8 @@ import {
   type Room,
   type RoomPlayer,
   roomTitle,
+  roomToRejoin,
+  type RoomSummary,
   winnerText,
   writingText,
 } from "./rooms";
@@ -98,5 +100,25 @@ describe("salons de quiz", () => {
   it("lit un code tapé ou un lien collé", () => {
     expect(parseCode(" ab3-def ")).toBe("AB3DEF");
     expect(parseCode("https://cursus.exemple.fr/salons/AB3DEF?x=1")).toBe("AB3DEF");
+  });
+});
+
+describe("roomToRejoin", () => {
+  const room = (code: string, status: Room["status"], active = true): RoomSummary => ({
+    code,
+    status,
+    active,
+    title: "Mélange",
+    host: "Ana",
+    players: 2,
+  });
+  it("prend la partie en cours, sinon le salon le plus récent", () => {
+    expect(roomToRejoin([room("A", "lobby"), room("B", "running")], "/")?.code).toBe("B");
+    expect(roomToRejoin([room("A", "lobby"), room("B", "finished")], "/courses/1")?.code).toBe("A");
+  });
+  it("ne propose rien sans salon actif, ni sur les pages des salons", () => {
+    expect(roomToRejoin([room("A", "running", false)], "/")).toBeNull();
+    expect(roomToRejoin([room("A", "running")], "/salons/A")).toBeNull();
+    expect(roomToRejoin([room("A", "running")], "/salons")).toBeNull();
   });
 });

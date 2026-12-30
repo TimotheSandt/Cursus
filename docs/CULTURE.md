@@ -132,8 +132,9 @@ Un quiz en direct entre amis (`/salons`), avec les questions de la banque commun
   participe » écrivent à tour de rôle, la moins servie d'abord. L'hôte participe d'office en
   activant l'option, et peut se retirer. Un lot de questions compte pour un tour ; si une IA
   échoue, la suivante prend le relais sans que le tour compte. Chacun peut fixer une limite en
-  dollars pour ce salon ; partir retire l'accord. Seules les IA du joueur servent, jamais celles
-  qu'un ami lui prête. Un abonnement Claude n'écrit que ce que son titulaire lance lui-même : en
+  dollars pour ce salon ; partir retire l'accord. Servent les IA du joueur et celles qu'un ami lui
+  prête : la dépense compte alors aussi dans la limite du prêt, et c'est l'ami qui paie. Une IA
+  refusée dit pourquoi (tarif inconnu, prêt en pause, limite atteinte…). Un abonnement Claude n'écrit que ce que son titulaire lance lui-même : en
   hôte, ou avec « Écrire ma part maintenant » avant la partie. Personne d'accord : pas d'écriture,
   la banque commune seulement.
 - **L'hôte mène** (SAL-07) : si préparer les questions a pris plus de 3 s (une IA a écrit), rien
@@ -142,6 +143,8 @@ Un quiz en direct entre amis (`/salons`), avec les questions de la banque commun
   passer plus tôt. Hôte absent depuis 10 s : un autre joueur peut prendre sa place.
 - **Valider** (SAL-08) : on choisit, on change autant qu'on veut, puis on valide, définitivement.
   À la fin du temps, le choix en cours est validé d'office.
+- **Revenir au salon** (SAL-09) : sur les autres pages, une bulle en bas à gauche ramène au salon
+  tant que quelqu'un y est passé depuis moins de 10 minutes.
 - **Chrono** : 10, 20 ou 30 s par question. C'est la seule exception à la règle « sans chrono » :
   on se mesure aux autres, et un joueur ne doit pas pouvoir bloquer la partie. La question se
   ferme dès que tous les présents ont validé.

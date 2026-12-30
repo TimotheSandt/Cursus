@@ -96,6 +96,8 @@ class RoomSummary(BaseModel):
     host: str
     players: int
     status: str
+    # Quelqu'un y est encore, ou y était il y a peu : la bulle « revenir au salon » s'affiche.
+    active: bool
 
 
 class InviteOut(BaseModel):
