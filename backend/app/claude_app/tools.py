@@ -276,10 +276,12 @@ async def current(caller: Caller, args: CurrentArgs) -> str:
     seat = desk.of(caller.user_id, args.cours_id)
     if seat is None:
         raise ToolError("Aucune écriture n'est en cours sur ce cours : utilise `commencer`.")
-    if args.partie > 1:
-        if seat.current is None or args.partie > len(seat.parts):
-            raise ToolError("Cette partie n'existe pas (ou plus) : rappelle sans `partie`.")
-        return seat.parts[args.partie - 1]
+    # Morceaux de la consigne attendue, tels que déjà donnés : la redécouper changerait les suivants.
+    known = seat.parts if seat.current and seat.parts_of == seat.current.id else []
+    if args.partie > max(1, len(known)):
+        raise ToolError("Cette partie n'existe pas (ou plus) : rappelle sans `partie`.")
+    if len(known) > 1 and not args.complete:
+        return known[args.partie - 1]
     if args.complete:
         seat.rules_sent.clear()
     return await _next(caller, seat)
@@ -302,7 +304,7 @@ def _written(seat: Seat) -> str:
 async def _next(caller: Caller, seat: Seat) -> str:
     brief = await seat.next(WAIT)
     if brief is not None:
-        seat.parts = _split(_render(seat, brief), seat.course_id)
+        seat.parts, seat.parts_of = _split(_render(seat, brief), seat.course_id), brief.id
         return seat.parts[0]
     link = _link(caller.settings, seat.course_id)
     if seat.done:

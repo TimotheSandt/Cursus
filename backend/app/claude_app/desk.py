@@ -85,6 +85,7 @@ class Seat:
     rules_sent: set[str] = field(default_factory=set)
     # Dernière consigne donnée, en morceaux si elle est longue.
     parts: list[str] = field(default_factory=list)
+    parts_of: str | None = None
     task: "asyncio.Task[None] | None" = None
     _changed: asyncio.Event = field(default_factory=asyncio.Event)
 

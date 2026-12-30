@@ -344,6 +344,9 @@ def test_long_brief_comes_in_parts(web: TestClient, monkeypatch: pytest.MonkeyPa
     assert "n'existe pas" in claude.call(
         "consigne_en_cours", fails=True, cours_id=course_id, partie=total + 1
     )
+    # Relire le début ne redécoupe pas : règles et parties suivantes restent les mêmes.
+    assert claude.call("consigne_en_cours", cours_id=course_id) == parts[0]
+    assert claude.call("consigne_en_cours", cours_id=course_id, partie=2) == parts[1]
     assert "CONSIGNE" in claude.give(text, OUTLINE)
 
 
