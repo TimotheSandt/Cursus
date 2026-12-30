@@ -56,6 +56,8 @@ export type TriviaQuestion = {
   kind: "vrai_faux" | "qcm";
   question: string;
   choices: string[];
+  /** Indices des choix, dans l'ordre où les montrer (choisi par le serveur). */
+  order: number[];
   /** Connus seulement une fois la question répondue. */
   choice: number | null;
   correct: boolean | null;

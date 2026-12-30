@@ -768,6 +768,7 @@ def state(session: Session, room: QuizRoom, user: User) -> RoomOut:
         my_answer = answers.get(user.id)
         out_question = culture.question_out(
             question,
+            culture.display_order(session, room.question_ids)[question.id],
             my_answer if reveal else None,
             culture.stats_of(session, question.id) if reveal else None,
             reported=False,

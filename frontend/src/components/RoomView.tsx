@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { choiceOrder } from "@/lib/answers";
 import { api } from "@/lib/api";
 import { DIFFICULTY_LABELS, THEME_INFO, type TriviaQuestion } from "@/lib/culture";
 import { notifyLearning } from "@/lib/learning";
@@ -345,7 +344,7 @@ function Question({
         {!reveal && <Countdown key={room.number} deadline={deadline} total={room.phase_ms} />}
         <p className="font-display text-2xl leading-snug font-bold sm:text-3xl">{q.question}</p>
         <div className={`grid gap-3 ${q.kind === "vrai_faux" ? "grid-cols-2" : "sm:grid-cols-2"}`}>
-          {choiceOrder(q.choices, q.question).map((i) => {
+          {q.order.map((i) => {
             let style = "border-zinc-300 enabled:hover:border-indigo-500 dark:border-zinc-700";
             if (reveal) {
               if (i === q.correct_index) style = "border-emerald-500 bg-emerald-50 dark:bg-emerald-950";
