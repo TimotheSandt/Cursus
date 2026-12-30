@@ -213,7 +213,7 @@ jobs:
           R=(--resolve cursus.test:8443:127.0.0.1 -H "Origin: https://cursus.test")
           J=(-H "Content-Type: application/json")
           test "$(curl -sk -o /dev/null -w '%{http_code}' "${R[@]}" https://cursus.test:8443/api/courses)" = 401
-          curl -skf "${R[@]}" "${J[@]}" -c /tmp/jar -d '{"email":"admin@cursus.test","password":"mot-de-passe-ci"}' \
+          curl -skf "${R[@]}" "${J[@]}" -c /tmp/jar -d '{"email":"admin@cursus.test","username":"admin-ci","password":"mot-de-passe-ci"}' \
             https://cursus.test:8443/api/auth/register | grep -q '"is_admin":true'
           grep -q cursus_session /tmp/jar
           curl -skf "${R[@]}" -b /tmp/jar https://cursus.test:8443/api/settings | grep -q '"can_store_keys":true'
