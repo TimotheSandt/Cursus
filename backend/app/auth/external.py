@@ -216,8 +216,10 @@ def unseal[T: (Flow, Pending)](settings: Settings, model: type[T], raw: str | No
 
 
 def safe_next(target: str) -> str:
-    """Page du site seulement (l'adresse du site est ajoutée devant)."""
-    return target if target.startswith("/") and target.isprintable() else "/"
+    """Page du site seulement (l'adresse du site est ajoutée devant). Un navigateur
+    l'encode en ASCII : refuser le reste garde la taille du cookie prévisible."""
+    ok = target.startswith("/") and target.isascii() and target.isprintable()
+    return target if ok else "/"
 
 
 def begin(

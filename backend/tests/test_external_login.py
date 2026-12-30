@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -99,7 +100,7 @@ def test_secret_is_encrypted_and_kept_when_not_given(
     again = admin.put("/api/admin/login-providers/google", json={"client_id": CLIENT_ID})
     assert again.status_code == 200 and again.json()[0]["ready"]
     # SECRET_KEY changée : le service n'est plus proposé au lieu d'échouer.
-    settings.secret_key = "YXV0cmUtY2xlLWRlLXRlc3QtY2hpZmZyZW1lbnQtMDE="
+    settings.secret_key = Fernet.generate_key().decode()
     assert admin.get("/api/admin/login-providers").json()[0]["ready"] is False
     assert admin.get("/api/auth/options").json()["providers"] == []
 
@@ -230,7 +231,7 @@ def test_refusal_and_outage(visitor: TestClient, services: FakeServices) -> None
     assert failure(go(visitor, services)) == "echec"
 
 
-@pytest.mark.parametrize("target", ["https://evil.example", "evil", "/\r\nSet-Cookie: a=b"])
+@pytest.mark.parametrize("target", ["https://evil.example", "evil", "/\r\nSet-Cookie: a=b", "/é"])
 def test_next_page_stays_on_the_site(
     target: str, visitor: TestClient, services: FakeServices
 ) -> None:
