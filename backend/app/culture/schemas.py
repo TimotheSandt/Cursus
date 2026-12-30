@@ -135,6 +135,8 @@ class QuestionOut(BaseModel):
     kind: Literal["vrai_faux", "qcm"]
     question: str
     choices: list[str]
+    # Indices des choix, dans l'ordre où les montrer (les réponses gardent l'index de `choices`).
+    order: list[int]
     # Connus seulement une fois la question répondue.
     choice: int | None = None
     correct: bool | None = None

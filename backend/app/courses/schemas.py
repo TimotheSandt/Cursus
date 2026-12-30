@@ -203,6 +203,8 @@ class LessonSummary(BaseModel):
     generated: bool
     generating: bool
     generation_error: str | None
+    # Pas écrite parce qu'un auteur a arrêté la génération (pas une panne).
+    stopped: bool = False
     completed: bool
     # Étape fermée tant qu'on n'y est pas arrivé (voir courses.service.lock_reason).
     locked: bool
@@ -328,6 +330,8 @@ class CourseOut(CourseSummary):
     author_steps_left: int | None = None
     # Auteur seulement : pourquoi l'administrateur a retiré le cours du partage.
     removed_reason: str | None = None
+    # Auteurs seulement : une génération vient d'être arrêtée ; ce qui a été coupé ou gardé.
+    stopped: str | None = None
 
 
 class LessonOut(BaseModel):
@@ -351,6 +355,8 @@ class LessonOut(BaseModel):
     # Une suggestion acceptée modifie la leçon en ce moment (elle reste lisible).
     updating: bool = False
     generation_error: str | None
+    # Pas écrite parce qu'un auteur a arrêté la génération (pas une panne).
+    stopped: bool = False
     locked: bool
     lock_reason: str | None = None
     sources: list[Source]

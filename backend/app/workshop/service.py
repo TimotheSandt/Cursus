@@ -1,5 +1,6 @@
 """Atelier : propositions de préparation approfondie, estimation, lancement, résultat."""
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from typing import Any
@@ -180,6 +181,12 @@ async def run(session: Session, provider: Provider, workshop: Workshop) -> None:
         blocks[index] = outcome.block.model_dump(mode="json")
         lesson.blocks = blocks
         status, steps = "done", [*outcome.steps, {"action": "finish", "doubts": outcome.doubts}]
+    except asyncio.CancelledError:
+        # Génération arrêtée par l'auteur : la préparation redevient une proposition.
+        session.rollback()
+        workshop.status = "proposed"
+        session.commit()
+        raise
     except (AIError, CommonsError, SandboxError, WorkshopError, ValueError, IndexError) as exc:
         logger.warning("Atelier %s : %s", workshop_id, exc)
         error = str(exc)

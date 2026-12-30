@@ -9,7 +9,7 @@ from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
-from app.mcq import aside_problems, cue_problems
+from app.mcq import aside_problems, cue_problems, rank_problems
 
 IDENT = re.compile(r"^[a-zA-Z]\w*$")
 
@@ -440,6 +440,13 @@ def exercise_count(blocks: list[dict[str, Any]]) -> int:
         1
         for b in blocks
         if b.get("type") in EXERCISE_TYPES or (b.get("type") == "sandbox" and b.get("is_exercise"))
+    )
+
+
+def rank_defects(content: "LessonContent | TestContent") -> list[str]:
+    """Bonne valeur devinable dans les QCM à nombres d'une leçon ou d'un test (BLK-13)."""
+    return rank_problems(
+        [(b.choices, b.correct_index) for b in content.blocks if isinstance(b, QuizBlock)]
     )
 
 

@@ -161,6 +161,7 @@ def _lesson_summary(lesson: Lesson, progress: service.Progress) -> LessonSummary
         generated=lesson.blocks is not None,
         generating=jobs.jobs.lesson_running(lesson.id),
         generation_error=lesson.generation_error,
+        stopped=lesson.generation_error == jobs.STOPPED,
         completed=done is not None,
         updated=service.updated_since(lesson, done),
         locked=reason is not None,
@@ -196,6 +197,7 @@ def course_out(session: Session, course: Course, user: User) -> CourseOut:
     return CourseOut(
         **_summary(course, role, progress).model_dump(),
         provider=course.provider,
+        stopped=jobs.jobs.stop_notes.get(course.id) if service.can_write(role) else None,
         documents=[DocumentRef(id=d.id, filename=d.filename) for d in course.documents],
         brief=course.brief,
         papers=[paper_out(cp.paper) for cp in course.papers],
@@ -307,6 +309,7 @@ def _lesson_out(session: Session, lesson: Lesson, user: User) -> LessonOut:
         updating=owner and suggestion_updating(session, user.id, lesson.id),
         generating=jobs.jobs.lesson_running(lesson.id),
         generation_error=lesson.generation_error,
+        stopped=lesson.generation_error == jobs.STOPPED,
         locked=locked,
         lock_reason=reason,
         sources=lesson.sources or [],
@@ -695,6 +698,26 @@ def generate_level(
     return course_out(session, course, user)
 
 
+@router.post("/courses/{course_id}/stop", response_model=CourseOut)
+async def stop_generation(
+    course: WritableCourseDep, user: UserDep, session: SessionDep
+) -> CourseOut:
+    """Arrête tout ce que l'IA écrit ou relit sur le cours. Ce qui est écrit reste ; l'étape en
+    cours est abandonnée (`stopped` le dit). Reprise : les mêmes boutons que pour lancer."""
+    # async : l'arrêt se fait dans la boucle où tournent les générations.
+    course_id = course.id
+    session.rollback()  # rend la connexion : l'attente peut durer plusieurs secondes
+    try:
+        await jobs.stop(course_id)
+    except TimeoutError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="L'arrêt prend plus de temps que prévu : il va se terminer seul.",
+        ) from exc
+    session.expire_all()  # écrit entre-temps par les tâches arrêtées
+    return course_out(session, course, user)
+
+
 @router.put("/courses/{course_id}/unlock", response_model=CourseOut)
 def set_unlock(
     course_id: int, body: CourseUnlockIn, user: UserDep, session: SessionDep
@@ -858,7 +881,16 @@ def generate_lesson(
         lesson.generation_error = None
         session.commit()
         jobs.jobs.start_lesson(lesson.id)
-        background.add_task(jobs.run_lesson, factory, ai, lesson.id, user.id, force, apply_review)
+        background.add_task(
+            jobs.run_lesson,
+            factory,
+            ai,
+            lesson.module.course_id,
+            lesson.id,
+            user.id,
+            force,
+            apply_review,
+        )
     return _lesson_out(session, lesson, user)
 
 
@@ -889,7 +921,9 @@ def review_lesson(
         lesson.review_error = None
         session.commit()
         jobs.jobs.start_review(lesson.id)
-        background.add_task(jobs.run_review, factory, ai, lesson.id, user.id)
+        background.add_task(
+            jobs.run_review, factory, ai, lesson.module.course_id, lesson.id, user.id
+        )
     return _lesson_out(session, lesson, user)
 
 

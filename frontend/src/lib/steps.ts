@@ -22,6 +22,7 @@ export function stepStatus(l: LessonSummary, role: Role = "owner"): { icon: stri
       : { icon: "🔁", note: `à retenter (${score}, 70 % requis)` };
   }
   if (l.completed) return { icon: "✅", note: null };
+  if (l.stopped && canWrite(role)) return { icon: "⏹", note: "écriture arrêtée, ouvre-la pour l'écrire" };
   if (l.generation_error && canWrite(role))
     return { icon: "⚠️", note: "échec de l'écriture, ouvre-la pour réessayer" };
   const icon = STEP_ICONS[l.kind];
