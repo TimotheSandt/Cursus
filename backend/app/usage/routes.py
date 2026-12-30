@@ -16,7 +16,7 @@ from app.courses.schemas import LEVEL_ORDER, CourseFormatIn, Level
 from app.db import get_session
 from app.models import AIPrice
 from app.usage import carbon, service
-from app.usage.pricing import PRICES, PRICES_DATE, SUBSCRIPTION_KINDS
+from app.usage.pricing import SUBSCRIPTION_KINDS, is_live, known_prices, prices_date
 
 router = APIRouter(prefix="/api/usage")
 
@@ -143,7 +143,7 @@ def read_summary(
     """Coûts du compte : total, par fournisseur et modèle, par cours et niveau, par usage."""
     s = service.summary(session, user.id, days)
     return SummaryOut(
-        prices_date=PRICES_DATE,
+        prices_date=prices_date(),
         days=days,
         today=datetime.now(UTC).date().isoformat(),
         total=_totals(s.total),
@@ -305,7 +305,7 @@ def estimate(body: EstimateIn, user: UserDep, session: SessionDep, ai: AIDep) ->
         # après séance (coût des séances à part, selon l'usage).
         full = plan
     return EstimateResultOut(
-        prices_date=PRICES_DATE,
+        prices_date=prices_date(),
         plan=plan,
         full=full,
         now=full if body.generate_all else plan,
@@ -323,6 +323,8 @@ class PriceOut(BaseModel):
 
 class PricesOut(BaseModel):
     prices_date: str
+    # Relevé automatique (catalog.py) ; False : tarifs intégrés, aucun relevé n'a encore réussi.
+    automatic: bool
     builtin: list[PriceOut]
     custom: list[PriceOut]
 
@@ -338,10 +340,11 @@ def _prices(session: Session, user_id: int) -> PricesOut:
         select(AIPrice).where(AIPrice.user_id == user_id).order_by(AIPrice.model)
     )
     return PricesOut(
-        prices_date=PRICES_DATE,
+        prices_date=prices_date(),
+        automatic=is_live(),
         builtin=[
             PriceOut(model=m, input_per_mtok=p.input_per_mtok, output_per_mtok=p.output_per_mtok)
-            for m, p in PRICES.items()
+            for m, p in known_prices().items()
         ],
         custom=[
             PriceOut(
@@ -362,7 +365,7 @@ def read_prices(user: UserDep, session: SessionDep) -> PricesOut:
 
 @router.put("/prices", response_model=PricesOut)
 def save_price(body: PriceIn, user: UserDep, session: SessionDep) -> PricesOut:
-    """Tarif d'un modèle pour ce compte (remplace le tarif intégré, ou en donne un)."""
+    """Tarif d'un modèle pour ce compte (remplace le tarif connu, ou en donne un)."""
     row = session.scalar(
         select(AIPrice).where(AIPrice.user_id == user.id, AIPrice.model == body.model)
     )

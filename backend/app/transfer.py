@@ -89,6 +89,7 @@ SKIPPED = {
     "login_identities": "relier de nouveau Google, GitHub ou Discord ici",
     "password_resets": "liens de nouveau mot de passe, propres à l'instance",
     "instance_settings": "réglages du site d'ici gardés",
+    "price_catalog": "tarifs relevés automatiquement ici aussi",
     "admin_actions": "journal de l'administrateur de là-bas",
     "course_reports": "signalements d'autres comptes",
     "user_settings": "réglages d'IA d'ici gardés",

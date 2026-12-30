@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from app.ai.base import AIError, Provider
-from app.usage.pricing import Price
+from app.usage.pricing import Price, current_models, is_retired
 
 
 @dataclass(frozen=True)
@@ -71,7 +71,8 @@ KINDS: tuple[Kind, ...] = (
         "https://aistudio.google.com/apikey",
         hint="Offre gratuite possible (quota limité).",
         models=(
-            "gemini-4-argon",
+            # Remplace gemini-4-argon depuis le 2026-12-15 (même prix).
+            "gemini-4-carbon",
             "gemini-3.8-flash",
             "gemini-3.6-flash",
             "gemini-3.5-flash-lite",
@@ -147,6 +148,17 @@ _BY_NAME = {k.name: k for k in KINDS}
 SHAREABLE = frozenset(
     {"anthropic", "gemini", "openai", "mistral", "openrouter", "openai_compatible"}
 )
+
+
+# Fournisseur du relevé automatique (usage/catalog.py) dont un type propose les modèles.
+_CATALOG = {"claude_subscription": "anthropic"}
+
+
+def known_models(kind: Kind) -> list[str]:
+    """Modèles à proposer sans interroger le fournisseur : ceux conseillés (sauf ceux retirés
+    depuis), puis ceux du dernier relevé automatique."""
+    found = current_models(_CATALOG.get(kind.name, kind.name))
+    return list(dict.fromkeys([*(m for m in kind.models if not is_retired(m)), *found]))
 
 
 def kinds_for(is_admin: bool) -> list[Kind]:

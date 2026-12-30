@@ -28,6 +28,7 @@ from app.ai.registry import (
     build_provider,
     get_kind,
     kinds_for,
+    known_models,
     list_models,
 )
 from app.ai.roles import (
@@ -216,9 +217,10 @@ def _build(
         # OpenRouter donne lui-même le coût réel.
         if shared.lent and price is None and conn.kind != "openrouter":
             raise AIError(
-                f"{name} : pas de tarif connu pour {choice.model}, donc pas de limite possible. "
-                f"Choisis un autre modèle, ou demande à {shared.owner} d'indiquer son tarif "
-                "(page Coûts)."
+                f"{name} : pas encore de tarif connu pour {choice.model}, donc pas de limite "
+                "possible. Les tarifs se mettent à jour tout seuls plusieurs fois par jour. En "
+                f"attendant, choisis un autre modèle, ou demande à {shared.owner} d'indiquer "
+                "son tarif (page Coûts)."
             )
         guard = sharing.Guard(factory, shared) if factory else None
         provider = sharing.SharedProvider(provider, conn, guard)
@@ -574,7 +576,7 @@ class TestOut(BaseModel):
 
 def _kind_out(kind: Kind) -> KindOut:
     values = {f: getattr(kind, f) for f in KindOut.model_fields if f != "shareable"}
-    return KindOut(**{**values, "models": list(kind.models), "shareable": kind.name in SHAREABLE})
+    return KindOut(**{**values, "models": known_models(kind), "shareable": kind.name in SHAREABLE})
 
 
 def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
@@ -1037,14 +1039,36 @@ async def test_connection(
     return TestOut(ok=True, message=f"Connexion réussie avec {conn.model}.")
 
 
-# Liste des modèles : un appel réel au fournisseur, donc limité comme les tests.
+# Liste des modèles : lue toute seule par les champs « modèle », donc gardée quelques heures ;
+# `refresh` la redemande. L'appel réel au fournisseur est limité, par compte et connexion.
 MODELS_INTERVAL = 3.0
-_last_models: dict[int, float] = {}
+MODELS_TTL = 6 * 3600.0
+# Échec gardé moins longtemps : assez pour ne pas rappeler un service en panne à chaque champ.
+MODELS_ERROR_TTL = 300.0
+MAX_CACHED_MODELS = 500
+_last_models: dict[tuple[int, int], float] = {}
+
+
+@dataclass(frozen=True)
+class _CachedModels:
+    # Connexion telle qu'elle était : une clé ou une adresse changée relance la lecture.
+    source: tuple[str, str | None, str | None]
+    until: float
+    result: ModelsOut
+
+
+# Par compte et connexion : l'erreur montrée au propriétaire peut citer l'adresse du service,
+# que l'invité ne doit pas voir.
+_models_cache: dict[tuple[int, int], _CachedModels] = {}
 
 
 @router.get("/connections/{connection_id}/models", response_model=ModelsOut)
 async def connection_models(
-    connection_id: int, user: UserDep, session: SessionDep, settings: SettingsDep
+    connection_id: int,
+    user: UserDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    refresh: bool = False,
 ) -> ModelsOut:
     """Modèles que le fournisseur propose pour cette connexion (sa clé, son adresse), aussi
     pour une connexion partagée (demander la liste ne coûte rien)."""
@@ -1052,19 +1076,31 @@ async def connection_models(
     if conn is None:
         raise HTTPException(status_code=404, detail="Connexion introuvable")
     now = time.monotonic()
-    if now - _last_models.get(user.id, -MODELS_INTERVAL) < MODELS_INTERVAL:
+    source = (conn.kind, conn.base_url, conn.secret)
+    key = (user.id, connection_id)
+    cached = _models_cache.get(key)
+    if cached and not refresh and cached.source == source and now < cached.until:
+        return cached.result
+    if now - _last_models.get(key, -MODELS_INTERVAL) < MODELS_INTERVAL:
         raise HTTPException(
             status_code=429, detail="Patiente quelques secondes avant de redemander la liste."
         )
-    for user_id in [u for u, t in _last_models.items() if now - t >= MODELS_INTERVAL]:
-        del _last_models[user_id]
-    _last_models[user.id] = now
+    for old in [k for k, t in _last_models.items() if now - t >= MODELS_INTERVAL]:
+        del _last_models[old]
+    _last_models[key] = now
     try:
         models = await asyncio.wait_for(list_models(conn, user.is_admin), TEST_TIMEOUT)
+        result = ModelsOut(models=models, error=None)
     except AIError as exc:
         hidden = conn.shared is not None and conn.kind == "openai_compatible"
         # L'erreur peut citer l'adresse du service, que l'invité n'a pas à connaître.
-        return ModelsOut(models=[], error="Service injoignable." if hidden else str(exc))
+        result = ModelsOut(models=[], error="Service injoignable." if hidden else str(exc))
     except TimeoutError:
-        return ModelsOut(models=[], error=f"Pas de réponse en {TEST_TIMEOUT:.0f} s.")
-    return ModelsOut(models=models, error=None)
+        result = ModelsOut(models=[], error=f"Pas de réponse en {TEST_TIMEOUT:.0f} s.")
+    _models_cache.pop(key, None)
+    while len(_models_cache) >= MAX_CACHED_MODELS:
+        del _models_cache[next(iter(_models_cache))]  # la plus ancienne
+    _models_cache[key] = _CachedModels(
+        source, now + (MODELS_ERROR_TTL if result.error else MODELS_TTL), result
+    )
+    return result

@@ -255,7 +255,7 @@ def test_model_without_price_needs_one_from_the_owner(
     owner, friend, _ = people
     share_id = share(owner, connect(owner, model="modele-inconnu"))
     friend.post(f"{SHARES}/{share_id}/accept")
-    with pytest.raises(AIError, match="pas de tarif connu"):
+    with pytest.raises(AIError, match="pas encore de tarif connu"):
         ai_of(session_factory, settings, "lea")
     price = {"model": "modele-inconnu", "input_per_mtok": 1, "output_per_mtok": 1}
     owner.put("/api/usage/prices", json=price)
