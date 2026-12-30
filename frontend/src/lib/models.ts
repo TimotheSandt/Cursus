@@ -1,3 +1,6 @@
+import type { ProviderModels, TokenPrice } from "./api";
+import { formatUsd } from "./costs";
+
 /** Modèles à proposer : la liste du fournisseur si elle a été lue (à jour), sinon les connus. */
 export function modelChoices(known: string[], fromProvider: string[] | undefined): string[] {
   return [...new Set(fromProvider?.length ? fromProvider : known)];
@@ -52,4 +55,17 @@ export function findModel(choices: string[], text: string): string | null {
 /** Identifiant à envoyer pour un texte tapé : un modèle proposé, sinon le texte sans espaces. */
 export function modelId(choices: string[], text: string): string {
   return findModel(choices, text) ?? text.trim().replace(/\s+/g, "-");
+}
+
+/** Tous les modèles d'une connexion : les conseillés d'abord, puis le reste du fournisseur. */
+export function orderedModels(known: string[], fetched: ProviderModels | undefined): string[] {
+  const all = modelChoices(known, fetched?.models);
+  return [...known.filter((m) => all.includes(m)), ...all.filter((m) => !known.includes(m))];
+}
+
+/** Prix pour un million de tokens : « 1,50 $ lus · 9,00 $ écrits ». */
+export function priceText(price: TokenPrice | undefined): string {
+  if (!price) return "prix inconnu";
+  if (price.input_per_mtok === 0 && price.output_per_mtok === 0) return "gratuit";
+  return `${formatUsd(price.input_per_mtok)} lus · ${formatUsd(price.output_per_mtok)} écrits`;
 }

@@ -337,6 +337,7 @@ function ConnectionForm({
           <label htmlFor={`${id}-model`}>Modèle par défaut</label>
           <ModelPicker
             id={`${id}-model`}
+            live
             known={kind.models}
             connectionId={connection?.id}
             placeholder={kind.name === "ollama" ? "ex. qwen3" : "nom du modèle"}

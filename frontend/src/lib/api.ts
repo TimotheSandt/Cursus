@@ -1058,7 +1058,14 @@ export type CourseAIOptions = Partial<Record<AIRoleName, AIRoleChoice>> & {
 };
 export type ConnectionTest = { ok: boolean; message: string };
 /** Modèles donnés par le fournisseur ; `error` : pourquoi la liste manque. */
-export type ProviderModels = { models: string[]; error: string | null };
+export type ProviderModels = {
+  models: string[];
+  error: string | null;
+  /** Tarif de celui qui paie, par nom de modèle ; absent : inconnu. */
+  prices: Record<string, TokenPrice>;
+};
+/** Dollars pour un million de tokens lus et écrits. */
+export type TokenPrice = { input_per_mtok: number; output_per_mtok: number };
 /** Règles du site, connues avant d'avoir un compte. */
 export type AuthOptions = {
   password_min_length: number;
