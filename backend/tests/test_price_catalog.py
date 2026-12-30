@@ -46,9 +46,7 @@ BODY: dict[str, Any] = {
 
 @pytest.fixture(autouse=True)
 def clean() -> Iterator[None]:
-    pricing.set_live(None)
     yield
-    pricing.set_live(None)
     catalog.source.transport = None
 
 
