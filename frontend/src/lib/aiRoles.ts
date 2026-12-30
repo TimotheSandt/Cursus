@@ -131,6 +131,11 @@ export function rolesUsing(settings: Pick<AppSettings, "roles">, connectionId: n
   return ROLE_NAMES.filter((name) => settings.roles[name]?.connection_id === connectionId);
 }
 
+/** Un abonnement ne se paie pas au token : ce qui s'affiche à la place des prix. */
+export function includedNote(kind: string | undefined): string | undefined {
+  return kind === "claude_subscription" ? "inclus dans l'abonnement" : undefined;
+}
+
 /** Pictogramme d'un fournisseur, pour le repérer d'un coup d'œil. */
 export function providerIcon(kind: string): string {
   if (kind.startsWith("claude") || kind === "anthropic") return "✳️";

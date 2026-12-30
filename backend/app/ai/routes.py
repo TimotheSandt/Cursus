@@ -54,7 +54,8 @@ from app.db import get_session, get_session_factory
 from app.models import AIConnection, AIFallback, AIRole, User, UserSettings
 from app.usage import meter
 from app.usage.meter import Meter
-from app.usage.pricing import find_price
+from app.usage.pricing import FREE_KINDS, Price, find_price
+from app.usage.service import custom_prices
 
 router = APIRouter(prefix="/api/settings")
 
@@ -622,11 +623,18 @@ class ConnectionCreate(ConnectionIn):
     kind: str
 
 
+class ModelPriceOut(BaseModel):
+    input_per_mtok: float
+    output_per_mtok: float
+
+
 class ModelsOut(BaseModel):
     # Modèles donnés par le fournisseur (vide si la liste n'a pas pu être lue).
     models: list[str]
     # Pourquoi la liste du fournisseur manque (les modèles connus restent proposés).
     error: str | None
+    # Tarif de ces modèles, des modèles connus et de celui de la connexion, quand on le connaît.
+    prices: dict[str, ModelPriceOut] = {}
 
 
 class TestOut(BaseModel):
@@ -1208,12 +1216,23 @@ class _CachedModels:
 _models_cache: dict[tuple[int, int], _CachedModels] = {}
 
 
-def _allowed_models(conn: Connection, result: ModelsOut) -> ModelsOut:
-    """Pour une IA prêtée : seulement les modèles permis. Appliqué après le cache, qui garde la
-    liste entière : une règle changée par le propriétaire vaut tout de suite."""
-    if conn.shared is None:
-        return result
-    return ModelsOut(models=conn.shared.rule.keep(result.models), error=result.error)
+def _models_out(session: Session, user: User, conn: Connection, result: ModelsOut) -> ModelsOut:
+    """Réponse à partir de la liste en cache : modèles permis seulement pour une IA prêtée, et
+    prix. Calculée à chaque fois : une règle ou un tarif changé vaut tout de suite."""
+    models = result.models
+    if conn.shared is not None:
+        models = conn.shared.rule.keep(models)
+    # Au tarif de celui qui paie.
+    custom = conn.shared.prices if conn.shared is not None else custom_prices(session, user.id)
+    free = Price(0, 0) if conn.kind in FREE_KINDS else None
+    prices = {}
+    for name in dict.fromkeys([*models, *_offered(conn, user), conn.model]):
+        price = free or find_price(name, custom)
+        if name and price is not None:
+            prices[name] = ModelPriceOut(
+                input_per_mtok=price.input_per_mtok, output_per_mtok=price.output_per_mtok
+            )
+    return ModelsOut(models=models, error=result.error, prices=prices)
 
 
 @router.get("/connections/{connection_id}/models", response_model=ModelsOut)
@@ -1234,7 +1253,7 @@ async def connection_models(
     key = (user.id, connection_id)
     cached = _models_cache.get(key)
     if cached and not refresh and cached.source == source and now < cached.until:
-        return _allowed_models(conn, cached.result)
+        return _models_out(session, user, conn, cached.result)
     if now - _last_models.get(key, -MODELS_INTERVAL) < MODELS_INTERVAL:
         raise HTTPException(
             status_code=429, detail="Patiente quelques secondes avant de redemander la liste."
@@ -1257,4 +1276,4 @@ async def connection_models(
     _models_cache[key] = _CachedModels(
         source, now + (MODELS_ERROR_TTL if result.error else MODELS_TTL), result
     )
-    return _allowed_models(conn, result)
+    return _models_out(session, user, conn, result)

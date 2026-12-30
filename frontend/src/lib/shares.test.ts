@@ -65,7 +65,7 @@ describe("modèles permis", () => {
     expect(sameRule(only, { ...only, models_mode: "except" })).toBe(false);
     expect(sameRule(all, { ...all, models: ["a"] })).toBe(true);
     expect(toggleModel(toggleModel(only, "a"), "c").models).toEqual(["b", "c"]);
-    expect(ruleLine(only)).toBe("Seulement a, b");
-    expect(ruleLine({ models_mode: "except", models: ["a"] })).toBe("Tous sauf a");
+    expect(ruleLine(only)).toBe("Seulement A, B");
+    expect(ruleLine({ models_mode: "except", models: ["a"] })).toBe("Tous sauf A");
   });
 });

@@ -9,7 +9,7 @@ import {
   type ConnectionTest,
   type ProviderKind,
 } from "@/lib/api";
-import { connectionName, providerIcon, rolesUsing } from "@/lib/aiRoles";
+import { connectionName, includedNote, providerIcon, rolesUsing } from "@/lib/aiRoles";
 import { modelLabel } from "@/lib/models";
 import { ModelPicker } from "./ModelPicker";
 import { field, fieldBase, secondaryButton } from "./RolesForm";
@@ -345,6 +345,7 @@ function ConnectionForm({
             disabled={disabled}
             onChange={setModel}
             live
+            priceNote={includedNote(kind.name)}
             className={`${fieldBase} min-w-40 flex-1 basis-48`}
           />
         </div>

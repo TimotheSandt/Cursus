@@ -28,7 +28,7 @@ import {
   type AILine,
   type AIListDraft,
 } from "@/lib/aiList";
-import { connectionName, providerIcon } from "@/lib/aiRoles";
+import { connectionName, includedNote, providerIcon } from "@/lib/aiRoles";
 import { api, type AIHolder, type AppSettings, type ConnectionTest, type FallbacksInput } from "@/lib/api";
 import { isSettled, useAutoSave } from "@/lib/autosave";
 import { modelLabel, readableAI } from "@/lib/models";
@@ -207,7 +207,7 @@ function Line({
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={`grid gap-2 rounded-xl border border-zinc-200 bg-[var(--card)] p-3 text-sm dark:border-zinc-800 ${isDragging ? "relative z-20 shadow-lg" : ""}`}
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-start gap-2">
         <button
           type="button"
           ref={setActivatorNodeRef}
@@ -215,11 +215,11 @@ function Line({
           {...listeners}
           aria-label={`Déplacer ${name}`}
           title="Glisser pour changer l'ordre"
-          className="cursor-grab touch-none px-1 text-xl leading-none text-zinc-400 select-none hover:text-zinc-600 active:cursor-grabbing"
+          className="h-9 cursor-grab touch-none px-1 text-xl leading-none text-zinc-400 select-none hover:text-zinc-600 active:cursor-grabbing"
         >
           ⠿
         </button>
-        <span className="w-5 text-right font-mono text-zinc-500">{index + 1}.</span>
+        <span className="w-5 text-right font-mono leading-9 text-zinc-500">{index + 1}.</span>
         <div className="min-w-0 flex-1 basis-52">
           <ModelPicker
             key={line.connection_id}
@@ -230,15 +230,16 @@ function Line({
             value={line.model}
             onChange={onModel}
             required
+            priceNote={includedNote(conn?.kind)}
             className={`${fieldBase} w-full font-medium`}
           />
         </div>
-        <span className="min-w-0 truncate text-zinc-500">
+        <span className="min-w-0 truncate leading-9 text-zinc-500">
           <span aria-hidden>{providerIcon(conn?.kind ?? "")}</span>{" "}
           {conn ? connectionName(conn, settings) : "?"}
           {conn && !conn.complete && <span className="text-amber-600"> (à compléter)</span>}
         </span>
-        <span className="ml-auto flex gap-1">
+        <span className="ml-auto flex h-9 items-center gap-1">
           <button type="button" disabled={shown?.result === null} onClick={runTest} className={smallButton}>
             Tester
           </button>
@@ -354,6 +355,7 @@ function AddLine({
               value={model}
               onChange={setModel}
               live
+              priceNote={includedNote(conn.kind)}
               className={fieldBase}
             />
           </label>

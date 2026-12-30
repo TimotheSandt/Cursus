@@ -3,6 +3,7 @@ import type { AIConnection, AppSettings } from "./api";
 import {
   EMPTY_COURSE_AI,
   connectionName,
+  includedNote,
   courseAIOptions,
   optionsDraft,
   optionsInput,
@@ -122,6 +123,11 @@ describe("rolesUsing / providerIcon", () => {
     const roles = { main: { connection_id: 2, model: null }, review: { connection_id: 2, model: "x" } };
     expect(rolesUsing({ roles }, 2)).toEqual(["main", "review"]);
     expect(rolesUsing({ roles }, 1)).toEqual([]);
+  });
+
+  it("n'affiche pas de prix par token pour un abonnement", () => {
+    expect(includedNote("claude_subscription")).toBe("inclus dans l'abonnement");
+    expect(includedNote("anthropic")).toBeUndefined();
   });
 
   it("choisit un pictogramme par fournisseur", () => {

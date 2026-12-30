@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { filterModels, findModel, modelChoices, modelId, modelLabel, readableAI } from "./models";
+import {
+  filterModels,
+  findModel,
+  modelChoices,
+  modelId,
+  modelLabel,
+  orderedModels,
+  priceText,
+  readableAI,
+} from "./models";
 
 const CHOICES = ["claude-opus-5-5", "claude-sonnet-5", "gemini-3.6-flash", "gpt-6.2-sol"];
 
@@ -45,5 +54,18 @@ describe("recherche d'un modèle", () => {
     expect(findModel(CHOICES, "sonnet")).toBeNull();
     expect(modelId(CHOICES, "Gemini 3.6 Flash")).toBe("gemini-3.6-flash");
     expect(modelId(CHOICES, " mon modele ")).toBe("mon-modele");
+  });
+});
+
+describe("liste et prix d'une connexion", () => {
+  it("met les modèles conseillés d'abord", () => {
+    const fetched = { models: ["a", "b", "c"], error: null, prices: {} };
+    expect(orderedModels(["c", "z"], fetched)).toEqual(["c", "a", "b"]);
+    expect(orderedModels(["c", "z"], undefined)).toEqual(["c", "z"]);
+  });
+  it("donne le prix, ou dit qu'il manque", () => {
+    expect(priceText({ input_per_mtok: 1.5, output_per_mtok: 9 })).toBe("1,50 $ lus · 9,00 $ écrits");
+    expect(priceText({ input_per_mtok: 0, output_per_mtok: 0 })).toBe("gratuit");
+    expect(priceText(undefined)).toBe("prix inconnu");
   });
 });

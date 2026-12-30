@@ -843,7 +843,8 @@ def test_provider_model_list_is_read_with_the_connection_key(
     monkeypatch.setattr(_HttpProvider, "transport", httpx2.MockTransport(handle))
     conn_id = add(client, "openai", model="gpt-6.2-sol", secret="sk-bonne")
     url = f"/api/settings/connections/{conn_id}/models"
-    assert client.get(url).json() == {"models": ["gpt-6-luna", "gpt-6.2-sol"], "error": None}
+    listed = client.get(url).json()
+    assert (listed["models"], listed["error"]) == (["gpt-6-luna", "gpt-6.2-sol"], None)
     assert str(calls[0].url) == "https://api.openai.com/v1/models"
     assert calls[0].method == "GET" and calls[0].headers["authorization"] == "Bearer sk-bonne"
 
