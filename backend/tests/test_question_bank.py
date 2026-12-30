@@ -21,20 +21,12 @@ class BankFake(CultureFake):
 
     def __init__(self, responses: list[Any] | None = None) -> None:
         super().__init__(responses)
-        self.related: dict[str, Any] = {}
-        self.fits: Callable[[str], bool] = lambda line: True
-        self.related_prompts: list[str] = []
-        self.fit_prompts: list[str] = []
+        self.fits = lambda line: True
         self.gate: threading.Event | None = None
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
-        if system == similar.RELATED_SYSTEM:
-            self.related_prompts.append(prompt)
-            return self.related
-        if system == similar.FIT_SYSTEM:
-            self.fit_prompts.append(prompt)
-            lines = [line for line in prompt.splitlines() if line[:1].isdigit()]
-            return {"fitting": [n for n, line in enumerate(lines, 1) if self.fits(line)]}
+        if system in (similar.RELATED_SYSTEM, similar.FIT_SYSTEM):
+            return await super().complete_json(system, prompt, schema)
         while self.gate is not None and not self.gate.is_set():
             await asyncio.sleep(0.005)
         return await super().complete_json(system, prompt, schema)
@@ -78,7 +70,8 @@ def test_general_bank_serves_every_account(
     assert ai.related_prompts == []
     other = new_client("autre@example.com")
     app.dependency_overrides[culture_ai] = lambda: CultureAI(None, None)
-    assert other.get("/api/culture/bank").json() == {"options": [], "job": None}
+    data = other.get("/api/culture/bank").json()
+    assert (data["options"], data["job"]) == ([], None)
     assert other.post("/api/culture/quizzes", json={"kind": "daily"}).status_code == 201
 
 
@@ -132,7 +125,9 @@ def test_same_subject_under_another_name_is_completed(client: TestClient, ai: Ba
 
 def test_general_questions_are_found_by_keyword(client: TestClient, ai: BankFake) -> None:
     lot = batch("nature")
-    lot["questions"][0]["question"] = "Quel volcan a enseveli Pompéi ?"
+    next(q for q in lot["questions"] if q["kind"] == "qcm")["question"] = (
+        "Quel volcan a enseveli Pompéi ?"
+    )
     ai.responses = [lot, batch("nature")]
     _fill(client, kind="theme", theme="nature", count=12)
     ai.related = {"keywords": ["volcans"]}
@@ -189,21 +184,37 @@ def test_silent_ai_is_stopped(
 
 
 def test_limits_and_cost(client: TestClient, ai: BankFake) -> None:
-    assert (
-        client.post("/api/culture/bank", json={"kind": "general", "count": 500}).status_code == 422
-    )
+    for count in (11, 10_001):
+        body = {"kind": "general", "count": count}
+        assert client.post("/api/culture/bank", json=body).status_code == 422
     assert (
         client.post("/api/culture/bank", json={"kind": "subject", "subject": "?"}).status_code
         == 422
     )
     assert [o["count"] for o in client.get("/api/culture/bank").json()["options"]] == [12, 24, 48]
+    # Nombre libre (CUL-20).
+    assert client.get("/api/culture/bank/cost?count=150").json()["count"] == 150
     app.dependency_overrides[culture_ai] = lambda: CultureAI(None, None)
     assert client.post("/api/culture/bank", json={"kind": "general"}).status_code == 503
+    assert client.get("/api/culture/bank/cost?count=150").status_code == 503
+
+
+def test_any_number_of_questions_until_the_ai_finds_nothing_new(
+    client: TestClient, ai: BankFake
+) -> None:
+    ai.responses = [batch("histoire") for _ in range(5)]
+    assert _fill(client, kind="general", count=60)["added"] == 60
+    same = batch("histoire")
+    ai.responses = [same] * 9
+    job = _fill(client, kind="general", count=100)
+    # Le même lot revient : arrêté après deux lots pour rien.
+    assert (job["status"], job["added"], len(ai.responses)) == ("failed", 12, 6)
+    assert "ne trouve plus" in job["error"]
 
 
 def test_word_search_and_numbers_from_the_ai() -> None:
     assert similar.word_score("L'éruption du volcan", similar.stems(["Volcans", "de"])) == 1
-    assert similar._numbers([0, 2, 2, 9], 3) == [1]
+    assert similar.numbers([0, 2, 2, 9], 3) == [1]
 
 
 def test_blocked_account_cannot_fill_the_common_bank(
@@ -235,6 +246,9 @@ def test_no_new_fill_while_the_stopped_one_is_still_ending(
     client.post("/api/culture/bank", json=body)
     client.get("/api/culture/bank")  # laisse la tâche démarrer
     assert client.post("/api/culture/bank/stop").json()["status"] == "stopped"
+    assert client.post("/api/culture/bank", json=body).status_code == 409
+    # Lire le bilan n'ouvre pas la porte à un second remplissage.
+    client.delete("/api/culture/bank/report")
     assert client.post("/api/culture/bank", json=body).status_code == 409
     release.set()
     for _ in range(200):

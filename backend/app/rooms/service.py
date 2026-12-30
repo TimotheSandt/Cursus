@@ -22,6 +22,7 @@ from app.ai.sharing import find_grant
 from app.auth.service import SHARING_BLOCKED, username_key
 from app.culture import rules as culture_rules
 from app.culture import service as culture
+from app.culture import subjects
 from app.culture.generate import Refused
 from app.culture.themes import THEME_BY_CODE
 from app.learning import service as learning
@@ -472,7 +473,10 @@ async def _write_share(
                 return
             others = {c.user_id for c in pool.contributors(session, writing.context(room_id))}
             async with asyncio.timeout(PREPARE_LIMIT):
-                error = await writing.write(session, access, room, user_id, others - {user_id})
+                players = [p.user_id for p, _ in _members(session, room)]
+                error = await writing.write(
+                    session, access, room, user_id, players, others - {user_id}
+                )
     except Refused as exc:
         error = f"Sujet refusé : {exc}"
     except TimeoutError:
@@ -485,10 +489,17 @@ async def _write_share(
             with factory() as session:
                 room = session.get(QuizRoom, room_id, with_for_update=True)
                 if room is not None and room.status == "writing":
+                    _name_subject(session, room)
                     room.status, room.error, room.updated_at = before, error, now()
                     session.commit()
         finally:
             preparing.pop(room_id, None)
+
+
+def _name_subject(session: Session, room: QuizRoom) -> None:
+    """Sujet tel que l'IA l'a corrigé ou reconnu en préparant les questions (CUL-18)."""
+    if room.kind == "subject":
+        room.subject = subjects.known_name(session, room.subject)
 
 
 def _ready(session: Session, room: QuizRoom) -> list[QuizRoomPlayer]:
@@ -564,6 +575,7 @@ def _prepared(
     if room is None:
         return  # tout le monde est parti pendant la préparation
     room.updated_at = now()
+    _name_subject(session, room)
     if error is not None:
         room.status, room.error = "lobby", error
         session.commit()

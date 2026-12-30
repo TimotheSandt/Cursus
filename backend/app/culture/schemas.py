@@ -41,6 +41,13 @@ class SubjectOut(BaseModel):
     unseen: int
 
 
+class SubjectsOut(BaseModel):
+    """Résultat d'une recherche : `total` peut dépasser ce qui est renvoyé."""
+
+    total: int
+    subjects: list[SubjectOut]
+
+
 class PopularOut(BaseModel):
     """Sujets mis en avant (CUL-16)."""
 
@@ -81,7 +88,8 @@ class BankIn(BaseModel):
     kind: Literal["general", "theme", "subject"]
     theme: str | None = None
     subject: str = Field(default="", max_length=120)
-    count: Literal[12, 24, 48] = 12
+    # Écrites par lots de 12. Le maximum n'arrête que les fautes de frappe : on peut relancer.
+    count: int = Field(default=12, ge=12, le=10_000)
 
 
 class BankOptionOut(BaseModel):
@@ -108,6 +116,13 @@ class BankOut(BaseModel):
     # Vide sans IA : le compte ne peut pas faire écrire de questions.
     options: list[BankOptionOut]
     job: BankJobOut | None
+    # Contribution régulière à la banque (CUL-22), et nombre de parties entre deux lots.
+    contribute: bool
+    contribute_every: int
+
+
+class ContributeIn(BaseModel):
+    on: bool
 
 
 class CultureOverview(BaseModel):

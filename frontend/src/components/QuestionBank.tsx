@@ -4,12 +4,15 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import {
+  BANK_MAX,
+  BANK_MIN,
   bankCost,
   bankCounts,
   type BankJob,
   type BankKind,
   bankTarget,
   type CultureTheme,
+  needsConfirmation,
   type QuizRequest,
 } from "@/lib/culture";
 import { usePolling, useResource } from "@/lib/useResource";
@@ -41,6 +44,9 @@ export function QuestionBank({
   const [theme, setTheme] = useState(themes[0]?.code ?? "");
   const [subject, setSubject] = useState("");
   const [count, setCount] = useState(12);
+  const [custom, setCustom] = useState("");
+  const [free, setFree] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,7 +66,7 @@ export function QuestionBank({
     setError(null);
     try {
       const next = await action();
-      setData((d) => ({ options: d?.options ?? [], job: next }));
+      setData((d) => ({ options: [], contribute: true, contribute_every: 10, ...d, job: next }));
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -72,8 +78,17 @@ export function QuestionBank({
 
   const total = themes.reduce((n, t) => n + t.available, 0);
   const options = data?.options ?? [];
-  const chosen = options.find((o) => o.count === count);
-  const ready = kind !== "subject" || subject.trim().length >= 2;
+  const wanted = free ? Number(custom) : count;
+  const valid = Number.isInteger(wanted) && wanted >= BANK_MIN && wanted <= BANK_MAX;
+  const priced = useResource(
+    useCallback(() => (free && valid ? api.bankCost(wanted) : Promise.resolve(null)), [free, valid, wanted]),
+  ).data;
+  const chosen = [...options, ...(priced ? [priced] : [])].find((o) => o.count === wanted);
+  const ready = valid && !!chosen && (kind !== "subject" || subject.trim().length >= 2);
+  const pick = (change: () => void) => {
+    change();
+    setConfirming(false);
+  };
 
   return (
     <section className="card grid gap-4" aria-labelledby="banque">
@@ -111,7 +126,7 @@ export function QuestionBank({
                 ? `Recherche de questions déjà écrites pour ${bankTarget(job)}…`
                 : `Écriture et vérification pour ${bankTarget(job)}…`}
             </strong>{" "}
-            {(job.reused > 0 || job.added > 0) && `Déjà ${bankCounts(job)}. `}
+            {(job.reused > 0 || job.added > 0) && `Déjà ${bankCounts(job)}, sur ${job.count} demandées. `}
             Tu peux quitter cette page, le travail continue.
           </p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -170,10 +185,15 @@ export function QuestionBank({
           className="grid gap-4 border-t border-zinc-200 pt-4 dark:border-zinc-800"
           onSubmit={async (e) => {
             e.preventDefault();
+            if (chosen && needsConfirmation(chosen) && !confirming) {
+              setConfirming(true);
+              return;
+            }
+            setConfirming(false);
             const started = await act(() =>
               api.fillBank({
                 kind,
-                count,
+                count: wanted,
                 ...(kind === "theme" && { theme }),
                 ...(kind === "subject" && { subject: subject.trim() }),
               }),
@@ -224,30 +244,58 @@ export function QuestionBank({
                 aria-label="Sujet des questions"
               />
               <p className="text-sm text-zinc-500">
-                L&apos;IA cherche d&apos;abord les questions déjà écrites sur des sujets proches, puis écrit
-                seulement ce qui manque.
+                L&apos;IA corrige le nom, cherche les questions déjà écrites sur des sujets proches, puis
+                écrit seulement ce qui manque.
               </p>
             </div>
           )}
 
-          <fieldset className="flex flex-wrap gap-x-5 gap-y-2">
+          <fieldset className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <legend className="mb-1 font-semibold">Combien</legend>
             {options.map((o) => (
               <label key={o.count} className="flex items-center gap-2">
                 <input
                   type="radio"
                   name="bank-count"
-                  checked={count === o.count}
-                  onChange={() => setCount(o.count)}
+                  checked={!free && count === o.count}
+                  onChange={() =>
+                    pick(() => {
+                      setFree(false);
+                      setCount(o.count);
+                    })
+                  }
                 />
                 {o.count}
               </label>
             ))}
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="bank-count"
+                checked={free}
+                onChange={() => pick(() => setFree(true))}
+              />
+              Autre
+            </label>
+            {free && (
+              <input
+                type="number"
+                inputMode="numeric"
+                className="input w-32"
+                min={BANK_MIN}
+                max={BANK_MAX}
+                value={custom}
+                autoFocus
+                onChange={(e) => pick(() => setCustom(e.target.value))}
+                placeholder={`${BANK_MIN} ou plus`}
+                aria-label="Nombre de questions"
+              />
+            )}
           </fieldset>
 
           <div className="flex flex-wrap items-center gap-3">
             <button type="submit" className="btn" disabled={busy || !ready}>
-              {busy ? "Lancement…" : "Lancer"}
+              {busy ? "Lancement…" : confirming && chosen ? `Confirmer : ${bankCost(chosen)}` : "Lancer"}
             </button>
             <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>
               Annuler
@@ -260,6 +308,31 @@ export function QuestionBank({
             )}
           </div>
         </form>
+      )}
+      {hasAi && data && (
+        <label className="flex items-start gap-3 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-5 shrink-0"
+            checked={data.contribute}
+            disabled={busy}
+            onChange={async () => {
+              const on = !data.contribute;
+              setData((d) => (d ? { ...d, contribute: on } : data));
+              try {
+                await api.setContribution(on);
+              } catch (e) {
+                setData((d) => (d ? { ...d, contribute: !on } : data));
+                setError(e instanceof Error ? e.message : String(e));
+              }
+            }}
+          />
+          <span>
+            <strong>Contribuer en jouant.</strong> Toutes les {data.contribute_every} parties environ, ton IA
+            écrit 12 questions neuves pour tout le monde
+            {options[0] && ` (${bankCost(options[0])})`}. Une IA prêtée par un ami ne sert jamais à ça.
+          </span>
+        </label>
       )}
       {error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">

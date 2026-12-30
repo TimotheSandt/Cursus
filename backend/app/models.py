@@ -192,6 +192,8 @@ class UserSettings(Base):
     review_iterations: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     # Préparations approfondies d'exercices (atelier) lancées sans demander : non par défaut.
     workshop_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # L'IA du compte écrit de temps en temps des questions de Culture G pour tous (CUL-22).
+    culture_contribute: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Ce que la revue lit d'un coup : lecon, section, niveau (défaut) ou cours ; elle part
     # quand tout ce contenu est écrit.
     review_scope: Mapped[str] = mapped_column(String(10), default="niveau", server_default="niveau")
@@ -1099,6 +1101,46 @@ class TriviaQuestionSubject(Base):
     )
     subject_key: Mapped[str] = mapped_column(String(120), primary_key=True, index=True)
     subject: Mapped[str] = mapped_column(String(120))
+    # Compte qui a rempli ce sujet : le voit dans « Quiz prêts » avant les autres.
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+
+class TriviaSubject(Base):
+    """Nom d'un sujet précis et sa place dans les thèmes (CUL-18). Les questions gardent le nom
+    sous lequel elles ont été écrites : réunir ou séparer deux sujets n'y touche pas."""
+
+    __tablename__ = "trivia_subjects"
+
+    # Nom normalisé (voir culture/rules.py).
+    key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    # Nom montré ; pour un autre nom d'un sujet, tel qu'il a été tapé.
+    name: Mapped[str] = mapped_column(String(120))
+    # Autre nom (ou faute de frappe) de ce sujet-là : le reste de la ligne ne sert pas.
+    alias_of: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    # Thème général où il est rangé, et sujet plus large qui le contient (« Star Wars »).
+    theme: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    parent_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # Jugé personnel par l'IA (ou l'administrateur) : vu seulement par qui l'a joué ou rempli.
+    personal: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Rangé par l'administrateur : l'IA ne le déplace plus.
+    locked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TriviaSubjectMove(Base):
+    """Sujet déplacé par l'IA en rangeant un nouveau sujet : l'administrateur peut l'annuler."""
+
+    __tablename__ = "trivia_subject_moves"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(120), index=True)
+    from_theme: Mapped[str] = mapped_column(String(20))
+    from_parent: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    to_theme: Mapped[str] = mapped_column(String(20))
+    to_parent: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class TriviaQuiz(Base):

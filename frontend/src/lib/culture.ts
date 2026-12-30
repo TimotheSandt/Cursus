@@ -34,6 +34,11 @@ export function subjectNote(s: CultureSubject): string {
     : "L'IA écrira les questions";
 }
 
+/** Assez de questions jamais vues, ou une IA pour en écrire. */
+export function playable(s: CultureSubject, hasAi: boolean): boolean {
+  return hasAi || s.unseen >= 10;
+}
+
 export type QuizSummary = {
   id: number;
   kind: QuizKind;
@@ -202,7 +207,23 @@ export type BankJob = {
 
 export type BankOption = { count: number; cost_usd: number | null; included_usd: number | null };
 
-export type Bank = { options: BankOption[]; job: BankJob | null };
+export type Bank = {
+  options: BankOption[];
+  job: BankJob | null;
+  /** L'IA du compte écrit un lot de temps en temps, toutes les `contribute_every` parties. */
+  contribute: boolean;
+  contribute_every: number;
+};
+
+/** Nombre libre de questions à ajouter (mêmes bornes que le serveur). */
+export const BANK_MIN = 12;
+export const BANK_MAX = 10_000;
+
+/** Assez cher (ou de prix inconnu) pour demander confirmation avant de lancer. */
+export function needsConfirmation(option: BankOption): boolean {
+  if (option.cost_usd === null || option.included_usd === null) return option.count > 48;
+  return option.cost_usd >= 1 || option.included_usd >= 5;
+}
 
 const questions = (n: number) => `${n} question${n > 1 ? "s" : ""}`;
 

@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
 from app.ai.routes import ai_failure
-from app.culture import service
+from app.culture import contribute, service
 from app.culture.generate import Refused
 from app.models import User
 
@@ -131,6 +131,7 @@ async def _run(
                 p.error = (failure.status_code, str(failure.detail))
                 return
             p.quiz_id = quiz.id
+            contribute.after_quiz(factory, p.user_id, writer, reviewer)
         except service.CultureError as exc:
             p.error = (exc.status, str(exc))
         except Refused as exc:

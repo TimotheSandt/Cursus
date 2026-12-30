@@ -5,7 +5,7 @@ Un lot de questions = un tour. Un abonnement Claude n'écrit que ce que son titu
 lui-même : en hôte (lancer la partie) ou avec « Écrire ma part » (`service.write_share`).
 """
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
@@ -46,6 +46,7 @@ async def write(
     access: AIAccess,
     room: QuizRoom,
     launcher_id: int,
+    players: Sequence[int],
     exclude: Collection[int] = (),
 ) -> str | None:
     """Fait écrire un lot par le prochain contributeur, puis le suivant si son IA échoue.
@@ -62,6 +63,7 @@ async def write(
             await culture.write_questions(
                 session,
                 turn.user_id,
+                players,
                 writer,
                 turn.ai.review,
                 room.kind,
@@ -111,7 +113,7 @@ async def questions(
     """Questions d'une partie participative ; lève CultureError ou Refused."""
     failed: str | None = None
     if culture.needs_questions(session, players, room.kind, room.theme, room.subject):
-        failed = await write(session, access, room, launcher_id)
+        failed = await write(session, access, room, launcher_id, players)
     try:
         return await culture.group_questions(
             session,
