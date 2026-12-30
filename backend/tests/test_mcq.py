@@ -5,7 +5,14 @@ import pytest
 from app.courses import prompts
 from app.courses.blocks import LessonContent, QuizBlock
 from app.culture import generate
-from app.mcq import RULES, aside_problems, cue_problems, lone_aside, longest
+from app.mcq import (
+    RULES,
+    aside_problems,
+    cue_problems,
+    display_orders,
+    lone_aside,
+    longest,
+)
 
 LONG = [
     "Le Soleil",
@@ -143,3 +150,25 @@ def test_math_quiz_block_is_accepted() -> None:
         correct_index=1,
         explanation="(cos x)' = -sin x",
     )
+
+
+@pytest.mark.parametrize("correct", range(4))
+def test_right_answers_are_spread_over_the_places(correct: int) -> None:
+    """Même quand l'IA écrit toujours la bonne réponse au même endroit, ou avec des dates."""
+    game = [(["1914", "1918", "1939", "1945"], correct)] * 10
+    total = [0] * 4
+    for n in range(1000):
+        orders = display_orders(game, seed=f"partie {n}")
+        assert all(sorted(order) == [0, 1, 2, 3] for order in orders)
+        places = [order.index(correct) for order in orders]
+        counts = [places.count(p) for p in range(4)]
+        assert max(counts) - min(counts) <= 2
+        total = [t + c for t, c in zip(total, counts, strict=True)]
+    assert all(abs(t / 10_000 - 0.25) < 0.02 for t in total)
+
+
+def test_display_order_is_stable_and_keeps_true_before_false() -> None:
+    game = [(["a", "b", "c", "d"], 0), (["Faux", "Vrai"], 0), (["Vrai", "Faux"], 1)]
+    orders = display_orders(game, seed="x")
+    assert orders == display_orders(game, seed="x")
+    assert orders[1:] == [[1, 0], [0, 1]]

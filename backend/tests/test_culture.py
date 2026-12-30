@@ -225,6 +225,10 @@ def test_answer_reveals_explanation_and_players_rate(
     ).json()
     assert out["question"]["correct"] is True
     assert out["question"]["correct_index"] == _right(q)
+    # Les choix ne bougent ni après la réponse, ni à la relecture de la partie.
+    assert out["question"]["order"] == q["order"]
+    again = client.get(f"/api/culture/quizzes/{quiz['id']}").json()
+    assert [r["order"] for r in again["questions"]] == [r["order"] for r in quiz["questions"]]
     assert out["question"]["explanation"] and out["question"]["topic"]
     assert out["question"]["stats"] == {"count": 1, "correct": 1, "rate": 100}
     assert out["finished"] is False

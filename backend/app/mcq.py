@@ -4,12 +4,14 @@ Les IA ont des tics qui trahissent la bonne réponse : elle est la plus longue, 
 avec une précision entre parenthèses, ou un choix « toutes les réponses ». Le dernier est
 refusé à chaque QCM ; les deux premiers sont permis de temps en temps (une fausse réponse
 est parfois la plus longue, ou la seule avec une précision) et vérifiés sur un ensemble de
-QCM : c'est l'habitude qui trahit. La position de la bonne réponse est, elle, mélangée à
-l'affichage. Les autres biais (mots repris de l'énoncé, nuances
-seulement sur la bonne réponse, distracteurs absurdes…) sont décrits à l'IA dans `RULES`.
+QCM : c'est l'habitude qui trahit. La position de la bonne réponse est, elle, tirée au sort
+et équilibrée à l'affichage (`display_orders`, `quizOrders` côté web).
+Les autres biais (mots repris de l'énoncé, nuances seulement sur la bonne réponse,
+distracteurs absurdes…) sont décrits à l'IA dans `RULES`.
 """
 
 import math
+import random
 import re
 from collections.abc import Callable, Sequence
 from statistics import mean
@@ -118,3 +120,30 @@ def aside_problems(quizzes: Sequence[tuple[list[str], int]]) -> list[str]:
             "fausse réponse la plus longue"
         )
     return problems
+
+
+def display_orders(quizzes: Sequence[tuple[list[str], int]], seed: str) -> list[list[int]]:
+    """Ordre d'affichage des choix de chaque QCM (choix, bonne réponse) d'une partie : indices
+    des choix, dans l'ordre où les montrer.
+
+    La place de la bonne réponse est tirée au sort parmi celles qui ont le moins servi depuis
+    le début de la partie (à une près) : aucune place ne domine, et rien n'est prévisible.
+    « Vrai » passe toujours avant « Faux ». Même `seed`, même partie : mêmes ordres."""
+    orders = []
+    used: dict[int, list[int]] = {}
+    for number, (choices, correct) in enumerate(quizzes):
+        labels = [c.strip().casefold() for c in choices]
+        if sorted(labels) == ["faux", "vrai"]:
+            orders.append([labels.index("vrai"), labels.index("faux")])
+            continue
+        # La bonne réponse entre dans la graine : l'ordre ne se recalcule pas sans la connaître.
+        rng = random.Random(f"{seed}/{number}/{correct}/{choices}")
+        counts = used.setdefault(len(choices), [0] * len(choices))
+        least = min(counts)
+        place = rng.choice([p for p, n in enumerate(counts) if n <= least + 1])
+        counts[place] += 1
+        order = [i for i in range(len(choices)) if i != correct]
+        rng.shuffle(order)
+        order.insert(place, correct)
+        orders.append(order)
+    return orders
