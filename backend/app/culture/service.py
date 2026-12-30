@@ -40,7 +40,7 @@ from app.culture.schemas import (
 from app.culture.themes import THEME_BY_CODE, THEMES
 from app.learning import rules as learning_rules
 from app.learning import service as learning
-from app.mcq import cue_problems, display_orders
+from app.mcq import cue_problems, display_orders, spread_ranks
 from app.models import (
     TriviaAnswer,
     TriviaDaily,
@@ -468,6 +468,10 @@ async def confirm(
     return removed
 
 
+def _quiz_of(q: TriviaQuestion) -> tuple[list[str], int]:
+    return list(q.choices), q.correct_index
+
+
 async def _pick_confirmed(
     session: Session,
     verifier: Provider | None,
@@ -476,7 +480,7 @@ async def _pick_confirmed(
 ) -> list[int]:
     """Choisit les questions d'une partie, vérifie celles qui ne l'ont jamais été et remplace
     celles qui sont écartées."""
-    pool = list(found)
+    pool = spread_ranks(found, _quiz_of)
     ids: list[int] = []
     for _ in range(CONFIRM_ROUNDS):
         ids = rules.pick([(q.id, q.difficulty) for q in pool], wanted)
@@ -565,6 +569,7 @@ def _pick_daily(session: Session) -> list[int]:
             per_theme[q.theme] += 1
     chosen = {q.id for q in spread}
     spread += [q for q in pool if q.id not in chosen]
+    spread = spread_ranks(spread, _quiz_of)
     return rules.pick([(q.id, q.difficulty) for q in spread], {1: 3, 2: 5, 3: 2})
 
 

@@ -19,6 +19,7 @@ from app.culture.routes import CultureAI, culture_ai
 from app.learning import rules as learning_rules
 from app.learning import service as learning
 from app.main import app
+from app.mcq import value_rank
 from app.models import TriviaQuiz
 from tests.conftest import FakeProvider
 
@@ -110,6 +111,26 @@ def test_batch_validation() -> None:
     with pytest.raises(ValueError):
         generate.AIBatch.model_validate({"questions": [q] * 12})  # doublons
     assert generate.AIBatch.model_validate({"refused": "personne privée"}).questions == []
+
+
+def test_written_batch_gets_drawn_ranks_and_one_correction() -> None:
+    """Dates toujours au milieu : l'IA reçoit des rangs tirés au sort, et corrige une fois."""
+
+    def numbers(rank: int | None) -> dict[str, Any]:
+        out = batch("histoire")
+        for n, q in enumerate(q for q in out["questions"] if q["kind"] == "qcm"):
+            years = [1900 + 10 * i for i in range(4)]
+            # C (index 2) reste la bonne réponse : seul son rang change.
+            good = years.pop(n % 4 if rank is None else rank)
+            q["choices"] = [str(y) for y in (*years[:2], good, years[2])]
+        return out
+
+    ai = CultureFake([numbers(1), numbers(None)])
+    out = asyncio.run(generate.write_batch(ai, None, "histoire", "", []))
+    assert len(ai.prompts) == 2 and "tiré au sort" in ai.prompts[0]
+    assert "entre deux autres" in ai.prompts[1]
+    ranks = [value_rank(q.choices, q.correct_index) for q in out if q.kind == "qcm"]
+    assert {0, 1, 2, 3} == set(ranks)
 
 
 def test_subject_is_passed_as_data() -> None:

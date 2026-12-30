@@ -1,9 +1,15 @@
 """Indices involontaires dans les QCM écrits par une IA."""
 
+import asyncio
+import re
+from typing import Any
+
 import pytest
 
+from app.ai.base import AIError
+from app.ai.base import generate as ask
 from app.courses import prompts
-from app.courses.blocks import LessonContent, QuizBlock
+from app.courses.blocks import LessonContent, QuizBlock, rank_defects
 from app.culture import generate
 from app.mcq import (
     RULES,
@@ -12,6 +18,10 @@ from app.mcq import (
     display_orders,
     lone_aside,
     longest,
+    rank_problems,
+    rank_prompt,
+    spread_ranks,
+    value_rank,
 )
 
 LONG = [
@@ -172,3 +182,91 @@ def test_display_order_is_stable_and_keeps_true_before_false() -> None:
     orders = display_orders(game, seed="x")
     assert orders == display_orders(game, seed="x")
     assert orders[1:] == [[1, 0], [0, 1]]
+
+
+YEARS = ["1914", "1918", "1939", "1945"]
+
+
+def test_value_rank() -> None:
+    assert [value_rank(YEARS, i) for i in range(4)] == [0, 1, 2, 3]
+    assert value_rank(["12", "10", "16", "14"], 1) == 0
+    assert value_rank(["42,195 km", "40 km", "45 km", "41,5 km"], 0) == 2
+    assert value_rank(["1 200 habitants", "950 habitants", "10 000 habitants"], 2) == 2
+    assert value_rank(["1 million", "3 millions", "2 millions"], 0) == 0
+    assert value_rank(["En 1789", "En 1799", "En 1804"], 2) == 2
+    assert value_rank(["-5 °C", "0 °C", "5 °C"], 0) == 0
+    # Pas comparables, ou pas des nombres.
+    assert value_rank(["3 étapes", "3D", "2 jours", "2 mois"], 0) is None
+    assert value_rank(["Paris", "Rome", "Lima"], 0) is None
+    assert value_rank(["10^2", "10^3", "10^4"], 0) is None
+    assert value_rank(["12", "14"], 0) is None
+
+
+def test_right_value_always_in_the_middle_is_a_cue() -> None:
+    assert rank_problems([(YEARS, 1), (YEARS, 2)]) == []  # trop peu pour juger
+    assert "entre deux autres" in rank_problems([(YEARS, 1), (YEARS, 2), (YEARS, 1)])[0]
+    assert "même rang" in rank_problems([(YEARS, 0)] * 3)[0]
+    assert rank_problems([(YEARS, r) for r in (3, 1, 0, 2)]) == []
+    # Les autres QCM ne comptent pas.
+    assert rank_problems([(["a", "b", "c", "d"], 1)] * 5) == []
+
+
+def test_drawn_ranks_are_spread_and_never_refused() -> None:
+    for _ in range(300):
+        found = re.search(r": ([\d, ]+)\. N'en", rank_prompt())
+        assert found
+        ranks = [int(r) for r in found[1].split(", ")]
+        assert all(ranks.count(r) == 5 for r in range(4))
+        # Une IA qui suit les rangs demandés n'est jamais reprise, quel que soit le nombre de QCM.
+        assert all(rank_problems([(YEARS, r) for r in ranks[:n]]) == [] for n in range(21))
+
+
+def test_stored_questions_with_a_middle_value_do_not_dominate() -> None:
+    letters = (["a", "b", "c", "d"], 1)
+    bank = [(YEARS, 1), (YEARS, 2), letters, (YEARS, 1), (YEARS, 0), (YEARS, 2)]
+    out = spread_ranks(bank, lambda q: q)
+    assert out == [(YEARS, 1), letters, (YEARS, 0), (YEARS, 2), (YEARS, 2), (YEARS, 1)]
+
+
+class _Scripted:
+    name = "script"
+
+    def __init__(self, *answers: Any) -> None:
+        self.answers = list(answers)
+        self.prompts: list[str] = []
+
+    async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        self.prompts.append(prompt)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def _numbers_lesson(*ranks: int) -> dict[str, Any]:
+    return {
+        "blocks": [
+            {
+                "type": "quiz",
+                "question": f"Question {n} ?",
+                "choices": YEARS,
+                "correct_index": rank,
+                "explanation": "Parce que.",
+            }
+            for n, rank in enumerate(ranks)
+        ]
+    }
+
+
+def test_a_lesson_with_guessable_numbers_is_corrected_once_but_never_lost() -> None:
+    def run(ai: _Scripted) -> list[int]:
+        out = asyncio.run(ask(ai, "s", "p", LessonContent, wish=rank_defects))
+        return [b.correct_index for b in out.blocks if isinstance(b, QuizBlock)]
+
+    good = _Scripted(_numbers_lesson(0, 1, 3))
+    assert run(good) == [0, 1, 3] and len(good.prompts) == 1
+    fixed = _Scripted(_numbers_lesson(1, 2, 1), _numbers_lesson(1, 3, 0))
+    assert run(fixed) == [1, 3, 0] and "entre deux autres" in fixed.prompts[1]
+    # La correction échoue (réponse invalide, panne) : la première version, valide, est gardée.
+    assert run(_Scripted(_numbers_lesson(1, 2, 1), {"blocks": []})) == [1, 2, 1]
+    assert run(_Scripted(_numbers_lesson(1, 2, 1), AIError("panne"))) == [1, 2, 1]
