@@ -292,7 +292,7 @@ Demandée par Timothe le 2026-12-19 (« un truc pour la culture G », inspiré d
 | CUL-11 | Questions variées : surtout des QCM (date, lieu, personne, œuvre…), 3 à 4 vrai ou faux par lot avec au moins un piège faux, pas de vrai ou faux trop précis (écarté aussi à la vérification) ; « Le saviez-vous ? » jamais répété | culture | ✅ |
 | CUL-13 | Noter chaque question « intéressant / moyen / pas intéressant » (par compte) : une question sans intérêt sort de « À revoir », les intéressantes y passent d'abord ; les prochaines parties prennent d'abord les thèmes et sujets qui plaisent, en dernier ceux qui ne plaisent pas ; l'IA qui écrit reçoit ces goûts ; goût par thème affiché (« Tu aimes », « Peu pour toi ») | culture | ✅ |
 | CUL-14 | Partie préparée en arrière-plan quand l'IA doit écrire des questions (plus d'erreur 524 derrière Cloudflare) : la page dit ce qui se prépare, ouvre la partie toute seule, et retrouve la préparation (ou son échec) si on la quitte | culture | ✅ |
-| CUL-16 | Sujets populaires en avant : les plus joués aujourd'hui et ces 30 derniers jours, par au moins 2 comptes, sans dire qui ni combien ; complétés par des idées du jour quand il y a peu de parties | culture | ✅ |
+| CUL-16 | Sujets populaires en avant : les plus joués aujourd'hui et ces 30 derniers jours, par au moins 2 comptes, sans dire qui ni combien ; complétés par des idées du jour quand il y a peu de parties ; « Quiz prêts » suit la même règle des 2 comptes, sauf pour ses propres sujets | culture | ✅ |
 ## Salons de quiz entre amis
 Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre potes, et rajouter un username pour se retrouver facilement »). Règles : `docs/CULTURE.md`, partie « Salons ».
 

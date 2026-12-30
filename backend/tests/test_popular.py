@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.culture import popular, rules
@@ -146,3 +147,29 @@ def test_without_ai_only_playable_subjects(
     assert client.get("/api/culture").json()["popular"] == {"today": [], "month": [], "ideas": []}
     _bank(session_factory, "Les volcans")
     assert _names(client.get("/api/culture").json()["popular"]["ideas"]) == ["Les volcans"]
+
+
+def test_ready_subjects_need_two_accounts_or_be_mine(
+    client: TestClient,
+    new_client: Callable[[str], TestClient],
+    session_factory: Factory,
+    with_ai: None,
+) -> None:
+    other = new_client("b@example.com")
+    a, b = (x.get("/api/auth/me").json()["id"] for x in (client, other))
+    for subject in ("Mon village", "Les ponts", "Les volcans", "Les chats"):
+        _bank(session_factory, subject)
+    with session_factory() as s:  # questions écrites pour A, qui n'a pas encore joué
+        for q in s.scalars(select(TriviaQuestion).where(TriviaQuestion.subject == "Les chats")):
+            q.created_by = a
+        s.commit()
+    _played(session_factory, a, "Mon village", days_ago=90, finished=False)
+    for uid in (a, b):
+        _played(session_factory, uid, "Les ponts", days_ago=90)
+
+    def ready(who: TestClient) -> set[str]:
+        return set(_names(who.get("/api/culture").json()["subjects"]))
+
+    # « Les volcans » : idée choisie d'avance, montrée à tous.
+    assert ready(client) == {"Mon village", "Les ponts", "Les volcans", "Les chats"}
+    assert ready(other) == {"Les ponts", "Les volcans"}

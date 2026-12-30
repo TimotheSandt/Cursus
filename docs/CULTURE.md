@@ -25,7 +25,8 @@ erreurs, et « en faire un cours » quand un sujet donne envie d'aller plus loin
 - **Un sujet précis** : l'élève tape « Les volcans » ou « La Rome antique » ; l'IA classe le
   sujet dans un thème et écrit les questions. Un sujet sur une personne privée ou avec des
   informations personnelles est refusé (les questions sont communes à tous les comptes).
-- **Quiz prêts** : sujets déjà joués par quelqu'un et qui ont assez de questions (pas d'IA).
+- **Quiz prêts** : sujets qui ont assez de questions (pas d'IA) et déjà finis par au moins
+  2 comptes, ou choisis d'avance (`IDEAS`) ; chacun y voit aussi les siens (CUL-16).
 - **À revoir** : les questions ratées reviennent le lendemain, puis 3 jours plus tard ;
   justes deux fois de suite, elles sont acquises (mêmes règles que le carnet d'erreurs).
 

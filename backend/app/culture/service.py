@@ -25,7 +25,7 @@ from app.culture.generate import (
     contradicts,
     write_batch,
 )
-from app.culture.popular import popular
+from app.culture.popular import popular, ready_keys
 from app.culture.schemas import (
     AnswerStats,
     CultureOverview,
@@ -1004,8 +1004,10 @@ def overview(session: Session, user_id: int, has_ai: bool) -> CultureOverview:
         )
         for key, rows in subjects.items()
     }
+    # Un sujet joué par un seul autre compte n'est pas montré : il dirait ce qu'il a joué.
+    visible = ready_keys(session, user_id)
     ready = sorted(
-        (s for s in by_key.values() if s.questions >= rules.QUIZ_SIZE),
+        (s for k, s in by_key.items() if k in visible and s.questions >= rules.QUIZ_SIZE),
         key=lambda s: (-s.unseen, -s.questions, s.subject),
     )[:MAX_SUBJECTS]
 

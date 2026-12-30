@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.culture import rules
 from app.culture.schemas import PopularOut, SubjectOut
-from app.models import TriviaQuiz
+from app.models import TriviaQuestion, TriviaQuiz
 
 # Comptes différents qu'il faut pour qu'un sujet soit populaire.
 MIN_PLAYERS = 2
@@ -80,12 +80,35 @@ def rank(plays: Iterable[tuple[str, int, int]]) -> list[str]:
     return sorted(found, key=lambda k: (-len(players[k]), -games[k], k))
 
 
+def ready_keys(session: Session, user_id: int) -> set[str]:
+    """Sujets que « Quiz prêts » peut montrer au compte : finis un jour par plusieurs comptes,
+    choisis d'avance (`IDEAS`), ou les siens (partie lancée, questions écrites pour lui)."""
+    mine = session.scalars(
+        select(TriviaQuiz.subject)
+        .where(TriviaQuiz.user_id == user_id, TriviaQuiz.subject != "")
+        .distinct()
+    )
+    written = session.scalars(
+        select(TriviaQuestion.subject_key)
+        .where(TriviaQuestion.created_by == user_id, TriviaQuestion.subject_key != "")
+        .distinct()
+    )
+    return {
+        *rank(_plays(session)),
+        *(rules.normalize(subject)[:120] for subject, _ in IDEAS),
+        *(rules.normalize(subject)[:120] for subject in mine),
+        *written,
+    }
+
+
 def ideas_of(day: str) -> list[tuple[str, str]]:
     """Idées dans l'ordre du jour : le même pour tous, différent chaque jour."""
     return sorted(IDEAS, key=lambda i: hashlib.sha256(f"{day}:{i[0]}".encode()).hexdigest())
 
 
-def _plays(session: Session, since: str, until: str | None = None) -> list[tuple[str, int, int]]:
+def _plays(
+    session: Session, since: str = "", until: str | None = None
+) -> list[tuple[str, int, int]]:
     """Parties finies sur un sujet précis, seul ou en salon."""
     stmt = (
         select(TriviaQuiz.subject, TriviaQuiz.user_id, func.count())
