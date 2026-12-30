@@ -128,7 +128,7 @@ def test_friend_uses_the_shared_ai_without_seeing_the_key(
     assert ask(ai_of(session_factory, settings, "lea")) == {"reponse": "ok"}
     assert ai_calls[-1].headers["authorization"] == f"Bearer {KEY}"
     models = friend.get(f"/api/settings/connections/{conn_id}/models").json()
-    assert models == {"models": ["gpt-6.2-sol"], "error": None}
+    assert (models["models"], models["error"]) == (["gpt-6.2-sol"], None)
 
     # L'invité ne peut ni modifier, ni supprimer, ni repartager.
     url = f"/api/settings/connections/{conn_id}"
@@ -751,7 +751,8 @@ def test_owner_chooses_the_allowed_models(
     seen = friend.get("/api/settings").json()["connections"][0]
     assert (seen["model"], seen["models"]) == ("gpt-6-luna", ["gpt-6-luna"])
     listed = friend.get(f"/api/settings/connections/{conn_id}/models").json()
-    assert listed == {"models": [], "error": None}  # le fournisseur n'a que gpt-6.2-sol
+    assert listed["models"] == []  # le fournisseur n'a que gpt-6.2-sol
+    assert list(listed["prices"]) == ["gpt-6-luna"]  # rien sur les modèles interdits
 
     # Un modèle interdit ne s'enregistre nulle part.
     choice = {"connection_id": conn_id, "model": "gpt-6.2-sol"}
@@ -781,7 +782,7 @@ def test_owner_chooses_the_allowed_models(
     assert seen["model"] == "gpt-6.2-sol" and "gpt-6-luna" not in seen["models"]
     # La liste gardée en mémoire suit la nouvelle règle, sans redemander au fournisseur.
     listed = friend.get(f"/api/settings/connections/{conn_id}/models").json()
-    assert listed == {"models": ["gpt-6.2-sol"], "error": None}
+    assert listed["models"] == ["gpt-6.2-sol"] and "gpt-6-luna" not in listed["prices"]
     assert len(ai_calls) == 1
 
     # Changer seulement la limite garde la règle ; « tous » la retire.
@@ -789,6 +790,29 @@ def test_owner_chooses_the_allowed_models(
     assert kept["given"][0]["models_mode"] == "except"
     free = {"limit_usd": 6, "paused": False, "models_mode": "all"}
     assert owner.put(f"{SHARES}/{share_id}", json=free).json()["given"][0]["models"] == []
+
+
+def test_model_prices_are_those_of_the_payer(
+    people: tuple[TestClient, TestClient, TestClient], ai_calls: list[httpx2.Request]
+) -> None:
+    owner, friend, other = people
+    conn_id = connect(owner)
+    friend.post(f"{SHARES}/{share(owner, conn_id)}/accept")
+    owner.put(
+        "/api/usage/prices",
+        json={"model": "gpt-6.2-sol", "input_per_mtok": 3, "output_per_mtok": 7},
+    )
+    friend.put(
+        "/api/usage/prices",
+        json={"model": "gpt-6.2-sol", "input_per_mtok": 0, "output_per_mtok": 0},
+    )
+    url = f"/api/settings/connections/{conn_id}/models"
+    for client in (owner, friend):
+        prices = client.get(url).json()["prices"]
+        assert prices["gpt-6.2-sol"] == {"input_per_mtok": 3, "output_per_mtok": 7}
+        # Un modèle connu, même absent de la liste du fournisseur.
+        assert prices["gpt-6-luna"] == {"input_per_mtok": 0.1, "output_per_mtok": 0.5}
+    assert other.get(url).status_code == 404
 
 
 def test_a_role_forbidden_later_is_reported_and_falls_back(
