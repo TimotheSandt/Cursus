@@ -37,8 +37,10 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True)
-    password_hash: Mapped[str] = mapped_column(String(300))
-    # Pseudo montré aux autres comptes (salons de quiz) ; vide tant qu'il n'est pas choisi.
+    # None : compte créé avec un service (Google…), qui n'a pas choisi de mot de passe.
+    password_hash: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # Pseudo montré aux autres comptes ; vide pour un compte d'avant qu'il soit obligatoire ou
+    # tout juste créé avec un service, à qui l'app le demande avant tout (ACC-07).
     username: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # Pseudo sans majuscules ni accents : unique, sert à retrouver quelqu'un.
     username_key: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
@@ -65,6 +67,36 @@ class AuthSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship()
+
+
+class LoginProvider(Base):
+    """Service de connexion (Google, GitHub, Discord) configuré par l'administrateur (ACC-10)."""
+
+    __tablename__ = "login_providers"
+
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(300))
+    # Chiffré avec SECRET_KEY (app/auth/crypto.py), jamais renvoyé.
+    secret: Mapped[str] = mapped_column(Text)
+
+
+class LoginIdentity(Base):
+    """Compte d'un service extérieur relié à un compte Cursus : il suffit pour s'y connecter."""
+
+    __tablename__ = "login_identities"
+    __table_args__ = (
+        UniqueConstraint("kind", "subject"),
+        UniqueConstraint("user_id", "kind"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(20))
+    # Identifiant du compte chez le service : lui seul le désigne, l'e-mail peut changer.
+    subject: Mapped[str] = mapped_column(String(255))
+    # E-mail chez le service, montré dans Réglages.
+    email: Mapped[str] = mapped_column(String(320))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class ClaudeGrant(Base):
@@ -106,6 +138,10 @@ class InstanceSettings(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     # None : jamais réglé ici, ALLOW_REGISTRATION (.env) décide.
     registration_open: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # Accepte les mots de passe courts ou faciles à deviner (ACC-08) : non par défaut.
+    allow_weak_passwords: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
 
 
 class AdminAction(Base):
@@ -201,6 +237,9 @@ class AIShare(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     # Dollars par mois civil (UTC).
     limit_usd: Mapped[float] = mapped_column(Float)
+    # Modèles permis (ai/model_rule.py) : « all », « only » (seulement `models`) ou « except ».
+    models_mode: Mapped[str] = mapped_column(String(10), default="all", server_default="all")
+    models: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     paused: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Vide tant que l'invité n'a pas accepté.
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -844,10 +883,13 @@ class AIUsage(Base):
     # Contenu écrit à plusieurs (ai/pool.py), sans clé étrangère.
     context_kind: Mapped[str | None] = mapped_column(String(10), nullable=True)
     context_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Compte dont c'était le tour d'écrire (son IA, ou celle qu'un ami lui prête), sans clé
+    # étrangère. None : hors d'un contenu à plusieurs, ou appel d'avant ce suivi.
+    contributor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class AIPrice(Base):
-    """Tarif d'un modèle saisi par un compte (prioritaire sur les tarifs intégrés)."""
+    """Tarif d'un modèle saisi par un compte (prioritaire sur tous les autres)."""
 
     __tablename__ = "ai_prices"
     __table_args__ = (UniqueConstraint("user_id", "model"),)
@@ -858,6 +900,17 @@ class AIPrice(Base):
     # Dollars par million de jetons.
     input_per_mtok: Mapped[float] = mapped_column(Float)
     output_per_mtok: Mapped[float] = mapped_column(Float)
+
+
+class PriceCatalog(Base):
+    """Dernier relevé automatique des tarifs (usage/catalog.py) : une seule ligne, id 1."""
+
+    __tablename__ = "price_catalog"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # {modèle: {input_per_mtok, output_per_mtok, provider, current}}
+    models: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
 # --- Mécaniques d'apprentissage (XP, série, badges, carnet d'erreurs) -----------------
@@ -1012,6 +1065,8 @@ class TriviaQuestion(Base):
     correct_index: Mapped[int] = mapped_column(Integer)
     # « Le saviez-vous ? » montré après la réponse.
     explanation: Mapped[str] = mapped_column(Text)
+    # Passage de l'explication qui montre la réponse, choisi à la vérification (CUL-17).
+    highlight: Mapped[str] = mapped_column(Text, default="", server_default="")
     # Sujet de cours proposé par « En faire un cours ».
     topic: Mapped[str] = mapped_column(String(120), default="", server_default="")
     # Autres cours proposés, à une autre échelle (plus précis ou plus large).
@@ -1031,6 +1086,19 @@ class TriviaQuestion(Base):
     # IA qui l'a écrite (« Gemini · gemini-3.5-flash »).
     ai: Mapped[str] = mapped_column(String(120), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TriviaQuestionSubject(Base):
+    """Question reprise pour un autre sujet précis que le sien (CUL-15) : elle sert aux deux,
+    sans être copiée."""
+
+    __tablename__ = "trivia_question_subjects"
+
+    question_id: Mapped[int] = mapped_column(
+        ForeignKey("trivia_questions.id", ondelete="CASCADE"), primary_key=True
+    )
+    subject_key: Mapped[str] = mapped_column(String(120), primary_key=True, index=True)
+    subject: Mapped[str] = mapped_column(String(120))
 
 
 class TriviaQuiz(Base):
@@ -1159,6 +1227,8 @@ class QuizRoom(Base):
     subject: Mapped[str] = mapped_column(String(120), default="", server_default="")
     # Secondes pour répondre à une question.
     seconds: Mapped[int] = mapped_column(Integer)
+    # Secondes de correction avant la question suivante ; 0 : l'hôte passe à la main.
+    reveal_seconds: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
     # Participatif : les IA des joueurs d'accord écrivent à tour de rôle (rooms/writing.py),
     # au lieu de celle de l'hôte.
     shared_ai: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
@@ -1166,7 +1236,8 @@ class QuizRoom(Base):
     writer_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
-    # lobby, writing (un joueur écrit sa part), preparing, running ou finished.
+    # lobby, writing (un joueur écrit sa part), preparing, prepared (questions prêtes, l'hôte
+    # commence quand il veut), running ou finished.
     status: Mapped[str] = mapped_column(String(10), default="lobby", server_default="lobby")
     # Pourquoi la dernière préparation a échoué (montré dans le salon).
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -1199,6 +1270,9 @@ class QuizRoomPlayer(Base):
         ForeignKey("trivia_quizzes.id", ondelete="SET NULL"), nullable=True
     )
     score: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Choix pas encore validé à la question affichée, et depuis quand (horloge du serveur).
+    pick: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    picked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Points de la question en cours (déjà dans `score`).
     last_points: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # XP gagnés à la fin de la partie.

@@ -1,13 +1,19 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
+import { serviceFailure } from "@/lib/loginServices";
+import { useResource } from "@/lib/useResource";
 import { useAuth } from "./AuthProvider";
+import { LoginServiceButtons } from "./LoginServices";
+import { ServiceIcon } from "./ServiceIcon";
+import { NewPasswordField } from "./PasswordField";
 
 /** Page de retour après connexion : chemin interne seulement (pas de redirection ouverte). */
 export function safeNext(next: string | null): string {
-  return next && next.startsWith("/") && !next.startsWith("//") && next !== "/login" ? next : "/";
+  // « /\\ » : un navigateur le lit comme « // », donc comme un autre site.
+  return next && /^\/(?![/\\])/.test(next) && next !== "/login" ? next : "/";
 }
 
 export function LoginView() {
@@ -15,11 +21,18 @@ export function LoginView() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [username, setUsername] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const params = useSearchParams();
+  const [error, setError] = useState<string | null>(() => serviceFailure(params));
   const [busy, setBusy] = useState(false);
   const { setUser } = useAuth();
   const router = useRouter();
-  const next = safeNext(useSearchParams().get("next"));
+  const next = safeNext(params.get("next"));
+  const { data: options } = useResource(useCallback(() => api.authOptions(), []));
+  // Reconnu par un service, mais un compte a déjà cet e-mail : on relie après le mot de passe.
+  const mustLink = params.has("relier");
+  const { data: pending, error: linkError } = useResource(
+    useCallback(async () => (mustLink ? api.pendingLink() : null), [mustLink]),
+  );
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -28,8 +41,9 @@ export function LoginView() {
     try {
       const user =
         mode === "login"
-          ? await api.login(email, password)
+          ? await api.login(pending?.email ?? email, password)
           : await api.register(email, password, username.trim());
+      if (pending) await api.attachService();
       setUser(user);
       // Venu par un lien (salon, cours partagé) : on y va ; sinon les réglages, pour l'IA.
       router.replace(mode === "register" && next === "/" ? "/settings?welcome=1" : next);
@@ -75,11 +89,26 @@ export function LoginView() {
       </div>
       <div className="flex items-center justify-center p-6">
         <section className="card grid w-full max-w-sm gap-5 p-7" aria-label="Connexion">
-          <h2 className="text-2xl font-bold">{mode === "login" ? "Bon retour" : "Ouvrir mon carnet"}</h2>
-          <div className="flex gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-900">
-            {tab("login", "Se connecter")}
-            {tab("register", "Créer un compte")}
-          </div>
+          {pending ? (
+            <>
+              <h2 className="flex items-center gap-3 text-2xl font-bold">
+                <ServiceIcon kind={pending.kind} />
+                Relier {pending.label}
+              </h2>
+              <p className="text-sm">
+                Tu as déjà un compte avec <b className="break-all">{pending.email}</b>. Entre son mot de passe
+                une fois : ensuite, {pending.label} suffira.
+              </p>
+            </>
+          ) : (
+            <>
+              <h2 className="text-2xl font-bold">{mode === "login" ? "Bon retour" : "Ouvrir mon carnet"}</h2>
+              <div className="flex gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-900">
+                {tab("login", "Se connecter")}
+                {tab("register", "Créer un compte")}
+              </div>
+            </>
+          )}
           <form onSubmit={submit} className="grid gap-3">
             <label className="grid gap-1 text-sm">
               E-mail
@@ -87,7 +116,8 @@ export function LoginView() {
                 type="email"
                 required
                 autoComplete="email"
-                value={email}
+                readOnly={!!pending}
+                value={pending?.email ?? email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="input"
               />
@@ -111,28 +141,37 @@ export function LoginView() {
                 </span>
               </label>
             )}
-            <label className="grid gap-1 text-sm">
-              Mot de passe
-              <input
-                type="password"
-                required
-                minLength={mode === "register" ? 10 : undefined}
-                autoComplete={mode === "login" ? "current-password" : "new-password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="input"
-              />
-              {mode === "register" && <span className="text-xs text-zinc-500">10 caractères au moins.</span>}
-            </label>
-            {error && (
+            {mode === "register" ? (
+              <NewPasswordField value={password} onChange={setPassword} />
+            ) : (
+              <label className="grid gap-1 text-sm">
+                Mot de passe
+                <input
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="input"
+                />
+              </label>
+            )}
+            {(error ?? linkError) && (
               <p role="alert" className="text-sm text-red-600">
-                {error}
+                {error ?? linkError}
               </p>
             )}
             <button type="submit" disabled={busy} className="btn w-full">
-              {busy ? "…" : mode === "login" ? "Se connecter" : "Créer mon compte"}
+              {busy
+                ? "…"
+                : pending
+                  ? "Relier et entrer"
+                  : mode === "login"
+                    ? "Se connecter"
+                    : "Créer mon compte"}
             </button>
           </form>
+          {!pending && <LoginServiceButtons services={options?.providers ?? []} next={next} />}
           {mode === "register" && (
             <p className="text-sm text-zinc-500">
               Après l&apos;inscription, connecte ton app Claude ou ajoute ta clé d&apos;IA (Anthropic ou

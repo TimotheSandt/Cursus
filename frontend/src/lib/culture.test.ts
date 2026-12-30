@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  bankCost,
+  bankCounts,
+  bankTarget,
   tasteLabel,
   courseLink,
   courseTopics,
+  explanationParts,
   firstUnanswered,
   isPreparation,
   levelChange,
@@ -12,9 +16,11 @@ import {
   type QuizResult,
   rankingText,
   rateText,
+  rightAnswerText,
   replayRequest,
   requestKey,
   scoreComment,
+  subjectNote,
   successRate,
   type TriviaQuestion,
 } from "./culture";
@@ -156,5 +162,64 @@ describe("partie préparée en arrière-plan", () => {
     expect(preparationText({ ...preparation, kind: "theme", theme: "sport" })).toContain("Sport");
     expect(requestKey(preparation)).toBe("subject");
     expect(requestKey({ kind: "theme", theme: "arts" })).toBe("theme:arts");
+  });
+});
+
+describe("banque de questions (CUL-15)", () => {
+  it("dit où vont les questions", () => {
+    expect(bankTarget({ kind: "general", theme: null, subject: "" })).toBe("tous les thèmes");
+    expect(bankTarget({ kind: "theme", theme: "histoire", subject: "" })).toBe("« Histoire »");
+    expect(bankTarget({ kind: "subject", theme: null, subject: "Les volcans" })).toBe("« Les volcans »");
+  });
+
+  it("distingue les questions reprises des nouvelles", () => {
+    expect(bankCounts({ reused: 5, added: 1 })).toBe("5 questions reprises, 1 question nouvelle");
+    expect(bankCounts({ reused: 0, added: 0 })).toBe("aucune question ajoutée");
+  });
+
+  it("montre le coût, l'abonnement ou un prix inconnu", () => {
+    expect(bankCost({ count: 12, cost_usd: 0.25, included_usd: 0 })).toMatch(/^environ /);
+    expect(bankCost({ count: 12, cost_usd: 0, included_usd: 0.2 })).toBe("compris dans ton abonnement");
+    expect(bankCost({ count: 12, cost_usd: 0, included_usd: 0 })).toBe("gratuit");
+    expect(bankCost({ count: 12, cost_usd: null, included_usd: null })).toBe("prix du modèle inconnu");
+  });
+});
+
+describe("rightAnswerText", () => {
+  it("dit en toutes lettres si l'affirmation est vraie ou fausse", () => {
+    const vf = { kind: "vrai_faux" as const, choices: ["Vrai", "Faux"] };
+    expect(rightAnswerText({ ...vf, correct_index: 1 })).toBe("l'affirmation est fausse");
+    expect(rightAnswerText({ ...vf, correct_index: 0 })).toBe("l'affirmation est vraie");
+    expect(rightAnswerText({ ...vf, correct_index: null })).toBeNull();
+  });
+
+  it("donne le choix juste d'un QCM", () => {
+    const q = { kind: "qcm" as const, choices: ["Vénus", "Mercure"], correct_index: 1 };
+    expect(rightAnswerText(q)).toBe("c'était « Mercure »");
+  });
+});
+
+describe("explanationParts", () => {
+  it("isole le passage qui montre la réponse", () => {
+    expect(explanationParts("Non : des ultrasons. Et un détail.", "des ultrasons")).toEqual({
+      before: "Non : ",
+      key: "des ultrasons",
+      after: ". Et un détail.",
+    });
+  });
+
+  it("laisse tout en texte normal sans passage, ou s'il n'est pas dans l'explication", () => {
+    const plain = { before: "Un fait.", key: "", after: "" };
+    expect(explanationParts("Un fait.", null)).toEqual(plain);
+    expect(explanationParts("Un fait.", "autre")).toEqual(plain);
+  });
+});
+
+describe("subjectNote", () => {
+  const subject = { subject: "Le jazz", theme: "musique" };
+  it("dit si un sujet se joue tout de suite ou si l'IA doit écrire", () => {
+    expect(subjectNote({ ...subject, questions: 12, unseen: 12 })).toBe("Prêt à jouer");
+    expect(subjectNote({ ...subject, questions: 12, unseen: 2 })).toMatch(/^Déjà joué/);
+    expect(subjectNote({ ...subject, questions: 0, unseen: 0 })).toBe("L'IA écrira les questions");
   });
 });

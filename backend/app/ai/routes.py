@@ -28,6 +28,7 @@ from app.ai.registry import (
     build_provider,
     get_kind,
     kinds_for,
+    known_models,
     list_models,
 )
 from app.ai.roles import (
@@ -51,6 +52,7 @@ from app.auth.routes import UserDep
 from app.config import Settings, get_settings
 from app.db import get_session, get_session_factory
 from app.models import AIConnection, AIFallback, AIRole, User, UserSettings
+from app.usage import meter
 from app.usage.meter import Meter
 from app.usage.pricing import find_price
 
@@ -135,7 +137,9 @@ def _connections(session: Session, settings: Settings, user: User) -> dict[int, 
     for share, row, owner in sharing.received(session, user.id):
         if share.accepted_at is not None:
             shared = sharing.shared_by(session, share, owner)
-            out[row.id] = replace(_connection(settings, row), shared=shared)
+            out[row.id] = replace(
+                _connection(settings, row), shared=shared, model=sharing.lent_model(share, row)
+            )
     return out
 
 
@@ -160,6 +164,16 @@ def _uses(session: Session, user: User) -> dict[str, AIRole]:
 def _role_rows(session: Session, user: User) -> dict[str, AIRole]:
     rows = session.scalars(select(AIRole).where(AIRole.user_id == user.id))
     return {row.role: row for row in rows}
+
+
+def _allowed(conn: Connection, model: str | None) -> bool:
+    return conn.shared is None or not model or conn.shared.rule.allows(model)
+
+
+def _check_model(conn: Connection, model: str | None) -> None:
+    """422 si l'ami qui prête cette connexion ne permet pas ce modèle."""
+    if conn.shared is not None and model and not _allowed(conn, model):
+        raise HTTPException(status_code=422, detail=sharing.refused_model(conn.shared.owner, model))
 
 
 @dataclass(frozen=True)
@@ -216,11 +230,16 @@ def _build(
         # OpenRouter donne lui-même le coût réel.
         if shared.lent and price is None and conn.kind != "openrouter":
             raise AIError(
-                f"{name} : pas de tarif connu pour {choice.model}, donc pas de limite possible. "
-                f"Choisis un autre modèle, ou demande à {shared.owner} d'indiquer son tarif "
-                "(page Coûts)."
+                f"{name} : pas encore de tarif connu pour {choice.model}, donc pas de limite "
+                "possible. Les tarifs se mettent à jour tout seuls plusieurs fois par jour. En "
+                f"attendant, choisis un autre modèle, ou demande à {shared.owner} d'indiquer "
+                "son tarif (page Coûts)."
             )
-        guard = sharing.Guard(factory, shared) if factory else None
+        if factory is None and not shared.rule.allows(choice.model):
+            # Aperçu des réglages. En vrai, le Guard refuse l'appel et les IA de secours prennent
+            # le relais.
+            raise AIUnavailable(sharing.refused_model(shared.owner, choice.model))
+        guard = sharing.Guard(factory, shared, choice.model) if factory else None
         provider = sharing.SharedProvider(provider, conn, guard)
         if usage is not None:
             usage = replace(
@@ -230,6 +249,7 @@ def _build(
                 price=price,
                 context_kind=shared.context.kind if shared.context else None,
                 context_id=shared.context.id if shared.context else None,
+                contributor_id=shared.contributor_id,
             )
     return LabeledProvider(provider, f"{name} · {choice.model}", usage)
 
@@ -258,7 +278,8 @@ def _ranking(session: Session, user: User, connections: dict[int, Connection]) -
     out: list[_Choice] = []
     for row in _stored_ranking(session, user):
         choice = _Choice(row.connection_id, row.model)
-        if row.connection_id in connections and choice not in out:
+        conn = connections.get(row.connection_id)
+        if conn is not None and _allowed(conn, row.model) and choice not in out:
             out.append(choice)
     if out:
         return out
@@ -459,6 +480,8 @@ class ConnectionOut(BaseModel):
     base_url: str | None
     secret_hint: str | None  # 4 derniers caractères, pour reconnaître la clé
     complete: bool
+    # Modèles à proposer à la saisie (seulement ceux qu'un ami permet, s'il la prête).
+    models: list[str]
     # Pseudo de l'ami qui partage cette connexion ; None : connexion du compte.
     shared_by: str | None = None
 
@@ -574,7 +597,7 @@ class TestOut(BaseModel):
 
 def _kind_out(kind: Kind) -> KindOut:
     values = {f: getattr(kind, f) for f in KindOut.model_fields if f != "shareable"}
-    return KindOut(**{**values, "models": list(kind.models), "shareable": kind.name in SHAREABLE})
+    return KindOut(**{**values, "models": known_models(kind), "shareable": kind.name in SHAREABLE})
 
 
 def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
@@ -597,6 +620,7 @@ def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
                 base_url=c.base_url if c.shared is None else None,
                 secret_hint=c.secret[-4:] if c.secret and c.shared is None else None,
                 complete=c.is_complete(user.is_admin),
+                models=_offered(c, user),
                 shared_by=c.shared.owner if c.shared is not None else None,
             )
             for conn_id, c in connections.items()
@@ -641,6 +665,12 @@ def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
         },
         can_store_keys=bool(settings.secret_key),
     )
+
+
+def _offered(conn: Connection, user: User) -> list[str]:
+    kind = get_kind(conn.kind, user.is_admin)
+    known = known_models(kind) if kind else []
+    return conn.shared.rule.offered(known) if conn.shared is not None else known
 
 
 def _provider_name(conn: Connection, user: User) -> str:
@@ -737,6 +767,8 @@ def check_course_options(
         choice: RoleIn | None = getattr(options, name)
         if choice is not None and choice.connection_id not in connections:
             raise HTTPException(status_code=422, detail="Configure d'abord cette connexion.")
+        if choice is not None:
+            _check_model(connections[choice.connection_id], choice.model)
     return options.model_dump(exclude_none=True)
 
 
@@ -823,6 +855,12 @@ def update_roles(
             continue
         if choice.connection_id not in connections:
             raise HTTPException(status_code=422, detail="Configure d'abord cette connexion.")
+        # Un choix interdit depuis n'empêche pas d'enregistrer le reste.
+        if row is None or (row.connection_id, row.model) != (
+            choice.connection_id,
+            choice.model or None,
+        ):
+            _check_model(connections[choice.connection_id], choice.model)
         if row is None:
             row = AIRole(user_id=user.id, role=name)
             session.add(row)
@@ -876,6 +914,7 @@ def update_fallbacks(
         conn = connections.get(entry.connection_id)
         if conn is None:
             raise HTTPException(status_code=422, detail="Configure d'abord cette connexion.")
+        _check_model(conn, entry.model)
         choice = _Choice(entry.connection_id, entry.model or conn.model)
         if choice not in entries:
             entries.append(choice)
@@ -1001,12 +1040,19 @@ async def test_connection(
     user: UserDep,
     session: SessionDep,
     settings: SettingsDep,
+    factory: FactoryDep,
     model: str | None = None,
 ) -> TestOut:
     """Petite requête réelle au fournisseur, pour vérifier secret, adresse et modèle (celui de
-    la connexion, ou `model` pour tester un autre modèle avec la même clé)."""
-    row = _row_or_404(session, user, connection_id)
-    conn = _connection(settings, row)
+    la connexion, ou `model` pour tester un autre modèle avec la même clé). Une IA prêtée se
+    teste aussi : l'essai compte dans la limite du prêt."""
+    connections = _connections(session, settings, user)
+    conn = connections.get(connection_id)
+    if conn is None:
+        # Aussi une connexion devenue interdite à ce compte : le test dit pourquoi.
+        conn = connections[connection_id] = _connection(
+            settings, _row_or_404(session, user, connection_id)
+        )
     if model:
         if not re.fullmatch(r"\S{1,200}", model):
             raise HTTPException(status_code=422, detail="Nom de modèle invalide.")
@@ -1021,13 +1067,20 @@ async def test_connection(
         del _last_test[user_id]
     _last_test[user.id] = now
     try:
-        provider = build_provider(conn, user.is_admin)
-        data = await asyncio.wait_for(
-            provider.complete_json(
-                "Tu réponds en JSON.", 'Réponds {"reponse": "ok"}.', _TEST_SCHEMA
-            ),
-            TEST_TIMEOUT,
-        )
+        provider: Provider
+        if conn.shared is None:
+            provider = build_provider(conn, user.is_admin)
+        else:
+            # Même chemin qu'un vrai usage : modèles permis, limite, tarif connu, dépense notée.
+            choice = _Choice(connection_id, conn.model)
+            provider = _build(choice, connections, _labels(session, user), user, factory)
+        with meter.context(purpose="connection_test"):
+            data = await asyncio.wait_for(
+                provider.complete_json(
+                    "Tu réponds en JSON.", 'Réponds {"reponse": "ok"}.', _TEST_SCHEMA
+                ),
+                TEST_TIMEOUT,
+            )
     except AIError as exc:
         return TestOut(ok=False, message=str(exc))
     except TimeoutError:
@@ -1037,14 +1090,44 @@ async def test_connection(
     return TestOut(ok=True, message=f"Connexion réussie avec {conn.model}.")
 
 
-# Liste des modèles : un appel réel au fournisseur, donc limité comme les tests.
+# Liste des modèles : lue toute seule par les champs « modèle », donc gardée quelques heures ;
+# `refresh` la redemande. L'appel réel au fournisseur est limité, par compte et connexion.
 MODELS_INTERVAL = 3.0
-_last_models: dict[int, float] = {}
+MODELS_TTL = 6 * 3600.0
+# Échec gardé moins longtemps : assez pour ne pas rappeler un service en panne à chaque champ.
+MODELS_ERROR_TTL = 300.0
+MAX_CACHED_MODELS = 500
+_last_models: dict[tuple[int, int], float] = {}
+
+
+@dataclass(frozen=True)
+class _CachedModels:
+    # Connexion telle qu'elle était : une clé ou une adresse changée relance la lecture.
+    source: tuple[str, str | None, str | None]
+    until: float
+    result: ModelsOut
+
+
+# Par compte et connexion : l'erreur montrée au propriétaire peut citer l'adresse du service,
+# que l'invité ne doit pas voir.
+_models_cache: dict[tuple[int, int], _CachedModels] = {}
+
+
+def _allowed_models(conn: Connection, result: ModelsOut) -> ModelsOut:
+    """Pour une IA prêtée : seulement les modèles permis. Appliqué après le cache, qui garde la
+    liste entière : une règle changée par le propriétaire vaut tout de suite."""
+    if conn.shared is None:
+        return result
+    return ModelsOut(models=conn.shared.rule.keep(result.models), error=result.error)
 
 
 @router.get("/connections/{connection_id}/models", response_model=ModelsOut)
 async def connection_models(
-    connection_id: int, user: UserDep, session: SessionDep, settings: SettingsDep
+    connection_id: int,
+    user: UserDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    refresh: bool = False,
 ) -> ModelsOut:
     """Modèles que le fournisseur propose pour cette connexion (sa clé, son adresse), aussi
     pour une connexion partagée (demander la liste ne coûte rien)."""
@@ -1052,19 +1135,31 @@ async def connection_models(
     if conn is None:
         raise HTTPException(status_code=404, detail="Connexion introuvable")
     now = time.monotonic()
-    if now - _last_models.get(user.id, -MODELS_INTERVAL) < MODELS_INTERVAL:
+    source = (conn.kind, conn.base_url, conn.secret)
+    key = (user.id, connection_id)
+    cached = _models_cache.get(key)
+    if cached and not refresh and cached.source == source and now < cached.until:
+        return _allowed_models(conn, cached.result)
+    if now - _last_models.get(key, -MODELS_INTERVAL) < MODELS_INTERVAL:
         raise HTTPException(
             status_code=429, detail="Patiente quelques secondes avant de redemander la liste."
         )
-    for user_id in [u for u, t in _last_models.items() if now - t >= MODELS_INTERVAL]:
-        del _last_models[user_id]
-    _last_models[user.id] = now
+    for old in [k for k, t in _last_models.items() if now - t >= MODELS_INTERVAL]:
+        del _last_models[old]
+    _last_models[key] = now
     try:
         models = await asyncio.wait_for(list_models(conn, user.is_admin), TEST_TIMEOUT)
+        result = ModelsOut(models=models, error=None)
     except AIError as exc:
         hidden = conn.shared is not None and conn.kind == "openai_compatible"
         # L'erreur peut citer l'adresse du service, que l'invité n'a pas à connaître.
-        return ModelsOut(models=[], error="Service injoignable." if hidden else str(exc))
+        result = ModelsOut(models=[], error="Service injoignable." if hidden else str(exc))
     except TimeoutError:
-        return ModelsOut(models=[], error=f"Pas de réponse en {TEST_TIMEOUT:.0f} s.")
-    return ModelsOut(models=models, error=None)
+        result = ModelsOut(models=[], error=f"Pas de réponse en {TEST_TIMEOUT:.0f} s.")
+    _models_cache.pop(key, None)
+    while len(_models_cache) >= MAX_CACHED_MODELS:
+        del _models_cache[next(iter(_models_cache))]  # la plus ancienne
+    _models_cache[key] = _CachedModels(
+        source, now + (MODELS_ERROR_TTL if result.error else MODELS_TTL), result
+    )
+    return _allowed_models(conn, result)

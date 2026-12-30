@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     # demande Wikimedia ; sans lui, les requêtes sont plus vite limitées (erreurs 429).
     commons_contact: str | None = None
 
+    # Tarifs des IA relevés automatiquement (app/usage/catalog.py). Vide : pas de relevé, les
+    # tarifs intégrés servent.
+    ai_prices_url: str = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
+
     # Fournisseurs d'IA : configurés par chaque compte dans Réglages (table ai_connections),
     # jamais ici.
 

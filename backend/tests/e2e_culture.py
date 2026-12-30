@@ -189,6 +189,13 @@ def culture_check(prompt: str) -> dict[str, Any]:
         found = next((q for q in POOL if text.startswith(q["question"])), None)
         right = found["correct_index"] if found else -1
         verdicts.append(
-            {"number": int(head), "answer": right, "explained": right, "keep": found is not None}
+            {
+                "number": int(head),
+                "answer": right,
+                "explained": right,
+                "clear": True,
+                "highlight": "",
+                "keep": found is not None,
+            }
         )
     return {"verdicts": verdicts}

@@ -36,12 +36,9 @@ def _writer(ai: AISet) -> Provider:
     return ai.light or ai.main  # comme la culture G (culture.routes.culture_ai)
 
 
-def usable(session: Session, access: AIAccess, room_id: int, user_id: int) -> bool:
-    """Le joueur d'accord a une IA à lui qui peut servir ici, au moins quand il lance."""
-    ai = pool.contributor_ai(
-        session, access.settings, access.factory, context(room_id), user_id, user_id
-    )
-    return ai is not None
+def problem(session: Session, access: AIAccess, room_id: int, user_id: int) -> str | None:
+    """Pourquoi l'IA du joueur d'accord ne peut pas servir ici, même quand il lance ; ou None."""
+    return pool.problem(session, access.settings, access.factory, context(room_id), user_id)
 
 
 async def write(

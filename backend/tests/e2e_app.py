@@ -12,15 +12,18 @@ import os
 import re
 from collections.abc import Callable
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 import httpx2
-from fastapi import Depends
+from fastapi import Depends, Request
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.ai import pool
 from app.ai.base import AIError
 from app.ai.roles import AISet, LabeledProvider
 from app.ai.routes import get_ai, get_provider
+from app.auth import external
 from app.auth.routes import UserDep
 from app.cards.routes import cards_provider
 from app.courses.routes import ideas_provider
@@ -36,6 +39,7 @@ from app.papers import client as papers_client
 from app.usage import meter
 from tests.conftest import EXAM, LESSON, LEVEL_PLAN, RECAP, TEST
 from tests.e2e_culture import culture_batch, culture_check
+from tests.fake_login import FakeServices
 
 # Délai simulé de chaque réponse (s), pour voir le suivi de génération dans l'interface.
 DELAY = float(os.environ.get("E2E_DELAY", "0"))
@@ -899,6 +903,11 @@ class ScriptedProvider:
                 "notions": [f"{wish} : base", f"{wish} : usage"],
                 "part": "approfondi",
             }
+        if "related" in properties:  # sujets proches de la banque (CUL-15)
+            listed = [line for line in prompt.splitlines() if line[:1].isdigit()]
+            return {"related": list(range(1, len(listed) + 1)), "keywords": []}
+        if "fitting" in properties:  # questions reprises : les 5 premières
+            return {"fitting": [1, 2, 3, 4, 5]}
         if "refused" in properties:  # questions de culture générale (CUL-01)
             return culture_batch("<sujet>" in prompt)
         if "verdicts" in properties:  # vérification des questions (CUL-10)
@@ -1153,3 +1162,17 @@ app.dependency_overrides[cards_provider] = _provider
 # E2E_REAL_COMMONS=1 : vraie recherche sur Wikimedia Commons (réseau requis).
 if not os.environ.get("E2E_REAL_COMMONS"):
     Commons.transport = httpx2.MockTransport(_fake_commons)
+
+# Faux Google, GitHub et Discord (identifiants dans tests/fake_login.py). La page du service,
+# elle, est hors du site : le navigateur de test y remplace l'adresse par /e2e/accord.
+services = FakeServices()
+external.transport = services.transport()
+
+
+@app.get("/e2e/accord/{kind}")
+def accept_login(kind: external.Kind, request: Request, e2e_email: str) -> RedirectResponse:
+    """La personne accepte chez le service."""
+    services.person = {"id": str(abs(hash(e2e_email))), "email": e2e_email, "verified": True}
+    code, state = services.accept(str(request.url))
+    back = f"{request.query_params['redirect_uri']}?{urlencode({'code': code, 'state': state})}"
+    return RedirectResponse(back)

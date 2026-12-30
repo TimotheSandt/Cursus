@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
 import { useAuth } from "./AuthProvider";
+import { NewPasswordField } from "./PasswordField";
 
 /** Nouveau mot de passe, avec le lien donné par l'administrateur (jeton après « # »). */
 export function PasswordResetView() {
@@ -47,20 +48,7 @@ export function PasswordResetView() {
           </>
         ) : (
           <form onSubmit={submit} className="grid gap-3">
-            <label className="grid gap-1 text-sm">
-              Mot de passe
-              <input
-                type="password"
-                required
-                minLength={10}
-                maxLength={200}
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="input"
-              />
-              <span className="text-xs text-zinc-500">10 caractères au moins.</span>
-            </label>
+            <NewPasswordField value={password} onChange={setPassword} />
             {error && (
               <p role="alert" className="text-sm text-red-600">
                 {error}

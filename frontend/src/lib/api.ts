@@ -1,7 +1,24 @@
 import type { Block, OpenAnswerBlock } from "./blocks";
 import type { AdminAccount, AdminReports, AdminSharedCourse, AdminSite } from "./admin";
-import type { AnswerOut, CultureOverview, Preparation, Quiz, QuizRequest, Rating } from "./culture";
+import type {
+  AnswerOut,
+  Bank,
+  BankJob,
+  BankRequest,
+  CultureOverview,
+  Preparation,
+  Quiz,
+  QuizRequest,
+  Rating,
+} from "./culture";
 import type { Board, Friends, Leaderboard, Period, Scope } from "./friends";
+import type {
+  AdminLoginService,
+  LinkedService,
+  LoginService,
+  PendingLink,
+  ServiceKind,
+} from "./loginServices";
 import type { Room, RoomSettings, RoomsOverview } from "./rooms";
 
 export type Health = { status: string; database: boolean };
@@ -920,11 +937,15 @@ export type AIConnection = {
   /** 4 derniers caractères du secret enregistré. */
   secret_hint: string | null;
   complete: boolean;
+  /** Modèles à proposer (seulement ceux que l'ami permet, s'il la prête). */
+  models: string[];
   /** Pseudo de l'ami qui partage cette connexion ; null : connexion du compte. */
   shared_by: string | null;
 };
+/** Modèles permis sur une IA prêtée : tous, seulement `models`, ou tous sauf `models`. */
+export type ModelRule = { models_mode: "all" | "only" | "except"; models: string[] };
 /** Partage d'une connexion : `username` est l'autre compte (invité ou propriétaire). */
-export type AIShare = {
+export type AIShare = ModelRule & {
   id: number;
   connection_id: number;
   username: string;
@@ -1028,7 +1049,14 @@ export type CourseAIOptions = Partial<Record<AIRoleName, AIRoleChoice>> & {
 export type ConnectionTest = { ok: boolean; message: string };
 /** Modèles donnés par le fournisseur ; `error` : pourquoi la liste manque. */
 export type ProviderModels = { models: string[]; error: string | null };
-/** `username` : pseudo montré aux autres comptes, null tant qu'il n'est pas choisi. */
+/** Règles du site, connues avant d'avoir un compte. */
+export type AuthOptions = {
+  password_min_length: number;
+  weak_passwords_allowed: boolean;
+  providers: LoginService[];
+};
+
+/** `username` : pseudo montré aux autres comptes ; null : AuthProvider le demande avant tout. */
 export type User = {
   id: number;
   email: string;
@@ -1036,6 +1064,8 @@ export type User = {
   is_admin: boolean;
   /** L'administrateur a bloqué le partage de ce compte. */
   sharing_blocked: boolean;
+  /** Faux : compte créé avec un service (Google…), sans mot de passe. */
+  has_password: boolean;
 };
 
 /** Coûts des IA (montants en dollars, comme les fournisseurs les facturent). */
@@ -1137,7 +1167,13 @@ export type CostEstimate = {
   carbon: CarbonInfo;
 };
 export type ModelPrice = { model: string; input_per_mtok: number; output_per_mtok: number };
-export type ModelPrices = { prices_date: string; builtin: ModelPrice[]; custom: ModelPrice[] };
+export type ModelPrices = {
+  prices_date: string;
+  /** Tarifs relevés automatiquement ; false : ceux livrés avec Cursus. */
+  automatic: boolean;
+  builtin: ModelPrice[];
+  custom: ModelPrice[];
+};
 
 /** Événement émis quand l'API répond 401 : la session a expiré ou n'existe pas. */
 export const UNAUTHORIZED_EVENT = "cursus:unauthorized";
@@ -1307,8 +1343,8 @@ async function request<T>(
   return (await response.json()) as T;
 }
 
-function roomBody({ kind, theme, subject, seconds, shared_ai }: RoomSettings): string {
-  return JSON.stringify({ kind, theme, subject, seconds, shared_ai });
+function roomBody({ kind, theme, subject, seconds, reveal_seconds, shared_ai }: RoomSettings): string {
+  return JSON.stringify({ kind, theme, subject, seconds, reveal_seconds, shared_ai });
 }
 
 export const api = {
@@ -1500,6 +1536,12 @@ export const api = {
   createQuiz: (body: QuizRequest) =>
     request<Quiz | Preparation>("/api/culture/quizzes", { method: "POST", body: JSON.stringify(body) }),
   getPreparation: (id: string) => request<Preparation>(`/api/culture/preparations/${id}`),
+  getBank: () => request<Bank>("/api/culture/bank"),
+  /** Ajoute des questions à la banque commune, en arrière-plan (CUL-15). */
+  fillBank: (body: BankRequest) =>
+    request<BankJob>("/api/culture/bank", { method: "POST", body: JSON.stringify(body) }),
+  stopBank: () => request<BankJob>("/api/culture/bank/stop", { method: "POST" }),
+  dismissBankReport: () => request<void>("/api/culture/bank/report", { method: "DELETE" }),
   getQuiz: (id: number) => request<Quiz>(`/api/culture/quizzes/${id}`),
   answerQuiz: (id: number, questionId: number, choice: number) =>
     request<AnswerOut>(`/api/culture/quizzes/${id}/answers`, {
@@ -1552,10 +1594,15 @@ export const api = {
     }),
   /** Fait écrire des questions par mon IA avant la partie. */
   writeInRoom: (code: string) => request<Room>(`/api/rooms/${code}/write`, { method: "POST" }),
-  answerRoom: (code: string, questionId: number, choice: number) =>
+  /** L'hôte commence la partie, une fois les questions prêtes. */
+  beginRoom: (code: string) => request<Room>(`/api/rooms/${code}/begin`, { method: "POST" }),
+  /** Prend la place de l'hôte absent. */
+  hostRoom: (code: string) => request<Room>(`/api/rooms/${code}/host`, { method: "POST" }),
+  /** Choisit une réponse, ou la valide définitivement. */
+  answerRoom: (code: string, questionId: number, choice: number, validate: boolean) =>
     request<Room>(`/api/rooms/${code}/answers`, {
       method: "POST",
-      body: JSON.stringify({ question_id: questionId, choice }),
+      body: JSON.stringify({ question_id: questionId, choice, validate_choice: validate }),
     }),
   nextInRoom: (code: string, number: number) =>
     request<Room>(`/api/rooms/${code}/next`, { method: "POST", body: JSON.stringify({ number }) }),
@@ -1659,16 +1706,18 @@ export const api = {
   deleteConnection: (id: number) =>
     request<AppSettings>(`/api/settings/connections/${id}`, { method: "DELETE" }),
   /** `model` : tester un autre modèle avec la même clé. */
-  connectionModels: (id: number) => request<ProviderModels>(`/api/settings/connections/${id}/models`),
+  connectionModels: (id: number, refresh = false) =>
+    request<ProviderModels>(`/api/settings/connections/${id}/models${refresh ? "?refresh=true" : ""}`),
   testConnection: (id: number, model?: string) =>
     request<ConnectionTest>(
       `/api/settings/connections/${id}/test${model ? `?model=${encodeURIComponent(model)}` : ""}`,
       { method: "POST" },
     ),
   getShares: () => request<AIShares>("/api/settings/shares"),
-  createShare: (input: { connection_id: number; username: string; limit_usd: number }) =>
+  createShare: (input: { connection_id: number; username: string; limit_usd: number } & ModelRule) =>
     request<AIShares>("/api/settings/shares", { method: "POST", body: JSON.stringify(input) }),
-  changeShare: (id: number, input: { limit_usd: number; paused: boolean }) =>
+  /** Sans règle : modèles permis inchangés. */
+  changeShare: (id: number, input: { limit_usd: number; paused: boolean } & Partial<ModelRule>) =>
     request<AIShares>(`/api/settings/shares/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   acceptShare: (id: number) => request<AIShares>(`/api/settings/shares/${id}/accept`, { method: "POST" }),
   /** Arrêter (propriétaire), refuser ou ne plus utiliser (invité). */
@@ -1755,11 +1804,17 @@ export const api = {
   adminSettleQuestion: (id: number, keep: boolean) =>
     request<void>(`/api/admin/questions/${id}`, { method: "POST", body: JSON.stringify({ keep }) }),
   adminSite: () => request<AdminSite>("/api/admin/site"),
-  adminSetRegistration: (open: boolean) =>
-    request<AdminSite>("/api/admin/site", {
+  adminLoginServices: () => request<AdminLoginService[]>("/api/admin/login-providers"),
+  /** `secret` absent : garde celui déjà enregistré. */
+  adminSaveLoginService: (kind: ServiceKind, access: { client_id: string; secret?: string }) =>
+    request<AdminLoginService[]>(`/api/admin/login-providers/${kind}`, {
       method: "PUT",
-      body: JSON.stringify({ registration_open: open }),
+      body: JSON.stringify(access),
     }),
+  adminRemoveLoginService: (kind: ServiceKind) =>
+    request<AdminLoginService[]>(`/api/admin/login-providers/${kind}`, { method: "DELETE" }),
+  adminSetSite: (changes: Partial<Pick<AdminSite, "registration_open" | "allow_weak_passwords">>) =>
+    request<AdminSite>("/api/admin/site", { method: "PUT", body: JSON.stringify(changes) }),
   similar: (topic: string) =>
     request<{ course: CourseSummary; score: number }[]>(
       `/api/catalog/similar?${new URLSearchParams({ topic })}`,
@@ -1826,6 +1881,7 @@ export const api = {
   deletePrice: (model: string) =>
     request<ModelPrices>(`/api/usage/prices?${new URLSearchParams({ model })}`, { method: "DELETE" }),
   me: () => request<User>("/api/auth/me"),
+  authOptions: () => request<AuthOptions>("/api/auth/options"),
   login: (email: string, password: string) =>
     request<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   register: (email: string, password: string, username: string) =>
@@ -1838,6 +1894,23 @@ export const api = {
   /** Nouveau mot de passe avec le lien donné par l'administrateur. */
   resetPassword: (token: string, password: string) =>
     request<void>("/api/auth/reset", { method: "POST", body: JSON.stringify({ token, password }) }),
+  /** Adresse du service (Google…) où envoyer le navigateur. `link` : relier au compte connecté. */
+  startService: (kind: ServiceKind, next: string, link = false) =>
+    request<{ url: string }>(`/api/auth/external/${kind}/start`, {
+      method: "POST",
+      body: JSON.stringify({ next, link }),
+    }),
+  linkedServices: () => request<LinkedService[]>("/api/auth/external"),
+  unlinkService: (kind: ServiceKind) => request<void>(`/api/auth/external/${kind}`, { method: "DELETE" }),
+  /** Service reconnu, en attente d'être relié au compte qui a le même e-mail. */
+  pendingLink: () => request<PendingLink>("/api/auth/external/pending"),
+  attachService: () => request<void>("/api/auth/external/attach", { method: "POST" }),
+  /** Ferme aussi les autres sessions du compte et l'accès de l'app Claude. */
+  changePassword: (current: string, password: string) =>
+    request<void>("/api/auth/password", {
+      method: "PUT",
+      body: JSON.stringify({ current_password: current, password }),
+    }),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
 };
 

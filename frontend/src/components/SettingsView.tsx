@@ -14,6 +14,8 @@ import { WorkshopSettingsSection } from "./WorkshopSettingsSection";
 import { ErrorBox } from "./ErrorBox";
 import { FallbacksForm } from "./FallbacksForm";
 import { AISharesSection } from "./AIShares";
+import { LinkedServicesSection } from "./LoginServices";
+import { PasswordForm } from "./PasswordForm";
 import { RolesForm } from "./RolesForm";
 import { UsernameForm } from "./UsernameForm";
 
@@ -133,6 +135,18 @@ export function SettingsView() {
           <ApiStatus />
         </section>
       )}
+
+      <LinkedServicesSection />
+
+      <section className="sheet" id="mot-de-passe">
+        <h2 className="sheet-title">Ton mot de passe</h2>
+        <p className="text-sm text-zinc-500">
+          {user?.has_password === false
+            ? "Tu n'en as pas : tu te connectes avec un service. En choisir un te donne un autre moyen d'entrer, et déconnecte tes autres appareils et l'app Claude."
+            : "Le changer déconnecte tes autres appareils et l'app Claude."}
+        </p>
+        <PasswordForm />
+      </section>
     </>
   );
 }

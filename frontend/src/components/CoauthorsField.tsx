@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { AuthorLimit } from "./AuthorLimit";
@@ -46,6 +45,7 @@ export function CoauthorsField({
           onChange={setName}
           onPick={(n) => void add(n)}
           disabled={disabled}
+          exclude={draft.names}
         />
         <button
           type="button"
@@ -94,7 +94,7 @@ export function CoauthorsField({
   );
 }
 
-/** Pseudo demandé avant d'inviter : c'est lui que les autres auteurs voient. */
+/** Inviter des co-auteurs dès la création du cours. */
 export function CoauthorsSection(props: Parameters<typeof CoauthorsField>[0]) {
   const { user } = useAuth();
   if (user?.sharing_blocked) return null;
@@ -104,17 +104,7 @@ export function CoauthorsSection(props: Parameters<typeof CoauthorsField>[0]) {
         Écrire à plusieurs (facultatif)
       </h2>
       <p className="text-zinc-500">Vos IA écrivent chacune leur tour. Tu peux aussi inviter plus tard.</p>
-      {user?.username ? (
-        <CoauthorsField {...props} />
-      ) : (
-        <p className="text-zinc-500">
-          Choisis d&apos;abord ton pseudo dans les{" "}
-          <Link href="/settings" className="text-indigo-600 underline">
-            Réglages
-          </Link>
-          .
-        </p>
-      )}
+      <CoauthorsField {...props} />
     </section>
   );
 }

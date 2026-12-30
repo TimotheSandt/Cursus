@@ -10,7 +10,7 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime
 
-from sqlalchemy import Select, case, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, case, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -18,13 +18,14 @@ from app.ai.base import AIError, Provider
 from app.ai.roles import label_of
 from app.culture import rules
 from app.culture.generate import (
-    AIQuestion,
     ToCheck,
+    VerifiedQuestion,
     check,
     clean_explanation,
     contradicts,
     write_batch,
 )
+from app.culture.popular import popular, ready_keys
 from app.culture.schemas import (
     AnswerStats,
     CultureOverview,
@@ -46,6 +47,7 @@ from app.models import (
     TriviaDaily,
     TriviaProgress,
     TriviaQuestion,
+    TriviaQuestionSubject,
     TriviaQuiz,
     TriviaRating,
     TriviaReport,
@@ -99,7 +101,28 @@ def _active(
     stmt = select(TriviaQuestion).where(TriviaQuestion.status == "active")
     if theme:
         stmt = stmt.where(TriviaQuestion.theme == theme)
-    return stmt.where(TriviaQuestion.subject_key == subject_key)
+    if not subject_key:
+        return stmt.where(TriviaQuestion.subject_key == "")
+    return stmt.where(_on_subject(subject_key))
+
+
+def _on_subject(subject_key: str) -> ColumnElement[bool]:
+    """Questions écrites pour ce sujet, ou reprises d'ailleurs pour lui (CUL-15)."""
+    linked = select(TriviaQuestionSubject.question_id).where(
+        TriviaQuestionSubject.subject_key == subject_key
+    )
+    return or_(TriviaQuestion.subject_key == subject_key, TriviaQuestion.id.in_(linked))
+
+
+def _subject_name(session: Session, subject_key: str) -> str | None:
+    """Orthographe du sujet déjà en banque, s'il l'est."""
+    return session.scalar(
+        select(TriviaQuestion.subject).where(TriviaQuestion.subject_key == subject_key).limit(1)
+    ) or session.scalar(
+        select(TriviaQuestionSubject.subject)
+        .where(TriviaQuestionSubject.subject_key == subject_key)
+        .limit(1)
+    )
 
 
 def _ratings(
@@ -243,6 +266,7 @@ def question_out(
         out.rating = rating  # type: ignore[assignment]
         out.correct_index = q.correct_index
         out.explanation = clean_explanation(q.explanation)
+        out.highlight = q.highlight or None
         out.topic = q.topic or None
         out.topics = [t for t in [q.topic, *(q.more_topics or [])] if t]
         out.stats = stats or AnswerStats(count=0, correct=0, rate=None)
@@ -334,7 +358,7 @@ def store(
     user_id: int,
     ai: str,
     subject: str,
-    questions: list[AIQuestion],
+    questions: list[VerifiedQuestion],
 ) -> int:
     """Ajoute un lot à la banque, sans les doublons ; renvoie le nombre ajouté."""
     added = 0
@@ -354,6 +378,7 @@ def store(
             choices=[c.strip() for c in q.choices],
             correct_index=q.correct_index,
             explanation=q.explanation.strip(),
+            highlight=q.highlight,
             topic=q.topic.strip()[:120],
             more_topics=q.more_topics,
             fingerprint=print_,
@@ -372,10 +397,39 @@ def store(
     return added
 
 
+def link_questions(session: Session, question_ids: Iterable[int], subject: str) -> int:
+    """Fait servir aussi ces questions pour `subject` ; renvoie le nombre rattaché."""
+    name = subject.strip()[:120]
+    key = rules.normalize(subject)[:120]
+    linked = 0
+    for qid in question_ids:
+        try:
+            with session.begin_nested():
+                session.add(TriviaQuestionSubject(question_id=qid, subject_key=key, subject=name))
+        except IntegrityError:
+            continue  # rattachée en même temps par un autre compte
+        linked += 1
+    session.commit()
+    return linked
+
+
+async def fill_bank(
+    session: Session,
+    user_id: int,
+    writer: Provider,
+    reviewer: Provider | None,
+    theme: str | None,
+    subject: str,
+) -> int:
+    """Écrit et vérifie un lot pour tous, sans tenir compte des goûts du compte ; renvoie le
+    nombre ajouté. Refused et AIError remontent."""
+    return await _fill(session, user_id, writer, reviewer, theme, subject, tastes=False)
+
+
 def _recent_questions(session: Session, theme: str | None, subject_key: str) -> list[str]:
     stmt = select(TriviaQuestion.question).order_by(TriviaQuestion.id.desc()).limit(AVOID)
     if subject_key:
-        stmt = stmt.where(TriviaQuestion.subject_key == subject_key)
+        stmt = stmt.where(_on_subject(subject_key))
     elif theme:
         stmt = stmt.where(TriviaQuestion.theme == theme)
     return list(session.scalars(stmt))
@@ -410,6 +464,8 @@ async def _fill(
     reviewer: Provider | None,
     theme: str | None,
     subject: str,
+    *,
+    tastes: bool = True,
 ) -> int:
     """Fait écrire un lot de questions par l'IA du compte. Lève CultureError sans IA ;
     Refused et AIError remontent."""
@@ -420,13 +476,18 @@ async def _fill(
             503,
         )
     key = rules.normalize(subject)
-    likes, dislikes = ([], []) if subject else _rated_topics(session, user_id, theme)
+    likes: list[str] = []
+    dislikes: list[str] = []
+    if tastes and not subject:
+        likes, dislikes = _rated_topics(session, user_id, theme)
+    recent = _recent_questions(session, theme, key)
+    session.commit()  # rend la connexion à la base pendant l'attente de l'IA
     written = await write_batch(
         writer,
         reviewer,
         theme,
         subject,
-        _recent_questions(session, theme, key),
+        recent,
         likes=likes,
         dislikes=dislikes,
     )
@@ -446,17 +507,26 @@ async def confirm(
     pending = [q for q in questions if not q.checked and q.status == "active"]
     if not pending:
         return False
-    items = [ToCheck(q.question, list(q.choices), q.explanation, q.correct_index) for q in pending]
+    items = [
+        ToCheck(q.question, list(q.choices), clean_explanation(q.explanation), q.correct_index)
+        for q in pending
+    ]
     verdicts: list[bool | None] = [
         False if contradicts(i) or cue_problems(i.choices, i.correct_index) else None for i in items
     ]
     if verifier is not None:
         try:
-            confirmed = await check(verifier, items)
+            checked = await check(verifier, items)
         except AIError as exc:
             logger.warning("Vérification des questions impossible : %s", exc)
         else:
-            verdicts = [v if v is False else ok for v, ok in zip(verdicts, confirmed, strict=True)]
+            for i, c in enumerate(checked):
+                if verdicts[i] is None:
+                    verdicts[i] = c.good
+                    if c.good:
+                        # Réécrite si elle semblait dire le contraire de la réponse (CUL-17).
+                        pending[i].explanation = c.explanation
+                        pending[i].highlight = c.highlight
     removed = False
     for q, verdict in zip(pending, verdicts, strict=True):
         if verdict is True:
@@ -673,17 +743,13 @@ async def create_quiz(
         found = _unseen(session, uid, _active(session, subject_key=key[:120]))
         if len(found) < MIN_UNSEEN:
             # Garde l'orthographe du sujet déjà connu, s'il l'est.
-            known = session.scalar(
-                select(TriviaQuestion.subject).where(TriviaQuestion.subject_key == key[:120])
-            )
+            known = _subject_name(session, key[:120])
             await _fill(session, uid, writer, reviewer, None, known or clean)
             found = _unseen(session, uid, _active(session, subject_key=key[:120]))
         ids = await _pick_confirmed(session, verifier, found, {1: 3, 2: 4, 3: 3})
         if len(ids) < rules.QUIZ_SIZE:
             raise CultureError("Pas assez de questions sur ce sujet pour l'instant : réessaie.")
-        stored = session.scalar(
-            select(TriviaQuestion.subject).where(TriviaQuestion.subject_key == key[:120])
-        )
+        stored = _subject_name(session, key[:120])
         return _new_quiz(session, uid, "subject", ids, subject=stored or clean)
 
     raise CultureError("Sorte de partie inconnue.", 422)
@@ -981,6 +1047,16 @@ def overview(session: Session, user_id: int, has_ai: bool) -> CultureOverview:
         available[theme] += 1
         if qid not in seen:
             unseen[theme] += 1
+    theme_by_id = {qid: theme for qid, theme, _, _ in active}
+    for qid, key, subject in session.execute(
+        select(
+            TriviaQuestionSubject.question_id,
+            TriviaQuestionSubject.subject_key,
+            TriviaQuestionSubject.subject,
+        )
+    ):
+        if qid in theme_by_id and qid not in hidden_for_me:
+            subjects.setdefault(key, []).append((qid, theme_by_id[qid], subject))
     per_theme = {
         theme: (int(total), int(good or 0))
         for theme, total, good in session.execute(
@@ -1019,21 +1095,24 @@ def overview(session: Session, user_id: int, has_ai: bool) -> CultureOverview:
                 ),
             )
         )
+    by_key = {
+        key: SubjectOut(
+            subject=rows[0][2],
+            theme=Counter(r[1] for r in rows).most_common(1)[0][0],
+            questions=len(rows),
+            unseen=sum(1 for r in rows if r[0] not in seen),
+        )
+        for key, rows in subjects.items()
+    }
+    # Un sujet joué par un seul autre compte n'est pas montré : il dirait ce qu'il a joué.
+    visible = ready_keys(session, user_id)
     ready = sorted(
-        (
-            SubjectOut(
-                subject=rows[0][2],
-                theme=Counter(r[1] for r in rows).most_common(1)[0][0],
-                questions=len(rows),
-                unseen=sum(1 for r in rows if r[0] not in seen),
-            )
-            for rows in subjects.values()
-            if len(rows) >= rules.QUIZ_SIZE
-        ),
+        (s for k, s in by_key.items() if k in visible and s.questions >= rules.QUIZ_SIZE),
         key=lambda s: (-s.unseen, -s.questions, s.subject),
     )[:MAX_SUBJECTS]
 
-    today = learning.today_of(session, user_id).isoformat()
+    local_day = learning.today_of(session, user_id)
+    today = local_day.isoformat()
     mine = _open_daily(session, user_id, today)
     players = session.scalar(
         select(func.count())
@@ -1080,6 +1159,7 @@ def overview(session: Session, user_id: int, has_ai: bool) -> CultureOverview:
         reviews_due=sum(1 for d in reviews if d <= today),
         reviews_open=len(reviews),
         subjects=ready,
+        popular=popular(session, local_day, by_key, has_ai),
         recent=[_summary(session, q) for q in recent],
         answered=total,
         correct=good,

@@ -21,6 +21,7 @@ const conn = (id: number, kind: string, label = ""): AIConnection => ({
   base_url: null,
   secret_hint: "1234",
   complete: true,
+  models: [],
   shared_by: null,
 });
 

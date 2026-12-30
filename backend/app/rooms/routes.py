@@ -157,10 +157,30 @@ async def write_share(
         raise _error(exc) from exc
 
 
+@router.post("/rooms/{code}/begin", response_model=RoomOut)
+def begin_game(code: str, user: UserDep, session: SessionDep) -> RoomOut:
+    """Commence la partie (hôte), une fois les questions prêtes."""
+    try:
+        return _state(session, service.begin(session, user, code), user)
+    except service.RoomError as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/rooms/{code}/host", response_model=RoomOut)
+def take_over(code: str, user: UserDep, session: SessionDep) -> RoomOut:
+    """Prend la place de l'hôte absent."""
+    try:
+        return _state(session, service.take_over(session, user, code), user)
+    except service.RoomError as exc:
+        raise _error(exc) from exc
+
+
 @router.post("/rooms/{code}/answers", response_model=RoomOut)
 def answer(code: str, body: AnswerIn, user: UserDep, session: SessionDep) -> RoomOut:
     try:
-        room = service.answer(session, user, code, body.question_id, body.choice)
+        room = service.answer(
+            session, user, code, body.question_id, body.choice, body.validate_choice
+        )
         return _state(session, room, user)
     except service.RoomError as exc:
         raise _error(exc) from exc

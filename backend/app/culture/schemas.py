@@ -41,6 +41,16 @@ class SubjectOut(BaseModel):
     unseen: int
 
 
+class PopularOut(BaseModel):
+    """Sujets mis en avant (CUL-16)."""
+
+    # Joués par plusieurs comptes aujourd'hui, puis ces 30 derniers jours (sans répétition).
+    today: list[SubjectOut]
+    month: list[SubjectOut]
+    # Sujets choisis d'avance, quand il y a peu de sujets populaires.
+    ideas: list[SubjectOut]
+
+
 class QuizSummary(BaseModel):
     id: int
     kind: QuizKind
@@ -65,12 +75,48 @@ class PreparationOut(BaseModel):
     error: str | None = None
 
 
+class BankIn(BaseModel):
+    """Questions à ajouter à la banque commune (CUL-15)."""
+
+    kind: Literal["general", "theme", "subject"]
+    theme: str | None = None
+    subject: str = Field(default="", max_length=120)
+    count: Literal[12, 24, 48] = 12
+
+
+class BankOptionOut(BaseModel):
+    count: int
+    # Payé avec une clé, et compris dans un abonnement (None : tarif du modèle inconnu).
+    cost_usd: float | None
+    included_usd: float | None
+
+
+class BankJobOut(BaseModel):
+    kind: Literal["general", "theme", "subject"]
+    theme: str | None
+    subject: str
+    count: int
+    status: Literal["running", "done", "stopped", "failed"]
+    step: Literal["search", "write"]
+    reused: int
+    added: int
+    sources: list[str]
+    error: str | None
+
+
+class BankOut(BaseModel):
+    # Vide sans IA : le compte ne peut pas faire écrire de questions.
+    options: list[BankOptionOut]
+    job: BankJobOut | None
+
+
 class CultureOverview(BaseModel):
     themes: list[ThemeOut]
     daily: DailyOut
     reviews_due: int
     reviews_open: int
     subjects: list[SubjectOut]
+    popular: PopularOut
     recent: list[QuizSummary]
     answered: int
     correct: int
@@ -107,6 +153,8 @@ class QuestionOut(BaseModel):
     correct: bool | None = None
     correct_index: int | None = None
     explanation: str | None = None
+    # Passage de l'explication qui montre la réponse, à mettre en avant.
+    highlight: str | None = None
     topic: str | None = None
     # Tous les cours proposés (topic en premier), une fois la question répondue.
     topics: list[str] = []

@@ -3,6 +3,7 @@
  * Voir docs/CULTURE.md.
  */
 import type { Reward } from "./api";
+import { formatUsd } from "./costs";
 
 export type QuizKind = "theme" | "mix" | "subject" | "daily" | "review" | "room";
 
@@ -22,6 +23,17 @@ export type CultureTheme = {
 
 export type CultureSubject = { subject: string; theme: string; questions: number; unseen: number };
 
+/** Sujets mis en avant (CUL-16). */
+export type Popular = { today: CultureSubject[]; month: CultureSubject[]; ideas: CultureSubject[] };
+
+/** Ce qui attend l'élève sur un sujet : jouable tout de suite, ou questions à faire écrire. */
+export function subjectNote(s: CultureSubject): string {
+  if (s.unseen >= 10) return "Prêt à jouer";
+  return s.questions > 0 && s.unseen < s.questions
+    ? "Déjà joué · l'IA écrira la suite"
+    : "L'IA écrira les questions";
+}
+
 export type QuizSummary = {
   id: number;
   kind: QuizKind;
@@ -39,6 +51,7 @@ export type CultureOverview = {
   reviews_due: number;
   reviews_open: number;
   subjects: CultureSubject[];
+  popular: Popular;
   recent: QuizSummary[];
   answered: number;
   correct: number;
@@ -63,6 +76,8 @@ export type TriviaQuestion = {
   correct: boolean | null;
   correct_index: number | null;
   explanation: string | null;
+  /** Passage de l'explication qui montre la réponse, à mettre en avant. */
+  highlight?: string | null;
   topic: string | null;
   /** Cours proposés, du plus utile aux autres échelles (topic en premier). */
   topics?: string[];
@@ -78,6 +93,32 @@ export const RATINGS: { value: Rating; label: string; icon: string }[] = [
   { value: "moyen", label: "Moyen", icon: "😐" },
   { value: "pas_interessant", label: "Pas intéressant", icon: "🥱" },
 ];
+
+/**
+ * La bonne réponse en toutes lettres (« l'affirmation est fausse », « c'était « Mercure » ») :
+ * l'explication seule peut laisser un doute (CUL-17). Null tant qu'elle n'est pas connue.
+ */
+export function rightAnswerText(
+  q: Pick<TriviaQuestion, "kind" | "choices" | "correct_index">,
+): string | null {
+  if (q.correct_index === null) return null;
+  if (q.kind === "vrai_faux") return `l'affirmation est ${q.correct_index === 0 ? "vraie" : "fausse"}`;
+  return `c'était « ${q.choices[q.correct_index]} »`;
+}
+
+/** L'explication coupée autour du passage à mettre en avant (vide s'il n'y en a pas). */
+export function explanationParts(
+  explanation: string,
+  highlight: string | null | undefined,
+): { before: string; key: string; after: string } {
+  const at = highlight ? explanation.indexOf(highlight) : -1;
+  if (!highlight || at < 0) return { before: explanation, key: "", after: "" };
+  return {
+    before: explanation.slice(0, at),
+    key: highlight,
+    after: explanation.slice(at + highlight.length),
+  };
+}
 
 /** Goût pour un thème, d'après l'intérêt moyen des questions notées. */
 export function tasteLabel(interest: number | null | undefined): string | null {
@@ -139,6 +180,54 @@ export function preparationText(p: Preparation): string {
     return `Quiz « ${THEME_INFO[p.theme]?.label ?? p.theme} » en préparation…`;
   if (p.kind === "daily") return "Défi du jour en préparation…";
   return "Partie en préparation…";
+}
+
+export type BankKind = "general" | "theme" | "subject";
+
+export type BankRequest = { kind: BankKind; theme?: string; subject?: string; count: number };
+
+/** Remplissage de la banque de questions, en arrière-plan (CUL-15). */
+export type BankJob = {
+  kind: BankKind;
+  theme: string | null;
+  subject: string;
+  count: number;
+  status: "running" | "done" | "stopped" | "failed";
+  step: "search" | "write";
+  reused: number;
+  added: number;
+  sources: string[];
+  error: string | null;
+};
+
+export type BankOption = { count: number; cost_usd: number | null; included_usd: number | null };
+
+export type Bank = { options: BankOption[]; job: BankJob | null };
+
+const questions = (n: number) => `${n} question${n > 1 ? "s" : ""}`;
+
+/** Où vont les questions : « Banque générale », « Histoire », « Les volcans ». */
+export function bankTarget(job: Pick<BankJob, "kind" | "theme" | "subject">): string {
+  if (job.kind === "subject") return `« ${job.subject} »`;
+  if (job.kind === "theme" && job.theme) return `« ${THEME_INFO[job.theme]?.label ?? job.theme} »`;
+  return "tous les thèmes";
+}
+
+/** Coût estimé d'un remplissage. */
+export function bankCost(option: BankOption): string {
+  if (option.cost_usd === null || option.included_usd === null) return "prix du modèle inconnu";
+  const parts = [];
+  if (option.cost_usd > 0) parts.push(`environ ${formatUsd(option.cost_usd)}`);
+  if (option.included_usd > 0) parts.push("compris dans ton abonnement");
+  return parts.length ? parts.join(", le reste ") : "gratuit";
+}
+
+/** Avancement ou bilan : « 5 questions reprises, 12 questions nouvelles ». */
+export function bankCounts(job: Pick<BankJob, "reused" | "added">): string {
+  const parts = [];
+  if (job.reused) parts.push(`${questions(job.reused)} reprise${job.reused > 1 ? "s" : ""}`);
+  if (job.added) parts.push(`${questions(job.added)} nouvelle${job.added > 1 ? "s" : ""}`);
+  return parts.join(", ") || "aucune question ajoutée";
 }
 
 export type AnswerOut = { question: TriviaQuestion; finished: boolean; result: QuizResult | null };

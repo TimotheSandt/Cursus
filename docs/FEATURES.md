@@ -99,6 +99,9 @@
 | ACC-04 | Abonnement Claude réservé à l'administrateur (voir AIP-02 : plus de clés du serveur) | 5 | ✅ |
 | ACC-05 | Pages connexion / inscription, réglages des clés | 5 | ✅ |
 | ACC-06 | Mot de passe oublié (e-mail) | plus tard | ⬜ |
+| ACC-08 | Mots de passe plus sûrs : 12 caractères au moins et difficiles à deviner (mots courants, suites, dates, pseudo et e-mail refusés), à l'inscription, au changement et avec le lien de nouveau mot de passe ; les comptes existants se connectent toujours | auth | ✅ |
+| ACC-09 | Changer son mot de passe dans Réglages (l'ancien est redemandé) ; ferme les autres sessions et l'accès de l'app Claude | auth | ✅ |
+| ACC-10 | Se connecter avec Google, GitHub ou Discord : bouton affiché seulement si le service est configuré ; compte créé sans mot de passe (pseudo demandé ensuite) ; un compte existant n'est relié qu'après connexion avec son mot de passe, ou depuis Réglages, où l'on peut aussi retirer un service | auth | ✅ |
 
 ## Fournisseurs d'IA par compte (jalon 6)
 
@@ -129,6 +132,7 @@
 | AIP-18 | Gemini : schémas envoyés sans bornes (longueurs, nombre d'éléments, minimum…), dites dans les descriptions et toujours vérifiées sur la réponse ; sinon Gemini refuse la relecture d'un niveau (400 « too many states for serving ») ; schéma refusé quand même : essai en JSON simple ; types de blocs donnés en « enum », et un type inventé d'après son champ (« markdown » pour « text ») est corrigé au lieu de refaire la leçon | 13 | ✅ |
 | AIP-19 | Prêter une clé API à un ami, par pseudo, avec une limite en dollars par mois : il accepte, s'en sert comme d'une IA à lui sans voir la clé ; pause, limite modifiable, arrêt des deux côtés ; dépenses visibles dans Coûts. Pas l'abonnement Claude ni Ollama | 13 | ✅ |
 | AIP-20 | Base commune des contenus écrits à plusieurs (salons, cours à plusieurs auteurs) : accord et limite de chacun par contenu, tours équitables réservés en base, compte qui lance et compte qui paie notés (`ai/pool.py`). Serveur seulement, pas encore branchée à un écran | 13 | 🟡 |
+| AIP-21 | Modèles d'une IA prêtée au choix du propriétaire, en plus de la limite : tous, seulement certains, ou tous sauf certains, modifiable en cours de prêt. L'ami ne voit que les modèles permis, et peut tester l'IA (compté dans la limite) | 13 | ✅ |
 
 ## Niveaux, tests et génération complète (jalon 7)
 
@@ -219,6 +223,8 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 | CST-04 | Tarifs intégrés des principaux modèles et tarifs saisis par le compte (modèle inconnu, prix changé), pris en compte dans l'historique | coûts | ✅ |
 | CST-05 | Estimation de l'impact carbone (énergie et g CO2e) de chaque appel, sur la page Coûts (total, fournisseur, modèle, cours, niveau, usage) et dans l'estimation avant création, avec la méthode et ses sources affichées | coûts | ✅ |
 | CST-06 | Coûts regroupés par connexion d'IA, pas par nom : renommer une connexion garde ses coûts sur la même ligne, sous son nom actuel (le dernier nom si elle a été supprimée) ; l'historique déjà enregistré est rattaché à sa connexion | coûts | ✅ |
+| CST-07 | Tarifs de Claude, Gemini, OpenAI et Mistral relevés automatiquement (toutes les 6 h, catalogue public de LiteLLM) ; tarif saisi par le compte toujours prioritaire, derniers prix connus gardés en cas de panne, coûts passés inchangés | coûts | ✅ |
+| CST-08 | Modèles proposés à jour : liste lue toute seule chez le fournisseur avec la clé du compte (gardée 6 h), sinon modèles du relevé automatique, sans ceux qui sont retirés | coûts | ✅ |
 
 ## Refonte de l'interface (style « Carnet lumineux »)
 
@@ -294,18 +300,24 @@ Demandée par Timothe le 2026-12-19 (« un truc pour la culture G », inspiré d
 | CUL-11 | Questions variées : surtout des QCM (date, lieu, personne, œuvre…), 3 à 4 vrai ou faux par lot avec au moins un piège faux, pas de vrai ou faux trop précis (écarté aussi à la vérification) ; « Le saviez-vous ? » jamais répété | culture | ✅ |
 | CUL-13 | Noter chaque question « intéressant / moyen / pas intéressant » (par compte) : une question sans intérêt sort de « À revoir », les intéressantes y passent d'abord ; les prochaines parties prennent d'abord les thèmes et sujets qui plaisent, en dernier ceux qui ne plaisent pas ; l'IA qui écrit reçoit ces goûts ; goût par thème affiché (« Tu aimes », « Peu pour toi ») | culture | ✅ |
 | CUL-14 | Partie préparée en arrière-plan quand l'IA doit écrire des questions (plus d'erreur 524 derrière Cloudflare) : la page dit ce qui se prépare, ouvre la partie toute seule, et retrouve la préparation (ou son échec) si on la quitte | culture | ✅ |
+| CUL-15 | Bouton « Ajouter des questions » (tout compte qui a une IA) : remplit la banque commune en général, sur un thème ou sur un sujet précis ; nombre choisi (12, 24, 48) et coût estimé avant de lancer ; pour un sujet précis, l'IA cherche les sujets proches déjà en banque, reprend les questions qui conviennent et n'écrit que ce qui manque ; en arrière-plan, avec arrêt et bilan | culture | ✅ |
+| CUL-16 | Sujets populaires en avant : les plus joués aujourd'hui et ces 30 derniers jours, par au moins 2 comptes, sans dire qui ni combien ; complétés par des idées du jour quand il y a peu de parties ; « Quiz prêts » suit la même règle des 2 comptes, sauf pour ses propres sujets | culture | ✅ |
+| CUL-17 | Explication sans doute possible : l'IA qui vérifie juge aussi si l'explication est claire, la réécrit si elle peut sembler dire le contraire de la réponse (puis la revérifie), et désigne le passage qui montre la réponse, mis en avant à l'écran, le reste en texte normal ; l'écran dit « l'affirmation est fausse » en toutes lettres ; questions déjà en banque revérifiées une fois | culture | ✅ |
 ## Salons de quiz entre amis
 Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre potes, et rajouter un username pour se retrouver facilement »). Règles : `docs/CULTURE.md`, partie « Salons ».
 
 | ID | Fonctionnalité | Module | État |
 |---|---|---|---|
-| ACC-07 | Pseudo unique (sans tenir compte des majuscules ni des accents), choisi à l'inscription, dans Réglages ou en entrant dans un salon ; recherche d'un joueur par le début de son pseudo, sans jamais montrer son e-mail | auth | ✅ |
+| ACC-07 | Pseudo unique (sans tenir compte des majuscules ni des accents), obligatoire depuis le 2026-12-30 : choisi à l'inscription, modifiable dans Réglages, demandé avant toute page aux comptes qui n'en ont pas ; recherche d'un joueur par le début de son pseudo, sans jamais montrer son e-mail | auth | ✅ |
 | SAL-01 | Créer un salon (mélange, thème ou sujet précis ; 10, 20 ou 30 s par question), le rejoindre par code ou par lien | rooms | ✅ |
 | SAL-02 | Inviter par pseudo ou parmi ceux avec qui on a déjà joué ; l'invitation s'affiche sur l'accueil, la culture G et les salons | rooms | ✅ |
 | SAL-03 | Partie en direct : mêmes 10 questions au même moment, points selon la vitesse, correction et explication après chaque question, classement en direct | rooms | ✅ |
 | SAL-04 | Fin de partie : classement, XP (bonus au premier), questions à relire, erreurs dans « À revoir », rejouer avec d'autres questions | rooms, culture | ✅ |
 | SAL-05 | Salons dans l'app mobile | mobile | ⬜ |
-| SAL-06 | Salon participatif : les IA des joueurs qui l'acceptent écrivent les questions à tour de rôle, chacun avec sa limite | rooms, ai (pool) | ✅ |
+| SAL-06 | Salon participatif : les IA des joueurs qui l'acceptent écrivent les questions à tour de rôle, chacun avec sa limite, avec son IA ou celle qu'un ami lui prête | rooms, ai (pool) | ✅ |
+| SAL-07 | L'hôte commence la partie une fois les questions écrites, et choisit la durée de la correction (5 à 30 s, ou passage à la main) ; un autre joueur le remplace s'il est absent | rooms | ✅ |
+| SAL-08 | Choisir, changer puis valider sa réponse ; points selon le moment du clic et celui de la validation, validation d'office à la fin du temps | rooms | ✅ |
+| SAL-09 | Bulle sur toutes les pages pour revenir au salon actif en un clic | rooms | ✅ |
 
 ## Cours à plusieurs auteurs
 Demandés par Timothe le 2026-12-29 (« on co-auteur un cours et on utilise les IA des 2 (ou plus) […] pour que ce soit équitable »). Maquette validée le même jour.
@@ -329,6 +341,8 @@ Demandée par Timothe le 2026-12-29 (« est ce que j'ai un espace admin »), maq
 | ADM-04 | Cours partagés : retirer du catalogue ou couper le lien avec une raison montrée à l'auteur, qui ne peut plus partager ce cours tant que ce n'est pas levé | admin | ✅ |
 | ADM-05 | Signalements : bouton « Signaler ce cours » dans le catalogue, questions de Culture G signalées à remettre ou à laisser retirées | admin | ✅ |
 | ADM-06 | Inscriptions ouvertes ou fermées depuis le site ; journal des actions d'administration | admin | ✅ |
+| ADM-07 | Autoriser les mots de passe non sécurisés (4 caractères au moins), désactivé par défaut | admin, auth | ✅ |
+| ADM-08 | Configurer les services de connexion depuis le site : adresse de retour à copier, étapes, identifiant et secret (chiffré, jamais réaffiché) vérifiés à l'enregistrement | admin, auth | ✅ |
 
 ## Amis et classements
 Demandés par Timothe le 2026-12-29 (« un système d'ami, et un petit leaderboard, pour la culture G, les cours, le global, etc. »).
@@ -340,6 +354,7 @@ Demandés par Timothe le 2026-12-29 (« un système d'ami, et un petit leaderboa
 | AMI-03 | Petit classement de la semaine sur l'accueil, dès qu'on a un ami | friends | ✅ |
 | AMI-04 | Inviter un ami dans un salon en un clic | friends, rooms | ✅ |
 | AMI-06 | Classement de tout le site : consultable par tous, seuls ceux qui l'acceptent y apparaissent (non par défaut, retrait à tout moment) ; 50 premiers, plus soi et celui juste devant | friends | ✅ |
+| AMI-07 | Champ « pseudo » avec une liste : les amis dès le clic, puis les autres comptes ; dit si le pseudo existe (prêter une IA, inviter un co-auteur) | friends | ✅ |
 | AMI-05 | Amis et classements dans l'app mobile | mobile | ⬜ |
 
 ## Cartes de mémorisation (maquette M10)

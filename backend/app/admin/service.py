@@ -10,14 +10,17 @@ from app.admin.schemas import (
     AccountOut,
     ActionOut,
     CourseReportOut,
+    LoginProviderOut,
     QuestionReportOut,
     ReportsOut,
     SharedCourseOut,
 )
 from app.ai import pool
 from app.ai.registry import AIContext
+from app.auth import crypto, external
 from app.auth.service import create_reset
 from app.claude_app import oauth
+from app.config import Settings
 from app.courses.copies import PENDING
 from app.models import (
     AdminAction,
@@ -31,6 +34,8 @@ from app.models import (
     CourseReport,
     Friendship,
     InstanceSettings,
+    LoginIdentity,
+    LoginProvider,
     QuizRoom,
     QuizRoomInvite,
     TriviaQuestion,
@@ -319,11 +324,63 @@ def actions(session: Session) -> list[ActionOut]:
     return [ActionOut(text=a.text, created_at=a.created_at) for a in session.scalars(stmt)]
 
 
-def set_registration(session: Session, is_open: bool) -> None:
+def login_providers(session: Session, settings: Settings) -> list[LoginProviderOut]:
+    """Services de connexion possibles (ACC-10) ; le secret n'est jamais renvoyé."""
+    saved = {row.kind: row.client_id for row in session.scalars(select(LoginProvider))}
+    ready = external.available(session, settings)
+    used = select(LoginIdentity.kind, func.count()).group_by(LoginIdentity.kind)
+    accounts = {kind: count for kind, count in session.execute(used)}
+    return [
+        LoginProviderOut(
+            kind=kind,
+            label=info.label,
+            client_id=saved.get(kind),
+            ready=kind in ready,
+            callback_url=external.callback_url(settings, kind),
+            console_url=info.console_url,
+            accounts=accounts.get(kind, 0),
+        )
+        for kind, info in external.SERVICES.items()
+    ]
+
+
+def save_login_provider(
+    session: Session, settings: Settings, kind: external.Kind, client_id: str, secret: str
+) -> None:
+    """Enregistre l'accès. Lève KeyStoreError sans SECRET_KEY."""
+    row = session.get(LoginProvider, kind)
+    if row is None:
+        row = LoginProvider(kind=kind)
+        session.add(row)
+    row.client_id = client_id
+    row.secret = crypto.encrypt(settings.secret_key, secret)
+    _log(session, f"Connexion avec {external.SERVICES[kind].label} configurée")
+    session.commit()
+
+
+def remove_login_provider(session: Session, kind: external.Kind) -> None:
+    """Les comptes gardent leur lien : il resservira si le service est configuré de nouveau."""
+    session.execute(delete(LoginProvider).where(LoginProvider.kind == kind))
+    _log(session, f"Connexion avec {external.SERVICES[kind].label} retirée")
+    session.commit()
+
+
+def _site_row(session: Session) -> InstanceSettings:
     row = session.get(InstanceSettings, 1)
     if row is None:
         row = InstanceSettings(id=1)
         session.add(row)
-    row.registration_open = is_open
+    return row
+
+
+def set_registration(session: Session, is_open: bool) -> None:
+    _site_row(session).registration_open = is_open
     _log(session, f"Inscriptions {'ouvertes' if is_open else 'fermées'}")
+    session.commit()
+
+
+def set_weak_passwords(session: Session, allowed: bool) -> None:
+    """Vaut pour les prochains mots de passe choisis ; ceux qui existent ne changent pas."""
+    _site_row(session).allow_weak_passwords = allowed
+    _log(session, f"Mots de passe faibles {'autorisés' if allowed else 'refusés'}")
     session.commit()

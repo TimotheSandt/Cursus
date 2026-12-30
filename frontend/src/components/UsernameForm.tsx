@@ -68,18 +68,27 @@ export function UsernameForm({ submitLabel = "Enregistrer" }: { submitLabel?: st
   );
 }
 
-/** Carte affichée avant d'entrer dans les salons, tant qu'on n'a pas de pseudo. */
-export function UsernameGate() {
+/** Écran montré à la place de toute page tant que le compte n'a pas de pseudo (ACC-07). */
+export function UsernameStep() {
+  const { logout } = useAuth();
   return (
-    <section className="card grid gap-3" aria-labelledby="pseudo">
-      <h2 id="pseudo" className="text-2xl font-bold">
-        Choisis d&apos;abord un pseudo
-      </h2>
-      <p className="text-zinc-600 dark:text-zinc-300">
-        C&apos;est le nom que tes amis verront au classement, et celui qu&apos;ils taperont pour
-        t&apos;inviter.
-      </p>
-      <UsernameForm submitLabel="C'est parti" />
-    </section>
+    <div className="flex flex-1 flex-col items-center justify-center gap-6 p-6">
+      <span className="brand text-3xl">
+        Cursus <i>· carnet</i>
+      </span>
+      <section className="card grid w-full max-w-md gap-4 p-7" aria-labelledby="choisir-pseudo">
+        <h1 id="choisir-pseudo" className="text-2xl font-bold">
+          Choisis ton pseudo
+        </h1>
+        <p className="text-zinc-600 dark:text-zinc-300">
+          Chaque compte en a un maintenant : c&apos;est le nom que tes amis voient et cherchent. Tu pourras le
+          changer dans Réglages.
+        </p>
+        <UsernameForm submitLabel="Continuer" />
+        <button type="button" className="w-fit text-sm text-zinc-500 underline" onClick={() => void logout()}>
+          Se déconnecter
+        </button>
+      </section>
+    </div>
   );
 }

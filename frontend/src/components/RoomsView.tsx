@@ -10,7 +10,6 @@ import { useAuth } from "./AuthProvider";
 import { ErrorBox } from "./ErrorBox";
 import { InviteList } from "./RoomInvites";
 import { RoomSettingsForm } from "./RoomSettingsForm";
-import { UsernameGate } from "./UsernameForm";
 
 /** Salons de quiz (SAL-*) : en créer un, en rejoindre un avec son code, répondre à une invitation. */
 export function RoomsView() {
@@ -27,7 +26,7 @@ export function RoomsView() {
           et jusqu&apos;à 50 de plus si elle est rapide.
         </p>
       </header>
-      {user?.username ? <Lobby username={user.username} /> : <UsernameGate />}
+      {user?.username && <Lobby username={user.username} />}
     </>
   );
 }

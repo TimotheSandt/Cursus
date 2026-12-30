@@ -16,6 +16,7 @@ import {
   RATINGS,
   rankingText,
   rateText,
+  rightAnswerText,
   replayRequest,
   scoreComment,
   THEME_INFO,
@@ -28,6 +29,7 @@ import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 import { RewardPanel } from "./RewardPanel";
 import { CourseSuggestions } from "./SavedIdeas";
+import { TriviaExplanation } from "./TriviaExplanation";
 
 /** Une partie de culture G : une question à la fois, l'explication après chaque réponse. */
 export function TriviaPlayer() {
@@ -207,14 +209,14 @@ function QuestionCard({
       {done && (
         <div className={`pop grid gap-3 ${q.correct ? "panel-ok" : "panel-ko"}`}>
           <p className="text-lg font-bold">
-            {q.correct
-              ? "Bonne réponse !"
-              : `${q.choice === null ? "Pas répondu à temps" : "Raté"} : la bonne réponse était « ${q.choices[q.correct_index ?? 0]} ».`}
+            {q.correct ? "Bonne réponse" : q.choice === null ? "Pas répondu à temps" : "Raté"} :{" "}
+            {rightAnswerText(q)}.
           </p>
           {q.explanation && (
-            <p>
-              <b>Le saviez-vous ?</b> {q.explanation}
-            </p>
+            <div>
+              <p className="text-sm text-zinc-600 dark:text-zinc-300">Le saviez-vous ?</p>
+              <TriviaExplanation text={q.explanation} highlight={q.highlight} />
+            </div>
           )}
           <p className="text-sm">{rateText(q.stats)}</p>
           {q.correct === false && q.rating !== "pas_interessant" && (

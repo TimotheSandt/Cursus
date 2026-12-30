@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.ai.registry import KINDS
 from app.models import AIConnection, AIPrice, AIUsage, Course, CourseLevel, Lesson, Module, User
 from app.usage.carbon import footprint
-from app.usage.pricing import SUBSCRIPTION_KINDS, Price, find_price
+from app.usage.pricing import SUBSCRIPTION_KINDS, Price, custom_price, find_price
 
 # Libellés des usages, pour l'affichage.
 PURPOSES: dict[str, str] = {
@@ -40,6 +40,7 @@ PURPOSES: dict[str, str] = {
     "workshop": "Atelier (préparations approfondies)",
     "coach": "Révisions avec l'assistant",
     "exercise": "Aide aux exercices",
+    "connection_test": "Essais d'une IA prêtée",
     "other": "Autre",
 }
 
@@ -50,11 +51,15 @@ def custom_prices(session: Session, user_id: int) -> dict[str, Price]:
 
 
 def row_cost(row: AIUsage, custom: dict[str, Price]) -> float | None:
-    """Coût d'un appel : celui du fournisseur (ou zéro en local), sinon le tarif actuel du
-    modèle (saisi par le compte ou intégré), sinon inconnu. « share » : figé au tarif de
-    celui qui paie."""
+    """Coût d'un appel : celui du fournisseur (ou zéro en local), sinon le tarif saisi par le
+    compte, sinon celui du jour de l'appel (un nouveau relevé ne change pas le passé). Sans
+    tarif ce jour-là : le tarif actuel, sinon inconnu. « share » : figé au tarif de celui qui
+    paie."""
     if row.cost_source in ("provider", "free", "share"):
         return row.cost_usd
+    if row.cost_source == "price" and row.cost_usd is not None:
+        own = custom_price(row.model, custom)
+        return own.cost(row.input_tokens, row.output_tokens) if own else row.cost_usd
     price = find_price(row.model, custom)
     return price.cost(row.input_tokens, row.output_tokens) if price else None
 

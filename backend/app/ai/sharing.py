@@ -24,7 +24,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, AIUnavailable, Image, Provider, sees_images
-from app.ai.registry import SHAREABLE, AIContext, Connection, SharedBy
+from app.ai.model_rule import Mode, ModelRule
+from app.ai.registry import SHAREABLE, AIContext, Connection, SharedBy, get_kind, known_models
 from app.auth.service import username_key
 from app.models import AIConnection, AIFallback, AIGrant, AIRole, AIShare, AIUsage, User
 from app.usage import meter
@@ -57,6 +58,8 @@ def spent(session: Session, owner_id: int, share: AIShare) -> float:
             AIUsage.paid_by_id == owner_id,
             AIUsage.user_id == share.user_id,
             AIUsage.connection_id == share.connection_id,
+            # Pas les tours du propriétaire dans un contenu à plusieurs : son IA, pas le prêt.
+            func.coalesce(AIUsage.contributor_id, share.user_id) == share.user_id,
             AIUsage.created_at >= month_start(),
         )
     )
@@ -90,6 +93,28 @@ def given(session: Session, user_id: int) -> list[Row]:
     return [(share, conn, friend) for share, conn, friend in rows]
 
 
+def rule_of(share: AIShare) -> ModelRule:
+    if share.models_mode not in ("only", "except"):
+        return ModelRule()
+    mode: Mode = "only" if share.models_mode == "only" else "except"
+    return ModelRule(mode, tuple(share.models))
+
+
+def _set_rule(share: AIShare, rule: ModelRule) -> None:
+    """Enregistre les modèles permis, sans doublon."""
+    names = list(dict.fromkeys(rule.names)) if rule.mode != "all" else []
+    if rule.mode != "all" and not names:
+        raise ShareError("Choisis au moins un modèle, ou permets tous les modèles.")
+    share.models_mode = rule.mode
+    share.models = names
+
+
+def lent_model(share: AIShare, conn: AIConnection) -> str:
+    """Modèle par défaut de la connexion, tel que l'invité le voit."""
+    kind = get_kind(conn.kind, is_admin=False)
+    return rule_of(share).default(conn.model, known_models(kind) if kind else ())
+
+
 def shared_by(session: Session, share: AIShare, owner: User) -> SharedBy:
     return SharedBy(
         owner_id=owner.id,
@@ -99,11 +124,17 @@ def shared_by(session: Session, share: AIShare, owner: User) -> SharedBy:
         prices=custom_prices(session, owner.id),
         share_id=share.id,
         paused=share.paused,
+        rule=rule_of(share),
     )
 
 
 def create(
-    session: Session, owner: User, connection_id: int, username: str, limit_usd: float
+    session: Session,
+    owner: User,
+    connection_id: int,
+    username: str,
+    limit_usd: float,
+    rule: ModelRule = ModelRule(),  # noqa: B008  (immuable)
 ) -> AIShare:
     conn = session.get(AIConnection, connection_id)
     if conn is None or conn.user_id != owner.id:
@@ -125,6 +156,7 @@ def create(
     if len(shares) >= MAX_SHARES:
         raise ShareError(f"{MAX_SHARES} amis au plus par connexion.")
     share = AIShare(connection_id=conn.id, user_id=friend.id, limit_usd=limit_usd)
+    _set_rule(share, rule)
     session.add(share)
     try:
         session.commit()
@@ -142,8 +174,18 @@ def _owned(session: Session, user: User, share_id: int) -> AIShare:
     return share
 
 
-def change(session: Session, owner: User, share_id: int, limit_usd: float, paused: bool) -> None:
+def change(
+    session: Session,
+    owner: User,
+    share_id: int,
+    limit_usd: float,
+    paused: bool,
+    rule: ModelRule | None = None,
+) -> None:
+    """`rule` None : modèles permis inchangés."""
     share = _owned(session, owner, share_id)
+    if rule is not None:
+        _set_rule(share, rule)
     share.limit_usd = limit_usd
     share.paused = paused
     session.commit()
@@ -161,9 +203,10 @@ def accept(session: Session, user: User, share_id: int) -> None:
         select(func.max(AIFallback.position)).where(AIFallback.user_id == user.id)
     )
     conn = session.get(AIConnection, share.connection_id)
-    if last is not None and conn is not None:
+    model = lent_model(share, conn) if conn is not None else ""
+    if last is not None and conn is not None and model:
         session.add(
-            AIFallback(user_id=user.id, position=last + 1, connection_id=conn.id, model=conn.model)
+            AIFallback(user_id=user.id, position=last + 1, connection_id=conn.id, model=model)
         )
     session.commit()
 
@@ -186,10 +229,11 @@ def stop(session: Session, user: User, share_id: int) -> None:
 
 
 def context_spent(session: Session, context: AIContext, owner_id: int) -> float:
-    """Dollars dépensés par les IA de ce compte dans un contenu à plusieurs, depuis le début."""
+    """Dollars dépensés pendant les tours de ce compte dans un contenu à plusieurs, depuis le
+    début, avec ses IA ou celles qu'un ami lui prête."""
     total = session.scalar(
         select(func.coalesce(func.sum(AIUsage.cost_usd), 0.0)).where(
-            func.coalesce(AIUsage.paid_by_id, AIUsage.user_id) == owner_id,
+            func.coalesce(AIUsage.contributor_id, AIUsage.paid_by_id, AIUsage.user_id) == owner_id,
             AIUsage.context_kind == context.kind,
             AIUsage.context_id == context.id,
         )
@@ -214,6 +258,29 @@ def grant_left(session: Session, context: AIContext, grant: AIGrant) -> bool:
     return context_spent(session, context, grant.user_id) < grant.limit_usd
 
 
+def refused_model(owner: str, model: str) -> str:
+    return f"{owner} ne te permet pas le modèle {model} : choisis-en un autre."
+
+
+def loan_problem(session: Session, shared: SharedBy, model: str | None = None) -> str | None:
+    """Pourquoi ce prêt d'un ami (ou ce modèle, si donné) ne peut pas servir en ce moment ; None
+    s'il le peut."""
+    owner = shared.owner
+    share = session.get(AIShare, shared.share_id)
+    if share is None or share.accepted_at is None:
+        return f"{owner} ne partage plus cette IA avec toi."
+    if share.paused:
+        return f"{owner} a mis en pause le partage de cette IA."
+    if model is not None and not rule_of(share).allows(model):
+        return refused_model(owner, model)
+    if spent(session, shared.owner_id, share) >= share.limit_usd:
+        return (
+            f"Limite du mois atteinte pour l'IA partagée par {owner}. Elle repart le 1er "
+            "du mois ; d'ici là, utilise une autre IA ou demande-lui de l'augmenter."
+        )
+    return None
+
+
 @dataclass(frozen=True)
 class Guard:
     """Vérifie en base, avant chaque appel, que la connexion prêtée peut encore servir. Lève
@@ -221,38 +288,45 @@ class Guard:
 
     factory: Callable[[], Session]
     shared: SharedBy
+    model: str
 
     def check(self) -> None:
         with self.factory() as session:
             # Compte suspendu par l'administrateur : son titulaire ne peut plus surveiller sa
             # dépense, ou ne doit plus se servir de l'IA d'un autre.
-            people = (self.shared.owner_id, self.shared.used_by_id)
+            people = [
+                p
+                for p in (
+                    self.shared.owner_id,
+                    self.shared.used_by_id,
+                    self.shared.contributor_id,
+                    self.shared.launcher_id,
+                )
+                if p is not None
+            ]
             if session.scalar(select(User.id).where(User.id.in_(people), User.suspended).limit(1)):
                 raise AIUnavailable(f"L'IA de {self.shared.owner} n'est plus disponible.")
+            # Une IA prêtée par un ami, dans un contenu à plusieurs : les deux accords comptent.
             if self.shared.context is not None:
                 self._check_grant(session, self.shared.context)
-            else:
+            if self.shared.share_id is not None or self.shared.context is None:
                 self._check_share(session)
 
     def _check_grant(self, session: Session, context: AIContext) -> None:
-        grant = find_grant(session, context, self.shared.owner_id)
+        user_id = self.shared.contributor_id or self.shared.owner_id
+        grant = find_grant(session, context, user_id)
+        name = self.shared.owner
+        if user_id != self.shared.owner_id:
+            user = session.get(User, user_id)
+            name = user.username if user and user.username else "un participant"
         if grant is None:
-            raise AIUnavailable(f"{self.shared.owner} ne prête plus son IA ici.")
+            raise AIUnavailable(f"{name} ne prête plus son IA ici.")
         if not grant_left(session, context, grant):
-            raise AIUnavailable(f"L'IA de {self.shared.owner} a atteint sa limite ici.")
+            raise AIUnavailable(f"L'IA de {name} a atteint sa limite ici.")
 
     def _check_share(self, session: Session) -> None:
-        owner = self.shared.owner
-        share = session.get(AIShare, self.shared.share_id)
-        if share is None or share.accepted_at is None:
-            raise AIUnavailable(f"{owner} ne partage plus cette IA avec toi.")
-        if share.paused:
-            raise AIUnavailable(f"{owner} a mis en pause le partage de cette IA.")
-        if spent(session, self.shared.owner_id, share) >= share.limit_usd:
-            raise AIUnavailable(
-                f"Limite du mois atteinte pour l'IA partagée par {owner}. Elle repart le 1er "
-                "du mois ; d'ici là, utilise une autre IA ou demande-lui de l'augmenter."
-            )
+        if why := loan_problem(session, self.shared, self.model):
+            raise AIUnavailable(why)
 
 
 class SharedProvider:

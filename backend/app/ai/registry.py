@@ -11,7 +11,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from app.ai.base import AIError, Provider
-from app.usage.pricing import Price
+from app.ai.model_rule import ModelRule
+from app.usage.pricing import Price, current_models, is_retired
 
 
 @dataclass(frozen=True)
@@ -71,7 +72,8 @@ KINDS: tuple[Kind, ...] = (
         "https://aistudio.google.com/apikey",
         hint="Offre gratuite possible (quota limité).",
         models=(
-            "gemini-4-argon",
+            # Remplace gemini-4-argon depuis le 2026-12-15 (même prix).
+            "gemini-4-carbon",
             "gemini-3.8-flash",
             "gemini-3.6-flash",
             "gemini-3.5-flash-lite",
@@ -149,6 +151,17 @@ SHAREABLE = frozenset(
 )
 
 
+# Fournisseur du relevé automatique (usage/catalog.py) dont un type propose les modèles.
+_CATALOG = {"claude_subscription": "anthropic"}
+
+
+def known_models(kind: Kind) -> list[str]:
+    """Modèles à proposer sans interroger le fournisseur : ceux conseillés (sauf ceux retirés
+    depuis), puis ceux du dernier relevé automatique."""
+    found = current_models(_CATALOG.get(kind.name, kind.name))
+    return list(dict.fromkeys([*(m for m in kind.models if not is_retired(m)), *found]))
+
+
 def kinds_for(is_admin: bool) -> list[Kind]:
     return [k for k in KINDS if is_admin or not k.admin_only]
 
@@ -183,6 +196,12 @@ class SharedBy:
     share_id: int | None = None
     paused: bool = False
     context: AIContext | None = None
+    # Modèles que le propriétaire permet.
+    rule: ModelRule = ModelRule()
+    # Contenu à plusieurs : compte dont c'est le tour (l'IA est à lui, ou un ami la lui prête),
+    # et compte qui a lancé la demande.
+    contributor_id: int | None = None
+    launcher_id: int | None = None
 
     @property
     def lent(self) -> bool:

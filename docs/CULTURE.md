@@ -20,10 +20,13 @@ erreurs, et « en faire un cours » quand un sujet donne envie d'aller plus loin
 - **Thèmes** (10) : Histoire, Géographie, Sciences, Nature et animaux, Arts et littérature,
   Cinéma et séries, Musique, Sport, Société et économie, Langue française ; plus « Mélange ».
   Chaque thème a un niveau propre (facile, moyen, difficile).
+- **Sujets populaires** (CUL-16) : les sujets précis les plus joués aujourd'hui, puis ces 30
+  derniers jours (voir plus bas), au-dessus des thèmes généraux, qui restent tels quels.
 - **Un sujet précis** : l'élève tape « Les volcans » ou « La Rome antique » ; l'IA classe le
   sujet dans un thème et écrit les questions. Un sujet sur une personne privée ou avec des
   informations personnelles est refusé (les questions sont communes à tous les comptes).
-- **Quiz prêts** : sujets déjà joués par quelqu'un et qui ont assez de questions (pas d'IA).
+- **Quiz prêts** : sujets qui ont assez de questions (pas d'IA) et déjà finis par au moins
+  2 comptes, ou choisis d'avance (`IDEAS`) ; chacun y voit aussi les siens (CUL-16).
 - **À revoir** : les questions ratées reviennent le lendemain, puis 3 jours plus tard ;
   justes deux fois de suite, elles sont acquises (mêmes règles que le carnet d'erreurs).
 
@@ -77,6 +80,14 @@ défi, les sujets précis et les révisions ne changent pas le niveau.
   est sûr. Un vrai ou faux dont l'explication commence par la réponse inverse (« Faux : … »
   pour une affirmation marquée vraie) est écarté sans appel. Si la vérification échoue, rien
   n'entre dans la banque (erreur de l'IA montrée à l'élève). Coût : un appel de plus par lot.
+- **Clarté de l'explication** (CUL-17) : la même vérification dit si un élève comprend dès la
+  première phrase pourquoi la réponse est juste. Sinon (elle parle d'ultrasons puis
+  d'infrasons sans dire ce qui est faux), elle la réécrit avec les mêmes faits, et la nouvelle
+  version est vérifiée à son tour, une seule fois ; encore confuse, la question est écartée.
+  Elle désigne aussi le passage qui montre la réponse (`highlight`), surligné à l'écran ; un
+  passage absent de l'explication est remplacé par la première phrase. Coût : un appel de plus
+  seulement si une explication est réécrite. Les questions en banque avant CUL-17 repassent une
+  fois par la vérification.
 - **Questions d'avant la vérification** : marquées « non vérifiées » ; elles sont vérifiées
   au moment d'être servies (partie, défi du jour, À revoir) par l'IA du compte qui joue.
   Fausses, elles sont retirées pour tous et remplacées. Sans IA, seules les contradictions
@@ -86,6 +97,16 @@ défi, les sujets précis et les révisions ne changent pas le niveau.
   partie prête est renvoyée (201), sinon une préparation (202) que la page suit avec
   `GET /preparations/{id}`. Une seule à la fois par compte, arrêtée après 15 minutes, gardée en
   mémoire (perdue si le backend redémarre).
+- **Remplir la banque** (CUL-15, `bank.py`) : « Ajouter des questions » sur la page Culture G,
+  pour tout compte qui a une IA (sauf partage bloqué par l'administrateur : ces questions vont
+  à tous). Tous les thèmes, un thème, ou un sujet précis ; 12, 24 ou 48
+  questions par lancement, avec le coût estimé. Pour un sujet précis (`similar.py`), un premier
+  appel compare le sujet à ceux de la banque : le même sujet autrement dit est complété au lieu
+  d'en ouvrir un autre. Un second relit les questions des sujets proches et celles qui
+  contiennent les mots du sujet (80 au plus), et garde celles qui conviennent. Elles servent
+  alors aux deux sujets sans être copiées (`trivia_question_subjects`). L'IA n'écrit que ce qui
+  manque, par lots vérifiés comme les autres. En arrière-plan, un seul à la fois par compte,
+  arrêtable : les lots déjà enregistrés restent.
 - **Signalements** : une question signalée disparaît tout de suite pour celui qui la signale ;
   à 2 signalements de comptes différents (ou 1 de l'administrateur), elle est retirée pour tout
   le monde.
@@ -98,13 +119,26 @@ actives de thèmes variés, surtout de niveau moyen, celles qui ont le moins ser
 S'il n'y a pas assez de questions, un lot « mélange » est écrit par l'IA de ce compte. Un
 compte qui a déjà vu une question du défi peut la retrouver : c'est accepté.
 
+## Sujets populaires (CUL-16)
+Compte les parties **finies** sur un sujet précis, seul ou en salon (`popular.py`).
+- **Classement** : le plus de comptes différents, puis le plus de parties. Rejouer seul ne
+  suffit pas.
+- **Au moins 2 comptes** : un sujet joué par un seul compte n'est jamais dit populaire. La page
+  ne dit ni qui a joué, ni combien.
+- **Aujourd'hui** : jour local de l'élève. **Ces 30 derniers jours** : glissants, pour ne pas
+  repartir de zéro le 1er ; un sujet déjà montré « aujourd'hui » n'y est pas répété.
+- **Peu de parties** : des idées choisies d'avance (`IDEAS`, dans un ordre qui change chaque
+  jour, le même pour tous) complètent jusqu'à 6 sujets, sous « À essayer aujourd'hui ».
+- « Prêt à jouer » : assez de questions jamais vues. Sinon l'IA du compte en écrit ; sans IA,
+  seuls les sujets prêts sont montrés.
+
 ## Côté code
 - `backend/app/culture/` : `themes.py` (thèmes), `rules.py` (règles pures : composition,
   niveau, XP, rang), `generate.py` (IA : écriture et relecture d'un lot), `jobs.py` (préparation en arrière-plan),
   `service.py` (banque,
   parties, réponses, défi, révisions, signalements), `routes.py` (`/api/culture`).
 - Tables : `trivia_questions`, `trivia_quizzes`, `trivia_answers`, `trivia_progress`,
-  `trivia_reviews`, `trivia_reports`, `trivia_daily`.
+  `trivia_reviews`, `trivia_reports`, `trivia_daily`, `trivia_question_subjects`.
 - Frontend : `/culture` (`CultureView`), `/culture/partie/[id]` (`TriviaPlayer`),
   `lib/culture.ts`. Entrée « Culture G » dans la navigation principale ; « En faire un cours »
   ouvre `/nouveau?sujet=…`.
@@ -134,16 +168,27 @@ Un quiz en direct entre amis (`/salons`), avec les questions de la banque commun
   participe » écrivent à tour de rôle, la moins servie d'abord. L'hôte participe d'office en
   activant l'option, et peut se retirer. Un lot de questions compte pour un tour ; si une IA
   échoue, la suivante prend le relais sans que le tour compte. Chacun peut fixer une limite en
-  dollars pour ce salon ; partir retire l'accord. Seules les IA du joueur servent, jamais celles
-  qu'un ami lui prête. Un abonnement Claude n'écrit que ce que son titulaire lance lui-même : en
+  dollars pour ce salon ; partir retire l'accord. Servent les IA du joueur et celles qu'un ami lui
+  prête : la dépense compte alors aussi dans la limite du prêt, et c'est l'ami qui paie. Une IA
+  refusée dit pourquoi (tarif inconnu, prêt en pause, limite atteinte…). Un abonnement Claude n'écrit que ce que son titulaire lance lui-même : en
   hôte, ou avec « Écrire ma part maintenant » avant la partie. Personne d'accord : pas d'écriture,
   la banque commune seulement.
+- **L'hôte mène** (SAL-07) : si préparer les questions a pris plus de 3 s (une IA a écrit), rien
+  ne part tout seul, l'hôte clique sur « Commencer la partie ». Après la bonne réponse, la suite
+  vient au bout de 5, 10, 20 ou 30 s, ou seulement quand l'hôte la lance ; il peut toujours
+  passer plus tôt. Hôte absent depuis 10 s : un autre joueur peut prendre sa place.
+- **Valider** (SAL-08) : on choisit, on change autant qu'on veut, puis on valide, définitivement.
+  À la fin du temps, le choix en cours est validé d'office.
+- **Revenir au salon** (SAL-09) : sur les autres pages, une bulle en bas à gauche ramène au salon
+  tant que quelqu'un y est passé depuis moins de 10 minutes.
 - **Chrono** : 10, 20 ou 30 s par question. C'est la seule exception à la règle « sans chrono » :
   on se mesure aux autres, et un joueur ne doit pas pouvoir bloquer la partie. La question se
-  ferme dès que tous les présents ont répondu. Correction 9 s, l'hôte peut passer à la suite.
+  ferme dès que tous les présents ont validé.
 - **Points** : 100 par bonne réponse, plus jusqu'à 50 selon la vitesse (entiers les 2 premières
-  secondes, puis de moins en moins). Une erreur ne retire rien.
-- **Pas de fuite** : pendant une question, on voit qui a répondu, pas quoi ni s'il a juste.
+  secondes, puis de moins en moins). La vitesse est la moyenne entre le moment du clic sur la
+  réponse gardée et celui de sa validation, à l'heure du serveur : cliquer vite au hasard puis
+  valider à la fin ne donne que la moitié du bonus. Une erreur ne retire rien.
+- **Pas de fuite** : pendant une question, on voit qui a validé, pas quoi ni s'il a juste.
 - **XP** : ceux d'une partie normale, plus 5 au premier s'ils sont au moins deux à avoir joué.
   Le salon ne change pas le niveau par thème. Les erreurs vont dans « À revoir ».
 - Un salon sans activité est effacé après 24 h ; une invitation disparaît après 2 h.

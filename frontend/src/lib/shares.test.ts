@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { AIShare } from "./api";
-import { limitText, parseLimit, shareStatus, spentLine, usedPercent } from "./shares";
+import {
+  limitText,
+  parseLimit,
+  ruleLine,
+  ruleReady,
+  sameRule,
+  shareStatus,
+  spentLine,
+  toggleModel,
+  usedPercent,
+} from "./shares";
 
 const share: AIShare = {
   id: 1,
@@ -11,6 +21,8 @@ const share: AIShare = {
   spent_usd: 1.2,
   accepted: true,
   paused: false,
+  models_mode: "all",
+  models: [],
   created_at: "2026-12-29T00:00:00Z",
 };
 
@@ -40,5 +52,20 @@ describe("dépense du mois", () => {
     expect(spentLine(share)).toBe("1,20 $ dépensés sur 5,00 $ ce mois-ci");
     expect(usedPercent(share)).toBe(24);
     expect(usedPercent({ limit_usd: 5, spent_usd: 6 })).toBe(100);
+  });
+});
+
+describe("modèles permis", () => {
+  it("demande au moins un modèle dans une liste, et compare sans tenir compte de l'ordre", () => {
+    const all = { models_mode: "all" as const, models: [] };
+    const only = { models_mode: "only" as const, models: ["a", "b"] };
+    expect(ruleReady(all)).toBe(true);
+    expect(ruleReady({ ...only, models: [] })).toBe(false);
+    expect(sameRule(only, { ...only, models: ["b", "a"] })).toBe(true);
+    expect(sameRule(only, { ...only, models_mode: "except" })).toBe(false);
+    expect(sameRule(all, { ...all, models: ["a"] })).toBe(true);
+    expect(toggleModel(toggleModel(only, "a"), "c").models).toEqual(["b", "c"]);
+    expect(ruleLine(only)).toBe("Seulement a, b");
+    expect(ruleLine({ models_mode: "except", models: ["a"] })).toBe("Tous sauf a");
   });
 });

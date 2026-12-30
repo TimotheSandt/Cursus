@@ -10,12 +10,16 @@ CODE_LENGTH = 6
 MIN_PLAYERS, MAX_PLAYERS = 2, 12
 
 READY_SECONDS = 4.0  # compte à rebours avant la première question
-REVEAL_SECONDS = 9.0  # bonne réponse et explication montrées
+# Questions prêtes aussitôt : la partie part du clic de l'hôte. Au-delà (une IA a écrit), il
+# la commence lui-même : personne n'est pris par surprise.
+QUICK_START_SECONDS = 3.0
 # Une réponse envoyée juste à temps peut arriver un peu tard (réseau).
 ANSWER_GRACE = 0.7
 
 # Sans nouvelles depuis ce délai, un joueur est montré absent et on ne l'attend plus.
 PRESENT_SECONDS = 10.0
+# Salon où plus personne n'est passé depuis ce temps : plus proposé sur les autres pages.
+ACTIVE_SECONDS = 600.0
 # Il joue la partie qui démarre s'il était là depuis moins longtemps que cela.
 JOINS_GAME_SECONDS = 60.0
 
@@ -35,10 +39,13 @@ def clean_code(code: str) -> str:
     return code.strip().upper().replace(" ", "").replace("-", "")
 
 
-def points(correct: bool, elapsed: float, seconds: int) -> int:
-    """Points d'une réponse : 100 si elle est juste, plus jusqu'à 50 selon la vitesse."""
+def points(correct: bool, picked: float, validated: float, seconds: int) -> int:
+    """Points d'une réponse validée : 100 si elle est juste, plus jusqu'à 50 selon la vitesse.
+    La vitesse est la moyenne de deux moments : le clic sur la réponse et sa validation. Cliquer
+    vite au hasard puis valider tard ne rapporte donc pas le bonus entier."""
     if not correct:
         return 0
+    elapsed = (picked + validated) / 2
     late = max(0.0, elapsed - FULL_SPEED_SECONDS) / (seconds - FULL_SPEED_SECONDS)
     return POINTS_CORRECT + round(POINTS_SPEED * (1 - min(1.0, late)))
 
