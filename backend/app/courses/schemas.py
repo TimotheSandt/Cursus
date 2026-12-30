@@ -19,7 +19,8 @@ ModuleKind = Literal["module", "recap", "exam"]
 LevelStatus = Literal["planning", "ready", "failed", "todo"]
 # Mini-niveau d'un chapitre (cours en chapitres) ou partie « pour aller plus loin ».
 LevelPart = Literal["bases", "coeur", "approfondi", "plus_loin"]
-CourseStatus = Literal["planning", "ready", "failed"]
+# waiting : le plan s'écrit depuis l'app Claude de l'auteur (voir app/claude_app).
+CourseStatus = Literal["planning", "ready", "failed", "waiting"]
 # owner : créateur ; author : co-auteur (COA-01) ; reader : suit le cours (partagé, lien,
 # catalogue) ; visitor : cours public
 # ouvert sans le suivre.
@@ -250,6 +251,8 @@ class CourseSummary(BaseModel):
     created_at: datetime
     status: CourseStatus
     error: str | None
+    # Cours écrit depuis l'app Claude de l'auteur, pas par les IA de Réglages.
+    claude_app: bool = False
     full_generation: bool
     use_papers: bool
     # Génération complète en cours (en arrière-plan).
@@ -343,6 +346,8 @@ class LessonOut(BaseModel):
     # None tant que la leçon n'est pas générée, ou tant que l'étape est fermée.
     blocks: list[dict[str, Any]] | None
     generating: bool
+    # Écrite depuis l'app Claude de l'auteur : l'ouvrir ne lance pas son écriture.
+    claude_app: bool = False
     # Une suggestion acceptée modifie la leçon en ce moment (elle reste lisible).
     updating: bool = False
     generation_error: str | None

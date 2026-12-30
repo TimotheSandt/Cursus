@@ -81,6 +81,8 @@ def _lent_ai(
     assert coach.ai_payer_id is not None
     course = session.get(Course, coach.course_id)
     if course is None or not _is_author(session, course, user_id):  # il n'est plus auteur
+        coach.ai_payer_id = None
+        session.commit()
         return None
     turns = coauthors.Turns(settings, factory, coach.course_id, user_id)
     ai = turns.ai_of(session, coach.ai_payer_id)

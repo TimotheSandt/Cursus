@@ -69,7 +69,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const mustLogin = checked && !user && !isPublic && !unreachable;
   useEffect(() => {
-    if (mustLogin) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+    // La requête compte aussi (demande de l'app Claude, sujet d'un nouveau cours).
+    if (mustLogin) router.replace(`/login?next=${encodeURIComponent(pathname + window.location.search)}`);
   }, [mustLogin, pathname, router]);
 
   const logout = useCallback(async () => {

@@ -490,6 +490,23 @@ def test_each_author_adds_documents_without_losing_the_others(world: World) -> N
     assert world["lea"].put(url, json={"document_ids": [mine, other]}).status_code == 404
 
 
+def test_course_given_to_the_claude_app_stays_solo(world: World) -> None:
+    owner = world.clients["timothe"]
+    connect(owner)
+    course_id = new_course(world)["id"]
+    path = f"/api/courses/{course_id}"
+    # Un cours confié à l'app Claude ne prend pas de co-auteur.
+    assert owner.put(f"{path}/claude", json={"claude_app": True}).status_code == 200
+    r = owner.post(f"{path}/authors", json={"username": "lea"})
+    assert (r.status_code, "app Claude" in r.json()["detail"]) == (409, True)
+    assert owner.post(f"{path}/authors/ahead", json={"count": 1}).status_code == 409
+    # Un cours qui a déjà une invitation ne passe pas à l'app Claude.
+    assert owner.put(f"{path}/claude", json={"claude_app": False}).status_code == 200
+    assert owner.post(f"{path}/authors", json={"username": "lea"}).status_code == 201
+    r = owner.put(f"{path}/claude", json={"claude_app": True})
+    assert (r.status_code, "co-auteurs" in r.json()["detail"]) == (409, True)
+
+
 def test_readers_never_spend_the_ai_lent_by_the_authors(world: World) -> None:
     for name in ("timothe", "lea"):
         connect(world[name])
@@ -509,7 +526,8 @@ def test_readers_never_spend_the_ai_lent_by_the_authors(world: World) -> None:
     world.reset()
     world.responses.append(_step("Suite."))
     turn = {"message": "continue"}
-    assert world["lea"].post(f"/api/coach/{started['id']}/turns", json=turn).status_code == 200
+    sent = world["lea"].post(f"/api/coach/{started['id']}/turns", json=turn)
+    assert sent.json()["session"]["ai_by"] is None
     assert world.calls() == {"lea": 1}
     # Simple lectrice, ses nouvelles séances n'emploient plus jamais l'IA des auteurs.
     for _ in range(2):

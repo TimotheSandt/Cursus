@@ -168,6 +168,12 @@ def is_coauthored(session: Session, course: Course) -> bool:
     return bool(_accepted(session, course))
 
 
+def has_authors(session: Session, course: Course) -> bool:
+    """Au moins un co-auteur, invité ou déjà là."""
+    stmt = select(CourseAuthor.user_id).where(CourseAuthor.course_id == course.id).limit(1)
+    return session.scalar(stmt) is not None
+
+
 def invite(
     session: Session,
     settings: Settings,
@@ -184,6 +190,12 @@ def invite(
         raise AuthorError("Choisis d'abord ton pseudo : ton pote doit savoir qui l'invite.", 409)
     if course.visibility == "public":
         raise AuthorError("Ce cours est dans le catalogue public : retire-le d'abord.", 409)
+    if service.is_claude(course):
+        raise AuthorError(
+            "Ce cours s'écrit depuis ton app Claude, seulement pour toi : repasse aux IA de "
+            "Réglages pour l'écrire à plusieurs.",
+            409,
+        )
     if course.removed_reason is not None:
         raise AuthorError(
             f"L'administrateur a retiré ce cours du partage : {course.removed_reason}", 409

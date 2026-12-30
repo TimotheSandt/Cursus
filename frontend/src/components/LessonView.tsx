@@ -11,6 +11,9 @@ import { APPLY_LABELS, displayedLesson } from "@/lib/profile";
 import { moduleProgress, nextStepLabel } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
+import { ClaudePanel } from "./ClaudePanel";
+import { CopyButton } from "./CopyButton";
+import { rewriteMessage } from "@/lib/claudeApp";
 import { AssistantDock } from "./AssistantDock";
 import { ErrorBox } from "./ErrorBox";
 import { LessonPlayer } from "./LessonPlayer";
@@ -37,7 +40,8 @@ export function LessonView() {
   const fetcher = useCallback(async () => {
     const lesson = await api.getLesson(Number(id));
     // Seuls les auteurs font écrire les leçons.
-    const waiting = lesson.locked || lesson.generating || lesson.generation_error;
+    // Un cours confié à l'app Claude attend que l'élève le lui demande.
+    const waiting = lesson.locked || lesson.generating || lesson.generation_error || lesson.claude_app;
     if (!canWrite(lesson.role) || lesson.blocks !== null || waiting) return lesson;
     return api.generateLesson(lesson.id);
   }, [id]);
@@ -179,7 +183,16 @@ export function LessonView() {
         </div>
       )}
 
-      {lesson.generating && (
+      {lesson.role === "owner" && lesson.claude_app && !lesson.blocks && !lesson.locked && (
+        <ClaudePanel
+          course={{ id: lesson.course_id, title: lesson.course_title, topic: "", status: "ready" }}
+          onChange={reload}
+          onProgress={reload}
+          ask={`écris l'étape « ${lesson.title} » (lecon_id ${lesson.id}).`}
+        />
+      )}
+
+      {lesson.generating && !(lesson.claude_app && !lesson.blocks) && (
         <div
           role="status"
           className="grid gap-2 rounded-xl border border-dashed border-indigo-300 p-6 text-center dark:border-indigo-800"
@@ -200,13 +213,15 @@ export function LessonView() {
       {canWrite(lesson.role) && !lesson.generating && lesson.generation_error && (
         <div className="grid gap-3">
           <ErrorBox message={`L'écriture a échoué : ${lesson.generation_error}`} />
-          <button
-            type="button"
-            className={`${buttonClass} w-fit`}
-            onClick={() => start(lesson.blocks !== null)}
-          >
-            Réessayer
-          </button>
+          {!lesson.claude_app && (
+            <button
+              type="button"
+              className={`${buttonClass} w-fit`}
+              onClick={() => start(lesson.blocks !== null)}
+            >
+              Réessayer
+            </button>
+          )}
         </div>
       )}
 
@@ -249,7 +264,13 @@ export function LessonView() {
                 ← Précédent
               </Link>
             )}
-            {canWrite(lesson.role) ? (
+            {lesson.role === "owner" && lesson.claude_app ? (
+              <CopyButton
+                text={rewriteMessage(lesson)}
+                label="Copier une demande de réécriture pour Claude"
+                className="ml-auto text-zinc-500 hover:underline"
+              />
+            ) : canWrite(lesson.role) ? (
               <button
                 type="button"
                 className="ml-auto text-zinc-500 hover:underline"

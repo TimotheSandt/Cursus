@@ -83,20 +83,25 @@ export function CourseChapters({ course, onChange }: { course: Course; onChange:
                       🎓 Réviser
                     </Link>
                   )}
+                  {level.status === "todo" && course.claude_app && (
+                    <span className="text-sm text-zinc-500">à préparer par Claude</span>
+                  )}
                   {level.status === "planning" && (
                     <span className="text-sm text-zinc-500" role="status">
                       ✨ l&apos;IA prépare ce chapitre…
                     </span>
                   )}
-                  {(level.status === "todo" || level.status === "failed") && canWrite(course.role) && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => void prepare(level.id)}
-                    >
-                      {level.status === "failed" ? "⚠️ Relancer la préparation" : "Préparer (facultatif)"}
-                    </button>
-                  )}
+                  {(level.status === "todo" || level.status === "failed") &&
+                    canWrite(course.role) &&
+                    !course.claude_app && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => void prepare(level.id)}
+                      >
+                        {level.status === "failed" ? "⚠️ Relancer la préparation" : "Préparer (facultatif)"}
+                      </button>
+                    )}
                 </div>
                 {small.length > 0 && (
                   <ul className="grid gap-1.5 border-l-2 border-zinc-200 pl-3 dark:border-zinc-800">

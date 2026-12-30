@@ -135,8 +135,8 @@ export function LoginView() {
           </form>
           {mode === "register" && (
             <p className="text-sm text-zinc-500">
-              Après l&apos;inscription, ajoute ta clé d&apos;IA (Anthropic ou Gemini) dans Réglages pour
-              générer tes cours.
+              Après l&apos;inscription, connecte ton app Claude ou ajoute ta clé d&apos;IA (Anthropic ou
+              Gemini) dans Réglages pour écrire tes cours.
             </p>
           )}
         </section>

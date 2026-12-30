@@ -17,6 +17,7 @@ from app.admin.schemas import (
 from app.ai import pool
 from app.ai.registry import AIContext
 from app.auth.service import create_reset
+from app.claude_app import oauth
 from app.courses.copies import PENDING
 from app.models import (
     AdminAction,
@@ -155,6 +156,8 @@ def set_suspended(session: Session, user: User, suspended: bool) -> None:
         session.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
     _log(session, f"Compte {_log_name(user)} {'suspendu' if suspended else 'réactivé'}")
     session.commit()
+    if suspended:
+        oauth.disconnect(session, user.id)
 
 
 def new_password_link(session: Session, user: User) -> str:
@@ -186,11 +189,12 @@ def delete_account(session: Session, admin: User, user: User, keep_public: bool)
     )
     for context in [AIContext("room", i) for i in rooms] + [AIContext("course", i) for i in gone]:
         pool.close(session, context)
-    name = _log_name(user)
-    session.execute(delete(User).where(User.id == user.id))
+    name, user_id = _log_name(user), user.id
+    session.execute(delete(User).where(User.id == user_id))
     end = f", {len(kept)} parcours du catalogue gardé{'s' if len(kept) > 1 else ''}" if kept else ""
     _log(session, f"Compte {name} supprimé{end}")
     session.commit()
+    oauth.disconnect(session, user_id)
 
 
 # --- Cours partagés ---------------------------------------------------------------------------

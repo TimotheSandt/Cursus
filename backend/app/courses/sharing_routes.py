@@ -18,6 +18,7 @@ from app.courses.routes import (
     _ai_of,
     course_out,
     get_course_or_404,
+    not_by_claude,
     owned_course_or_404,
     summary,
     writable_course_or_404,
@@ -169,6 +170,7 @@ def set_documents(
     if added and course.id in jobs.jobs.courses:
         raise HTTPException(status_code=409, detail="Une préparation est déjà en cours.")
     if added:
+        not_by_claude(course)
         ai = _ai_of(ai, course, session, settings, user, factory)
     course.documents = sorted(docs, key=lambda d: d.id)
     if added:

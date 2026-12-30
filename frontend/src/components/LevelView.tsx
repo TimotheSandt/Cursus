@@ -29,6 +29,7 @@ import { BranchingPath } from "./BranchingPath";
 import { buttonClass } from "./blocks/Feedback";
 import { isChapters, PART_LABELS, REVISION_SECTIONS, unitWords } from "@/lib/courseFormat";
 import { useCourseNav } from "@/lib/navCourse";
+import { ClaudePanel } from "./ClaudePanel";
 import { ErrorBox } from "./ErrorBox";
 import { type PathNode, PathView } from "./PathView";
 import { NotionsMastery } from "./NotionsMastery";
@@ -144,7 +145,7 @@ export function LevelView() {
               {level.lessons_completed ? "Reprendre le parcours" : "Suivre le parcours"}
             </Link>
           )}
-          {owner && level.status === "ready" && missing > 0 && (
+          {owner && level.status === "ready" && missing > 0 && !course.claude_app && (
             <button
               type="button"
               onClick={generate}
@@ -155,7 +156,7 @@ export function LevelView() {
             </button>
           )}
         </div>
-        {level.generating && (
+        {level.generating && !course.claude_app && (
           <div className="grid gap-1 text-sm" role="status">
             <p>
               ✨ Génération du {unit.one} : {level.lessons_generated}/{level.lessons_total} étapes écrites
@@ -169,7 +170,16 @@ export function LevelView() {
         {refreshError}
       </header>
 
-      {level.status === "todo" && (
+      {owner && course.claude_app && (level.status !== "ready" || missing > 0) && (
+        <ClaudePanel
+          course={course}
+          onChange={load}
+          onProgress={load}
+          ask={`écris le niveau « ${level.title} » (niveau_id ${level.id}). Demande-moi d'abord combien de leçons je veux.`}
+        />
+      )}
+
+      {level.status === "todo" && !(owner && course.claude_app) && (
         <div className="card grid gap-2 border-dashed p-6 text-center">
           <p className="text-lg">Pour aller plus loin : ce chapitre sort du cours et reste facultatif.</p>
           {owner ? (
@@ -193,7 +203,7 @@ export function LevelView() {
         </div>
       )}
 
-      {level.status === "planning" && (
+      {level.status === "planning" && !(owner && course.claude_app) && (
         <div role="status" className="card grid gap-2 border-dashed p-6 text-center">
           <p className="text-lg">✨ L&apos;IA prépare le plan de {unit.this}…</p>
           <p className="text-sm text-zinc-500">

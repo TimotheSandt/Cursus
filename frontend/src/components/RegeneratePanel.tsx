@@ -101,13 +101,17 @@ function RegenerateForm({
       const fresh = new Map<number, number>();
       for (const s of plan.reread) fresh.set(s.document_id, (await api.importUrl(s.url)).id);
       onChange(
-        await api.regenerateCourse(course.id, {
-          brief: brief ?? "",
-          keep,
-          modernize,
-          generate_all: generateAll,
-          ...(plan.changed ? { document_ids: plan.documents.map((id) => fresh.get(id) ?? id) } : {}),
-        }),
+        await api.regenerateCourse(
+          course.id,
+          {
+            brief: brief ?? "",
+            keep,
+            modernize,
+            generate_all: generateAll,
+            ...(plan.changed ? { document_ids: plan.documents.map((id) => fresh.get(id) ?? id) } : {}),
+          },
+          course.claude_app,
+        ),
       );
       onClose();
     } catch (e) {
@@ -271,7 +275,7 @@ function RegenerateForm({
         </div>
       )}
 
-      {!chapters && (
+      {!chapters && !course.claude_app && (
         <label className="flex items-center gap-2">
           <input
             type="checkbox"
@@ -294,7 +298,9 @@ function RegenerateForm({
         </button>
         <p className="text-zinc-500">
           {canStart
-            ? "Si le nouveau plan échoue, l'ancien cours reste en place."
+            ? course.claude_app
+              ? "Claude écrira le nouveau plan ; l'ancien cours reste en place jusque-là."
+              : "Si le nouveau plan échoue, l'ancien cours reste en place."
             : "Dis à l'IA ce que tu veux changer, coche les nouveautés ou change une source."}
         </p>
       </div>

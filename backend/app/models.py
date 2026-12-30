@@ -67,6 +67,27 @@ class AuthSession(Base):
     user: Mapped[User] = relationship()
 
 
+class ClaudeGrant(Base):
+    """Accès d'une app Claude (web, bureau, téléphone ou Claude Code) aux cours d'un compte, par
+    le connecteur (voir app/claude_app). Seules les empreintes SHA-256 des jetons sont gardées."""
+
+    __tablename__ = "claude_grants"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # « App Claude » ou « Claude Code », montré dans Réglages.
+    client: Mapped[str] = mapped_column(String(20))
+    access_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    access_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    refresh_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    refresh_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Jeton de renouvellement d'avant, encore accepté un court moment (réponse perdue en route).
+    previous_refresh_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    refreshed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class PasswordReset(Base):
     """Lien de nouveau mot de passe créé par l'administrateur (empreinte du jeton seulement)."""
 
@@ -275,7 +296,8 @@ class Course(Base):
     description: Mapped[str] = mapped_column(Text)
     provider: Mapped[str] = mapped_column(String(30))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    # « planning » : plan en cours de génération (en arrière-plan) ; « ready » ; « failed ».
+    # « planning » : plan en cours de génération (en arrière-plan) ; « ready » ; « failed » ;
+    # « waiting » : plan à écrire depuis l'app Claude (voir app/claude_app).
     status: Mapped[str] = mapped_column(String(20), default="ready", server_default="ready")
     # Dernière erreur de génération (plan ou génération complète), vidée à la relance.
     error: Mapped[str | None] = mapped_column(Text, nullable=True)

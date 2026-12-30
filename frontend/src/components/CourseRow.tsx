@@ -19,13 +19,15 @@ export function CourseRow({
   const status =
     c.status === "planning"
       ? "✨ l'IA prépare le plan…"
-      : c.status === "failed"
-        ? "⚠️ création échouée"
-        : c.generating
-          ? `✨ génération ${c.lessons_generated}/${c.lessons_total}`
-          : isChapters(c.format)
-            ? `${c.lessons_total} points à réviser`
-            : `${c.steps_completed}/${c.steps_total} étapes`;
+      : c.status === "waiting"
+        ? "✍️ à écrire dans ton app Claude"
+        : c.status === "failed"
+          ? "⚠️ création échouée"
+          : c.generating
+            ? `✨ génération ${c.lessons_generated}/${c.lessons_total}`
+            : isChapters(c.format)
+              ? `${c.lessons_total} points à réviser`
+              : `${c.steps_completed}/${c.steps_total} étapes`;
   const chapters = isChapters(c.format);
   return (
     <li>

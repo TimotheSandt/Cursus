@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://cursus:cursus@localhost:5433/cursus"
     cors_origins: list[str] = ["http://localhost:3000"]
 
+    # Adresse publique de l'API pour l'app Claude (connecteur, voir app/claude_app). Vide : celle
+    # du site (1re origine de CORS_ORIGINS), juste en production ; à donner en développement, où
+    # l'API a son propre port (http://localhost:8000).
+    public_api_url: str | None = None
+
     # Comptes. SECRET_KEY chiffre les clés d'IA des utilisateurs (clé Fernet : 32 octets en
     # base64 url ; deploy/install.sh la génère). Sans elle, impossible d'enregistrer une clé.
     secret_key: str | None = None

@@ -34,6 +34,7 @@ import { type PathNode, PathView } from "./PathView";
 import { MapPlacement } from "./MapPlacement";
 import { RegeneratePanel } from "./RegeneratePanel";
 import { AlreadySeen } from "./AlreadySeen";
+import { ClaudePanel } from "./ClaudePanel";
 import { ReportCourse } from "./ReportCourse";
 import { AuthorsCard } from "./AuthorsCard";
 import { SharePanel } from "./SharePanel";
@@ -71,6 +72,15 @@ export function CourseView() {
     setError(null);
     try {
       setData(await api.generateCourse(course.id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const giveToClaude = async () => {
+    setError(null);
+    try {
+      setData(await api.setClaudeWriter(course.id, true));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -134,6 +144,22 @@ export function CourseView() {
     <ErrorBox message={`Impossible de mettre à jour la page : ${loadError}`} onRetry={load} />
   );
 
+  const claude = owner && !!course.claude_app;
+  if (claude && course.status !== "ready") {
+    return (
+      <div className="grid gap-4">
+        <header className="grid gap-1">
+          <p className="eyebrow">{levelsText}</p>
+          <h1 className="text-4xl leading-tight font-bold">{course.title || course.topic}</h1>
+        </header>
+        {course.error && <ErrorBox message={`L'écriture s'est arrêtée : ${course.error}`} />}
+        <ClaudePanel course={course} onChange={load} onProgress={load} />
+        {actionError && <ErrorBox message={actionError} />}
+        {refreshError}
+        {deleteLink}
+      </div>
+    );
+  }
   if (course.status === "planning") {
     return (
       <div className="card grid gap-2 border-dashed p-6 text-center">
@@ -152,9 +178,16 @@ export function CourseView() {
         <h1 className="text-2xl font-bold">{course.topic}</h1>
         <ErrorBox message={`La création du plan a échoué : ${course.error ?? "erreur inconnue"}`} />
         {writer && (
-          <button type="button" className={`${buttonClass} w-fit`} onClick={replan}>
-            Relancer
-          </button>
+          <div className="flex flex-wrap gap-3">
+            <button type="button" className={`${buttonClass} w-fit`} onClick={replan}>
+              Relancer
+            </button>
+            {owner && (
+              <button type="button" className="btn btn-ghost" onClick={giveToClaude}>
+                Écrire avec mon app Claude
+              </button>
+            )}
+          </div>
         )}
         {actionError && <ErrorBox message={actionError} />}
         {deleteLink}
@@ -163,6 +196,9 @@ export function CourseView() {
   }
 
   const missing = course.lessons_total - course.lessons_generated;
+  // Niveaux que Claude n'a pas encore planifiés (« pour aller plus loin » : facultatif).
+  const unplanned = course.levels.some((l) => l.status !== "ready" && !isFurther(l));
+  const toWrite = course.generating || unplanned || (missing > 0 && !chapters);
   const failedLevels = course.levels.some((l) => l.status === "failed");
   const current = currentLevel(course.levels, course.chosen_path);
   const tree = pathTree(course.levels);
@@ -184,9 +220,11 @@ export function CourseView() {
       label: level.title,
       detail:
         level.status === "planning"
-          ? `✨ l'IA prépare ${unit.this}…`
+          ? `✨ ${claude ? "Claude" : "l'IA"} prépare ${unit.this}…`
           : level.status === "todo"
-            ? "Facultatif · préparé quand tu l'ouvres"
+            ? claude && !isFurther(level)
+              ? "à écrire par Claude"
+              : "Facultatif · préparé quand tu l'ouvres"
             : level.status === "failed"
               ? "⚠️ préparation échouée"
               : `${chapters ? `${unit.One} ${i + 1}` : LEVEL_LABELS[level.level]} · ${validated ?? `${level.lessons_completed}/${level.lessons_total} étapes`}${
@@ -249,13 +287,24 @@ export function CourseView() {
                 Ajouter à mes cours
               </button>
             )}
-            {writer && !chapters && (missing > 0 || failedLevels) && !course.generating && (
-              <button type="button" onClick={generateAll} className="btn btn-ghost">
-                {course.error ? "Reprendre la génération" : "Tout générer"}
-              </button>
+            {writer && !chapters && (missing > 0 || failedLevels) && !course.generating && !claude && (
+              <>
+                <button type="button" onClick={generateAll} className="btn btn-ghost">
+                  {course.error ? "Reprendre la génération" : "Tout générer"}
+                </button>
+                {owner && (
+                  <button
+                    type="button"
+                    onClick={giveToClaude}
+                    className="text-sm text-indigo-600 hover:underline dark:text-indigo-300"
+                  >
+                    Écrire la suite avec mon app Claude
+                  </button>
+                )}
+              </>
             )}
           </div>
-          {course.generating && !chapters && (
+          {course.generating && !chapters && !claude && (
             <div className="grid gap-1 text-sm" role="status">
               <p>
                 ✨ Génération du cours : {course.lessons_generated}/{course.lessons_total} étapes écrites
@@ -277,6 +326,7 @@ export function CourseView() {
           {actionError && <ErrorBox message={actionError} />}
           {refreshError}
         </header>
+        {claude && toWrite && <ClaudePanel course={course} onChange={load} onProgress={load} />}
 
         <section className="grid gap-3" aria-labelledby="chemin">
           <h2 id="chemin" className="sr-only">
@@ -371,7 +421,9 @@ export function CourseView() {
             </ul>
           </div>
         )}
-        {writer && course.visibility !== "public" && <AuthorsCard course={course} onChange={setData} />}
+        {writer && !claude && course.visibility !== "public" && (
+          <AuthorsCard course={course} onChange={setData} />
+        )}
         <div className="card grid gap-2">
           <h2 className="font-sans text-base font-bold">Ce cours</h2>
           {chapters ? (

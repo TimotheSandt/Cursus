@@ -76,6 +76,19 @@ server {
         proxy_send_timeout 600s;
     }
 
+    # Connecteur Claude (backend/app/claude_app) : appelé par les serveurs d'Anthropic, avec un
+    # jeton propre au compte (l'accord de l'élève, api/oauth/authorize, n'en est pas). Le mot de passe nginx, qu'ils n'ont pas, y est donc coupé.
+    location ~ ^/(api/mcp$|api/oauth/(token|register|resource)$|api/oauth/\.well-known/|\.well-known/oauth-) {
+        auth_basic off;
+        proxy_pass http://__BACKEND__;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 120s;
+    }
+
     location / {
         proxy_pass http://__FRONTEND__;
         proxy_http_version 1.1;

@@ -15,6 +15,7 @@ from app.courses.routes import (
     WritableCourseDep,
     course_out,
     get_course_or_404,
+    not_by_claude,
     owned_course_or_404,
 )
 from app.courses.schemas import CourseFormat, CourseOut
@@ -183,6 +184,7 @@ def write_ahead(
 ) -> CourseOut:
     """« Écrire mes prochaines leçons » : l'IA du compte prend de l'avance, en arrière-plan. Ces
     leçons comptent comme ses tours, et les autres auteurs les trouvent déjà prêtes."""
+    not_by_claude(course)
     if course.visibility == "public":
         raise HTTPException(
             status_code=409, detail="Ce cours est dans le catalogue public : retire-le d'abord."

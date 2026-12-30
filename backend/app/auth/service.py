@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.security import hash_password, new_token, token_hash, verify_password
+from app.claude_app import oauth
 from app.config import Settings
 from app.models import AuthSession, Course, Document, InstanceSettings, PasswordReset, User
 
@@ -196,7 +197,8 @@ def create_reset(session: Session, user: User) -> str:
 
 
 def reset_password(session: Session, token: str, password: str) -> bool:
-    """Change le mot de passe avec un jeton (une seule fois) et ferme les sessions ouvertes."""
+    """Change le mot de passe avec un jeton (une seule fois) et ferme les sessions ouvertes,
+    app Claude comprise."""
     user_id = session.scalar(
         delete(PasswordReset)
         .where(
@@ -212,6 +214,7 @@ def reset_password(session: Session, token: str, password: str) -> bool:
     )
     session.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
     session.commit()
+    oauth.disconnect(session, user_id)
     return True
 
 
