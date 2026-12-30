@@ -21,6 +21,7 @@ import { ReviewPanel } from "./ReviewPanel";
 import { WorkshopPanel } from "./WorkshopPanel";
 import { LessonReading } from "./LessonReading";
 import { SourcesList } from "./SourcesList";
+import { StopButton, StoppedNote } from "./StopGeneration";
 import { SuggestPanel } from "./SuggestPanel";
 
 const NOUNS = {
@@ -34,6 +35,8 @@ export function LessonView() {
   const { id } = useParams<{ id: string }>();
   const [attempt, setAttempt] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
+  // Bilan d'un arrêt demandé ici.
+  const [stopped, setStopped] = useState<string | null>(null);
 
   // Charge la leçon et, si elle n'a pas encore de contenu, lance son écriture par l'IA (en
   // arrière-plan : la page suit l'avancement). Pas de relance automatique après une erreur.
@@ -79,6 +82,7 @@ export function LessonView() {
     if (!lesson) return;
     if (force && !window.confirm("Régénérer avec l'IA ? Le contenu actuel sera remplacé.")) return;
     setActionError(null);
+    setStopped(null);
     try {
       setData(await api.generateLesson(lesson.id, force));
       setAttempt((a) => a + 1);
@@ -201,6 +205,18 @@ export function LessonView() {
           <p className="text-sm text-zinc-500">
             Ça peut prendre une à deux minutes. Tu peux quitter la page, ça continue sans toi.
           </p>
+          {canWrite(lesson.role) && !lesson.claude_app && (
+            <StopButton
+              courseId={lesson.course_id}
+              onStopped={(course) => {
+                setStopped(course.stopped ?? null);
+                reload();
+              }}
+              label="Arrêter l'écriture"
+              hint="Arrête tout ce qui s'écrit dans ce cours ; ce qui est déjà écrit reste."
+              className="justify-center"
+            />
+          )}
         </div>
       )}
 
@@ -212,17 +228,29 @@ export function LessonView() {
 
       {canWrite(lesson.role) && !lesson.generating && lesson.generation_error && (
         <div className="grid gap-3">
-          <ErrorBox message={`L'écriture a échoué : ${lesson.generation_error}`} />
+          {lesson.stopped ? (
+            <StoppedNote
+              title="Écriture arrêtée."
+              text="Rien n'est gardé de cette étape : elle sera écrite depuis le début."
+            />
+          ) : (
+            <ErrorBox message={`L'écriture a échoué : ${lesson.generation_error}`} />
+          )}
           {!lesson.claude_app && (
             <button
               type="button"
               className={`${buttonClass} w-fit`}
               onClick={() => start(lesson.blocks !== null)}
             >
-              Réessayer
+              {lesson.stopped ? "Écrire cette étape" : "Réessayer"}
             </button>
           )}
         </div>
+      )}
+
+      {/* Réécriture arrêtée : la version d'avant est de nouveau affichée. */}
+      {stopped && lesson.blocks && !lesson.generating && (
+        <StoppedNote title="Écriture arrêtée." text={stopped} />
       )}
 
       {error && <ErrorBox message={error} />}

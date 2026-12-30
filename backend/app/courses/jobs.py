@@ -7,13 +7,18 @@ l'avancement en relisant le cours ou la leçon.
 L'état « en cours » est gardé en mémoire : il vaut pour un seul processus (un worker uvicorn,
 comme en prod). Après un redémarrage, un plan resté « planning » est affiché comme interrompu
 et peut être relancé.
+
+Un auteur peut arrêter ce qui tourne sur son cours (`stop`, GEN-03) : l'appel à l'IA est coupé
+tout de suite, ce qui est déjà écrit reste, et la suite se reprend comme après une erreur.
 """
 
 import asyncio
 import logging
 from collections import Counter
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterable
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
@@ -29,6 +34,12 @@ logger = logging.getLogger("cursus.ai")
 
 SessionFactory = Callable[[], Session]
 INTERNAL_ERROR = "Erreur interne pendant la génération (voir les journaux du serveur)."
+# Notés sur ce qui n'a pas été écrit parce qu'un auteur a arrêté la génération.
+STOPPED = "Écriture arrêtée : rien n'est gardé de cette étape."
+STOPPED_PLAN = "Tu as arrêté la préparation du plan."
+# Attente de la fin des tâches arrêtées (s) : le processus de Claude met quelques secondes à
+# se fermer.
+STOP_WAIT = 20.0
 
 
 class _LessonLocks:
@@ -55,8 +66,39 @@ class _LessonLocks:
         return len(self._locks)
 
 
+@dataclass(eq=False)
+class Job:
+    """Une tâche en cours sur un cours, qu'un auteur peut arrêter."""
+
+    course_id: int
+    # Leçons que la tâche doit écrire et que l'interface montre déjà « en cours ».
+    lessons: Iterable[int] = ()
+    task: "asyncio.Task[None] | None" = None
+    stopping: bool = False
+    ended: asyncio.Event = field(default_factory=asyncio.Event)
+    # Ce que l'arrêt a coupé, dit à l'élève.
+    notes: list[str] = field(default_factory=list)
+    abandoned: set[int] = field(default_factory=set)
+
+
+_current: ContextVar[Job | None] = ContextVar("job", default=None)
+
+
+def _cut(note: str, lesson_id: int | None = None) -> None:
+    """La tâche vient d'être arrêtée ici : retient ce qui est abandonné."""
+    job = _current.get()
+    if job is not None:
+        job.notes.append(note)
+        if lesson_id is not None:
+            job.abandoned.add(lesson_id)
+
+
 class Jobs:
     def __init__(self) -> None:
+        # Tâches qu'on peut arrêter, et bilan du dernier arrêt de chaque cours (jusqu'à la
+        # génération suivante).
+        self.running: set[Job] = set()
+        self.stop_notes: dict[int, str] = {}
         # Cours dont le plan ou la génération complète tourne (une seule à la fois : 409).
         self.courses: set[int] = set()
         # Niveaux dont le plan ou le contenu est en cours de génération.
@@ -88,6 +130,8 @@ class Jobs:
         return self._lessons[lesson_id] > 0
 
     def clear(self) -> None:
+        self.running.clear()
+        self.stop_notes.clear()
         self.courses.clear()
         self.levels.clear()
         self._lessons.clear()
@@ -110,15 +154,87 @@ class Jobs:
 jobs = Jobs()
 
 
+async def _stoppable(
+    factory: SessionFactory,
+    course_id: int,
+    work: Coroutine[None, None, None],
+    lessons: Iterable[int] = (),
+) -> None:
+    """Fait `work` dans une tâche à part, que `stop` peut couper sans toucher à la requête qui
+    l'a lancée. Après un arrêt, remet le cours dans un état clair avant de rendre la main."""
+    job = Job(course_id, lessons)
+    jobs.stop_notes.pop(course_id, None)
+    token = _current.set(job)
+    try:
+        job.task = asyncio.create_task(work)
+    finally:
+        _current.reset(token)
+    jobs.running.add(job)
+    try:
+        await asyncio.wait({job.task})
+        if job.task.cancelled():
+            _settle_stop(factory, job)
+        else:
+            job.task.result()  # erreur imprévue : journalisée comme avant
+    except asyncio.CancelledError:  # arrêt du serveur
+        job.task.cancel()
+        raise
+    finally:
+        jobs.running.discard(job)
+        job.ended.set()
+
+
+def _settle_stop(factory: SessionFactory, job: Job) -> None:
+    """Ce qui n'est pas écrit attend une reprise, sans passer pour une panne."""
+    with factory() as session:
+        course = session.get(Course, job.course_id)
+        if course is None:
+            return
+        if course.status == "planning":
+            course.status, course.error = "failed", STOPPED_PLAN
+        for level in course.levels:
+            if level.status == "planning":
+                level.status, level.error = service.TODO, None
+        for lesson_id in {*job.abandoned, *job.lessons}:
+            lesson = session.get(Lesson, lesson_id)
+            if lesson is not None and lesson.blocks is None:
+                lesson.generation_error = STOPPED
+        session.commit()
+
+
+async def stop(course_id: int) -> None:
+    """Arrête tout ce qui s'écrit ou se relit sur le cours, et attend que ce soit fini."""
+    stopping = [j for j in jobs.running if j.course_id == course_id]
+    if not stopping:
+        return
+    for job in stopping:
+        # Une seule annulation : une seconde couperait la fermeture propre de l'appel à l'IA.
+        if job.task is not None and not job.stopping:
+            job.stopping = True
+            job.task.cancel()
+    async with asyncio.timeout(STOP_WAIT):
+        for job in stopping:
+            await job.ended.wait()
+    if any(j.task is not None and j.task.cancelled() for j in stopping):
+        notes = [n for j in stopping for n in j.notes]
+        jobs.stop_notes[course_id] = " ".join(
+            notes or ["Ce qui était déjà écrit est gardé, rien n'a été perdu."]
+        )
+
+
 async def _review_one(session: Session, ai: AISet, lesson: Lesson, user_id: int) -> bool:
     """Relit la leçon avec l'IA de revue ; un échec est noté sur la leçon, sans la toucher.
     Renvoie True si une relecture a été enregistrée."""
     if ai.review is None or lesson.blocks is None:
         return False
+    title = lesson.title
     jobs.start_review(lesson.id)
     try:
         await review.review_lesson(session, ai.review, lesson)
         return True
+    except asyncio.CancelledError:
+        _cut(f"« {title} » est écrite et gardée ; seule sa relecture est abandonnée.")
+        raise
     except AIError as exc:
         log_ai_failure(exc, ai.review, user_id, f"relecture de « {lesson.title} »")
         session.rollback()
@@ -152,6 +268,9 @@ async def _in_turn(
         try:
             failure = await work(used)
             done = failure is None
+        except asyncio.CancelledError:
+            session.rollback()  # rien d'à moitié écrit ne doit partir avec le tour rendu
+            raise
         finally:
             if not done:
                 pool.cancel(session, turn)
@@ -179,9 +298,20 @@ async def _write(
 ) -> str | None:
     """Écrit la leçon ; renvoie le message d'erreur éventuel (la leçon reste inchangée).
     L'atelier (préparation approfondie) est toujours mené par l'IA principale."""
-    jobs.start_lesson(lesson.id)
+    lesson_id, title, rewrite = lesson.id, lesson.title, lesson.blocks is not None
+    jobs.start_lesson(lesson_id)
     try:
         await service.generate_lesson(session, provider, lesson, feedback, deep_ai=ai.main)
+    except asyncio.CancelledError:
+        if rewrite:
+            _cut(f"La réécriture de « {title} » est abandonnée : la version d'avant reste.")
+        else:
+            _cut(
+                f"« {title} » était en cours d'écriture : cette étape est abandonnée et sera "
+                "écrite depuis le début à la reprise.",
+                lesson_id,
+            )
+        raise
     except AIError as exc:
         log_ai_failure(exc, provider, user_id, f"génération de « {lesson.title} »")
         session.rollback()
@@ -191,7 +321,7 @@ async def _write(
         session.rollback()
         return INTERNAL_ERROR
     finally:
-        jobs.end_lesson(lesson.id)
+        jobs.end_lesson(lesson_id)
     return None
 
 
@@ -264,6 +394,9 @@ async def _review_batch(
         jobs.start_review(lesson.id)
     try:
         return await review.review_batch(session, ai.review, scope, batch)
+    except asyncio.CancelledError:
+        _cut("Les leçons écrites sont gardées ; seule leur relecture d'ensemble est abandonnée.")
+        raise
     except AIError as exc:
         log_ai_failure(exc, ai.review, user_id, f"relecture de {scope.label}")
         message = str(exc)
@@ -405,10 +538,14 @@ async def _plan_level(session: Session, ai: AISet, level: CourseLevel, user_id: 
     """Plan détaillé d'un niveau ; en cas d'échec, le niveau passe « failed »."""
     level.status, level.error = "planning", None
     session.commit()
+    title = level.title
 
     async def plan(used: AISet) -> str | None:
         try:
             await service.plan_level(session, used.main, level)
+        except asyncio.CancelledError:
+            _cut(f"Le plan de « {title} » est abandonné : il sera refait à la reprise.")
+            raise
         except AIError as exc:
             log_ai_failure(exc, used.main, user_id, f"plan du niveau « {level.title} »")
             session.rollback()
@@ -500,7 +637,8 @@ async def _generate_remaining(session: Session, ai: AISet, course: Course, user_
 async def run_plan(factory: SessionFactory, ai: AISet, course_id: int, user_id: int) -> None:
     """Niveaux du cours et leurs plans, puis tout le contenu si la génération complète est
     demandée."""
-    try:
+
+    async def work() -> None:
         with factory() as session:
             course = session.get(Course, course_id)
             if course is None:
@@ -532,19 +670,27 @@ async def run_plan(factory: SessionFactory, ai: AISet, course_id: int, user_id: 
                 await sources.auto_rank(session, ai.light or ai.main, course)
             else:
                 await _plan_missing(session, ai, course, user_id)
+
+    try:
+        await _stoppable(factory, course_id, work())
     finally:
         jobs.courses.discard(course_id)
 
 
 async def run_full(factory: SessionFactory, ai: AISet, course_id: int, user_id: int) -> None:
-    """Génère tout ce qui manque d'un cours déjà découpé en niveaux (reprend après une erreur)."""
-    try:
+    """Génère tout ce qui manque d'un cours déjà découpé en niveaux (reprend après une erreur
+    ou un arrêt)."""
+
+    async def work() -> None:
         with factory() as session:
             course = session.get(Course, course_id)
             if course is None:
                 return
             await _generate_remaining(session, ai, course, user_id)
             await sources.auto_rank(session, ai.light or ai.main, course)
+
+    try:
+        await _stoppable(factory, course_id, work())
     finally:
         jobs.courses.discard(course_id)
 
@@ -553,7 +699,8 @@ async def run_level(
     factory: SessionFactory, ai: AISet, course_id: int, level_id: int, user_id: int
 ) -> None:
     """Génère tout ce qui manque d'un niveau (plan compris s'il avait échoué)."""
-    try:
+
+    async def work() -> None:
         with factory() as session:
             level = session.get(CourseLevel, level_id)
             if level is None:
@@ -563,6 +710,9 @@ async def run_level(
                 level.course.error = error
                 session.commit()
             await sources.auto_rank(session, ai.light or ai.main, level.course)
+
+    try:
+        await _stoppable(factory, course_id, work())
     finally:
         jobs.levels.discard(level_id)  # marque posée par la route, même si le niveau a disparu
         jobs.courses.discard(course_id)
@@ -575,7 +725,7 @@ async def run_fit_documents(
     planifie un nouveau grand chapitre s'il le faut (voir courses/doc_fit.py)."""
     from app.courses.doc_fit import fit_documents  # évite un import circulaire
 
-    try:
+    async def work() -> None:
         with factory() as session:
             course = session.get(Course, course_id)
             if course is None:
@@ -599,7 +749,14 @@ async def run_fit_documents(
 
             async def fit(used: AISet) -> str | None:
                 async def call() -> None:
-                    found = await fit_documents(session, used.main, course, added)
+                    try:
+                        found = await fit_documents(session, used.main, course, added)
+                    except asyncio.CancelledError:
+                        _cut(
+                            "Les documents ajoutés restent dans le cours, mais ne sont pas rangés "
+                            "dans ses chapitres."
+                        )
+                        raise
                     subjects.extend(found.new_chapters)
 
                 return await guarded(used, call)
@@ -627,6 +784,9 @@ async def run_fit_documents(
             if error:
                 course.error = f"Rangement des documents ajoutés : {error}"
                 session.commit()
+
+    try:
+        await _stoppable(factory, course_id, work())
     finally:
         jobs.courses.discard(course_id)
 
@@ -644,6 +804,7 @@ def unit_lessons(unit: str, lesson: Lesson) -> list[Lesson]:
 async def run_lesson(
     factory: SessionFactory,
     ai: AISet,
+    course_id: int,
     lesson_id: int,
     user_id: int,
     force: bool,
@@ -652,7 +813,8 @@ async def run_lesson(
     """Écrit la leçon demandée, puis, si le compte génère par section ou par niveau, le reste
     de sa section ou de son niveau (s'arrête à la 1re erreur). Une réécriture demandée
     (`force`) ne vise que la leçon."""
-    try:
+
+    async def work() -> None:
         with factory() as session:
             lesson = session.get(Lesson, lesson_id)
             if lesson is None:
@@ -664,6 +826,9 @@ async def run_lesson(
                 if other.id != lesson.id and other.blocks is None:
                     if await _generate_one(session, ai, other, user_id, force=False):
                         return
+
+    try:
+        await _stoppable(factory, course_id, work(), [lesson_id])
     finally:
         jobs.end_lesson(lesson_id)  # marque posée par la route qui a lancé la tâche
 
@@ -674,13 +839,17 @@ async def run_ahead(
     """Leçons écrites d'avance par l'IA d'un auteur (COA-04), dans l'ordre ; s'arrête à la 1re
     erreur, notée sur la leçon."""
     left = list(lesson_ids)
-    try:
+
+    async def work() -> None:
         with factory() as session:
             while left:
                 lesson = session.get(Lesson, left[0])
                 if lesson is not None and await _generate_one(session, ai, lesson, user_id, False):
                     return
                 jobs.end_lesson(left.pop(0))
+
+    try:
+        await _stoppable(factory, course_id, work(), left)
     except Exception:
         logger.exception("Leçons d'avance du cours %s", course_id)
     finally:
@@ -688,8 +857,10 @@ async def run_ahead(
             jobs.end_lesson(lesson_id)
 
 
-async def run_review(factory: SessionFactory, ai: AISet, lesson_id: int, user_id: int) -> None:
-    try:
+async def run_review(
+    factory: SessionFactory, ai: AISet, course_id: int, lesson_id: int, user_id: int
+) -> None:
+    async def work() -> None:
         with factory() as session:
             lesson = session.get(Lesson, lesson_id)
             if lesson is not None:
@@ -697,6 +868,9 @@ async def run_review(factory: SessionFactory, ai: AISet, lesson_id: int, user_id
                     session.refresh(lesson)
                     await _review_loop(session, ai, lesson, user_id)
                 await _auto_workshops(session, ai.main, lesson)
+
+    try:
+        await _stoppable(factory, course_id, work())
     finally:
         jobs.end_review(lesson_id)  # marque posée par la route
 

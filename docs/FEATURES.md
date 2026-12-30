@@ -140,6 +140,7 @@
 | TST-02 | Examen déblocable une fois les modules faits ; depuis le jalon 11, un examen par niveau (NIV-01) au lieu d'un examen final du cours | 7 | ✅ |
 | GEN-01 | Option « générer le cours en entier » : toutes les leçons et tests en arrière-plan | 7 | ✅ |
 | GEN-02 | Suivi de la génération (avancement, reprise après erreur) sans requête longue (évite la coupure Cloudflare à 100 s) | 7 | ✅ |
+| GEN-03 | Arrêter ce que l'IA écrit ou relit sur un cours (« Tout générer », un niveau, un plan, une leçon, documents ajoutés), depuis les pages du cours, du niveau ou de la leçon : l'appel à l'IA est coupé, ce qui est écrit reste, l'étape en cours est abandonnée et la page le dit ; reprise avec les mêmes boutons ; demande de Timothe du 2026-12-29 | 7 | ✅ |
 
 ## Partage et publication (jalon 8)
 
