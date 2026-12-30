@@ -35,8 +35,10 @@ class Clock:
         self.at += timedelta(seconds=seconds)
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    """Toujours figée : sur une machine lente, une préparation de plus de 3 s ne lance pas la
+    partie d'elle-même (`QUICK_START_SECONDS`) et le test échouerait au hasard."""
     found = Clock()
     monkeypatch.setattr(service, "now", found)
     return found
