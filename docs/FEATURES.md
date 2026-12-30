@@ -49,8 +49,9 @@
 | BLK-08 | Scène 3D manipulable (three.js) | 2 | ✅ |
 | BLK-09 | Simulations paramétrables (équations différentielles intégrées en RK4 : pendule, ressort, circuit RC…) | 2 | ✅ |
 | BLK-10 | Mini-jeu généré par l'IA en bac à sable (iframe isolée) | 2 | ✅ |
-| BLK-11 | QCM sans indice involontaire (leçons, tests, examens, résumés, Culture G) : bonne réponse pas plus souvent la plus longue ni la seule avec des parenthèses que le hasard (permis de temps en temps), pas de « toutes les réponses » (refusé à la validation, l'IA corrige ; question de Culture G écartée) ; consignes contre les autres biais (forme, nuances, mots de l'énoncé, distracteurs absurdes) ; relecture qui les signale ; ordre des choix mélangé à l'affichage (nombres et dates triés, Vrai/Faux gardé) | 2 | ✅ |
+| BLK-11 | QCM sans indice involontaire (leçons, tests, examens, résumés, Culture G) : bonne réponse pas plus souvent la plus longue ni la seule avec des parenthèses que le hasard (permis de temps en temps), pas de « toutes les réponses » (refusé à la validation, l'IA corrige ; question de Culture G écartée) ; consignes contre les autres biais (forme, nuances, mots de l'énoncé, distracteurs absurdes) ; relecture qui les signale ; ordre des choix tiré au sort à l'affichage, nombres et dates compris (Vrai/Faux gardé), places de la bonne réponse équilibrées dans une même partie, leçon ou test | 2 | ✅ |
 | BLK-12 | Scènes 3D : vraies surfaces en relief y = f(x, z) (maille colorée selon la hauteur) ; étiquettes qui ne se recouvrent jamais, légende sous la scène, bouton pour cacher les noms | 2 | ✅ |
+| BLK-13 | QCM à nombres ou dates : la bonne valeur est tantôt la plus petite, tantôt au milieu, tantôt la plus grande (rangs tirés au sort et donnés à l'IA, une correction demandée si elle reste au milieu) ; questions déjà en banque : celles du milieu ne passent pas plus souvent que les autres tant qu'il y a le choix | 2 | ✅ |
 
 ## EXO : exercices réels corrigés par l'IA
 | ID | Fonctionnalité | Jalon | État |

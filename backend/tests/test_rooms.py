@@ -277,9 +277,14 @@ def test_full_game(ana: TestClient, bob: TestClient, writer: CultureFake, clock:
     state = _start(ana, code)
     assert (state["status"], state["phase"], state["total"]) == ("running", "ready", 10)
     assert state["question"] is None and state["remaining_ms"] == 4000
+    orders = {}
     for i in range(10):
         q = _question(clock, [ana, bob], code)
         assert q["correct_index"] is None and q["explanation"] is None
+        # Les choix sont au même endroit pour tous les joueurs.
+        orders[q["id"]] = q["order"]
+        assert _state(ana, code)["question"]["order"] == q["order"]
+        assert _state(bob, code)["question"]["order"] == q["order"]
         clock.forward(1)
         after = _answer(ana, code, q, good=True)
         # Ana a répondu : son choix est gardé, mais rien ne dit encore s'il est juste.
@@ -310,6 +315,7 @@ def test_full_game(ana: TestClient, bob: TestClient, writer: CultureFake, clock:
 
     # La partie se relit, seulement par son joueur ; les erreurs sont à revoir.
     quiz = bob.get(f"/api/culture/quizzes/{end['quiz_id']}").json()
+    assert {q["id"]: q["order"] for q in quiz["questions"]} == orders
     assert quiz["result"]["correct"] == 4 and quiz["title"] == "Salon entre amis"
     assert ana.get(f"/api/culture/quizzes/{end['quiz_id']}").status_code == 404
     assert bob.get("/api/culture").json()["reviews_open"] == 6
