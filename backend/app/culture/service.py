@@ -480,12 +480,14 @@ async def _fill(
     dislikes: list[str] = []
     if tastes and not subject:
         likes, dislikes = _rated_topics(session, user_id, theme)
+    recent = _recent_questions(session, theme, key)
+    session.commit()  # rend la connexion à la base pendant l'attente de l'IA
     written = await write_batch(
         writer,
         reviewer,
         theme,
         subject,
-        _recent_questions(session, theme, key),
+        recent,
         likes=likes,
         dislikes=dislikes,
     )
