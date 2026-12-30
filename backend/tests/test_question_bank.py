@@ -236,9 +236,26 @@ def test_no_new_fill_while_the_stopped_one_is_still_ending(
     client.get("/api/culture/bank")  # laisse la tâche démarrer
     assert client.post("/api/culture/bank/stop").json()["status"] == "stopped"
     assert client.post("/api/culture/bank", json=body).status_code == 409
+    # Lire le bilan n'ouvre pas la porte à un second remplissage.
+    client.delete("/api/culture/bank/report")
+    assert client.post("/api/culture/bank", json=body).status_code == 409
     release.set()
     for _ in range(200):
         if client.post("/api/culture/bank", json=body).status_code == 202:
             return
         time.sleep(0.01)
     raise AssertionError("le remplissage arrêté ne finit pas")
+
+
+def test_subject_made_of_reused_questions_shows_to_its_author_only(
+    client: TestClient, ai: BankFake, new_client: Callable[[str], TestClient]
+) -> None:
+    """« Quiz prêts » : un sujet rempli par un seul compte reste à lui (règle de CUL-16)."""
+    ai.responses = [batch("nature")]
+    _fill(client, kind="subject", subject="Les volcans", count=12)
+    ai.related = {"related": [1]}
+    other = new_client("autre@example.com")
+    job = _fill(other, kind="subject", subject="La lave", count=12)
+    assert (job["reused"], job["added"]) == (12, 0)
+    assert "La lave" in _subjects(other)
+    assert "La lave" not in _subjects(client)

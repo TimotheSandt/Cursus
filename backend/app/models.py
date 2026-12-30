@@ -1099,6 +1099,10 @@ class TriviaQuestionSubject(Base):
     )
     subject_key: Mapped[str] = mapped_column(String(120), primary_key=True, index=True)
     subject: Mapped[str] = mapped_column(String(120))
+    # Compte qui a rempli ce sujet : le voit dans « Quiz prêts » avant les autres.
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
 
 class TriviaQuiz(Base):

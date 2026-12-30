@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.culture import rules
 from app.culture.schemas import PopularOut, SubjectOut
-from app.models import TriviaQuestion, TriviaQuiz
+from app.models import TriviaQuestion, TriviaQuestionSubject, TriviaQuiz
 
 # Comptes différents qu'il faut pour qu'un sujet soit populaire.
 MIN_PLAYERS = 2
@@ -82,7 +82,8 @@ def rank(plays: Iterable[tuple[str, int, int]]) -> list[str]:
 
 def ready_keys(session: Session, user_id: int) -> set[str]:
     """Sujets que « Quiz prêts » peut montrer au compte : finis un jour par plusieurs comptes,
-    choisis d'avance (`IDEAS`), ou les siens (partie lancée, questions écrites pour lui)."""
+    choisis d'avance (`IDEAS`), ou les siens (partie lancée, questions écrites ou
+    reprises pour lui)."""
     mine = session.scalars(
         select(TriviaQuiz.subject)
         .where(TriviaQuiz.user_id == user_id, TriviaQuiz.subject != "")
@@ -93,11 +94,17 @@ def ready_keys(session: Session, user_id: int) -> set[str]:
         .where(TriviaQuestion.created_by == user_id, TriviaQuestion.subject_key != "")
         .distinct()
     )
+    reused = session.scalars(
+        select(TriviaQuestionSubject.subject_key)
+        .where(TriviaQuestionSubject.created_by == user_id)
+        .distinct()
+    )
     return {
         *rank(_plays(session)),
         *(rules.normalize(subject)[:120] for subject, _ in IDEAS),
         *(rules.normalize(subject)[:120] for subject in mine),
         *written,
+        *reused,
     }
 
 

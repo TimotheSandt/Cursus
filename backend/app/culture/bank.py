@@ -84,7 +84,10 @@ class BankJobs:
     def forget(self, user_id: int) -> None:
         """Oublie un remplissage fini (son bilan a été lu)."""
         found = self._by_user.get(user_id)
-        if found is not None and found.status != "running":
+        if found is None or found.status == "running":
+            return
+        # Arrêté mais pas encore fini : gardé, sinon un second remplissage pourrait partir.
+        if found.task is None or found.task.done():
             del self._by_user[user_id]
 
     def clear(self) -> None:
@@ -214,7 +217,7 @@ async def _reuse(session: Session, job: BankJob, ai: Provider) -> None:
     session.commit()
     kept = await similar.fitting(ai, job.subject, [text for _, text in candidates])
     ids = [candidates[n][0] for n in kept]
-    job.reused = service.link_questions(session, ids, job.subject)
+    job.reused = service.link_questions(session, job.user_id, ids, job.subject)
     taken = set(ids)
     job.sources = [name for _, name, own in others if own & taken][:5]
 

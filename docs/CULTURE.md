@@ -106,7 +106,8 @@ défi, les sujets précis et les révisions ne changent pas le niveau.
   contiennent les mots du sujet (80 au plus), et garde celles qui conviennent. Elles servent
   alors aux deux sujets sans être copiées (`trivia_question_subjects`). L'IA n'écrit que ce qui
   manque, par lots vérifiés comme les autres. En arrière-plan, un seul à la fois par compte,
-  arrêtable : les lots déjà enregistrés restent.
+  arrêtable : les lots déjà enregistrés restent. Le sujet rempli se voit d'abord dans « Quiz
+  prêts » de celui qui l'a rempli, puis chez tous quand 2 comptes l'ont joué (CUL-16).
 - **Signalements** : une question signalée disparaît tout de suite pour celui qui la signale ;
   à 2 signalements de comptes différents (ou 1 de l'administrateur), elle est retirée pour tout
   le monde.

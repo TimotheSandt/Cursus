@@ -397,7 +397,9 @@ def store(
     return added
 
 
-def link_questions(session: Session, question_ids: Iterable[int], subject: str) -> int:
+def link_questions(
+    session: Session, user_id: int, question_ids: Iterable[int], subject: str
+) -> int:
     """Fait servir aussi ces questions pour `subject` ; renvoie le nombre rattaché."""
     name = subject.strip()[:120]
     key = rules.normalize(subject)[:120]
@@ -405,7 +407,11 @@ def link_questions(session: Session, question_ids: Iterable[int], subject: str) 
     for qid in question_ids:
         try:
             with session.begin_nested():
-                session.add(TriviaQuestionSubject(question_id=qid, subject_key=key, subject=name))
+                session.add(
+                    TriviaQuestionSubject(
+                        question_id=qid, subject_key=key, subject=name, created_by=user_id
+                    )
+                )
         except IntegrityError:
             continue  # rattachée en même temps par un autre compte
         linked += 1
