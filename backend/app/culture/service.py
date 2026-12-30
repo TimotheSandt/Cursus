@@ -8,15 +8,16 @@ import logging
 import random
 from collections import Counter
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
-from sqlalchemy import ColumnElement, Select, case, exists, func, or_, select
+from sqlalchemy import Select, case, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
 from app.ai.roles import label_of
-from app.culture import rules
+from app.culture import rules, subjects
 from app.culture.generate import (
     ToCheck,
     VerifiedQuestion,
@@ -25,7 +26,7 @@ from app.culture.generate import (
     contradicts,
     write_batch,
 )
-from app.culture.popular import popular, ready_keys
+from app.culture.popular import popular, visible
 from app.culture.schemas import (
     AnswerStats,
     CultureOverview,
@@ -36,6 +37,7 @@ from app.culture.schemas import (
     QuizSummary,
     RankingOut,
     SubjectOut,
+    SubjectsOut,
     ThemeOut,
 )
 from app.culture.themes import THEME_BY_CODE, THEMES
@@ -47,7 +49,6 @@ from app.models import (
     TriviaDaily,
     TriviaProgress,
     TriviaQuestion,
-    TriviaQuestionSubject,
     TriviaQuiz,
     TriviaRating,
     TriviaReport,
@@ -59,8 +60,11 @@ from app.models import (
 MIN_UNSEEN = rules.QUIZ_SIZE
 # Sujets précis montrés dans « Quiz prêts ».
 MAX_SUBJECTS = 12
-# Questions récentes passées à l'IA pour qu'elle ne les répète pas.
-AVOID = 60
+# Sujets renvoyés par une recherche.
+MAX_FOUND = 60
+# Questions récentes passées à l'IA pour qu'elle ne les répète pas ; davantage sur un sujet
+# précis, où elles se ressemblent plus.
+AVOID, AVOID_SUBJECT = 60, 200
 # Tours de « choisir, vérifier, remplacer les questions écartées » avant de servir une partie.
 CONFIRM_ROUNDS = 3
 
@@ -103,26 +107,7 @@ def _active(
         stmt = stmt.where(TriviaQuestion.theme == theme)
     if not subject_key:
         return stmt.where(TriviaQuestion.subject_key == "")
-    return stmt.where(_on_subject(subject_key))
-
-
-def _on_subject(subject_key: str) -> ColumnElement[bool]:
-    """Questions écrites pour ce sujet, ou reprises d'ailleurs pour lui (CUL-15)."""
-    linked = select(TriviaQuestionSubject.question_id).where(
-        TriviaQuestionSubject.subject_key == subject_key
-    )
-    return or_(TriviaQuestion.subject_key == subject_key, TriviaQuestion.id.in_(linked))
-
-
-def _subject_name(session: Session, subject_key: str) -> str | None:
-    """Orthographe du sujet déjà en banque, s'il l'est."""
-    return session.scalar(
-        select(TriviaQuestion.subject).where(TriviaQuestion.subject_key == subject_key).limit(1)
-    ) or session.scalar(
-        select(TriviaQuestionSubject.subject)
-        .where(TriviaQuestionSubject.subject_key == subject_key)
-        .limit(1)
-    )
+    return stmt.where(subjects.on_subject(session, subject_key))
 
 
 def _ratings(
@@ -397,28 +382,6 @@ def store(
     return added
 
 
-def link_questions(
-    session: Session, user_id: int, question_ids: Iterable[int], subject: str
-) -> int:
-    """Fait servir aussi ces questions pour `subject` ; renvoie le nombre rattaché."""
-    name = subject.strip()[:120]
-    key = rules.normalize(subject)[:120]
-    linked = 0
-    for qid in question_ids:
-        try:
-            with session.begin_nested():
-                session.add(
-                    TriviaQuestionSubject(
-                        question_id=qid, subject_key=key, subject=name, created_by=user_id
-                    )
-                )
-        except IntegrityError:
-            continue  # rattachée en même temps par un autre compte
-        linked += 1
-    session.commit()
-    return linked
-
-
 async def fill_bank(
     session: Session,
     user_id: int,
@@ -433,9 +396,10 @@ async def fill_bank(
 
 
 def _recent_questions(session: Session, theme: str | None, subject_key: str) -> list[str]:
-    stmt = select(TriviaQuestion.question).order_by(TriviaQuestion.id.desc()).limit(AVOID)
+    stmt = select(TriviaQuestion.question).order_by(TriviaQuestion.id.desc())
+    stmt = stmt.limit(AVOID_SUBJECT if subject_key else AVOID)
     if subject_key:
-        stmt = stmt.where(_on_subject(subject_key))
+        stmt = stmt.where(subjects.on_subject(session, subject_key))
     elif theme:
         stmt = stmt.where(TriviaQuestion.theme == theme)
     return list(session.scalars(stmt))
@@ -481,7 +445,7 @@ async def _fill(
             "en faire écrire d'autres.",
             503,
         )
-    key = rules.normalize(subject)
+    key = subjects.key_of(subject)
     likes: list[str] = []
     dislikes: list[str] = []
     if tastes and not subject:
@@ -553,19 +517,94 @@ async def _pick_confirmed(
     verifier: Provider | None,
     found: list[TriviaQuestion],
     wanted: dict[int, int],
+    size: int = rules.QUIZ_SIZE,
 ) -> list[int]:
     """Choisit les questions d'une partie, vérifie celles qui ne l'ont jamais été et remplace
     celles qui sont écartées."""
     pool = spread_ranks(found, _quiz_of)
     ids: list[int] = []
     for _ in range(CONFIRM_ROUNDS):
-        ids = rules.pick([(q.id, q.difficulty) for q in pool], wanted)
+        ids = rules.pick([(q.id, q.difficulty) for q in pool], wanted, size)
         picked = set(ids)
         chosen = [q for q in pool if q.id in picked]
         if not await confirm(session, verifier, chosen):
             return ids
         pool = [q for q in pool if q.status == "active"]
-    return rules.pick([(q.id, q.difficulty) for q in pool], wanted)
+    return rules.pick([(q.id, q.difficulty) for q in pool], wanted, size)
+
+
+# --- Questions des sujets rangés en dessous (CUL-19) --------------------------------------
+
+
+@dataclass
+class _Below:
+    """Questions des sujets que contient le thème ou le sujet choisi, niveau par niveau."""
+
+    # Par niveau : une question de chaque sujet d'abord, pour qu'aucun ne prenne toute la place.
+    levels: list[list[int]]
+    # Difficulté pour qui n'a pas choisi ces sujets.
+    difficulty: dict[int, int]
+
+    @property
+    def count(self) -> int:
+        return sum(map(len, self.levels))
+
+
+def _below(found: list[dict[str, dict[int, int]]], exclude: set[int]) -> _Below:
+    out = _Below([], {})
+    for level in found:
+        rounds: list[tuple[int, float, int]] = []
+        for questions in level.values():
+            ids = [q for q in questions if q not in exclude and q not in out.difficulty]
+            random.shuffle(ids)
+            rounds += [(n, random.random(), qid) for n, qid in enumerate(ids)]
+            out.difficulty |= {qid: questions[qid] for qid in ids}
+        out.levels.append([qid for _, _, qid in sorted(rounds)])
+    return out
+
+
+def _shares(own: bool, below: _Below) -> list[int]:
+    """Combien de questions prendre à chaque niveau (le choisi d'abord) ; `own` : le niveau
+    choisi a des questions, ou une IA pour en écrire."""
+    own = own or below.count == 0  # rien nulle part : au niveau choisi d'en écrire, ou de le dire
+    counts = rules.draw_depths([own, *map(bool, below.levels)], random.Random())
+    for depth, ids in enumerate(below.levels, 1):
+        counts[0] += max(0, counts[depth] - len(ids))
+        counts[depth] = min(counts[depth], len(ids))
+    return counts
+
+
+async def _compose(
+    session: Session,
+    verifier: Provider | None,
+    own: list[TriviaQuestion],
+    below: _Below,
+    shares: list[int],
+    wanted: dict[int, int],
+) -> list[int]:
+    """Questions d'une partie : celles du niveau choisi et celles d'en dessous, selon `shares`.
+    Un niveau à court est complété par les autres. De facile à difficile."""
+
+    async def confirmed(ids: list[int]) -> list[int]:
+        rows = list(session.scalars(select(TriviaQuestion).where(TriviaQuestion.id.in_(ids))))
+        await confirm(session, verifier, rows)
+        active = {q.id for q in rows if q.status == "active"}
+        return [qid for qid in ids if qid in active]
+
+    deeper = await confirmed(
+        [qid for n, ids in zip(shares[1:], below.levels, strict=True) for qid in ids[:n]]
+    )
+    left = dict(wanted)
+    for qid in deeper:
+        level = min((d for d in left if left[d]), key=lambda d: abs(d - below.difficulty[qid]))
+        left[level] -= 1
+    ids = await _pick_confirmed(session, verifier, own, left, rules.QUIZ_SIZE - len(deeper))
+    ids += deeper
+    if missing := rules.QUIZ_SIZE - len(ids):
+        spare = [qid for level in below.levels for qid in level if qid not in ids]
+        ids += (await confirmed(spare[: 2 * missing]))[:missing]
+    difficulty = {q.id: q.difficulty for q in own} | below.difficulty
+    return sorted(ids, key=lambda qid: difficulty[qid])
 
 
 # --- Création d'une partie --------------------------------------------------------------
@@ -721,57 +760,85 @@ async def create_quiz(
             raise CultureError("Thème inconnu.", 422)
         level = level_of(session, uid, theme)
         wanted = rules.level_mix(level)
-        found = _unseen(session, uid, _active(session, theme))
-        at_level = sum(1 for q in found if q.difficulty == level)
-        if len(found) < MIN_UNSEEN or at_level < wanted[level] // 2:
-            await _fill(session, uid, writer, reviewer, theme, "")
-            found = _unseen(session, uid, _active(session, theme))
-        ids = await _pick_confirmed(session, verifier, found, wanted)
+        ids = await _quiz_questions(session, uid, writer, reviewer, theme, "", wanted, level)
         if len(ids) < rules.QUIZ_SIZE:
             raise CultureError("Pas assez de questions dans ce thème pour l'instant : réessaie.")
         return _new_quiz(session, uid, "theme", ids, theme=theme, level=level)
 
     if kind == "mix":
-        found = _unseen(session, uid, _active(session))
-        if len(found) < MIN_UNSEEN:
-            await _fill(session, uid, writer, reviewer, None, "")
-            found = _unseen(session, uid, _active(session))
-        ids = await _pick_confirmed(session, verifier, found, {1: 3, 2: 4, 3: 3})
+        ids = await _quiz_questions(session, uid, writer, reviewer, None, "", {1: 3, 2: 4, 3: 3})
         if len(ids) < rules.QUIZ_SIZE:
             raise CultureError("Pas assez de questions pour l'instant : réessaie.")
         return _new_quiz(session, uid, "mix", ids)
 
     if kind == "subject":
-        clean = " ".join(subject.split())
-        key = rules.normalize(clean)
-        if len(key) < 2:
+        if len(rules.normalize(subject)) < 2:
             raise CultureError("Indique un sujet.", 422)
-        found = _unseen(session, uid, _active(session, subject_key=key[:120]))
+        name = subjects.known_name(session, subject)
+        found = _unseen(session, uid, _active(session, subject_key=subjects.key_of(name)))
         if len(found) < MIN_UNSEEN:
-            # Garde l'orthographe du sujet déjà connu, s'il l'est.
-            known = _subject_name(session, key[:120])
-            await _fill(session, uid, writer, reviewer, None, known or clean)
-            found = _unseen(session, uid, _active(session, subject_key=key[:120]))
-        ids = await _pick_confirmed(session, verifier, found, {1: 3, 2: 4, 3: 3})
+            name = await name_subject(session, uid, writer, subject)
+        ids = await _quiz_questions(session, uid, writer, reviewer, None, name, {1: 3, 2: 4, 3: 3})
         if len(ids) < rules.QUIZ_SIZE:
             raise CultureError("Pas assez de questions sur ce sujet pour l'instant : réessaie.")
-        stored = _subject_name(session, key[:120])
-        return _new_quiz(session, uid, "subject", ids, subject=stored or clean)
+        return _new_quiz(session, uid, "subject", ids, subject=name)
 
     raise CultureError("Sorte de partie inconnue.", 422)
 
 
-def _group_target(kind: str, theme: str | None, subject: str) -> tuple[str | None, str, str]:
+async def name_subject(
+    session: Session, user_id: int, writer: Provider | None, subject: str
+) -> str:
+    """Nom du sujet qui sert pour ce qui a été tapé. La première fois, l'IA corrige le nom, le
+    reconnaît s'il existe autrement dit, le range et lui rattache les questions qui conviennent
+    (CUL-18) ; ensuite, il est connu. Refused et AIError remontent."""
+    if writer is None or subjects.is_sorted(session, subject):
+        return subjects.known_name(session, subject)
+    return (await subjects.adopt(session, user_id, subject, writer)).name
+
+
+async def _quiz_questions(
+    session: Session,
+    user_id: int,
+    writer: Provider | None,
+    reviewer: Provider | None,
+    theme: str | None,
+    subject: str,
+    wanted: dict[int, int],
+    level: int | None = None,
+) -> list[int]:
+    """Questions jamais vues d'une partie de thème, de mélange ou de sujet ; l'IA en écrit s'il
+    en manque. `level` : niveau du thème, qui doit avoir assez de questions."""
+    key = subjects.key_of(subject)
+    excluded = _seen(session, user_id) | _reported(session, user_id)
+    bank = subjects.Bank(session)
+    below = _below(bank.levels(key) if key else bank.theme_levels(theme), excluded)
+    own = _unseen(session, user_id, _active(session, theme, key))
+    shares = _shares(bool(own) or writer is not None, below)
+    short = len(own) < shares[0] or (
+        level is not None
+        and sum(1 for q in own if q.difficulty == level) < min(wanted[level], shares[0]) // 2
+    )
+    # Sans IA, on se contente de ce qu'il y a si cela suffit.
+    if short and (writer is not None or len(own) + below.count < rules.QUIZ_SIZE):
+        await _fill(session, user_id, writer, reviewer, theme, subject)
+        own = _unseen(session, user_id, _active(session, theme, key))
+    return await _compose(session, reviewer or writer, own, below, shares, wanted)
+
+
+def _group_target(
+    session: Session, kind: str, theme: str | None, subject: str
+) -> tuple[str | None, str, str]:
     """Thème, sujet et clé du sujet d'une partie de salon."""
-    clean = " ".join(subject.split()) if kind == "subject" else ""
-    return (theme if kind == "theme" else None), clean, rules.normalize(clean)[:120]
+    name = subjects.known_name(session, subject) if kind == "subject" else ""
+    return (theme if kind == "theme" else None), name, subjects.key_of(name)
 
 
 def needs_questions(
     session: Session, user_ids: Sequence[int], kind: str, theme: str | None, subject: str
 ) -> bool:
     """Il manque des questions qu'aucun de ces joueurs n'a vues."""
-    theme, _, key = _group_target(kind, theme, subject)
+    theme, _, key = _group_target(session, kind, theme, subject)
     known = {q for uid in user_ids for q in (*_seen(session, uid), *_reported(session, uid))}
     fresh = sum(1 for q in session.scalars(_active(session, theme, key)) if q.id not in known)
     return fresh < rules.QUIZ_SIZE
@@ -780,6 +847,7 @@ def needs_questions(
 async def write_questions(
     session: Session,
     user_id: int,
+    user_ids: Sequence[int],
     writer: Provider,
     reviewer: Provider | None,
     kind: str,
@@ -787,8 +855,12 @@ async def write_questions(
     subject: str,
 ) -> None:
     """Fait écrire un lot pour un salon par l'IA de `user_id`. Refused et AIError remontent."""
-    theme, clean, _ = _group_target(kind, theme, subject)
-    await _fill(session, user_id, writer, reviewer, theme, clean)
+    if kind == "subject":
+        await name_subject(session, user_id, writer, subject)
+        if not needs_questions(session, user_ids, kind, theme, subject):
+            return  # le sujet existait sous un autre nom, avec assez de questions
+    theme, name, _ = _group_target(session, kind, theme, subject)
+    await _fill(session, user_id, writer, reviewer, theme, name)
 
 
 async def group_questions(
@@ -804,33 +876,47 @@ async def group_questions(
     """Questions d'une partie de salon : jamais vues par aucun des joueurs. L'IA de l'hôte en
     écrit s'il en manque ; sans IA (ou si elle échoue), celles que le moins de joueurs ont déjà
     vues complètent. Lève CultureError ou Refused, ou AIError si la banque ne suffit pas."""
-    theme, clean, key = _group_target(kind, theme, subject)
-    stmt = _active(session, theme, key)
+    theme, name, key = _group_target(session, kind, theme, subject)
     seen = Counter(qid for uid in user_ids for qid in _seen(session, uid))
     reported = {qid for uid in user_ids for qid in _reported(session, uid)}
 
     def pool() -> list[TriviaQuestion]:
-        found = [q for q in session.scalars(stmt) if q.id not in reported]
+        found = [q for q in session.scalars(_active(session, theme, key)) if q.id not in reported]
         random.shuffle(found)
         return sorted(found, key=lambda q: seen[q.id])
 
     found = pool()
-    if sum(1 for q in found if not seen[q.id]) < rules.QUIZ_SIZE:
+    if kind == "subject" and sum(1 for q in found if not seen[q.id]) < rules.QUIZ_SIZE:
         try:
-            await _fill(session, host_id, writer, reviewer, theme, clean)
-        except (AIError, CultureError):
+            name = await name_subject(session, host_id, writer, subject)
+        except AIError:
             if len(found) < rules.QUIZ_SIZE:
+                raise
+        key = subjects.key_of(name)
+        found = pool()
+    bank = subjects.Bank(session)
+    below = _below(
+        bank.levels(key) if key else bank.theme_levels(theme), reported | {q for q in seen}
+    )
+    shares = _shares(bool(found) or writer is not None, below)
+    if sum(1 for q in found if not seen[q.id]) < shares[0]:
+        try:
+            await _fill(session, host_id, writer, reviewer, theme, name)
+        except (AIError, CultureError):
+            if len(found) + below.count < rules.QUIZ_SIZE:
                 raise
         found = pool()
     fresh = [q for q in found if not seen[q.id]]
     # Assez de nouvelles : rien que des nouvelles. Sinon les moins vues, juste ce qu'il faut.
-    usable = fresh if len(fresh) >= rules.QUIZ_SIZE else found[: rules.QUIZ_SIZE]
-    ids = await _pick_confirmed(session, reviewer or writer, usable, {1: 3, 2: 4, 3: 3})
+    usable = fresh if len(fresh) >= shares[0] else found[: shares[0]]
+    verifier = reviewer or writer
+    ids = await _compose(session, verifier, usable, below, shares, {1: 3, 2: 4, 3: 3})
     if len(ids) < rules.QUIZ_SIZE:
         # Des questions écartées à la vérification : la suite de la liste les remplace.
         rest = [q for q in pool() if q.id not in ids]
-        extra = await _pick_confirmed(session, reviewer or writer, rest, {1: 3, 2: 4, 3: 3})
-        ids += extra[: rules.QUIZ_SIZE - len(ids)]
+        ids += await _pick_confirmed(
+            session, verifier, rest, {1: 3, 2: 4, 3: 3}, rules.QUIZ_SIZE - len(ids)
+        )
     if len(ids) < rules.QUIZ_SIZE:
         raise CultureError("Pas assez de questions pour l'instant : réessaie.")
     return ids
@@ -1028,6 +1114,42 @@ def _summary(session: Session, quiz: TriviaQuiz) -> QuizSummary:
     )
 
 
+def _shown_subjects(
+    session: Session, user_id: int, seen: set[int], hidden: set[int]
+) -> dict[str, SubjectOut]:
+    """Sujets précis que le compte peut voir et jouer, par clé. Le rangement des sujets les uns
+    sous les autres ne se voit pas ici : c'est une simple liste."""
+    bank = subjects.Bank(session)
+    shown: dict[str, SubjectOut] = {}
+    for key in visible(session, bank, user_id):
+        ids = bank.questions(key).keys() - hidden
+        if ids:
+            shown[key] = SubjectOut(
+                subject=bank.name(key) or key,
+                theme=bank.theme(key),
+                questions=len(ids),
+                unseen=len(ids - seen),
+            )
+    return shown
+
+
+def search_subjects(session: Session, user_id: int, query: str) -> SubjectsOut:
+    """Sujets existants dont le nom, ou un autre nom connu, contient tous les mots cherchés."""
+    words = rules.normalize(query).split()
+    tree = subjects.Tree(session)
+    names: dict[str, str] = {}
+    for row in tree.rows.values():
+        names[tree.canonical(row.key)] = f"{names.get(tree.canonical(row.key), '')} {row.key}"
+    shown = _shown_subjects(session, user_id, _seen(session, user_id), _reported(session, user_id))
+    found = [
+        s
+        for key, s in shown.items()
+        if all(w in f"{key} {names.get(key, '')} {rules.normalize(s.subject)}" for w in words)
+    ]
+    found.sort(key=lambda s: rules.normalize(s.subject))
+    return SubjectsOut(total=len(found), subjects=found[:MAX_FOUND])
+
+
 def overview(session: Session, user_id: int, has_ai: bool) -> CultureOverview:
     seen = _seen(session, user_id)
     hidden_for_me = _reported(session, user_id)
@@ -1036,33 +1158,17 @@ def overview(session: Session, user_id: int, has_ai: bool) -> CultureOverview:
             select(
                 TriviaQuestion.id,
                 TriviaQuestion.theme,
-                TriviaQuestion.subject,
-                TriviaQuestion.subject_key,
-            ).where(TriviaQuestion.status == "active")
+            ).where(TriviaQuestion.status == "active", TriviaQuestion.subject_key == "")
         )
     )
     available: Counter[str] = Counter()
     unseen: Counter[str] = Counter()
-    subjects: dict[str, list[tuple[int, str, str]]] = {}
-    for qid, theme, subject, key in active:
+    for qid, theme in active:
         if qid in hidden_for_me:
-            continue
-        if key:
-            subjects.setdefault(key, []).append((qid, theme, subject))
             continue
         available[theme] += 1
         if qid not in seen:
             unseen[theme] += 1
-    theme_by_id = {qid: theme for qid, theme, _, _ in active}
-    for qid, key, subject in session.execute(
-        select(
-            TriviaQuestionSubject.question_id,
-            TriviaQuestionSubject.subject_key,
-            TriviaQuestionSubject.subject,
-        )
-    ):
-        if qid in theme_by_id and qid not in hidden_for_me:
-            subjects.setdefault(key, []).append((qid, theme_by_id[qid], subject))
     per_theme = {
         theme: (int(total), int(good or 0))
         for theme, total, good in session.execute(
@@ -1101,19 +1207,9 @@ def overview(session: Session, user_id: int, has_ai: bool) -> CultureOverview:
                 ),
             )
         )
-    by_key = {
-        key: SubjectOut(
-            subject=rows[0][2],
-            theme=Counter(r[1] for r in rows).most_common(1)[0][0],
-            questions=len(rows),
-            unseen=sum(1 for r in rows if r[0] not in seen),
-        )
-        for key, rows in subjects.items()
-    }
-    # Un sujet joué par un seul autre compte n'est pas montré : il dirait ce qu'il a joué.
-    visible = ready_keys(session, user_id)
+    by_key = _shown_subjects(session, user_id, seen, hidden_for_me)
     ready = sorted(
-        (s for k, s in by_key.items() if k in visible and s.questions >= rules.QUIZ_SIZE),
+        (s for s in by_key.values() if s.questions >= rules.QUIZ_SIZE),
         key=lambda s: (-s.unseen, -s.questions, s.subject),
     )[:MAX_SUBJECTS]
 

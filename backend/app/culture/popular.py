@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.culture import rules
 from app.culture.schemas import PopularOut, SubjectOut
+from app.culture.subjects import Bank, Tree, key_of
 from app.models import TriviaQuestion, TriviaQuestionSubject, TriviaQuiz
 
 # Comptes différents qu'il faut pour qu'un sujet soit populaire.
@@ -80,32 +81,39 @@ def rank(plays: Iterable[tuple[str, int, int]]) -> list[str]:
     return sorted(found, key=lambda k: (-len(players[k]), -games[k], k))
 
 
-def ready_keys(session: Session, user_id: int) -> set[str]:
-    """Sujets que « Quiz prêts » peut montrer au compte : finis un jour par plusieurs comptes,
-    choisis d'avance (`IDEAS`), ou les siens (partie lancée, questions écrites ou
-    reprises pour lui)."""
-    mine = session.scalars(
-        select(TriviaQuiz.subject)
-        .where(TriviaQuiz.user_id == user_id, TriviaQuiz.subject != "")
-        .distinct()
-    )
-    written = session.scalars(
-        select(TriviaQuestion.subject_key)
-        .where(TriviaQuestion.created_by == user_id, TriviaQuestion.subject_key != "")
-        .distinct()
-    )
-    reused = session.scalars(
-        select(TriviaQuestionSubject.subject_key)
-        .where(TriviaQuestionSubject.created_by == user_id)
-        .distinct()
-    )
-    return {
-        *rank(_plays(session)),
-        *(rules.normalize(subject)[:120] for subject, _ in IDEAS),
-        *(rules.normalize(subject)[:120] for subject in mine),
-        *written,
-        *reused,
+def visible(session: Session, bank: Bank, user_id: int) -> set[str]:
+    """Sujets que le compte peut voir : tous, sauf les personnels des autres. Un sujet que l'IA
+    n'a pas encore rangé n'a pas été jugé : il faut que plusieurs comptes l'aient fini, ou qu'il
+    soit choisi d'avance (`IDEAS`). Les siens (joués, écrits ou repris pour lui), toujours."""
+    tree = bank.tree
+    mine = {
+        *session.scalars(
+            select(TriviaQuiz.subject)
+            .where(TriviaQuiz.user_id == user_id, TriviaQuiz.subject != "")
+            .distinct()
+        ),
+        *session.scalars(
+            select(TriviaQuestion.subject_key)
+            .where(TriviaQuestion.created_by == user_id, TriviaQuestion.subject_key != "")
+            .distinct()
+        ),
+        *session.scalars(
+            select(TriviaQuestionSubject.subject_key)
+            .where(TriviaQuestionSubject.created_by == user_id)
+            .distinct()
+        ),
     }
+    own = {tree.canonical(key_of(s)) for s in mine}
+    shared = {
+        *rank(_plays(session, tree)),
+        *(tree.canonical(key_of(subject)) for subject, _ in IDEAS),
+    }
+    out = set()
+    for key in bank.keys():
+        row = tree.get(key)
+        if key in own or (not row.personal if row is not None else key in shared):
+            out.add(key)
+    return out
 
 
 def ideas_of(day: str) -> list[tuple[str, str]]:
@@ -114,9 +122,9 @@ def ideas_of(day: str) -> list[tuple[str, str]]:
 
 
 def _plays(
-    session: Session, since: str = "", until: str | None = None
+    session: Session, tree: Tree, since: str = "", until: str | None = None
 ) -> list[tuple[str, int, int]]:
-    """Parties finies sur un sujet précis, seul ou en salon."""
+    """Parties finies sur un sujet précis (sa clé, sous son nom actuel), seul ou en salon."""
     stmt = (
         select(TriviaQuiz.subject, TriviaQuiz.user_id, func.count())
         .where(
@@ -129,7 +137,9 @@ def _plays(
     )
     if until is not None:
         stmt = stmt.where(TriviaQuiz.day <= until)
-    return [(subject, uid, int(n)) for subject, uid, n in session.execute(stmt)]
+    return [
+        (tree.canonical(key_of(subject)), uid, int(n)) for subject, uid, n in session.execute(stmt)
+    ]
 
 
 def popular(
@@ -137,6 +147,7 @@ def popular(
 ) -> PopularOut:
     """Sujets à mettre en avant. `subjects` : sujets de la banque vus par le compte, par clé.
     Sans IA, seuls ceux qu'il peut jouer tout de suite (assez de questions jamais vues)."""
+    tree = Tree(session)
     day = today.isoformat()
     since = (today - timedelta(days=MONTH_DAYS - 1)).isoformat()
 
@@ -149,19 +160,19 @@ def popular(
             if s.questions >= rules.QUIZ_SIZE and (has_ai or s.unseen >= rules.QUIZ_SIZE)
         ]
 
-    of_day = shown(rank(_plays(session, day, day)))[:MAX_TODAY]
-    taken = {rules.normalize(s.subject) for s in of_day}
+    of_day = shown(rank(_plays(session, tree, day, day)))[:MAX_TODAY]
+    taken = {key_of(s.subject) for s in of_day}
     # Déjà montré « aujourd'hui » : pas répété « ce mois-ci ».
     of_month = [
-        s for s in shown(rank(_plays(session, since))) if rules.normalize(s.subject) not in taken
+        s for s in shown(rank(_plays(session, tree, since))) if key_of(s.subject) not in taken
     ][:MAX_MONTH]
-    taken |= {rules.normalize(s.subject) for s in of_month}
+    taken |= {key_of(s.subject) for s in of_month}
 
     ideas: list[SubjectOut] = []
     for subject, theme in ideas_of(day):
         if len(of_day) + len(of_month) + len(ideas) >= FILL:
             break
-        key = rules.normalize(subject)
+        key = tree.canonical(key_of(subject))
         known = subjects.get(key)
         idea = known or SubjectOut(subject=subject, theme=theme, questions=0, unseen=0)
         if key in taken or not (has_ai or idea.unseen >= rules.QUIZ_SIZE):

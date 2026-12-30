@@ -4,19 +4,21 @@ import asyncio
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from app.ai.base import Provider
 from app.ai.routes import AccountAIDep, FactoryDep
 from app.auth.routes import SharerDep, UserDep
-from app.culture import bank, jobs, service
+from app.culture import bank, contribute, jobs, service
 from app.culture.schemas import (
     AnswerIn,
     AnswerOut,
     BankIn,
     BankJobOut,
+    BankOptionOut,
     BankOut,
+    ContributeIn,
     CultureOverview,
     PreparationOut,
     QuizIn,
@@ -25,6 +27,7 @@ from app.culture.schemas import (
     RatingOut,
     ReportIn,
     ReportOut,
+    SubjectsOut,
 )
 from app.db import get_session
 from app.models import TriviaQuiz
@@ -158,9 +161,40 @@ def get_bank(user: UserDep, session: SessionDep, ai: CultureAIDep) -> BankOut:
     """Remplissage de la banque lancé par le compte, et coût estimé d'un nouveau (CUL-15)."""
     job = bank.bank_jobs.get(user.id)
     return BankOut(
-        options=bank.options(session, user.id, ai.writer, ai.reviewer) if ai.writer else [],
+        options=[bank.option(session, user.id, ai.writer, ai.reviewer, n) for n in bank.COUNTS]
+        if ai.writer
+        else [],
         job=_bank_job_out(job) if job else None,
+        contribute=contribute.enabled(session, user.id),
+        contribute_every=contribute.EVERY,
     )
+
+
+@router.put("/bank/contribution", status_code=204)
+def set_contribution(body: ContributeIn, user: UserDep, session: SessionDep) -> None:
+    """Active ou coupe l'écriture régulière de questions pour tous avec l'IA du compte."""
+    contribute.set_enabled(session, user.id, body.on)
+
+
+@router.get("/bank/cost", response_model=BankOptionOut)
+def bank_cost(
+    count: Annotated[int, Query(ge=12, le=10_000)],
+    user: UserDep,
+    session: SessionDep,
+    ai: CultureAIDep,
+) -> BankOptionOut:
+    """Coût estimé d'un nombre de questions choisi librement (CUL-20)."""
+    if ai.writer is None:
+        raise HTTPException(status_code=503, detail="Ajoute une IA dans Réglages.")
+    return bank.option(session, user.id, ai.writer, ai.reviewer, count)
+
+
+@router.get("/subjects", response_model=SubjectsOut)
+def search_subjects(
+    user: UserDep, session: SessionDep, q: Annotated[str, Query(max_length=120)] = ""
+) -> SubjectsOut:
+    """Cherche parmi les sujets précis qui existent déjà (CUL-21)."""
+    return service.search_subjects(session, user.id, q)
 
 
 @router.post("/bank", response_model=BankJobOut, status_code=202)

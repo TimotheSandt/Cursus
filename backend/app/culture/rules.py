@@ -1,6 +1,7 @@
 """Règles de la culture générale : fonctions pures, testées sans base."""
 
 import hashlib
+import random
 import re
 import unicodedata
 from collections.abc import Sequence
@@ -98,6 +99,23 @@ def pick(
         )
         chosen += rest[: size - len(chosen)]
     return [qid for qid, _ in sorted(chosen[:size], key=lambda c: c[1])]
+
+
+def depth_weight(depth: int) -> float:
+    """Part des questions prises à chaque niveau de sujets (ordre de grandeur donné par Timothe) :
+    80 % au niveau choisi, 15 % juste en dessous, 3 % ensuite, puis de moins en moins."""
+    return 80.0 if depth == 0 else 15.0 / 5 ** (depth - 1)
+
+
+def draw_depths(available: Sequence[bool], rng: random.Random, size: int = QUIZ_SIZE) -> list[int]:
+    """Nombre de questions à prendre par niveau : tiré au sort question par question, car
+    arrondir sur 10 questions ne prendrait jamais rien aux niveaux profonds."""
+    counts = [0] * len(available)
+    weights = [depth_weight(d) if ok else 0.0 for d, ok in enumerate(available)]
+    if any(weights):
+        for depth in rng.choices(range(len(available)), weights, k=size):
+            counts[depth] += 1
+    return counts
 
 
 def next_level(level: int, correct: int, total: int = QUIZ_SIZE) -> int:

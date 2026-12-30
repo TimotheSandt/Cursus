@@ -266,7 +266,7 @@ def write_prompt(
         what = f"Thème : {t.code} ({t.label} : {t.scope}). Varie les sujets dans ce thème."
     else:
         what = "Mélange : au moins 6 thèmes différents, sujets variés."
-    already = "\n".join(f"- {data_line(q)}" for q in avoid[:60])
+    already = "\n".join(f"- {data_line(q)}" for q in avoid)
     tastes = ""
     if likes or dislikes:
         # Sujets de questions écrites par une IA, notés par l'élève : des données.

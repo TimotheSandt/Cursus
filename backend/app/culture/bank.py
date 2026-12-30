@@ -1,9 +1,10 @@
 """Remplir la banque de questions à la demande (CUL-15) : en général, sur un thème ou sur un
 sujet précis.
 
-Pour un sujet précis, on reprend d'abord les questions déjà écrites qui conviennent (sujets
-proches, questions générales) ; l'IA n'écrit que ce qui manque. Le travail tourne en arrière-plan
-et peut être arrêté : chaque lot vérifié est enregistré tout de suite, rien n'est perdu.
+Pour un sujet précis, l'IA corrige d'abord son nom et le range (`subjects.py`), et on reprend les
+questions déjà écrites qui conviennent (sujets proches, questions générales) ; elle n'écrit que ce
+qui manque. Le travail tourne en arrière-plan et peut être arrêté : chaque lot vérifié est
+enregistré tout de suite, rien n'est perdu.
 
 L'état est gardé en mémoire (un seul processus d'API), comme les parties qui se préparent.
 """
@@ -11,28 +12,28 @@ L'état est gardé en mémoire (un seul processus d'API), comme les parties qui 
 import asyncio
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
 from app.ai.roles import LabeledProvider, label_of
 from app.ai.routes import log_ai_failure
-from app.culture import rules, service, similar
+from app.culture import rules, service, subjects
 from app.culture.generate import BATCH_SIZE, Refused
 from app.culture.schemas import BankOptionOut
 from app.culture.service import CultureError
 from app.culture.themes import THEME_BY_CODE
-from app.models import TriviaQuestion, TriviaQuestionSubject
 from app.usage.service import AIChoice, estimate_calls
 
 logger = logging.getLogger(__name__)
 
-# Nombres de questions proposés ; le plus grand est la limite d'un lancement.
+# Nombres de questions proposés ; on peut en demander un autre.
 COUNTS = (12, 24, 48)
+# Lots de suite sans rien de nouveau avant d'arrêter.
+FRUITLESS = 2
 # Il en manque si peu qu'un lot de plus n'en vaut pas le prix.
 CLOSE_ENOUGH = 3
 # Une étape (recherche, ou un lot écrit et vérifié) plus longue est arrêtée.
@@ -43,7 +44,7 @@ STOP_WAIT = 5.0
 # Jetons moyens par appel (entrée, sortie), pour l'estimation.
 WRITE_TOKENS = (3_500.0, 4_500.0)
 CHECK_TOKENS = (3_000.0, 1_500.0)
-SEARCH_TOKENS = (3_000.0, 300.0)
+SEARCH_TOKENS = (4_000.0, 800.0)
 
 BankKind = Literal["general", "theme", "subject"]
 BankStatus = Literal["running", "done", "stopped", "failed"]
@@ -107,119 +108,39 @@ def _choice(provider: Provider) -> AIChoice:
     return AIChoice(label_of(provider), usage.kind, usage.model)
 
 
-def options(
-    session: Session, user_id: int, writer: Provider, reviewer: Provider | None
-) -> list[BankOptionOut]:
-    """Coût probable de chaque nombre de questions, si tout est à écrire (recherche comprise)."""
-    out = []
-    for count in COUNTS:
-        batches = math.ceil(count / BATCH_SIZE)
-        parts = [
-            (_choice(writer), batches, WRITE_TOKENS),
-            (_choice(writer), 2, SEARCH_TOKENS),
-            (_choice(reviewer or writer), batches, CHECK_TOKENS),
-        ]
-        lines = [
-            line
-            for choice, calls, tokens in parts
-            for line in estimate_calls(session, user_id, choice, calls, tokens).lines
-        ]
-        unknown = any(line.cost_usd is None for line in lines)
-        out.append(
-            BankOptionOut(
-                count=count,
-                cost_usd=None
-                if unknown
-                else round(sum(x.cost_usd or 0 for x in lines if not x.included), 4),
-                included_usd=None
-                if unknown
-                else round(sum(x.cost_usd or 0 for x in lines if x.included), 4),
-            )
-        )
-    return out
-
-
-# --- Questions reprises -------------------------------------------------------------------
-
-
-def _bank_subjects(session: Session) -> dict[str, tuple[str, set[int]]]:
-    """Sujets précis de la banque : clé → (nom, questions actives), reprises comprises."""
-    out: dict[str, tuple[str, set[int]]] = {}
-    own = select(TriviaQuestion.subject_key, TriviaQuestion.subject, TriviaQuestion.id).where(
-        TriviaQuestion.status == "active", TriviaQuestion.subject_key != ""
+def option(
+    session: Session, user_id: int, writer: Provider, reviewer: Provider | None, count: int
+) -> BankOptionOut:
+    """Coût probable de `count` questions, si tout est à écrire (recherche comprise)."""
+    batches = math.ceil(count / BATCH_SIZE)
+    cost, included = estimate(
+        session,
+        user_id,
+        [
+            (writer, batches, WRITE_TOKENS),
+            (writer, 2, SEARCH_TOKENS),
+            (reviewer or writer, batches, CHECK_TOKENS),
+        ],
     )
-    linked = (
-        select(
-            TriviaQuestionSubject.subject_key,
-            TriviaQuestionSubject.subject,
-            TriviaQuestionSubject.question_id,
-        )
-        .join(TriviaQuestion, TriviaQuestion.id == TriviaQuestionSubject.question_id)
-        .where(TriviaQuestion.status == "active")
+    return BankOptionOut(count=count, cost_usd=cost, included_usd=included)
+
+
+def estimate(
+    session: Session, user_id: int, parts: Sequence[tuple[Provider, int, tuple[float, float]]]
+) -> tuple[float | None, float | None]:
+    """Coût d'appels (IA, nombre, jetons) : payé avec une clé, et compris dans un abonnement.
+    None : tarif inconnu."""
+    lines = [
+        line
+        for provider, calls, tokens in parts
+        for line in estimate_calls(session, user_id, _choice(provider), calls, tokens).lines
+    ]
+    if any(line.cost_usd is None for line in lines):
+        return None, None
+    return (
+        round(sum(x.cost_usd or 0 for x in lines if not x.included), 4),
+        round(sum(x.cost_usd or 0 for x in lines if x.included), 4),
     )
-    for stmt in (own, linked):
-        for key, name, qid in session.execute(stmt):
-            out.setdefault(key, (name, set()))[1].add(qid)
-    return out
-
-
-def _candidates(
-    session: Session, exclude: set[int], close: set[int], wanted: set[str]
-) -> list[tuple[int, str]]:
-    """Questions à faire relire : celles des sujets proches d'abord, puis celles, de toute la
-    banque, qui contiennent le plus de mots cherchés."""
-    rows = session.execute(
-        select(
-            TriviaQuestion.id,
-            TriviaQuestion.question,
-            TriviaQuestion.choices,
-            TriviaQuestion.correct_index,
-            TriviaQuestion.topic,
-        ).where(TriviaQuestion.status == "active")
-    )
-    scored = []
-    for qid, question, choices, right, topic in rows:
-        if qid in exclude:
-            continue
-        # La bonne réponse fait partie du sujet (« Quel volcan… ? » → « Le Vésuve »).
-        answer = "" if choices == ["Vrai", "Faux"] else f" (réponse : {choices[right]})"
-        text = f"{question}{answer}"
-        score = similar.word_score(f"{text} {topic}", wanted)
-        if qid in close or score:
-            scored.append((qid not in close, -score, qid, text))
-    return [(qid, text) for _, _, qid, text in sorted(scored)[: similar.MAX_CANDIDATES]]
-
-
-async def _reuse(session: Session, job: BankJob, ai: Provider) -> None:
-    """Rattache au sujet les questions déjà en banque qui lui conviennent."""
-    subjects = _bank_subjects(session)
-    key = rules.normalize(job.subject)[:120]
-    if key in subjects:
-        job.subject = subjects[key][0]
-    others = [(k, *subjects[k]) for k in subjects if k != key]
-    # Les sujets qui partagent un mot d'abord : la liste montrée à l'IA est limitée.
-    words = similar.stems([job.subject])
-    others.sort(key=lambda s: (-similar.word_score(s[1], words), -len(s[2])))
-    others = others[: similar.MAX_SUBJECTS]
-    session.commit()  # rend la connexion à la base pendant l'attente de l'IA
-    found = await similar.find_related(ai, job.subject, [name for _, name, _ in others])
-    related = set(found.related)
-    if found.same is not None and key not in subjects:
-        # Même sujet sous un autre nom : on complète sa banque au lieu d'en ouvrir une autre.
-        key, job.subject = others[found.same][0], others[found.same][1]
-        related.discard(found.same)
-    elif found.same is not None:
-        related.add(found.same)
-    close = {qid for n in related for qid in others[n][2]}
-    already = subjects[key][1] if key in subjects else set()
-    wanted = words | similar.stems(found.keywords)
-    candidates = _candidates(session, already, close, wanted)
-    session.commit()
-    kept = await similar.fitting(ai, job.subject, [text for _, text in candidates])
-    ids = [candidates[n][0] for n in kept]
-    job.reused = service.link_questions(session, job.user_id, ids, job.subject)
-    taken = set(ids)
-    job.sources = [name for _, name, own in others if own & taken][:5]
 
 
 # --- Travail en arrière-plan --------------------------------------------------------------
@@ -274,15 +195,25 @@ async def _run(
         with factory() as session:
             if job.kind == "subject":
                 async with asyncio.timeout(STEP_LIMIT):
-                    await _reuse(session, job, writer)
+                    found = await subjects.adopt(session, job.user_id, job.subject, writer)
+                job.subject, job.reused, job.sources = found.name, found.reused, found.sources
                 job.step = "write"
+            fruitless = 0
             for _ in range(math.ceil((job.count - job.reused) / BATCH_SIZE)):
                 if job.count - job.reused - job.added <= CLOSE_ENOUGH:
                     break
                 async with asyncio.timeout(STEP_LIMIT):
-                    job.added += await service.fill_bank(
+                    added = await service.fill_bank(
                         session, job.user_id, writer, reviewer, job.theme, job.subject
                     )
+                job.added += added
+                fruitless = 0 if added else fruitless + 1
+                if fruitless == FRUITLESS:
+                    error = (
+                        "L'IA ne trouve plus de questions nouvelles : arrêté pour ne pas payer "
+                        "pour rien."
+                    )
+                    break
     except Refused as exc:
         error = f"Sujet refusé : {exc}"
     except AIError as exc:
