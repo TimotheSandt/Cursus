@@ -710,7 +710,8 @@ def _validate(
 
 
 def _validate_rest(session: Session, room: QuizRoom) -> None:
-    """Fin de la question : un choix pas encore validé l'est d'office, à la fin du temps."""
+    """Fin de la question : un choix pas encore validé l'est d'office, à la fin du temps, ou
+    maintenant si tous les présents ont validé avant."""
     members = [p for p, _ in _members(session, room) if p.quiz_id is not None]
     done = _answers(session, members, room.question_ids[room.position])
     for p in members:
@@ -718,7 +719,7 @@ def _validate_rest(session: Session, room: QuizRoom) -> None:
         if p.user_id in done or quiz is None or room.phase_ends_at is None:
             continue
         try:
-            _validate(session, room, p, quiz, room.phase_ends_at)
+            _validate(session, room, p, quiz, min(_aware(room.phase_ends_at), now()))
         except culture.CultureError as exc:  # question retirée entre-temps
             logger.warning("Réponse d'un salon non corrigée (%s) : %s", room.id, exc)
 

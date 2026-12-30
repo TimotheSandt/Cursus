@@ -669,3 +669,20 @@ def test_a_room_stays_active_while_someone_is_there(
     assert active(ana) == [True]
     ana.post(f"/api/rooms/{code}/leave")
     assert active(ana) == []
+
+
+def test_early_close_validates_an_absent_player_now(
+    ana: TestClient, bob: TestClient, writer: CultureFake, clock: Clock
+) -> None:
+    writer.responses = [batch("histoire")]
+    code = _room(ana, bob)
+    _start(ana, code)
+    q = _question(clock, [ana, bob], code)
+    clock.forward(2)
+    _answer(bob, code, q, good=True, validate=False)
+    clock.forward(rules.PRESENT_SECONDS + 1)  # Bob a disparu : Ana seule est attendue
+    state = _answer(ana, code, q, good=True)
+    assert state["phase"] == "reveal"
+    # Validé à la fermeture (13 s), pas à la fin prévue (20 s).
+    assert _player(state, "Bob")["last_points"] == rules.points(True, 2, 13, 20)
+    assert rules.points(True, 2, 13, 20) > rules.points(True, 2, 20, 20)
