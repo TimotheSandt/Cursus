@@ -59,7 +59,8 @@ def own(provider: Provider | None) -> Provider | None:
     """La même IA sans ses secours (peut-être prêtés), ou None si c'est un ami qui paie."""
     if not isinstance(provider, LabeledProvider):
         return provider
-    if provider.usage is not None and provider.usage.paid_by_id is not None:
+    # Sans suivi de dépense, on ne sait pas qui paie : dans le doute, non.
+    if provider.usage is None or provider.usage.paid_by_id is not None:
         return None
     return LabeledProvider(provider.inner, provider.label, provider.usage)
 

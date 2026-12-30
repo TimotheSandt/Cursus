@@ -295,8 +295,8 @@ def accept_review(
         raise HTTPException(status_code=409, detail="Aucune vérification à appliquer.")
     if done := review.accept(session, body.numbers):
         log(session, f"Rangement de la Culture G vérifié : {done} changement(s)")
-    review.current.job = None
     session.commit()
+    review.current.job = None
     return _tree(session, admin.id, ai)
 
 
@@ -316,18 +316,29 @@ def list_questions(
         stmt = stmt.where(subjects.on_subject(session, subject))
     elif theme:
         stmt = stmt.where(TriviaQuestion.theme == theme, TriviaQuestion.subject_key == "")
-    rows = list(session.scalars(stmt))
     if words := rules.normalize(q).split():
-        # Sans accents ni majuscules : comparé ici, pas en base.
-        rows = [
-            r
-            for r in rows
-            if all(
-                w in rules.normalize(" ".join([r.question, r.subject, r.explanation, *r.choices]))
-                for w in words
+        # Sans accents ni majuscules : comparé ici, pas en base (colonnes utiles seulement).
+        texts = session.execute(
+            stmt.with_only_columns(
+                TriviaQuestion.id,
+                TriviaQuestion.question,
+                TriviaQuestion.subject,
+                TriviaQuestion.explanation,
+                TriviaQuestion.choices,
             )
-        ]
-    page = rows[offset : offset + PAGE]
+        )
+        found = []
+        for qid, question, about, explanation, choices in texts:
+            text = rules.normalize(" ".join([question, about, explanation, *choices]))
+            if all(w in text for w in words):
+                found.append(qid)
+        total = len(found)
+        stmt = stmt.where(TriviaQuestion.id.in_(found[offset : offset + PAGE]))
+    else:
+        count = stmt.with_only_columns(func.count(), maintain_column_froms=True).order_by(None)
+        total = session.scalar(count) or 0
+        stmt = stmt.offset(offset).limit(PAGE)
+    page = list(session.scalars(stmt))
     reports = {
         qid: n
         for qid, n in session.execute(
@@ -337,7 +348,7 @@ def list_questions(
         )
     }
     return BankPageOut(
-        total=len(rows),
+        total=total,
         questions=[
             BankQuestionOut(
                 id=r.id,

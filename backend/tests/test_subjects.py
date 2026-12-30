@@ -269,6 +269,14 @@ def test_admin_reads_every_question_and_arranges(
     assert page["total"] == 60 and len(page["questions"]) == 50
     assert page["questions"][0]["correct_index"] == 2
     assert client.get("/api/admin/questions", params={"q": "DUNE 3"}).json()["total"] == 1
+    rest = client.get("/api/admin/questions", params={"theme": "ecrans", "offset": 50}).json()
+    assert rest["total"] == 60 and len(rest["questions"]) == 10
+    ids = {q["id"] for q in page["questions"] + rest["questions"]}
+    found = [
+        client.get("/api/admin/questions", params={"q": "ecrans", "offset": n}).json()
+        for n in (0, 50)
+    ]
+    assert len(ids) == 60 and [len(f["questions"]) for f in found] == [50, found[0]["total"] - 50]
 
     dune = _tree(client)["Dune"]
     assert (dune["sorted"], dune["questions"]) == (False, 12)
@@ -295,8 +303,12 @@ def _review(client: TestClient) -> dict[str, Any]:
     raise AssertionError("la vérification ne finit pas")
 
 
+def _broken(*_: Any) -> None:
+    raise RuntimeError("base coupée")
+
+
 def test_review_proposes_and_applies_only_what_is_chosen(
-    client: TestClient, ai: Fake, session_factory: Factory
+    client: TestClient, ai: Fake, session_factory: Factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _add(session_factory, "les dent de la mer")  # 1 : à ranger
     _add(session_factory, "Alien", sorted=True)  # 2
@@ -322,6 +334,12 @@ def test_review_proposes_and_applies_only_what_is_chosen(
     ]
     # Rien n'a bougé avant l'accord.
     assert _tree(client)["Alien"]["parent_key"] is None
+    # Un échec en appliquant ne perd pas la vérification, déjà payée.
+    with monkeypatch.context() as broken:
+        broken.setattr("app.admin.questions.log", _broken)
+        with pytest.raises(RuntimeError):
+            client.post("/api/admin/subjects/review/accept", json={"numbers": [0, 1]})
+    assert len(client.get("/api/admin/subjects").json()["review"]["proposals"]) == 3
     client.post("/api/admin/subjects/review/accept", json={"numbers": [0, 1]})
     tree = _tree(client)
     assert tree["Alien"]["questions"] == 24 and tree["Alien"]["parent_key"] is None
@@ -414,3 +432,4 @@ def test_a_lent_ai_never_contributes(session_factory: Factory) -> None:
 
     assert contribute.own(labeled(2)) is None and contribute.own(None) is None
     assert contribute.own(labeled(None)) is not None
+    assert contribute.own(LabeledProvider(CultureFake(), "x", None)) is None

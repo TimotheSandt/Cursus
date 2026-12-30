@@ -282,11 +282,10 @@ async def _run(factory: Callable[[], Session], user_id: int, job: ReviewJob, ai:
 
 
 def accept(session: Session, numbers: Collection[int]) -> int:
-    """Applique les propositions choisies (par leur place) et oublie la relecture (sans commit)."""
+    """Applique les propositions choisies (par leur place), sans commit : la relecture, payée,
+    n'est oubliée par l'appelant qu'une fois tout enregistré."""
     job = current.job
     if job is None or job.status != "done":
         return 0
     chosen = [p for n, p in enumerate(job.proposals) if n in numbers]
-    done = apply(session, chosen)
-    current.job = None
-    return done
+    return apply(session, chosen)
