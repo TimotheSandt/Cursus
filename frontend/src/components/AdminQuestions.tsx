@@ -1,0 +1,463 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { type AdminBankQuestion, type AdminSubject, type AdminSubjects, subjectRows } from "@/lib/admin";
+import { api } from "@/lib/api";
+import { bankCost, DIFFICULTY_LABELS, THEME_INFO } from "@/lib/culture";
+import { usePolling, useResource } from "@/lib/useResource";
+import { ErrorBox } from "./ErrorBox";
+
+type Place = { theme?: string; subject?: string };
+
+const count = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
+
+/** Toute la banque de Culture G : thèmes, sujets rangés dessous, questions et réponses (ADM-09). */
+export function AdminQuestions() {
+  const { data, error, reload, setData } = useResource(useCallback(() => api.adminSubjects(), []));
+  const [place, setPlace] = useState<Place>({});
+  const [filter, setFilter] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  usePolling(data?.review?.status === "running", reload);
+
+  const act = async (action: () => Promise<AdminSubjects | void>) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      const next = await action();
+      if (next) setData(next);
+      else reload();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!data) return error ? <ErrorBox message={error} onRetry={reload} /> : <p>Chargement…</p>;
+  const selected = data.subjects.find((s) => s.key === place.subject);
+  const rowClass =
+    "flex w-full items-baseline justify-between gap-2 rounded-lg py-1.5 pr-2 text-left hover:bg-[var(--soft)] aria-pressed:bg-[var(--soft)] aria-pressed:font-semibold";
+
+  return (
+    <div className="grid gap-6">
+      {actionError && <ErrorBox message={actionError} />}
+      <Review data={data} busy={busy} act={act} />
+      <div className="grid items-start gap-6 md:grid-cols-[340px_minmax(0,1fr)]">
+        <section className="grid min-w-0 gap-3" aria-label="Thèmes et sujets">
+          <input
+            type="search"
+            aria-label="Chercher un sujet"
+            placeholder="Chercher un sujet"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            className="input"
+          />
+          <div className="card grid max-h-[70vh] gap-3 overflow-y-auto !p-3">
+            <button
+              type="button"
+              className={`${rowClass} pl-2`}
+              aria-pressed={!place.theme && !place.subject}
+              onClick={() => setPlace({})}
+            >
+              Toutes les questions
+            </button>
+            {data.themes.map((t) => {
+              const rows = subjectRows(data.subjects, t.code, filter);
+              if (filter.trim() && rows.length === 0) return null;
+              return (
+                <div key={t.code}>
+                  <button
+                    type="button"
+                    className={`${rowClass} pl-2 font-semibold`}
+                    aria-pressed={place.theme === t.code}
+                    onClick={() => setPlace({ theme: t.code })}
+                  >
+                    <span>
+                      <span aria-hidden>{t.icon}</span> {t.label}
+                    </span>
+                    <span className="text-sm font-normal text-zinc-500">{t.questions}</span>
+                  </button>
+                  <ul>
+                    {rows.map(({ subject: s, depth }) => (
+                      <li key={s.key}>
+                        <button
+                          type="button"
+                          className={rowClass}
+                          style={{ paddingLeft: `${1.25 + depth}rem` }}
+                          aria-pressed={place.subject === s.key}
+                          onClick={() => setPlace({ subject: s.key })}
+                        >
+                          <span className="min-w-0 break-words">
+                            {s.name}
+                            {s.personal && <span title="Vu seulement par qui l'a demandé"> 🔒</span>}
+                            {!s.sorted && <span className="tag ml-1">à ranger</span>}
+                          </span>
+                          <span className="text-sm font-normal text-zinc-500">{s.questions}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+        <div className="grid min-w-0 gap-4">
+          {selected && (
+            <SubjectCard
+              key={selected.key + selected.name}
+              subject={selected}
+              data={data}
+              busy={busy}
+              act={act}
+            />
+          )}
+          <Questions key={`${place.theme}/${place.subject}`} place={place} onChange={reload} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type Act = (action: () => Promise<AdminSubjects | void>) => Promise<void>;
+
+/** « Vérifier l'organisation » : propositions de l'IA à accepter, et ses déplacements récents. */
+function Review({ data, busy, act }: { data: AdminSubjects; busy: boolean; act: Act }) {
+  const [refused, setRefused] = useState<number[]>([]);
+  const { review } = data;
+  const waiting = data.subjects.filter((s) => !s.sorted).length;
+  const chosen = (review?.proposals ?? []).map((p) => p.number).filter((n) => !refused.includes(n));
+  const close = (numbers: number[]) => {
+    setRefused([]);
+    void act(() => api.adminAcceptReview(numbers));
+  };
+
+  return (
+    <section className="card grid gap-3" aria-labelledby="rangement">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid min-w-0 flex-1 basis-72 gap-1">
+          <h2 id="rangement" className="text-xl font-bold">
+            Organisation des sujets
+          </h2>
+          <p className="text-sm text-zinc-500">
+            L&apos;IA range chaque nouveau sujet toute seule. Les joueurs ne voient pas ces niveaux.
+            {waiting > 0 && ` ${count(waiting, "sujet")} à ranger.`}
+          </p>
+        </div>
+        {!review && (
+          <div className="grid justify-items-end gap-1">
+            <button
+              type="button"
+              className="btn"
+              disabled={busy || !data.has_ai || data.subjects.length === 0}
+              onClick={() => void act(async () => void (await api.adminStartReview()))}
+            >
+              Vérifier l&apos;organisation
+            </button>
+            <span className="text-sm text-zinc-500">
+              {data.has_ai
+                ? `Avec ton IA : ${bankCost({ count: 0, ...data })}`
+                : "Il faut une IA (Réglages)."}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {review?.status === "running" && (
+        <p className="panel-ok" role="status">
+          L&apos;IA relit tous les sujets. Tu peux quitter la page, les propositions t&apos;attendront ici.
+        </p>
+      )}
+      {review?.status === "failed" && (
+        <div className="grid gap-2">
+          <ErrorBox message={review.error ?? "La vérification a échoué."} />
+          <button type="button" className="btn btn-ghost btn-sm w-fit" onClick={() => close([])}>
+            OK
+          </button>
+        </div>
+      )}
+      {review?.status === "done" && (
+        <div className="grid gap-3" role="status">
+          {review.proposals.length === 0 ? (
+            <p>Tout est bien rangé : rien à changer.</p>
+          ) : (
+            <>
+              <p className="font-semibold">
+                {count(review.proposals.length, "changement")} proposé{review.proposals.length > 1 && "s"}.
+                Décoche ceux que tu ne veux pas.
+              </p>
+              <ul className="grid max-h-96 gap-2 overflow-y-auto">
+                {review.proposals.map((p) => (
+                  <li key={p.number}>
+                    <label className="flex items-start gap-3">
+                      <input
+                        type="checkbox"
+                        className="mt-1 size-5 shrink-0"
+                        checked={!refused.includes(p.number)}
+                        onChange={() =>
+                          setRefused((r) =>
+                            r.includes(p.number) ? r.filter((n) => n !== p.number) : [...r, p.number],
+                          )
+                        }
+                      />
+                      <span className="min-w-0 break-words">{p.text}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {review.proposals.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={busy || chosen.length === 0}
+                onClick={() => close(chosen)}
+              >
+                Appliquer {count(chosen.length, "changement")}
+              </button>
+            )}
+            <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => close([])}>
+              {review.proposals.length > 0 ? "Ne rien changer" : "OK"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {data.moves.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-sm">Derniers déplacements ({data.moves.length})</summary>
+          <ul className="mt-2 grid gap-2 text-sm">
+            {data.moves.map((m) => (
+              <li key={m.id} className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1 basis-60 break-words">{m.text}</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={busy}
+                  onClick={() => void act(() => api.adminUndoMove(m.id))}
+                >
+                  Annuler
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+function SubjectCard({
+  subject: s,
+  data,
+  busy,
+  act,
+}: {
+  subject: AdminSubject;
+  data: AdminSubjects;
+  busy: boolean;
+  act: Act;
+}) {
+  const [name, setName] = useState(s.name);
+  const [personal, setPersonal] = useState(s.personal);
+  const start = s.parent_key ? `s:${s.parent_key}` : `t:${s.theme}`;
+  const [where, setWhere] = useState(start);
+  const changed = name.trim() !== s.name || personal !== s.personal || where !== start;
+
+  return (
+    <form
+      className="card grid gap-3"
+      aria-label={`Sujet ${s.name}`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const [kind, value] = [where.slice(0, 1), where.slice(2)];
+        const parent = data.subjects.find((x) => x.key === value);
+        void act(() =>
+          api.adminUpdateSubject({
+            key: s.key,
+            ...(name.trim() !== s.name && { name: name.trim() }),
+            ...(personal !== s.personal && { personal }),
+            ...(where !== start &&
+              (kind === "t"
+                ? { theme: value, parent_key: "" }
+                : { theme: parent?.theme ?? s.theme, parent_key: value })),
+          }),
+        );
+      }}
+    >
+      <h2 className="text-xl font-bold break-words">{s.name}</h2>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-1 text-sm">
+          Nom
+          <input className="input" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label className="grid gap-1 text-sm">
+          Rangé dans
+          <select className="input" value={where} onChange={(e) => setWhere(e.target.value)}>
+            {data.themes.map((t) => (
+              <optgroup key={t.code} label={t.label}>
+                <option value={`t:${t.code}`}>{t.label}</option>
+                {subjectRows(data.subjects, t.code, "")
+                  .filter(({ subject: x }) => x.key !== s.key && !x.personal)
+                  .map(({ subject: x, depth }) => (
+                    <option key={x.key} value={`s:${x.key}`}>
+                      {"\u00a0\u00a0".repeat(depth + 1)}
+                      {x.name}
+                    </option>
+                  ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label className="flex items-start gap-3 text-sm">
+        <input
+          type="checkbox"
+          className="mt-0.5 size-5 shrink-0"
+          checked={personal}
+          onChange={() => setPersonal((p) => !p)}
+        />
+        Sujet personnel : vu seulement par ceux qui l&apos;ont demandé, et jamais dans les autres parties.
+      </label>
+      {s.other_names.length > 0 && (
+        <div className="grid gap-1 text-sm">
+          <span className="text-zinc-500">Aussi demandé sous le nom de :</span>
+          <ul className="flex flex-wrap gap-2">
+            {s.other_names.map((o) => (
+              <li key={o.key} className="flex items-center gap-2">
+                « {o.name} »
+                <button
+                  type="button"
+                  className="underline"
+                  disabled={busy}
+                  onClick={() => void act(() => api.adminDetachSubject(o.key))}
+                >
+                  Séparer
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" className="btn btn-sm" disabled={busy || !changed || name.trim().length < 2}>
+          Enregistrer
+        </button>
+        <span className="text-sm text-zinc-500">
+          {s.locked ? "Rangé par toi : l'IA n'y touche plus." : "Après ça, l'IA ne le déplacera plus."}
+        </span>
+      </div>
+    </form>
+  );
+}
+
+function Questions({ place, onChange }: { place: Place; onChange: () => void }) {
+  const [typed, setTyped] = useState("");
+  const [query, setQuery] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [actionError, setActionError] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQuery(typed.trim());
+      setOffset(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  const { theme, subject } = place;
+  const { data, error, reload } = useResource(
+    useCallback(
+      () => api.adminQuestions({ theme, subject, q: query, offset }),
+      [theme, subject, query, offset],
+    ),
+  );
+  const settle = async (q: AdminBankQuestion) => {
+    setActionError(null);
+    try {
+      await api.adminSettleQuestion(q.id, q.hidden);
+      reload();
+      onChange();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <section className="grid min-w-0 gap-3" aria-label="Questions">
+      <input
+        type="search"
+        aria-label="Chercher dans les questions"
+        placeholder="Chercher dans ces questions et leurs réponses"
+        value={typed}
+        onChange={(e) => setTyped(e.target.value)}
+        className="input"
+      />
+      {(error || actionError) && <ErrorBox message={(error ?? actionError) as string} onRetry={reload} />}
+      {data && (
+        <p className="text-sm text-zinc-500" role="status">
+          {count(data.total, "question")}
+          {theme && ` générale${data.total > 1 ? "s" : ""} (celles des sujets sont dans chaque sujet)`}
+        </p>
+      )}
+      <ul className="grid gap-3">
+        {data?.questions.map((q) => (
+          <li key={q.id} className={`card grid gap-2 !p-4 ${q.hidden ? "opacity-60" : ""}`}>
+            <p className="font-semibold break-words">{q.question}</p>
+            <ul className="grid gap-1 text-sm">
+              {q.choices.map((c, i) => (
+                <li key={i} className={i === q.correct_index ? "font-semibold" : "text-zinc-500"}>
+                  {i === q.correct_index ? "✓ " : "· "}
+                  {c}
+                  {i === q.correct_index && <span className="sr-only"> (bonne réponse)</span>}
+                </li>
+              ))}
+            </ul>
+            <p className="text-sm break-words">{q.explanation}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-zinc-500">
+              <span>
+                {[
+                  THEME_INFO[q.theme]?.label,
+                  !subject && q.subject,
+                  DIFFICULTY_LABELS[q.difficulty],
+                  `servie ${q.served} fois`,
+                  q.reports > 0 && count(q.reports, "signalement"),
+                  q.hidden && "retirée des parties",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => void settle(q)}>
+                {q.hidden ? "La remettre" : "Retirer"}
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {data && data.total > data.questions.length && (
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={offset === 0}
+            onClick={() => setOffset((o) => Math.max(0, o - 50))}
+          >
+            Précédentes
+          </button>
+          <span className="text-sm text-zinc-500">
+            {offset + 1} à {offset + data.questions.length}
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={offset + 50 >= data.total}
+            onClick={() => setOffset((o) => o + 50)}
+          >
+            Suivantes
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

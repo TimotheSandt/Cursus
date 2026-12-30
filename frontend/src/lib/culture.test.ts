@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   bankCost,
   bankCounts,
+  needsConfirmation,
+  playable,
   bankTarget,
   tasteLabel,
   courseLink,
@@ -182,6 +184,21 @@ describe("banque de questions (CUL-15)", () => {
     expect(bankCost({ count: 12, cost_usd: 0, included_usd: 0.2 })).toBe("compris dans ton abonnement");
     expect(bankCost({ count: 12, cost_usd: 0, included_usd: 0 })).toBe("gratuit");
     expect(bankCost({ count: 12, cost_usd: null, included_usd: null })).toBe("prix du modèle inconnu");
+  });
+});
+
+describe("nombre libre de questions (CUL-20)", () => {
+  it("demande confirmation quand c'est cher ou de prix inconnu", () => {
+    expect(needsConfirmation({ count: 48, cost_usd: 0.3, included_usd: 0 })).toBe(false);
+    expect(needsConfirmation({ count: 500, cost_usd: 3, included_usd: 0 })).toBe(true);
+    expect(needsConfirmation({ count: 2000, cost_usd: 0, included_usd: 9 })).toBe(true);
+    expect(needsConfirmation({ count: 12, cost_usd: null, included_usd: null })).toBe(false);
+    expect(needsConfirmation({ count: 60, cost_usd: null, included_usd: null })).toBe(true);
+  });
+  it("sans IA, un sujet se joue avec assez de questions jamais vues", () => {
+    const s = { subject: "Les volcans", theme: "nature", questions: 12, unseen: 2 };
+    expect(playable(s, true)).toBe(true);
+    expect(playable(s, false)).toBe(false);
   });
 });
 

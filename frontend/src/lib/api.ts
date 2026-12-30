@@ -1,11 +1,21 @@
 import type { Block, OpenAnswerBlock } from "./blocks";
-import type { AdminAccount, AdminReports, AdminSharedCourse, AdminSite } from "./admin";
+import type {
+  AdminAccount,
+  AdminBankQuestion,
+  AdminReports,
+  AdminReview,
+  AdminSharedCourse,
+  AdminSite,
+  AdminSubjects,
+} from "./admin";
 import type {
   AnswerOut,
   Bank,
   BankJob,
+  BankOption,
   BankRequest,
   CultureOverview,
+  CultureSubject,
   Preparation,
   Quiz,
   QuizRequest,
@@ -1540,6 +1550,15 @@ export const api = {
   /** Ajoute des questions à la banque commune, en arrière-plan (CUL-15). */
   fillBank: (body: BankRequest) =>
     request<BankJob>("/api/culture/bank", { method: "POST", body: JSON.stringify(body) }),
+  /** Coût estimé d'un nombre de questions choisi librement (CUL-20). */
+  bankCost: (count: number) => request<BankOption>(`/api/culture/bank/cost?count=${count}`),
+  setContribution: (on: boolean) =>
+    request<void>("/api/culture/bank/contribution", { method: "PUT", body: JSON.stringify({ on }) }),
+  /** Sujets précis existants dont un nom contient ces mots (CUL-21). */
+  searchSubjects: (q: string) =>
+    request<{ total: number; subjects: CultureSubject[] }>(
+      `/api/culture/subjects?q=${encodeURIComponent(q)}`,
+    ),
   stopBank: () => request<BankJob>("/api/culture/bank/stop", { method: "POST" }),
   dismissBankReport: () => request<void>("/api/culture/bank/report", { method: "DELETE" }),
   getQuiz: (id: number) => request<Quiz>(`/api/culture/quizzes/${id}`),
@@ -1803,6 +1822,30 @@ export const api = {
   adminReports: () => request<AdminReports>("/api/admin/reports"),
   adminSettleQuestion: (id: number, keep: boolean) =>
     request<void>(`/api/admin/questions/${id}`, { method: "POST", body: JSON.stringify({ keep }) }),
+  adminSubjects: () => request<AdminSubjects>("/api/admin/subjects"),
+  adminUpdateSubject: (body: {
+    key: string;
+    name?: string;
+    theme?: string;
+    parent_key?: string;
+    personal?: boolean;
+  }) => request<AdminSubjects>("/api/admin/subjects", { method: "PUT", body: JSON.stringify(body) }),
+  adminDetachSubject: (key: string) =>
+    request<AdminSubjects>("/api/admin/subjects/detach", { method: "POST", body: JSON.stringify({ key }) }),
+  adminUndoMove: (id: number) =>
+    request<AdminSubjects>(`/api/admin/subjects/moves/${id}/undo`, { method: "POST" }),
+  adminStartReview: () => request<AdminReview>("/api/admin/subjects/review", { method: "POST" }),
+  adminAcceptReview: (numbers: number[]) =>
+    request<AdminSubjects>("/api/admin/subjects/review/accept", {
+      method: "POST",
+      body: JSON.stringify({ numbers }),
+    }),
+  adminQuestions: (where: { theme?: string; subject?: string; q: string; offset: number }) => {
+    const params = new URLSearchParams({ q: where.q, offset: String(where.offset) });
+    if (where.theme) params.set("theme", where.theme);
+    if (where.subject) params.set("subject", where.subject);
+    return request<{ total: number; questions: AdminBankQuestion[] }>(`/api/admin/questions?${params}`);
+  },
   adminSite: () => request<AdminSite>("/api/admin/site"),
   adminLoginServices: () => request<AdminLoginService[]>("/api/admin/login-providers"),
   /** `secret` absent : garde celui déjà enregistré. */

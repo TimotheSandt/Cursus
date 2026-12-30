@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import { api } from "@/lib/api";
 import { type CultureTheme, preparationText, successRate, tasteLabel } from "@/lib/culture";
 import { useResource } from "@/lib/useResource";
@@ -11,6 +11,7 @@ import { ErrorBox } from "./ErrorBox";
 import { PopularSubjects } from "./PopularSubjects";
 import { QuestionBank } from "./QuestionBank";
 import { PendingInvites } from "./RoomInvites";
+import { SubjectFinder } from "./SubjectFinder";
 
 const LEVEL_TAG: Record<number, string> = { 1: "tag-moss", 2: "tag-sun", 3: "tag-rust" };
 
@@ -19,7 +20,6 @@ export function CultureView() {
   const router = useRouter();
   const { data, error, reload } = useResource(useCallback(() => api.getCulture(), []));
   const { start, preparing, busy, error: startError } = useQuizStart(data?.preparing ?? null);
-  const [subject, setSubject] = useState("");
 
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   if (!data) return <p className="text-zinc-500">Chargement…</p>;
@@ -156,43 +156,13 @@ export function CultureView() {
         <h2 id="sujet" className="text-2xl font-bold">
           Un sujet précis
         </h2>
-        <form
-          className="flex flex-wrap gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (subject.trim().length >= 2) start({ kind: "subject", subject: subject.trim() });
-          }}
-        >
-          <input
-            className="input min-w-0 flex-1"
-            value={subject}
-            maxLength={120}
-            onChange={(e) => setSubject(e.target.value)}
-            placeholder="Les volcans, la Rome antique, les échecs…"
-            aria-label="Sujet du quiz"
-          />
-          <button type="submit" className="btn" disabled={busy !== null || subject.trim().length < 2}>
-            {busy === "subject" ? "Préparation…" : "Jouer"}
-          </button>
-        </form>
-        {data.subjects.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-zinc-500">Quiz prêts :</span>
-            {data.subjects.map((s) => (
-              <button
-                key={s.subject}
-                type="button"
-                className="chip"
-                disabled={busy !== null}
-                title={`${s.questions} questions, ${s.unseen} jamais vues`}
-                onClick={() => start({ kind: "subject", subject: s.subject })}
-              >
-                {s.subject}
-                {s.unseen === 0 && " ✓"}
-              </button>
-            ))}
-          </div>
-        )}
+        <SubjectFinder
+          ready={data.subjects}
+          hasAi={data.has_ai}
+          disabled={busy !== null}
+          preparing={busy === "subject"}
+          onPlay={(s) => start({ kind: "subject", subject: s })}
+        />
         {!data.has_ai && (
           <p className="text-sm text-zinc-500">
             Sans IA, seuls les quiz déjà écrits sont jouables.{" "}

@@ -6,6 +6,7 @@ import { type AdminAccount, accountName, filterAccounts, passwordLink, seenText 
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import { AdminLoginServices } from "./AdminLoginServices";
+import { AdminQuestions } from "./AdminQuestions";
 import { useAuth } from "./AuthProvider";
 import { ErrorBox } from "./ErrorBox";
 
@@ -13,6 +14,7 @@ const TABS = [
   ["accounts", "Comptes"],
   ["courses", "Cours partagés"],
   ["reports", "Signalements"],
+  ["questions", "Culture G"],
   ["site", "Connexion et journal"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -73,6 +75,7 @@ export function AdminView() {
       {tab === "accounts" && <Accounts />}
       {tab === "courses" && <SharedCourses />}
       {tab === "reports" && <Reports />}
+      {tab === "questions" && <AdminQuestions />}
       {tab === "site" && <Site />}
     </>
   );

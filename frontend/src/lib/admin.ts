@@ -44,6 +44,73 @@ export type AdminSite = {
   actions: { text: string; created_at: string }[];
 };
 
+export type AdminSubject = {
+  key: string;
+  name: string;
+  theme: string;
+  parent_key: string | null;
+  /** Faux : pas encore rangé par l'IA. */
+  sorted: boolean;
+  personal: boolean;
+  locked: boolean;
+  questions: number;
+  hidden: number;
+  other_names: { key: string; name: string }[];
+};
+
+/** Rangement des sujets de Culture G (ADM-09). */
+export type AdminSubjects = {
+  themes: { code: string; label: string; icon: string; questions: number; hidden: number }[];
+  subjects: AdminSubject[];
+  moves: { id: number; text: string }[];
+  review: AdminReview | null;
+  has_ai: boolean;
+  cost_usd: number | null;
+  included_usd: number | null;
+};
+
+export type AdminReview = {
+  status: "running" | "done" | "failed";
+  proposals: { number: number; kind: string; text: string }[];
+  error: string | null;
+};
+
+export type AdminBankQuestion = {
+  id: number;
+  theme: string;
+  subject: string;
+  difficulty: number;
+  question: string;
+  choices: string[];
+  correct_index: number;
+  explanation: string;
+  hidden: boolean;
+  served: number;
+  reports: number;
+  ai: string;
+};
+
+/**
+ * Sujets d'un thème dans l'ordre de l'arbre, avec leur profondeur. Avec une recherche : ceux
+ * dont un nom la contient, et ce qui est au-dessus d'eux.
+ */
+export function subjectRows(
+  subjects: AdminSubject[],
+  theme: string,
+  query: string,
+): { subject: AdminSubject; depth: number }[] {
+  const q = plain(query.trim());
+  const visit = (parent: string | null, depth: number): { subject: AdminSubject; depth: number }[] =>
+    subjects
+      .filter((s) => s.theme === theme && s.parent_key === parent)
+      .flatMap((s) => {
+        const below = visit(s.key, depth + 1);
+        const found = [s.name, ...s.other_names.map((o) => o.name)].some((n) => plain(n).includes(q));
+        return found || below.length > 0 ? [{ subject: s, depth }, ...below] : [];
+      });
+  return visit(null, 0);
+}
+
 /** Nom d'un compte, à recopier pour le supprimer (comme le serveur : pseudo, sinon e-mail). */
 export function accountName(a: Pick<AdminAccount, "username" | "email">): string {
   return a.username ?? a.email;
