@@ -14,6 +14,7 @@ import { WorkshopSettingsSection } from "./WorkshopSettingsSection";
 import { ErrorBox } from "./ErrorBox";
 import { FallbacksForm } from "./FallbacksForm";
 import { AISharesSection } from "./AIShares";
+import { PasswordForm } from "./PasswordForm";
 import { RolesForm } from "./RolesForm";
 import { UsernameForm } from "./UsernameForm";
 
@@ -61,6 +62,14 @@ export function SettingsView() {
           Le nom que les autres voient dans les salons de quiz, et qu&apos;ils cherchent pour t&apos;inviter.
         </p>
         <UsernameForm />
+      </section>
+
+      <section className="sheet" id="mot-de-passe">
+        <h2 className="sheet-title">Ton mot de passe</h2>
+        <p className="text-sm text-zinc-500">
+          Le changer déconnecte tes autres appareils et l&apos;app Claude.
+        </p>
+        <PasswordForm />
       </section>
 
       {settings && (

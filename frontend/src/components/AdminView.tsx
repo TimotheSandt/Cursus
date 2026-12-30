@@ -586,17 +586,32 @@ function Site() {
   return (
     <div className="grid items-start gap-6 md:grid-cols-2">
       <section className="card grid gap-3">
-        <h2 className="text-xl font-bold">Inscriptions</h2>
+        <h2 className="text-xl font-bold">Inscriptions et mots de passe</h2>
         {actionError && <ErrorBox message={actionError} />}
         <Toggle
           checked={data.registration_open}
           disabled={busy}
           onChange={() =>
-            void run(async () => setData(await api.adminSetRegistration(!data.registration_open)))
+            void run(async () =>
+              setData(await api.adminSetSite({ registration_open: !data.registration_open })),
+            )
           }
           title="Inscriptions ouvertes"
         >
           Décoché : plus personne ne peut créer de compte. Les comptes existants continuent.
+        </Toggle>
+        <Toggle
+          checked={data.allow_weak_passwords}
+          disabled={busy}
+          onChange={() =>
+            void run(async () =>
+              setData(await api.adminSetSite({ allow_weak_passwords: !data.allow_weak_passwords })),
+            )
+          }
+          title="Autoriser les mots de passe non sécurisés"
+        >
+          Coché : un mot de passe court ou facile à deviner est accepté (4 caractères au moins). Décoché : 12
+          caractères au moins, difficiles à deviner. Les mots de passe déjà choisis ne changent pas.
         </Toggle>
       </section>
       <section className="card grid gap-2">

@@ -17,6 +17,7 @@ import {
 import { useCourseNavEntry } from "@/lib/navCourse";
 import { AssistantDock } from "./AssistantDock";
 import { LearningChips } from "./LearningChips";
+import { UsernameStep } from "./UsernameForm";
 
 type AuthState = { user: User | null; setUser: (user: User | null) => void; logout: () => Promise<void> };
 
@@ -86,8 +87,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   if (unreachable && !isPublic) content = <p className="text-red-600">{unreachable}</p>;
   else if (!isPublic && !user) content = <p className="text-zinc-500">Chargement…</p>;
 
+  // Compte sans pseudo (créé avant qu'il soit obligatoire, ou par un autre service) : on le
+  // demande d'abord, puis la page voulue s'affiche.
+  const unnamed = user !== null && !user.username && !isPublic;
+  if (unnamed) content = <UsernameStep />;
+
   // La page de connexion et les leçons ont leur propre mise en page (M01, M07).
-  const bare = isPublic || pathname.startsWith("/lessons/");
+  const bare = isPublic || unnamed || pathname.startsWith("/lessons/");
   return (
     <AuthContext.Provider value={{ user, setUser, logout }}>
       {!bare && (
@@ -130,7 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           {content}
         </main>
       )}
-      {user && <Assistant pathname={pathname} />}
+      {user && !unnamed && <Assistant pathname={pathname} />}
       {!bare && user && (
         <nav aria-label="Navigation principale (mobile)" className="tabbar md:hidden">
           {PRIMARY_NAV.map((item) => (
