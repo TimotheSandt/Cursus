@@ -156,6 +156,8 @@ export function ModelPicker({
           <span
             // Garder le champ actif : le quitter ferme la liste.
             onMouseDown={(e) => e.preventDefault()}
+            // Dans un <label>, le clic irait aussi au champ, qui rouvrirait la liste.
+            onClick={(e) => e.preventDefault()}
             className="absolute top-full left-0 z-30 mt-1 grid w-full min-w-64 gap-1 rounded-xl border border-zinc-300 bg-[var(--card)] p-1 shadow-lg dark:border-zinc-700"
           >
             {ready && <span className="px-3 pt-1 text-xs text-zinc-500">Prix pour 1 million de tokens</span>}

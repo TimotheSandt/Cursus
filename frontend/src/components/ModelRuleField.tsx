@@ -82,6 +82,7 @@ export function ModelRuleField({
             <ModelPicker
               id={`${id}-recherche`}
               adding
+              label={only ? "Ajouter un modèle permis" : "Ajouter un modèle interdit"}
               value=""
               exclude={rule.models}
               known={known}
