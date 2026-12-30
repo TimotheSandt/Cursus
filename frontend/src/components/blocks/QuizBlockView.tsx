@@ -1,17 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { choiceOrder } from "@/lib/answers";
+import { quizOrders } from "@/lib/answers";
 import type { QuizBlock } from "@/lib/blocks";
 import { buttonClass, Feedback, type ExerciseProps } from "./Feedback";
 import { Markdown } from "./Markdown";
 
-export function QuizBlockView({ block, onAnswered }: ExerciseProps<QuizBlock>) {
+/** `order` : ordre des choix, quand il est équilibré sur plusieurs QCM (leçon, test). */
+export function QuizBlockView({
+  block,
+  onAnswered,
+  order = quizOrders([block])[0],
+}: ExerciseProps<QuizBlock> & { order?: number[] }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
   const correct = selected === block.correct_index;
-  // L'IA place souvent la bonne réponse au même endroit : ordre mélangé à l'affichage.
-  const order = choiceOrder(block.choices, block.question);
 
   return (
     <div>

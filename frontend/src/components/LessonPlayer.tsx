@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type Lesson } from "@/lib/api";
+import { quizOrders } from "@/lib/answers";
 import { isExercise } from "@/lib/blocks";
 import { answerResults, notifyLearning } from "@/lib/learning";
 import { followUpdate, sameBlocks, startReading } from "@/lib/liveLesson";
@@ -64,6 +65,12 @@ export function LessonPlayer({
     );
   }
   const { blocks, ids, fresh, revealed, answers } = reading;
+  // Bonnes réponses réparties entre les places sur toute la leçon.
+  const orders = useMemo(() => {
+    const quizzes = blocks.filter((b) => b.type === "quiz");
+    const found = quizOrders(quizzes);
+    return new Map(quizzes.map((b, i) => [b, found[i]]));
+  }, [blocks]);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<Lesson | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -164,7 +171,11 @@ export function LessonPlayer({
                 ✏️ Mis à jour
               </p>
             )}
-            <BlockView block={block} onAnswered={(ok, given = "") => onAnswered(i, ok, given)} />
+            <BlockView
+              block={block}
+              onAnswered={(ok, given = "") => onAnswered(i, ok, given)}
+              choiceOrder={block.type === "quiz" ? orders.get(block) : undefined}
+            />
           </section>
         ))}
 

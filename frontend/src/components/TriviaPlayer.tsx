@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
-import { choiceOrder } from "@/lib/answers";
 import {
   courseTopics,
   DIFFICULTY_LABELS,
@@ -182,7 +181,7 @@ function QuestionCard({
         </div>
         <p className="font-display text-2xl leading-snug font-bold sm:text-3xl">{q.question}</p>
         <div className={`grid gap-3 ${q.kind === "vrai_faux" ? "grid-cols-2" : "sm:grid-cols-2"}`}>
-          {choiceOrder(q.choices, q.question).map((i) => {
+          {q.order.map((i) => {
             const choice = q.choices[i];
             let style = "border-zinc-300 hover:border-indigo-500 dark:border-zinc-700";
             if (done) {

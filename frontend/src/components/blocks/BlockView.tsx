@@ -16,7 +16,16 @@ import { Scene3DView } from "./Scene3DView";
 import { SimulationView } from "./SimulationView";
 import { TextBlockView } from "./TextBlockView";
 
-export function BlockView({ block, onAnswered }: { block: Block; onAnswered: OnAnswered }) {
+export function BlockView({
+  block,
+  onAnswered,
+  choiceOrder,
+}: {
+  block: Block;
+  onAnswered: OnAnswered;
+  /** Ordre des choix d'un QCM parmi d'autres (voir quizOrders). */
+  choiceOrder?: number[];
+}) {
   switch (block.type) {
     case "text":
       return <TextBlockView block={block} />;
@@ -27,7 +36,7 @@ export function BlockView({ block, onAnswered }: { block: Block; onAnswered: OnA
     case "diagram":
       return <DiagramView block={block} />;
     case "quiz":
-      return <QuizBlockView block={block} onAnswered={onAnswered} />;
+      return <QuizBlockView block={block} onAnswered={onAnswered} order={choiceOrder} />;
     case "ordering":
       return <OrderingBlockView block={block} onAnswered={onAnswered} />;
     case "numeric":

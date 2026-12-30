@@ -23,7 +23,7 @@ from app.ai.base import AIError, Provider, generate
 from app.culture.rules import fingerprint
 from app.culture.themes import THEME_BY_CODE, THEME_CODES, THEMES
 from app.mcq import RULES as MCQ_RULES
-from app.mcq import aside_problems, cue_problems
+from app.mcq import aside_problems, cue_problems, rank_problems, rank_prompt
 from app.usage import meter
 
 logger = logging.getLogger(__name__)
@@ -288,6 +288,7 @@ def write_prompt(
         "Difficile : pour amateur éclairé, mais toujours un fait solide.\n"
         + (f"\nQuestions déjà posées, à ne pas reprendre :\n{already}\n" if already else "")
         + tastes
+        + rank_prompt()
     )
 
 
@@ -440,7 +441,13 @@ async def write_batch(
     AIError si l'écriture ou la vérification échoue (rien n'entre alors dans la banque)."""
     with meter.context(purpose="culture"):
         prompt = write_prompt(theme, subject, avoid, likes, dislikes)
-        batch = await generate(writer, WRITE_SYSTEM, prompt, AIBatch)
+        batch = await generate(
+            writer,
+            WRITE_SYSTEM,
+            prompt,
+            AIBatch,
+            wish=lambda b: rank_problems([(q.choices, q.correct_index) for q in b.questions]),
+        )
         if batch.refused:
             raise Refused(batch.refused)
         questions = batch.questions

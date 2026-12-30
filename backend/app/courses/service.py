@@ -5,7 +5,6 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import BaseModel
 from sqlalchemy import ColumnElement, delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
@@ -13,7 +12,13 @@ from sqlalchemy.orm import Session, selectinload
 from app.ai.base import AIError, Provider, generate
 from app.ai.roles import label_of
 from app.courses import context, framing, prompts, regenerate
-from app.courses.blocks import ExamContent, LessonContent, RecapContent, TestContent
+from app.courses.blocks import (
+    ExamContent,
+    LessonContent,
+    RecapContent,
+    TestContent,
+    rank_defects,
+)
 from app.courses.classify import clean_discipline
 from app.courses.plan import (
     FURTHER,
@@ -31,6 +36,7 @@ from app.courses.schemas import LEVEL_ORDER
 from app.documents import service as documents
 from app.images.resolve import resolve_images
 from app.learning.rules import match_notions
+from app.mcq import rank_prompt
 from app.models import (
     Course,
     CourseLevel,
@@ -1375,14 +1381,15 @@ async def generate_lesson(
 
     step = lesson_level(lesson)
 
-    async def write[T: BaseModel](system: str, prompt: str, model: type[T]) -> T:
-        prompt = _with_memory(prompt, memory)
+    async def write[T: LessonContent | TestContent](system: str, prompt: str, model: type[T]) -> T:
+        prompt = _with_memory(prompt, memory) + rank_prompt()
         with meter.context(purpose=lesson.kind, **meter.of(course, step)):
             return await generate(
                 provider,
                 system,
                 prompts.with_review(prompt, feedback) if feedback else prompt,
                 model,
+                wish=rank_defects,
             )
 
     doc_ids = [d.id for d in course.documents]
