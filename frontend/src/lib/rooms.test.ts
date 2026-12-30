@@ -5,6 +5,7 @@ import {
   medal,
   nextPoll,
   parseCode,
+  parseCount,
   type Room,
   type RoomPlayer,
   roomTitle,
@@ -36,6 +37,8 @@ const room = (patch: Partial<Room>): Room => ({
   kind: "mix",
   theme: null,
   subject: "",
+  difficulty: "croissante",
+  question_count: 10,
   seconds: 20,
   reveal_seconds: 10,
   shared_ai: false,
@@ -120,5 +123,12 @@ describe("roomToRejoin", () => {
     expect(roomToRejoin([room("A", "running", false)], "/")).toBeNull();
     expect(roomToRejoin([room("A", "running")], "/salons/A")).toBeNull();
     expect(roomToRejoin([room("A", "running")], "/salons")).toBeNull();
+  });
+});
+
+describe("nombre de questions d'un salon", () => {
+  it("accepte de 3 à 30, en nombre entier", () => {
+    expect(parseCount("12")).toBe(12);
+    for (const bad of ["", "2", "31", "7.5", "abc"]) expect(parseCount(bad)).toBeNull();
   });
 });

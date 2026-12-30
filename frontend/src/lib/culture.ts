@@ -151,12 +151,51 @@ export type Quiz = {
   title: string;
   theme: string | null;
   subject: string;
+  /** Choisie au lancement ; vide pour le défi du jour, les révisions et les anciennes parties. */
+  difficulty: Difficulty | "";
   level: number | null;
   questions: TriviaQuestion[];
   result: QuizResult | null;
 };
 
-export type QuizRequest = { kind: QuizKind; theme?: string; subject?: string };
+/** « niveau » : adaptée au niveau du compte dans le thème. « croissante » : de facile à difficile. */
+export type Difficulty = "niveau" | "croissante" | "facile" | "moyen" | "difficile";
+
+export type QuizRequest = { kind: QuizKind; theme?: string; subject?: string; difficulty?: Difficulty };
+
+const DIFFICULTIES: { value: Difficulty; label: string; icon: string; hint: string }[] = [
+  {
+    value: "niveau",
+    label: "À mon niveau",
+    icon: "🎯",
+    hint: "Suit tes résultats dans ce thème, et les fait évoluer",
+  },
+  {
+    value: "croissante",
+    label: "De plus en plus difficile",
+    icon: "📈",
+    hint: "Commence facile, finit difficile",
+  },
+  { value: "facile", label: "Facile", icon: "🌱", hint: "Connu de presque tout le monde" },
+  { value: "moyen", label: "Moyen", icon: "💪", hint: "Pour les curieux" },
+  { value: "difficile", label: "Difficile", icon: "🔥", hint: "Pour les passionnés" },
+];
+
+/** Difficultés proposées, la première d'office ; « à mon niveau » n'existe que pour un thème. */
+export function difficultyChoices(kind: QuizKind): typeof DIFFICULTIES {
+  return DIFFICULTIES.filter((d) => d.value !== "niveau" || kind === "theme");
+}
+
+export function difficultyLabel(difficulty: Difficulty | ""): string {
+  return DIFFICULTIES.find((d) => d.value === difficulty)?.label ?? "";
+}
+
+/** La partie demandée : « Histoire », « Les volcans », « Mélange ». */
+export function requestTitle(request: QuizRequest): string {
+  if (request.kind === "subject") return request.subject ?? "";
+  if (request.kind === "theme" && request.theme) return THEME_INFO[request.theme]?.label ?? request.theme;
+  return "Mélange";
+}
 
 /** Partie qui se prépare en arrière-plan : l'IA écrit et vérifie des questions (CUL-14). */
 export type Preparation = {
@@ -321,10 +360,11 @@ export const THEME_INFO: Record<string, { label: string; icon: string }> = {
   langue: { label: "Langue française", icon: "📖" },
 };
 
-/** Partie à relancer après celle-ci (même thème, même sujet) ; null pour le défi du jour et un salon. */
+/** Partie à relancer après celle-ci (même thème, même sujet, même difficulté) ; null pour le défi du jour et un salon. */
 export function replayRequest(quiz: Quiz): QuizRequest | null {
   if (quiz.kind === "daily" || quiz.kind === "room") return null;
-  if (quiz.kind === "theme" && quiz.theme) return { kind: "theme", theme: quiz.theme };
-  if (quiz.kind === "subject") return { kind: "subject", subject: quiz.subject };
-  return { kind: quiz.kind };
+  const same = quiz.difficulty ? { difficulty: quiz.difficulty } : {};
+  if (quiz.kind === "theme" && quiz.theme) return { kind: "theme", theme: quiz.theme, ...same };
+  if (quiz.kind === "subject") return { kind: "subject", subject: quiz.subject, ...same };
+  return { kind: quiz.kind, ...same };
 }

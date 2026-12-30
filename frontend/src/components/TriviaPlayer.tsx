@@ -7,10 +7,12 @@ import { api } from "@/lib/api";
 import {
   courseTopics,
   DIFFICULTY_LABELS,
+  difficultyLabel,
   firstUnanswered,
   levelChange,
   preparationText,
   type Quiz,
+  type QuizRequest,
   type QuizResult,
   type Rating,
   RATINGS,
@@ -25,7 +27,8 @@ import {
 import { cultureReason } from "@/lib/ideas";
 import { notifyLearning } from "@/lib/learning";
 import { useQuizStart } from "@/lib/useQuizStart";
-import { useResource } from "@/lib/useResource";
+import { useResetOnHide, useResource } from "@/lib/useResource";
+import { DifficultyDialog } from "./DifficultyDialog";
 import { ErrorBox } from "./ErrorBox";
 import { RewardPanel } from "./RewardPanel";
 import { CourseSuggestions } from "./SavedIdeas";
@@ -83,6 +86,7 @@ export function TriviaPlayer() {
             ← Culture G
           </Link>
           <h1 className="text-3xl font-bold">{quiz.title}</h1>
+          {quiz.difficulty && <p className="text-sm text-zinc-500">{difficultyLabel(quiz.difficulty)}</p>}
         </div>
         <Dots quiz={quiz} current={showResults ? -1 : current} onPick={(i) => setIndex(i)} />
       </header>
@@ -336,6 +340,8 @@ function Results({
   onReview: (i: number) => void;
 }) {
   const { start, preparing, busy, error } = useQuizStart();
+  const [asking, setAsking] = useState<QuizRequest | null>(null);
+  useResetOnHide(() => setAsking(null));
   const change = levelChange(result);
   const replay = replayRequest(quiz);
   const theme = quiz.theme ? THEME_INFO[quiz.theme] : null;
@@ -361,6 +367,7 @@ function Results({
         )}
         {result.ranking && <p className="font-semibold">{rankingText(result.ranking)}</p>}
         {error && <ErrorBox message={error} />}
+        {asking && <DifficultyDialog request={asking} onClose={() => setAsking(null)} onStart={start} />}
         {preparing && (
           <p className="panel-ok" role="status">
             <strong>{preparationText(preparing)}</strong> L&apos;IA écrit et vérifie des questions nouvelles :
@@ -373,7 +380,7 @@ function Results({
               type="button"
               className="btn btn-rust"
               disabled={busy !== null}
-              onClick={() => start(replay)}
+              onClick={() => (replay.kind === "review" ? start(replay) : setAsking(replay))}
             >
               {busy ? "Préparation…" : "Nouvelle partie"}
             </button>

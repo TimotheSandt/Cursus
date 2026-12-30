@@ -8,6 +8,7 @@ import {
   tasteLabel,
   courseLink,
   courseTopics,
+  difficultyChoices,
   explanationParts,
   firstUnanswered,
   isPreparation,
@@ -21,6 +22,7 @@ import {
   rightAnswerText,
   replayRequest,
   requestKey,
+  requestTitle,
   scoreComment,
   subjectNote,
   successRate,
@@ -50,6 +52,7 @@ const quiz = (choices: (number | null)[]): Quiz => ({
   title: "Histoire",
   theme: "histoire",
   subject: "",
+  difficulty: "",
   level: 1,
   questions: choices.map((c, i) => question(i, c)),
   result: null,
@@ -120,6 +123,11 @@ describe("rejouer", () => {
       },
     );
     expect(replayRequest({ ...quiz([0]), kind: "daily", theme: null })).toBeNull();
+    expect(replayRequest({ ...quiz([0]), difficulty: "difficile" })).toEqual({
+      kind: "theme",
+      theme: "histoire",
+      difficulty: "difficile",
+    });
     expect(replayRequest({ ...quiz([0]), kind: "mix", theme: null })).toEqual({ kind: "mix" });
   });
 });
@@ -238,5 +246,25 @@ describe("subjectNote", () => {
     expect(subjectNote({ ...subject, questions: 12, unseen: 12 })).toBe("Prêt à jouer");
     expect(subjectNote({ ...subject, questions: 12, unseen: 2 })).toMatch(/^Déjà joué/);
     expect(subjectNote({ ...subject, questions: 0, unseen: 0 })).toBe("L'IA écrira les questions");
+  });
+});
+
+describe("difficulté au lancement (CUL-24)", () => {
+  it("propose « à mon niveau » en premier, pour un thème seulement", () => {
+    expect(difficultyChoices("theme").map((d) => d.value)).toEqual([
+      "niveau",
+      "croissante",
+      "facile",
+      "moyen",
+      "difficile",
+    ]);
+    expect(difficultyChoices("subject")[0].value).toBe("croissante");
+    expect(difficultyChoices("room").some((d) => d.value === "niveau")).toBe(false);
+  });
+
+  it("nomme la partie demandée", () => {
+    expect(requestTitle({ kind: "theme", theme: "histoire" })).toBe("Histoire");
+    expect(requestTitle({ kind: "subject", subject: "Les volcans" })).toBe("Les volcans");
+    expect(requestTitle({ kind: "mix" })).toBe("Mélange");
   });
 });

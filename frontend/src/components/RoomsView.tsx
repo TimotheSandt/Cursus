@@ -22,8 +22,8 @@ export function RoomsView() {
         </Link>
         <h1 className="text-4xl font-bold">Salons entre amis</h1>
         <p className="text-zinc-600 dark:text-zinc-300">
-          Les mêmes 10 questions, au même moment, pour tout le salon. Une bonne réponse rapporte 100 points,
-          et jusqu&apos;à 50 de plus si elle est rapide.
+          Les mêmes questions, au même moment, pour tout le salon. Une bonne réponse rapporte 100 points, et
+          jusqu&apos;à 50 de plus si elle est rapide.
         </p>
       </header>
       {user?.username && <Lobby username={user.username} />}
