@@ -231,7 +231,8 @@ function StartPanel({
               }
             />
             <span className="text-zinc-500">
-              L&apos;IA est celle des Réglages (ou une IA de secours) ; tu peux en changer dans la discussion.
+              L&apos;IA est celle des Réglages (ou une autre de ta liste) ; tu peux en changer dans la
+              discussion.
             </span>
           </label>
           <button type="submit" className="btn btn-rust w-fit" disabled={busy}>

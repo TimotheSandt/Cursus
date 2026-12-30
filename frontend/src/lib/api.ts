@@ -1019,13 +1019,15 @@ export type AppSettings = {
  */
 /** IA par défaut des assistants ; « coach » sert aussi aux cours « Révision d'examen ». */
 export type AssistantUse = "assistant" | "coach";
-export type UsesInput = Record<AssistantUse, { connection_id: number; model: string } | null>;
 /** Une IA de la liste de secours ; `label` : « Connexion · modèle » ; `provider` : fournisseur. */
 export type AIFallback = { connection_id: number; model: string; label: string; provider: string };
-/** IA choisie dans une discussion (une des IA de secours). */
+/** IA choisie dans une discussion (une de la liste du compte). */
 export type AIPick = { connection_id: number; model: string };
+/** Ce qu'une IA de la liste peut tenir : un rôle ou un assistant. */
+export type AIHolder = AIRoleName | AssistantUse;
 export type FallbacksInput = {
-  entries: { connection_id: number; model: string }[];
+  /** `roles` : rôles et assistants tenus par cette IA. */
+  entries: { connection_id: number; model: string; roles: AIHolder[] }[];
   enabled: boolean;
   allow_up: boolean;
 };
@@ -1033,7 +1035,8 @@ export type FallbacksInput = {
 export type ReviewScope = "lecon" | "section" | "niveau" | "cours";
 /** Ce qu'une demande d'écriture génère : la leçon, sa section ou son niveau. */
 export type GenerationUnit = "lecon" | "section" | "niveau";
-export type RolesInput = Partial<Record<AIRoleName, AIRoleChoice | null>> & {
+/** Réglages de l'écriture et de la relecture, sans le choix des IA. */
+export type AIOptionsInput = {
   light_min_level: Level;
   light_max_level: Level;
   light_auto: boolean;
@@ -1706,10 +1709,8 @@ export const api = {
       body: JSON.stringify({ messages, lesson_id: context.lessonId, course_id: context.courseId, ai }),
     }),
   getSettings: () => request<AppSettings>("/api/settings"),
-  updateRoles: (roles: RolesInput) =>
-    request<AppSettings>("/api/settings/roles", { method: "PUT", body: JSON.stringify(roles) }),
-  updateUses: (input: UsesInput) =>
-    request<AppSettings>("/api/settings/uses", { method: "PUT", body: JSON.stringify(input) }),
+  updateAIOptions: (input: AIOptionsInput) =>
+    request<AppSettings>("/api/settings/options", { method: "PUT", body: JSON.stringify(input) }),
   updateFallbacks: (input: FallbacksInput) =>
     request<AppSettings>("/api/settings/fallbacks", { method: "PUT", body: JSON.stringify(input) }),
   createConnection: (kind: string, input: ConnectionInput) =>

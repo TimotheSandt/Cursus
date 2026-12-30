@@ -359,3 +359,99 @@ def test_no_ai_sees_images() -> None:
     )
     with pytest.raises(AIError, match="ne lit les images"):
         asyncio.run(ai.complete_json_images("s", "p", {}, [Image(b"x", "image/png")]))
+
+
+# --- Rôles choisis dans la liste (AIP-22) ----------------------------------------------------
+
+
+def _listed(data: dict[str, Any]) -> list[tuple[int, str]]:
+    return [(f["connection_id"], f["model"]) for f in data["fallbacks"]]
+
+
+def _rank(client: TestClient, *entries: tuple[int, str, list[str]]) -> dict[str, Any]:
+    body = [{"connection_id": c, "model": m, "roles": r} for c, m, r in entries]
+    out = client.put("/api/settings/fallbacks", json={"entries": body})
+    assert out.status_code == 200, out.text
+    data: dict[str, Any] = out.json()
+    return data
+
+
+def _held(data: dict[str, Any]) -> dict[str, str]:
+    base = {c["id"]: c["model"] for c in data["connections"]}
+    roles = {**data["roles"], **data["uses"]}
+    return {name: r["model"] or base[r["connection_id"]] for name, r in roles.items()}
+
+
+def test_roles_travel_with_their_line(client: TestClient) -> None:
+    conn = add(client, "anthropic", model="opus-5", secret="k1")
+    data = _rank(client, (conn, "opus-5", ["main", "coach"]), (conn, "sonnet-5", ["review"]))
+    assert _held(data) == {"main": "opus-5", "coach": "opus-5", "review": "sonnet-5"}
+
+    # Changer le modèle d'une ligne met à jour tous ses rôles.
+    data = _rank(client, (conn, "opus-6", ["main", "coach"]), (conn, "sonnet-5", ["review"]))
+    assert _held(data) == {"main": "opus-6", "coach": "opus-6", "review": "sonnet-5"}
+    assert data["active"]["main"].endswith("opus-6")
+
+    # Rôle retiré, ou ligne supprimée : le rôle est libéré.
+    data = _rank(client, (conn, "opus-6", ["main"]))
+    assert _held(data) == {"main": "opus-6"} and _listed(data) == [(conn, "opus-6")]
+
+    # Sans rôles dans la demande : ils ne changent pas.
+    client.put("/api/settings/fallbacks", json={"entries": [{"connection_id": conn}]})
+    data = client.get("/api/settings").json()
+    assert _held(data) == {"main": "opus-6"}
+
+    twice = [{"connection_id": conn, "model": m, "roles": ["main"]} for m in ("a", "b")]
+    assert client.put("/api/settings/fallbacks", json={"entries": twice}).status_code == 422
+    unknown = [{"connection_id": conn, "roles": ["chef"]}]
+    assert client.put("/api/settings/fallbacks", json={"entries": unknown}).status_code == 422
+
+
+def test_choices_saved_before_are_shown_in_the_list(client: TestClient) -> None:
+    conn = add(client, "anthropic", model="sonnet-5", secret="k1")
+    gemini = add(client, "gemini", model="argon", secret="k2")
+    roles = {
+        "main": {"connection_id": conn, "model": "opus-5"},
+        "light": {"connection_id": gemini},
+        "review": {"connection_id": conn, "model": "haiku-5"},
+    }
+    data = client.put("/api/settings/roles", json=roles).json()
+    base = [(conn, "sonnet-5"), (gemini, "argon")]
+    assert _listed(data) == [(conn, "opus-5"), (conn, "haiku-5"), *base]
+    client.put("/api/settings/fallbacks", json={"entries": [{"connection_id": gemini}]})
+    data = client.get("/api/settings").json()
+    assert _listed(data) == [(conn, "opus-5"), (conn, "haiku-5"), (gemini, "argon")]
+
+
+def test_new_default_model_of_a_connection_updates_its_line(client: TestClient) -> None:
+    conn = add(client, "anthropic", model="opus-5", secret="k1")
+    gemini = add(client, "gemini", model="argon", secret="k2")
+    _rank(client, (gemini, "argon", []), (conn, "opus-5", ["main", "assistant"]))
+    data = client.put(f"/api/settings/connections/{conn}", json={"model": "opus-6"}).json()
+    assert _listed(data) == [(gemini, "argon"), (conn, "opus-6")]
+    assert _held(data) == {"main": "opus-6", "assistant": "opus-6"}
+
+
+def test_options_are_saved_without_touching_the_roles(client: TestClient) -> None:
+    conn = add(client, "anthropic", model="opus-5", secret="k1")
+    _rank(client, (conn, "opus-5", ["main", "review"]))
+    out = client.put("/api/settings/options", json={"review_iterations": 3, "review_auto": False})
+    assert out.status_code == 200, out.text
+    data = out.json()
+    assert (data["review_iterations"], data["review_auto"]) == (3, False)
+    assert _held(data) == {"main": "opus-5", "review": "opus-5"}
+    wrong = {"light_min_level": "expert", "light_max_level": "debutant"}
+    assert client.put("/api/settings/options", json=wrong).status_code == 422
+
+
+def test_roles_of_the_list_are_per_account(
+    client: TestClient, new_client: Callable[[str], TestClient]
+) -> None:
+    mine = add(client, "anthropic", model="opus-5", secret="k1")
+    _rank(client, (mine, "opus-5", ["main"]))
+    other = new_client("autre@example.com")
+    stolen = {"entries": [{"connection_id": mine, "model": "opus-5", "roles": ["main"]}]}
+    assert other.put("/api/settings/fallbacks", json=stolen).status_code == 422
+    other.put("/api/settings/options", json={"review_iterations": 4})
+    data = client.get("/api/settings").json()
+    assert data["review_iterations"] == 1 and _held(data) == {"main": "opus-5"}

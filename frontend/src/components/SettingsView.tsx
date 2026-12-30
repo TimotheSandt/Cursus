@@ -3,7 +3,6 @@
 import { useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api, type AppSettings } from "@/lib/api";
-import { aiFormKey } from "@/lib/aiRoles";
 import { useResource } from "@/lib/useResource";
 import { ApiStatus } from "./ApiStatus";
 import { useAuth } from "./AuthProvider";
@@ -12,7 +11,7 @@ import { ConnectionsSection } from "./ConnectionsSection";
 import { LearnerSettingsSection } from "./LearnerSettingsForm";
 import { WorkshopSettingsSection } from "./WorkshopSettingsSection";
 import { ErrorBox } from "./ErrorBox";
-import { FallbacksForm } from "./FallbacksForm";
+import { AIList } from "./AIList";
 import { AISharesSection } from "./AIShares";
 import { LinkedServicesSection } from "./LoginServices";
 import { PasswordForm } from "./PasswordForm";
@@ -69,21 +68,19 @@ export function SettingsView() {
         <section className="sheet" id="ia">
           <h2 className="sheet-title">Tes IA</h2>
           <p className="text-sm text-zinc-500">
-            Une case par usage : l&apos;IA qui écrit tes cours, une moins chère pour les parties simples, une
-            qui relit, et celles des assistants. Tout s&apos;enregistre tout seul, dès que tu changes quelque
-            chose.
+            Range tes IA de la plus forte à la plus faible en les faisant glisser. Coche sur chacune ce
+            qu&apos;elle fait ; si tu changes son modèle, elle garde ses rôles. Une nouvelle connexion arrive
+            toute seule en bas de la liste. Tout s&apos;enregistre tout seul.
           </p>
           {settings.connections.length === 0 ? (
             <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
-              Aucune connexion pour l&apos;instant : ajoute-en une juste en dessous, puis choisis tes IA ici.
+              Aucune connexion pour l&apos;instant : ajoute-en une juste en dessous, elle apparaîtra ici.
             </p>
           ) : (
-            <RolesForm
-              key={aiFormKey(settings)}
-              settings={settings}
-              onSave={(roles) => run(() => api.updateRoles(roles))}
-              onSaveUses={(uses) => run(() => api.updateUses(uses))}
-            />
+            <>
+              <AIList settings={settings} onSave={(value) => run(() => api.updateFallbacks(value))} />
+              <RolesForm settings={settings} onSave={(value) => run(() => api.updateAIOptions(value))} />
+            </>
           )}
         </section>
       )}
@@ -106,17 +103,6 @@ export function SettingsView() {
       )}
 
       <ClaudeSettingsSection />
-
-      {settings && settings.connections.length > 0 && (
-        <section className="sheet">
-          <h2 className="sheet-title">Tes IA de secours</h2>
-          <FallbacksForm
-            key={settings.connections.map((c) => c.id).join(",")}
-            settings={settings}
-            onSave={(value) => run(() => api.updateFallbacks(value))}
-          />
-        </section>
-      )}
 
       {settings && (
         <section className="sheet" id="partage">

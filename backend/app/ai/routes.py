@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, Self
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
@@ -274,20 +274,44 @@ def _stored_ranking(session: Session, user: User) -> list[AIFallback]:
 
 def _ranking(session: Session, user: User, connections: dict[int, Connection]) -> list[_Choice]:
     """Liste classée du compte ; sans liste enregistrée, le modèle par défaut de chaque
-    connexion complète, dans l'ordre des connexions."""
+    connexion complète, dans l'ordre des connexions. Une IA choisie pour un rôle sans être dans
+    la liste (choix d'avant AIP-22) y figure en haut : les autres restent toutes ses secours."""
     out: list[_Choice] = []
     for row in _stored_ranking(session, user):
         choice = _Choice(row.connection_id, row.model)
         conn = connections.get(row.connection_id)
         if conn is not None and _allowed(conn, row.model) and choice not in out:
             out.append(choice)
-    if out:
-        return out
-    return [
-        _Choice(conn_id, conn.model)
-        for conn_id, conn in connections.items()
-        if conn.is_complete(user.is_admin)
-    ]
+    if not out:
+        out = [
+            _Choice(conn_id, conn.model)
+            for conn_id, conn in connections.items()
+            if conn.is_complete(user.is_admin)
+        ]
+    roles = _roles(session, user)
+    held: list[_Choice] = []
+    for name in ROLES:
+        conn = connections.get(roles[name].connection_id) if name in roles else None
+        if conn is None or not _allowed(conn, roles[name].model):
+            continue
+        choice = _Choice(roles[name].connection_id, roles[name].model or conn.model)
+        if choice not in out and choice not in held:
+            held.append(choice)
+    return held + out
+
+
+def _follow_model(session: Session, user: User, row: AIConnection, before: str) -> None:
+    """Le modèle par défaut d'une connexion a changé (`before` → `row.model`) : la ligne de la
+    liste suit, avec ses rôles, sauf si le nouveau modèle a déjà la sienne."""
+    lines = [line for line in _stored_ranking(session, user) if line.connection_id == row.id]
+    if before == row.model or any(line.model == row.model for line in lines):
+        return
+    for line in lines:
+        if line.model == before:
+            line.model = row.model
+    for role in _role_rows(session, user).values():
+        if role.connection_id == row.id and role.model == before:
+            role.model = None
 
 
 def _fallbacks(
@@ -537,20 +561,27 @@ class UsesIn(BaseModel):
     coach: RoleIn | None = None
 
 
-class FallbacksIn(BaseModel):
-    """Liste classée des IA de secours ; vide : retour à la liste par défaut."""
+# Rôles et assistants (roles.ROLES et roles.USES).
+RoleName = Literal["main", "light", "review", "assistant", "coach"]
 
-    entries: list[RoleIn] = Field(default_factory=list, max_length=MAX_FALLBACKS)
+
+class FallbackIn(RoleIn):
+    # Rôles et assistants tenus par cette IA (main, light, review, assistant, coach).
+    # None sur toutes les lignes : les rôles ne changent pas.
+    roles: list[RoleName] | None = None
+
+
+class FallbacksIn(BaseModel):
+    """Liste classée des IA du compte, avec leurs rôles ; vide : retour à la liste par défaut."""
+
+    entries: list[FallbackIn] = Field(default_factory=list, max_length=MAX_FALLBACKS)
     enabled: bool = True
     allow_up: bool = False
 
 
-class RolesIn(BaseModel):
-    """Choix des IA par rôle ; un rôle absent ou None n'est pas utilisé."""
+class OptionsIn(BaseModel):
+    """Réglages de l'écriture et de la relecture, sans le choix des IA."""
 
-    main: RoleIn | None = None
-    light: RoleIn | None = None
-    review: RoleIn | None = None
     # Niveaux confiés d'office à l'IA économique : de `light_min_level` à `light_max_level`.
     light_min_level: LevelName = "debutant"
     light_max_level: LevelName = "debutant"
@@ -565,9 +596,17 @@ class RolesIn(BaseModel):
     generation_unit: GenerationUnit = "lecon"
 
     @model_validator(mode="after")
-    def _check_range(self) -> "RolesIn":
+    def _check_range(self) -> Self:
         check_levels(self.light_min_level, self.light_max_level)
         return self
+
+
+class RolesIn(OptionsIn):
+    """Choix des IA par rôle ; un rôle absent ou None n'est pas utilisé."""
+
+    main: RoleIn | None = None
+    light: RoleIn | None = None
+    review: RoleIn | None = None
 
 
 class ConnectionIn(BaseModel):
@@ -659,7 +698,10 @@ def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
         fallback_enabled=stored.fallback_enabled,
         fallback_up=stored.fallback_up,
         uses={
-            name: RoleOut(connection_id=row.connection_id, model=row.model)
+            name: RoleOut(
+                connection_id=row.connection_id,
+                model=row.model or connections[row.connection_id].model,
+            )
             for name, row in _uses(session, user).items()
             if row.connection_id in connections
         },
@@ -687,9 +729,7 @@ def _pick(
         raise HTTPException(status_code=422, detail="Configure d'abord cette connexion.")
     pick = _Choice(choice.connection_id, choice.model or conn.model)
     if pick not in _ranking(session, user, connections):
-        raise HTTPException(
-            status_code=422, detail="Choisis une IA de la liste des IA de secours (Réglages)."
-        )
+        raise HTTPException(status_code=422, detail="Choisis une IA de ta liste (Réglages).")
     return pick
 
 
@@ -866,6 +906,23 @@ def update_roles(
             session.add(row)
         row.connection_id = choice.connection_id
         row.model = choice.model or None
+    _save_options(session, user, body)
+    session.commit()
+    return _out(session, settings, user)
+
+
+@router.put("/options", response_model=SettingsOut)
+def update_options(
+    body: OptionsIn, user: UserDep, session: SessionDep, settings: SettingsDep
+) -> SettingsOut:
+    """Enregistre les réglages de l'écriture et de la relecture (les IA se choisissent dans la
+    liste, voir update_fallbacks)."""
+    _save_options(session, user, body)
+    session.commit()
+    return _out(session, settings, user)
+
+
+def _save_options(session: Session, user: User, body: OptionsIn) -> None:
     stored = _user_settings(session, user)
     stored.light_min_level = body.light_min_level
     stored.light_max_level = body.light_max_level
@@ -874,8 +931,6 @@ def update_roles(
     stored.review_iterations = body.review_iterations
     stored.review_scope = body.review_scope
     stored.generation_unit = body.generation_unit
-    session.commit()
-    return _out(session, settings, user)
 
 
 @router.put("/uses", response_model=SettingsOut)
@@ -907,9 +962,12 @@ def update_uses(
 def update_fallbacks(
     body: FallbacksIn, user: UserDep, session: SessionDep, settings: SettingsDep
 ) -> SettingsOut:
-    """Enregistre la liste classée des IA de secours (doublons retirés)."""
+    """Enregistre la liste classée des IA (doublons retirés) et, si les lignes les donnent, les
+    rôles de chacune."""
     connections = _connections(session, settings, user)
+    before = _ranking(session, user, connections)
     entries: list[_Choice] = []
+    held: dict[str, _Choice] = {}
     for entry in body.entries:
         conn = connections.get(entry.connection_id)
         if conn is None:
@@ -918,6 +976,12 @@ def update_fallbacks(
         choice = _Choice(entry.connection_id, entry.model or conn.model)
         if choice not in entries:
             entries.append(choice)
+        for name in entry.roles or []:
+            if name in held and held[name] != choice:
+                raise HTTPException(status_code=422, detail="Un rôle ne va qu'à une seule IA.")
+            held[name] = choice
+    if any(entry.roles is not None for entry in body.entries):
+        _save_held(session, user, connections, held, before)
     for row in _stored_ranking(session, user):
         session.delete(row)
     session.flush()
@@ -935,6 +999,35 @@ def update_fallbacks(
     stored.fallback_up = body.allow_up
     session.commit()
     return _out(session, settings, user)
+
+
+def _save_held(
+    session: Session,
+    user: User,
+    connections: dict[int, Connection],
+    held: dict[str, _Choice],
+    before: list[_Choice],
+) -> None:
+    """Donne les rôles aux IA de la liste ; un rôle que plus personne ne tient est libéré."""
+    current = _role_rows(session, user)
+    for name in (*ROLES, *USES):
+        choice, row = held.get(name), current.get(name)
+        if choice is None:
+            # Une IA que la liste ne montrait pas (modèle retiré par l'ami qui la prête) garde
+            # son rôle : le compte n'a pas pu choisir de le lui enlever.
+            conn = connections.get(row.connection_id) if row is not None else None
+            if row is not None and (
+                conn is None or _Choice(row.connection_id, row.model or conn.model) in before
+            ):
+                session.delete(row)
+            continue
+        if row is None:
+            row = AIRole(user_id=user.id, role=name)
+            session.add(row)
+        row.connection_id = choice.connection_id
+        # Modèle par défaut de la connexion : le rôle le suivra s'il change.
+        default = connections[choice.connection_id].model
+        row.model = None if choice.model == default else choice.model
 
 
 def _apply(
@@ -997,7 +1090,9 @@ def save_connection(
     settings: SettingsDep,
 ) -> SettingsOut:
     row = _row_or_404(session, user, connection_id)
+    before = row.model
     _apply(row, _kind_or_404(row.kind, user), body, user, settings)
+    _follow_model(session, user, row, before)
     session.commit()
     return _out(session, settings, user)
 

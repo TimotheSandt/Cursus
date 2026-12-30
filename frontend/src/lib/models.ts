@@ -36,10 +36,15 @@ const plain = (text: string) =>
     .replace(/[-.\s]+/g, " ")
     .trim();
 
-/** Modèles qui contiennent tous les mots tapés, avec ou sans tirets. */
+/**
+ * Modèles qui contiennent tous les mots tapés, avec ou sans tirets : d'abord le nom exact, puis
+ * ceux qui contiennent le texte d'un seul tenant (« opus 5 6 » avant « opus 4 6 20260205 »).
+ */
 export function filterModels(choices: string[], text: string): string[] {
-  const words = plain(text).split(" ").filter(Boolean);
-  return choices.filter((m) => words.every((w) => plain(m).includes(w)));
+  const wanted = plain(text);
+  const words = wanted.split(" ").filter(Boolean);
+  const rank = (m: string) => (plain(m) === wanted ? 0 : plain(m).includes(wanted) ? 1 : 2);
+  return choices.filter((m) => words.every((w) => plain(m).includes(w))).sort((a, b) => rank(a) - rank(b));
 }
 
 /** Modèle proposé qui porte ce nom (identifiant ou nom lisible), sinon null. */

@@ -21,6 +21,7 @@ import {
 } from "@/lib/aiRoles";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
+import { readableAI } from "@/lib/models";
 import { ModelPicker } from "./ModelPicker";
 
 const field = "rounded-lg border-2 border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700";
@@ -85,7 +86,7 @@ function AdvancedFields({ draft, onChange, disabled }: Props) {
               onChange={(e) => setRole(name, { connection: e.target.value })}
               className={field}
             >
-              <option value="">{fromSettings(settings.active[name] ?? "aucune")}</option>
+              <option value="">{fromSettings(readableAI(settings.active[name] ?? "aucune"))}</option>
               {name !== "main" && <option value="off">aucune pour ce cours</option>}
               {settings.connections
                 .filter((c) => c.complete)
@@ -108,7 +109,7 @@ function AdvancedFields({ draft, onChange, disabled }: Props) {
                 placeholder={modelOf(settings, draft[name].connection)}
                 value={draft[name].model}
                 onChange={(model) => setRole(name, { model })}
-                className={`${field} font-mono`}
+                className={field}
               />
             </label>
           )}
