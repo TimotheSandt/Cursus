@@ -600,6 +600,17 @@ def test_highlight_is_shown_only_after_the_answer(client: TestClient, writer: Cu
     assert answered["question"]["highlight"] == "Voici la preuve attendue ici."
 
 
+def test_forgotten_fields_do_not_lose_the_batch() -> None:
+    """L'IA oublie `clear` (question écartée) ou `highlight` (première phrase mise en avant)."""
+    good = generate.ToCheck(DOLPHIN.question, DOLPHIN.choices, CLEAR + " Et un détail.", 1)
+    first = {"number": 1, "answer": 1, "explained": 1, "keep": True}
+    second = {**first, "number": 2, "clear": True}
+    verifier = FakeProvider([{"verdicts": [first, second]}])
+    result = asyncio.run(generate.check(verifier, [good, good]))
+    assert [r.good for r in result] == [False, True]
+    assert result[1].highlight == CLEAR
+
+
 def test_failed_second_check_settles_nothing() -> None:
     verifier = FakeProvider([_verdict(clear=False, rewrite=CLEAR)])
     result = asyncio.run(generate.check(verifier, [DOLPHIN]))

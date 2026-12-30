@@ -208,9 +208,14 @@ class AIVerdict(BaseModel):
     number: int = Field(description="Numéro de la question vérifiée")
     answer: int = Field(description="Numéro du choix juste d'après toi")
     explained: int = Field(description="Numéro du choix que l'explication démontre, ou -1")
-    clear: bool = Field(description="L'explication dit clairement pourquoi ce choix est le bon")
+    # Un oubli de l'IA sur ces champs n'écarte que la question concernée, pas tout le lot.
+    clear: bool = Field(
+        default=False, description="L'explication dit clairement pourquoi ce choix est le bon"
+    )
     rewrite: str = Field(default="", description="Explication réécrite si clear = false")
-    highlight: str = Field(description="Passage de l'explication qui montre la réponse, recopié")
+    highlight: str = Field(
+        default="", description="Passage de l'explication qui montre la réponse, recopié"
+    )
     keep: bool
     reason: str = Field(default="", max_length=300)
 
