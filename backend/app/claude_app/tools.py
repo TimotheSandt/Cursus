@@ -276,7 +276,7 @@ async def current(caller: Caller, args: CurrentArgs) -> str:
     seat = desk.of(caller.user_id, args.cours_id)
     if seat is None:
         raise ToolError("Aucune écriture n'est en cours sur ce cours : utilise `commencer`.")
-    # Morceaux de la consigne attendue, tels que déjà donnés : la redécouper changerait les suivants.
+    # Parties déjà données de la consigne attendue : la redécouper changerait les suivantes.
     known = seat.parts if seat.current and seat.parts_of == seat.current.id else []
     if args.partie > max(1, len(known)):
         raise ToolError("Cette partie n'existe pas (ou plus) : rappelle sans `partie`.")
