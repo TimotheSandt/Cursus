@@ -28,6 +28,10 @@ describe("stepStatus", () => {
 
   it("montre une leçon en cours d'écriture avant tout le reste", () => {
     expect(stepStatus({ ...base, generating: true, completed: true }).icon).toBe("⏳");
+    const stopped = { ...base, generated: false, generation_error: "Écriture arrêtée", stopped: true };
+    expect(stepStatus(stopped).note).toContain("arrêtée");
+    expect(stepStatus(stopped).note).not.toContain("échec");
+    expect(stepStatus(stopped, "reader").note).toBe("pas encore écrite par l'auteur");
   });
 
   it("dit pourquoi une étape est encore fermée", () => {

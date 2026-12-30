@@ -16,6 +16,7 @@ import { canWrite } from "@/lib/coauthors";
 import {
   courseBusy,
   findLevel,
+  isFurther,
   missingInLevel,
   routeLabel,
   splitBranches,
@@ -33,6 +34,7 @@ import { ClaudePanel } from "./ClaudePanel";
 import { ErrorBox } from "./ErrorBox";
 import { type PathNode, PathView } from "./PathView";
 import { NotionsMastery } from "./NotionsMastery";
+import { StopButton, StoppedNote } from "./StopGeneration";
 
 /** Page d'un niveau : un cours complet (résumé express, modules, examen du niveau). */
 export function LevelView() {
@@ -166,6 +168,13 @@ export function LevelView() {
             </div>
           </div>
         )}
+        {level.generating && level.status === "ready" && owner && !course.claude_app && (
+          <StopButton courseId={course.id} onStopped={setData} />
+        )}
+        {course.stopped &&
+          !course.generating &&
+          !level.generating &&
+          (missing > 0 || level.status !== "ready") && <StoppedNote text={course.stopped} />}
         {actionError && <ErrorBox message={actionError} />}
         {refreshError}
       </header>
@@ -181,11 +190,15 @@ export function LevelView() {
 
       {level.status === "todo" && !(owner && course.claude_app) && (
         <div className="card grid gap-2 border-dashed p-6 text-center">
-          <p className="text-lg">Pour aller plus loin : ce chapitre sort du cours et reste facultatif.</p>
+          <p className="text-lg">
+            {isFurther(level)
+              ? "Pour aller plus loin : ce chapitre sort du cours et reste facultatif."
+              : `Le plan de ${unit.this} n'est pas encore écrit.`}
+          </p>
           {owner ? (
             <>
               <p className="text-sm text-zinc-500">
-                Il n&apos;est pas encore préparé : l&apos;IA écrit son plan et ses leçons quand tu le
+                L&apos;IA écrit son plan{isChapters(course.format) ? "" : " et ses leçons"} quand tu le
                 demandes.
               </p>
               <button
@@ -194,7 +207,7 @@ export function LevelView() {
                 onClick={generate}
                 disabled={course.generating}
               >
-                Préparer ce chapitre
+                Préparer {unit.this}
               </button>
             </>
           ) : (
@@ -209,6 +222,14 @@ export function LevelView() {
           <p className="text-sm text-zinc-500">
             Ça prend en général une à deux minutes. Tu peux quitter la page, ça continue sans toi.
           </p>
+          {owner && (
+            <StopButton
+              courseId={course.id}
+              onStopped={setData}
+              hint="Le plan en cours sera abandonné ; ce qui est déjà écrit reste."
+              className="justify-center"
+            />
+          )}
         </div>
       )}
 

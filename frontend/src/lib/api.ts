@@ -176,6 +176,8 @@ export type LessonSummary = {
   generated: boolean;
   generating: boolean;
   generation_error: string | null;
+  /** Pas écrite parce qu'un auteur a arrêté la génération (pas une panne). */
+  stopped?: boolean;
   completed: boolean;
   /**
    * Étape fermée tant qu'on n'y est pas arrivé : leçon d'après, section d'après, niveau d'après
@@ -531,6 +533,8 @@ export type Course = CourseSummary & {
   author_steps_left?: number | null;
   /** Auteur seulement : pourquoi l'administrateur a retiré le cours du partage. */
   removed_reason: string | null;
+  /** Auteurs : la dernière génération a été arrêtée ; ce qui a été abandonné ou gardé. */
+  stopped?: string | null;
 };
 
 export type Lesson = {
@@ -553,6 +557,8 @@ export type Lesson = {
   /** Une suggestion acceptée modifie la leçon en ce moment (elle reste lisible). */
   updating: boolean;
   generation_error: string | null;
+  /** Pas écrite parce qu'un auteur a arrêté la génération (pas une panne). */
+  stopped?: boolean;
   locked: boolean;
   lock_reason: string | null;
   /** Test de section : sa première leçon, pour refaire la section après un échec. */
@@ -1409,6 +1415,8 @@ export const api = {
   /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
   generateCourse: (id: number) => request<Course>(`/api/courses/${id}/generate`, { method: "POST" }),
   /** Génère tout ce qui manque dans un niveau (ou relance son plan raté), en arrière-plan. */
+  /** Arrête tout ce que l'IA écrit ou relit sur le cours ; ce qui est écrit reste. */
+  stopGeneration: (id: number) => request<Course>(`/api/courses/${id}/stop`, { method: "POST" }),
   generateLevel: (courseId: number, levelId: number) =>
     request<Course>(`/api/courses/${courseId}/levels/${levelId}/generate`, { method: "POST" }),
   getCourse: (id: number) => request<Course>(`/api/courses/${id}`),

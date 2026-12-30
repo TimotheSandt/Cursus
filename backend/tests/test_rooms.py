@@ -286,9 +286,14 @@ def test_full_game(ana: TestClient, bob: TestClient, writer: CultureFake, clock:
     state = _start(ana, code)
     assert (state["status"], state["phase"], state["total"]) == ("running", "ready", 10)
     assert state["question"] is None and state["remaining_ms"] == 4000
+    orders = {}
     for i in range(10):
         q = _question(clock, [ana, bob], code)
         assert q["correct_index"] is None and q["explanation"] is None
+        # Les choix sont au même endroit pour tous les joueurs.
+        orders[q["id"]] = q["order"]
+        assert _state(ana, code)["question"]["order"] == q["order"]
+        assert _state(bob, code)["question"]["order"] == q["order"]
         clock.forward(1)
         after = _answer(ana, code, q, good=True)
         # Ana a répondu : son choix est gardé, mais rien ne dit encore s'il est juste.
@@ -319,6 +324,7 @@ def test_full_game(ana: TestClient, bob: TestClient, writer: CultureFake, clock:
 
     # La partie se relit, seulement par son joueur ; les erreurs sont à revoir.
     quiz = bob.get(f"/api/culture/quizzes/{end['quiz_id']}").json()
+    assert {q["id"]: q["order"] for q in quiz["questions"]} == orders
     assert quiz["result"]["correct"] == 4 and quiz["title"] == "Salon entre amis"
     assert ana.get(f"/api/culture/quizzes/{end['quiz_id']}").status_code == 404
     assert bob.get("/api/culture").json()["reviews_open"] == 6
@@ -654,3 +660,20 @@ def test_a_room_stays_active_while_someone_is_there(
     assert active(ana) == [True]
     ana.post(f"/api/rooms/{code}/leave")
     assert active(ana) == []
+
+
+def test_early_close_validates_an_absent_player_now(
+    ana: TestClient, bob: TestClient, writer: CultureFake, clock: Clock
+) -> None:
+    writer.responses = [batch("histoire")]
+    code = _room(ana, bob)
+    _start(ana, code)
+    q = _question(clock, [ana, bob], code)
+    clock.forward(2)
+    _answer(bob, code, q, good=True, validate=False)
+    clock.forward(rules.PRESENT_SECONDS + 1)  # Bob a disparu : Ana seule est attendue
+    state = _answer(ana, code, q, good=True)
+    assert state["phase"] == "reveal"
+    # Validé à la fermeture (13 s), pas à la fin prévue (20 s).
+    assert _player(state, "Bob")["last_points"] == rules.points(True, 2, 13, 20)
+    assert rules.points(True, 2, 13, 20) > rules.points(True, 2, 20, 20)
