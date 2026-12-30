@@ -148,7 +148,8 @@ parties depuis ses dernières questions écrites : qui joue beaucoup contribue p
 (`contribute.py`). Le thème le moins rempli d'abord.
 - En arrière-plan, après le lancement d'une partie par le titulaire de l'IA : rien n'est retardé.
 - Jamais avec une IA prêtée par un ami, ni pour un compte sans IA ou au partage bloqué.
-- Annoncé avec son coût sur la page Culture G, où une case le coupe ; dépense sur la page Coûts.
+- Annoncé en une phrase, sans chiffres (demande de Timothe), sur la page Culture G, où une case
+  le coupe ; dépense sur la page Coûts.
 - 6 h au moins entre deux essais, pour ne pas insister sur une IA en panne.
 
 ## Espace admin (ADM-09)

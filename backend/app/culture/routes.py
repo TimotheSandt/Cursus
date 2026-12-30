@@ -166,7 +166,6 @@ def get_bank(user: UserDep, session: SessionDep, ai: CultureAIDep) -> BankOut:
         else [],
         job=_bank_job_out(job) if job else None,
         contribute=contribute.enabled(session, user.id),
-        contribute_every=contribute.EVERY,
     )
 
 

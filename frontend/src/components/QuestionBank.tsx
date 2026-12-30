@@ -66,7 +66,7 @@ export function QuestionBank({
     setError(null);
     try {
       const next = await action();
-      setData((d) => ({ options: [], contribute: true, contribute_every: 10, ...d, job: next }));
+      setData((d) => ({ options: [], contribute: true, ...d, job: next }));
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -328,9 +328,8 @@ export function QuestionBank({
             }}
           />
           <span>
-            <strong>Contribuer en jouant.</strong> Toutes les {data.contribute_every} parties environ, ton IA
-            écrit 12 questions neuves pour tout le monde
-            {options[0] && ` (${bankCost(options[0])})`}. Une IA prêtée par un ami ne sert jamais à ça.
+            <strong>Contribuer en jouant.</strong> De temps en temps, mais rarement, ton IA peut écrire
+            quelques nouvelles questions.
           </span>
         </label>
       )}
