@@ -51,6 +51,7 @@ from app.auth.routes import UserDep
 from app.config import Settings, get_settings
 from app.db import get_session, get_session_factory
 from app.models import AIConnection, AIFallback, AIRole, User, UserSettings
+from app.usage import meter
 from app.usage.meter import Meter
 from app.usage.pricing import find_price
 
@@ -1036,12 +1037,19 @@ async def test_connection(
     user: UserDep,
     session: SessionDep,
     settings: SettingsDep,
+    factory: FactoryDep,
     model: str | None = None,
 ) -> TestOut:
     """Petite requête réelle au fournisseur, pour vérifier secret, adresse et modèle (celui de
-    la connexion, ou `model` pour tester un autre modèle avec la même clé)."""
-    row = _row_or_404(session, user, connection_id)
-    conn = _connection(settings, row)
+    la connexion, ou `model` pour tester un autre modèle avec la même clé). Une IA prêtée se
+    teste aussi : l'essai compte dans la limite du prêt."""
+    connections = _connections(session, settings, user)
+    conn = connections.get(connection_id)
+    if conn is None:
+        # Aussi une connexion devenue interdite à ce compte : le test dit pourquoi.
+        conn = connections[connection_id] = _connection(
+            settings, _row_or_404(session, user, connection_id)
+        )
     if model:
         if not re.fullmatch(r"\S{1,200}", model):
             raise HTTPException(status_code=422, detail="Nom de modèle invalide.")
@@ -1056,13 +1064,20 @@ async def test_connection(
         del _last_test[user_id]
     _last_test[user.id] = now
     try:
-        provider = build_provider(conn, user.is_admin)
-        data = await asyncio.wait_for(
-            provider.complete_json(
-                "Tu réponds en JSON.", 'Réponds {"reponse": "ok"}.', _TEST_SCHEMA
-            ),
-            TEST_TIMEOUT,
-        )
+        provider: Provider
+        if conn.shared is None:
+            provider = build_provider(conn, user.is_admin)
+        else:
+            # Même chemin qu'un vrai usage : modèles permis, limite, tarif connu, dépense notée.
+            choice = _Choice(connection_id, conn.model)
+            provider = _build(choice, connections, _labels(session, user), user, factory)
+        with meter.context(purpose="connection_test"):
+            data = await asyncio.wait_for(
+                provider.complete_json(
+                    "Tu réponds en JSON.", 'Réponds {"reponse": "ok"}.', _TEST_SCHEMA
+                ),
+                TEST_TIMEOUT,
+            )
     except AIError as exc:
         return TestOut(ok=False, message=str(exc))
     except TimeoutError:

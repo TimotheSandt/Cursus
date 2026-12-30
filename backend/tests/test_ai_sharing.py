@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.ai import pool, sharing
+from app.ai import routes as ai_routes
 from app.ai.anthropic_api import AnthropicApiProvider
 from app.ai.base import AIError, AIUnavailable
 from app.ai.claude import ClaudeProvider
@@ -129,11 +130,11 @@ def test_friend_uses_the_shared_ai_without_seeing_the_key(
     models = friend.get(f"/api/settings/connections/{conn_id}/models").json()
     assert models == {"models": ["gpt-6.2-sol"], "error": None}
 
-    # L'invité ne peut ni modifier, ni supprimer, ni tester (gratuit pour lui), ni repartager.
+    # L'invité ne peut ni modifier, ni supprimer, ni repartager.
     url = f"/api/settings/connections/{conn_id}"
     assert friend.put(url, json={"model": "m"}).status_code == 404
     assert friend.delete(url).status_code == 404
-    assert friend.post(f"{url}/test").status_code == 404
+    assert other.post(f"{url}/test").status_code == 404
     again = {"connection_id": conn_id, "username": "max", "limit_usd": 1}
     assert friend.post(SHARES, json=again).status_code == 404
     # Un compte sans rapport ne voit rien et ne touche à rien.
@@ -178,6 +179,35 @@ def test_limit_is_checked_before_each_call_and_starts_again_each_month(
         s.query(AIUsage).update({"created_at": before})
         s.commit()
     ask(ai_of(session_factory, settings, "lea"))
+
+
+def test_friend_can_test_the_lent_ai_within_the_limit(
+    people: tuple[TestClient, TestClient, TestClient], ai_calls: list[httpx2.Request]
+) -> None:
+    owner, friend, _ = people
+    conn_id = connect(owner)
+    share_id = share(owner, conn_id, limit=0.1)
+    url = f"/api/settings/connections/{conn_id}/test"
+    assert friend.post(url).status_code == 404  # pas encore acceptée
+    friend.post(f"{SHARES}/{share_id}/accept")
+
+    def test(model: str | None = None) -> dict[str, Any]:
+        ai_routes._last_test.clear()  # sans attendre entre deux essais
+        result: dict[str, Any] = friend.post(url, params={"model": model} if model else {}).json()
+        return result
+
+    assert "pas de tarif connu" in test("modele-inconnu")["message"]
+    rule = {"limit_usd": 0.1, "paused": False, "models_mode": "except", "models": ["gpt-6-luna"]}
+    owner.put(f"{SHARES}/{share_id}", json=rule)
+    assert "ne te permet pas" in test("gpt-6-luna")["message"]
+    assert ai_calls == []
+
+    for _ in range(9):  # 9 × 0,012 dépasse la limite : le 10e essai est refusé
+        assert test() == {"ok": True, "message": "Connexion réussie avec gpt-6.2-sol."}
+    assert owner.get(SHARES).json()["given"][0]["spent_usd"] == pytest.approx(9 * CALL_COST)
+    refused = test()
+    assert not refused["ok"] and "Limite du mois" in refused["message"]
+    assert len(ai_calls) == 9
 
 
 def test_pause_and_stop_apply_to_running_work(
