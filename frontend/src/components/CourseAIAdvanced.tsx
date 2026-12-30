@@ -264,8 +264,7 @@ function AdvancedFields({ draft, onChange, disabled }: Props) {
 }
 
 function knownModels(settings: AppSettings, connection: string): string[] {
-  const kind = settings.connections.find((c) => String(c.id) === connection)?.kind;
-  return settings.kinds.find((k) => k.name === kind)?.models ?? [];
+  return settings.connections.find((c) => String(c.id) === connection)?.models ?? [];
 }
 
 function modelOf(settings: AppSettings, connection: string): string {

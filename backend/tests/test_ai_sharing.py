@@ -15,10 +15,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.ai import pool, sharing
+from app.ai import routes as ai_routes
 from app.ai.anthropic_api import AnthropicApiProvider
 from app.ai.base import AIError, AIUnavailable
 from app.ai.claude import ClaudeProvider
 from app.ai.http import _HttpProvider
+from app.ai.model_rule import ModelRule
 from app.ai.registry import AIContext
 from app.ai.roles import AISet, LabeledProvider
 from app.ai.routes import _ai_set
@@ -128,11 +130,11 @@ def test_friend_uses_the_shared_ai_without_seeing_the_key(
     models = friend.get(f"/api/settings/connections/{conn_id}/models").json()
     assert models == {"models": ["gpt-6.2-sol"], "error": None}
 
-    # L'invité ne peut ni modifier, ni supprimer, ni tester (gratuit pour lui), ni repartager.
+    # L'invité ne peut ni modifier, ni supprimer, ni repartager.
     url = f"/api/settings/connections/{conn_id}"
     assert friend.put(url, json={"model": "m"}).status_code == 404
     assert friend.delete(url).status_code == 404
-    assert friend.post(f"{url}/test").status_code == 404
+    assert other.post(f"{url}/test").status_code == 404
     again = {"connection_id": conn_id, "username": "max", "limit_usd": 1}
     assert friend.post(SHARES, json=again).status_code == 404
     # Un compte sans rapport ne voit rien et ne touche à rien.
@@ -177,6 +179,35 @@ def test_limit_is_checked_before_each_call_and_starts_again_each_month(
         s.query(AIUsage).update({"created_at": before})
         s.commit()
     ask(ai_of(session_factory, settings, "lea"))
+
+
+def test_friend_can_test_the_lent_ai_within_the_limit(
+    people: tuple[TestClient, TestClient, TestClient], ai_calls: list[httpx2.Request]
+) -> None:
+    owner, friend, _ = people
+    conn_id = connect(owner)
+    share_id = share(owner, conn_id, limit=0.1)
+    url = f"/api/settings/connections/{conn_id}/test"
+    assert friend.post(url).status_code == 404  # pas encore acceptée
+    friend.post(f"{SHARES}/{share_id}/accept")
+
+    def test(model: str | None = None) -> dict[str, Any]:
+        ai_routes._last_test.clear()  # sans attendre entre deux essais
+        result: dict[str, Any] = friend.post(url, params={"model": model} if model else {}).json()
+        return result
+
+    assert "pas encore de tarif connu" in test("modele-inconnu")["message"]
+    rule = {"limit_usd": 0.1, "paused": False, "models_mode": "except", "models": ["gpt-6-luna"]}
+    owner.put(f"{SHARES}/{share_id}", json=rule)
+    assert "ne te permet pas" in test("gpt-6-luna")["message"]
+    assert ai_calls == []
+
+    for _ in range(9):  # 9 × 0,012 dépasse la limite : le 10e essai est refusé
+        assert test() == {"ok": True, "message": "Connexion réussie avec gpt-6.2-sol."}
+    assert owner.get(SHARES).json()["given"][0]["spent_usd"] == pytest.approx(9 * CALL_COST)
+    refused = test()
+    assert not refused["ok"] and "Limite du mois" in refused["message"]
+    assert len(ai_calls) == 9
 
 
 def test_pause_and_stop_apply_to_running_work(
@@ -308,7 +339,7 @@ def test_tokens_are_estimated_and_secrets_removed_from_errors() -> None:
             return
 
     conn = Connection("openai_compatible", "m", "https://ia.interne.example/v1", KEY)
-    guard = Open(None, None)  # type: ignore[arg-type]
+    guard = Open(None, None, "m")  # type: ignore[arg-type]
     with meter.collect() as reports:
         asyncio.run(
             sharing.SharedProvider(Silent(), conn, guard).complete_json("s" * 300, "p" * 300, {})
@@ -594,3 +625,121 @@ def test_grant_limit_counts_calls_started_by_the_contributor(
         total = summary(s, user).total
         assert total.offered_usd == 0
         assert (total.cost_usd, total.unpriced_calls) == ((1.0, 0) if own_price else (0, 1))
+
+
+def test_model_rule_sees_through_other_spellings() -> None:
+    only = ModelRule("only", ("claude-sonnet-5-5",))
+    assert only.allows("claude-sonnet-5-5-20261101") and only.allows("anthropic/claude-sonnet-5-5")
+    assert not only.allows("claude-sonnet-5") and not only.allows("claude-opus-5-5")
+    but = ModelRule("except", ("claude-opus-5-5", "gpt-6.2", "mistral-large-2512"))
+    for refused in (
+        "claude-opus-5-5",
+        "Claude-Opus-5-5-20261101",
+        "anthropic/claude-opus-5-5:nitro",
+        "claude-opus-5-5-latest",
+        "mistral-large-latest",
+        "openrouter/auto",
+    ):
+        assert not but.allows(refused), refused
+    # Un autre modèle au nom proche reste permis.
+    for allowed in ("claude-opus-5", "gpt-6.2-mini", "mistral-large-2407"):
+        assert but.allows(allowed), allowed
+    assert not ModelRule("except", ("mistral-large-latest",)).allows("mistral-large-2512")
+    assert ModelRule("only", ("b", "a")).default("c", ["a"]) == "b"
+    assert but.default("claude-opus-5-5", ["claude-opus-5-5", "claude-sonnet-5-5"]) == (
+        "claude-sonnet-5-5"
+    )
+
+
+def test_owner_chooses_the_allowed_models(
+    people: tuple[TestClient, TestClient, TestClient],
+    session_factory: Factory,
+    settings: Settings,
+    ai_calls: list[httpx2.Request],
+) -> None:
+    owner, friend, other = people
+    conn_id = connect(owner)
+    body = {"connection_id": conn_id, "username": "lea", "limit_usd": 5}
+    empty = owner.post(SHARES, json={**body, "models_mode": "only", "models": []})
+    assert empty.status_code == 422
+    # Le modèle par défaut de la connexion n'est pas dans la liste : l'invitée part du premier.
+    rule = {"models_mode": "only", "models": ["gpt-6-luna", "gpt-6-luna"]}
+    created = owner.post(SHARES, json={**body, **rule})
+    assert created.status_code == 201, created.text
+    share_id = created.json()["given"][0]["id"]
+    assert created.json()["given"][0]["models"] == ["gpt-6-luna"]
+    assert friend.post(f"{SHARES}/{share_id}/accept").status_code == 200
+    seen = friend.get("/api/settings").json()["connections"][0]
+    assert (seen["model"], seen["models"]) == ("gpt-6-luna", ["gpt-6-luna"])
+    listed = friend.get(f"/api/settings/connections/{conn_id}/models").json()
+    assert listed == {"models": [], "error": None}  # le fournisseur n'a que gpt-6.2-sol
+
+    # Un modèle interdit ne s'enregistre nulle part.
+    choice = {"connection_id": conn_id, "model": "gpt-6.2-sol"}
+    levels = {"light_min_level": "debutant", "light_max_level": "debutant"}
+    refused = [
+        friend.put("/api/settings/roles", json={"main": choice, **levels}),
+        friend.put("/api/settings/fallbacks", json={"entries": [choice], "enabled": True}),
+    ]
+    for response in refused:
+        assert response.status_code == 422, response.text
+        assert "ne te permet pas" in response.text
+
+    # Règle changée pendant une génération : l'appel suivant est refusé, sans partir.
+    ai = ai_of(session_factory, settings, "lea")
+    assert ai is not None
+    ai_calls.clear()
+    asyncio.run(ai.main.complete_json("s", "p", {}))
+    assert len(ai_calls) == 1
+    change = {"limit_usd": 5, "paused": False, "models_mode": "except", "models": ["gpt-6-luna"]}
+    assert other.put(f"{SHARES}/{share_id}", json=change).status_code == 404
+    assert friend.put(f"{SHARES}/{share_id}", json=change).status_code == 404
+    assert owner.put(f"{SHARES}/{share_id}", json=change).status_code == 200
+    with pytest.raises(AIUnavailable, match="ne te permet pas"):
+        asyncio.run(ai.main.complete_json("s", "p", {}))
+    assert len(ai_calls) == 1
+    seen = friend.get("/api/settings").json()["connections"][0]
+    assert seen["model"] == "gpt-6.2-sol" and "gpt-6-luna" not in seen["models"]
+    # La liste gardée en mémoire suit la nouvelle règle, sans redemander au fournisseur.
+    listed = friend.get(f"/api/settings/connections/{conn_id}/models").json()
+    assert listed == {"models": ["gpt-6.2-sol"], "error": None}
+    assert len(ai_calls) == 1
+
+    # Changer seulement la limite garde la règle ; « tous » la retire.
+    kept = owner.put(f"{SHARES}/{share_id}", json={"limit_usd": 6, "paused": False}).json()
+    assert kept["given"][0]["models_mode"] == "except"
+    free = {"limit_usd": 6, "paused": False, "models_mode": "all"}
+    assert owner.put(f"{SHARES}/{share_id}", json=free).json()["given"][0]["models"] == []
+
+
+def test_a_role_forbidden_later_is_reported_and_falls_back(
+    people: tuple[TestClient, TestClient, TestClient],
+    session_factory: Factory,
+    settings: Settings,
+    ai_calls: list[httpx2.Request],
+) -> None:
+    owner, friend, _ = people
+    conn_id = connect(owner)
+    share_id = share(owner, conn_id)
+    mine = connect(friend)
+    assert friend.post(f"{SHARES}/{share_id}/accept").status_code == 200
+    choice = {"connection_id": conn_id, "model": "gpt-6.2-sol"}
+    levels = {"light_min_level": "debutant", "light_max_level": "debutant"}
+    roles = {"main": choice, **levels}
+    assert friend.put("/api/settings/roles", json=roles).status_code == 200
+    rule = {"limit_usd": 5, "models_mode": "except", "models": ["gpt-6.2-sol"]}
+    assert owner.put(f"{SHARES}/{share_id}", json=rule).status_code == 200
+    out = friend.get("/api/settings").json()
+    assert "ne te permet pas" in out["errors"]["main"]
+    assert all(
+        (f["connection_id"], f["model"]) != (conn_id, "gpt-6.2-sol") for f in out["fallbacks"]
+    )
+    # Le reste des réglages s'enregistre encore.
+    assert friend.put("/api/settings/roles", json={**roles, "light_auto": False}).is_success
+    only_mine = {"entries": [{"connection_id": mine, "model": "gpt-6.2-sol"}], "enabled": True}
+    assert friend.put("/api/settings/fallbacks", json=only_mine).status_code == 200
+    ai = ai_of(session_factory, settings, "lea")
+    assert ai is not None
+    asyncio.run(ai.main.complete_json("s", "p", {}))
+    with session_factory() as s:
+        assert [(u.connection_id, u.paid_by_id) for u in s.query(AIUsage)] == [(mine, None)]

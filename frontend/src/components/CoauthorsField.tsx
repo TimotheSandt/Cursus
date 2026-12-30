@@ -45,6 +45,7 @@ export function CoauthorsField({
           onChange={setName}
           onPick={(n) => void add(n)}
           disabled={disabled}
+          exclude={draft.names}
         />
         <button
           type="button"

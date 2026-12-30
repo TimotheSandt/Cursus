@@ -132,6 +132,7 @@
 | AIP-18 | Gemini : schémas envoyés sans bornes (longueurs, nombre d'éléments, minimum…), dites dans les descriptions et toujours vérifiées sur la réponse ; sinon Gemini refuse la relecture d'un niveau (400 « too many states for serving ») ; schéma refusé quand même : essai en JSON simple ; types de blocs donnés en « enum », et un type inventé d'après son champ (« markdown » pour « text ») est corrigé au lieu de refaire la leçon | 13 | ✅ |
 | AIP-19 | Prêter une clé API à un ami, par pseudo, avec une limite en dollars par mois : il accepte, s'en sert comme d'une IA à lui sans voir la clé ; pause, limite modifiable, arrêt des deux côtés ; dépenses visibles dans Coûts. Pas l'abonnement Claude ni Ollama | 13 | ✅ |
 | AIP-20 | Base commune des contenus écrits à plusieurs (salons, cours à plusieurs auteurs) : accord et limite de chacun par contenu, tours équitables réservés en base, compte qui lance et compte qui paie notés (`ai/pool.py`). Serveur seulement, pas encore branchée à un écran | 13 | 🟡 |
+| AIP-21 | Modèles d'une IA prêtée au choix du propriétaire, en plus de la limite : tous, seulement certains, ou tous sauf certains, modifiable en cours de prêt. L'ami ne voit que les modèles permis, et peut tester l'IA (compté dans la limite) | 13 | ✅ |
 
 ## Niveaux, tests et génération complète (jalon 7)
 
@@ -350,6 +351,7 @@ Demandés par Timothe le 2026-12-29 (« un système d'ami, et un petit leaderboa
 | AMI-03 | Petit classement de la semaine sur l'accueil, dès qu'on a un ami | friends | ✅ |
 | AMI-04 | Inviter un ami dans un salon en un clic | friends, rooms | ✅ |
 | AMI-06 | Classement de tout le site : consultable par tous, seuls ceux qui l'acceptent y apparaissent (non par défaut, retrait à tout moment) ; 50 premiers, plus soi et celui juste devant | friends | ✅ |
+| AMI-07 | Champ « pseudo » avec une liste : les amis dès le clic, puis les autres comptes ; dit si le pseudo existe (prêter une IA, inviter un co-auteur) | friends | ✅ |
 | AMI-05 | Amis et classements dans l'app mobile | mobile | ⬜ |
 
 ## Cartes de mémorisation (maquette M10)

@@ -160,7 +160,7 @@ export function FallbacksForm({
               <ModelPicker
                 key={adding.id}
                 id="secours-modele"
-                known={settings.kinds.find((k) => k.name === adding.kind)?.models ?? []}
+                known={adding.models}
                 connectionId={adding.id}
                 placeholder={adding.model}
                 value={addModel}

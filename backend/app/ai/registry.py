@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from app.ai.base import AIError, Provider
+from app.ai.model_rule import ModelRule
 from app.usage.pricing import Price, current_models, is_retired
 
 
@@ -195,6 +196,8 @@ class SharedBy:
     share_id: int | None = None
     paused: bool = False
     context: AIContext | None = None
+    # Modèles que le propriétaire permet.
+    rule: ModelRule = ModelRule()
 
     @property
     def lent(self) -> bool:

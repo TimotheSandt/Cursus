@@ -1,13 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, type AIShare, type AIShares, type AppSettings } from "@/lib/api";
+import { useCallback, useState, type FormEvent } from "react";
+import {
+  api,
+  type AIConnection,
+  type AIShare,
+  type AIShares,
+  type AppSettings,
+  type ModelRule,
+} from "@/lib/api";
 import { connectionName } from "@/lib/aiRoles";
 import { formatUsd } from "@/lib/costs";
-import { limitText, parseLimit, shareStatus, spentLine, usedPercent } from "@/lib/shares";
+import {
+  limitText,
+  parseLimit,
+  ruleLine,
+  ruleReady,
+  sameRule,
+  shareStatus,
+  spentLine,
+  usedPercent,
+} from "@/lib/shares";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
+import { ModelRuleField } from "./ModelRuleField";
 import { field, secondaryButton } from "./RolesForm";
+import { UsernameSearch } from "./UsernameSearch";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -61,7 +79,12 @@ export function AISharesSection({
             <div className="grid gap-3">
               <h3 className="font-medium">Tu prêtes</h3>
               {data.given.map((s) => (
-                <GivenShare key={`${s.id}/${s.limit_usd}`} share={s} run={run} />
+                <GivenShare
+                  key={`${s.id}/${s.limit_usd}/${s.models_mode}/${s.models.join()}`}
+                  share={s}
+                  known={modelsOf(settings.connections.find((c) => c.id === s.connection_id))}
+                  run={run}
+                />
               ))}
             </div>
           )}
@@ -110,7 +133,14 @@ function ShareCard({
   );
 }
 
-function GivenShare({ share, run }: { share: AIShare; run: Run }) {
+/** Modèles à cocher : celui de la connexion d'abord, puis ceux du fournisseur. */
+function modelsOf(connection: AIConnection | undefined): string[] {
+  if (!connection) return [];
+  return [...new Set([connection.model, ...connection.models])].filter(Boolean);
+}
+
+function GivenShare({ share, known, run }: { share: AIShare; known: string[]; run: Run }) {
+  const [rule, setRule] = useState<ModelRule>({ models_mode: share.models_mode, models: share.models });
   const [limit, setLimit] = useState(limitText(share.limit_usd));
   const [busy, setBusy] = useState(false);
   const value = parseLimit(limit);
@@ -129,16 +159,27 @@ function GivenShare({ share, run }: { share: AIShare; run: Run }) {
       }
     >
       <form
-        className="flex flex-wrap items-end gap-2"
+        className="grid basis-full gap-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (value !== null)
-            void act(() => api.changeShare(share.id, { limit_usd: value, paused: share.paused }));
+          if (value !== null && ruleReady(rule))
+            void act(() => api.changeShare(share.id, { limit_usd: value, paused: share.paused, ...rule }));
         }}
       >
         <LimitField id={`limite-${share.id}`} value={limit} onChange={setLimit} />
-        {value !== share.limit_usd && (
-          <button type="submit" className="btn btn-sm" disabled={busy || value === null}>
+        <ModelRuleField
+          id={`modeles-${share.id}`}
+          rule={rule}
+          onChange={setRule}
+          known={known}
+          connectionId={share.connection_id}
+        />
+        {(value !== share.limit_usd || !sameRule(rule, share)) && (
+          <button
+            type="submit"
+            className="btn btn-sm w-fit"
+            disabled={busy || value === null || !ruleReady(rule)}
+          >
             Enregistrer
           </button>
         )}
@@ -197,6 +238,9 @@ function ReceivedShare({ share, run }: { share: AIShare; run: Run }) {
           ? "Choisis cette IA plus haut, dans « Tes IA »."
           : `Tes demandes et tes documents passeront par le compte de ${share.username} chez ce fournisseur, qui pourrait y avoir accès. Dans Cursus, ${share.username} ne voit que ce que tu dépenses.`}
       </p>
+      {share.models_mode !== "all" && (
+        <p className="basis-full text-sm break-words text-zinc-500">Modèles : {ruleLine(share)}.</p>
+      )}
       {!share.accepted && (
         <button
           type="button"
@@ -229,7 +273,7 @@ function LimitField({
   onChange: (value: string) => void;
 }) {
   return (
-    <label className="grid gap-1 text-sm" htmlFor={id}>
+    <label className="grid content-start gap-1 text-sm" htmlFor={id}>
       Limite par mois ($)
       <input
         id={id}
@@ -251,26 +295,10 @@ function NewShare({ settings, run }: { settings: AppSettings; run: Run }) {
   const [name, setName] = useState("");
   const [limit, setLimit] = useState("5");
   const [busy, setBusy] = useState(false);
-  // Résultats de la dernière recherche, avec le texte cherché.
-  const [found, setFound] = useState<{ query: string; names: string[] } | null>(null);
+  const [rule, setRule] = useState<ModelRule>({ models_mode: "all", models: [] });
   const typed = name.trim();
   const value = parseLimit(limit);
   const connection = choices.find((c) => String(c.id) === chosen) ?? choices[0];
-
-  useEffect(() => {
-    if (typed.length < 2) return;
-    let stopped = false;
-    const timer = setTimeout(() => {
-      api.searchPlayers(typed).then(
-        (names) => !stopped && setFound({ query: typed, names }),
-        () => {}, // simple aide à la saisie : l'envoi dira ce qui ne va pas
-      );
-    }, 250);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [typed]);
 
   if (!connection)
     return (
@@ -282,15 +310,17 @@ function NewShare({ settings, run }: { settings: AppSettings; run: Run }) {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!typed || value === null) return;
+    if (!typed || value === null || !ruleReady(rule)) return;
     setBusy(true);
     const ok = await run(() =>
-      api.createShare({ connection_id: connection.id, username: typed, limit_usd: value }),
+      api.createShare({ connection_id: connection.id, username: typed, limit_usd: value, ...rule }),
     );
-    if (ok) setName("");
+    if (ok) {
+      setName("");
+      setRule({ models_mode: "all", models: [] });
+    }
     setBusy(false);
   };
-  const others = found?.query === typed ? found.names.filter((n) => n !== typed) : [];
 
   return (
     <form
@@ -304,7 +334,11 @@ function NewShare({ settings, run }: { settings: AppSettings; run: Run }) {
           <select
             id="partage-ia"
             value={connection.id}
-            onChange={(e) => setChosen(e.target.value)}
+            onChange={(e) => {
+              setChosen(e.target.value);
+              // Les modèles choisis étaient ceux de l'autre fournisseur.
+              setRule({ models_mode: "all", models: [] });
+            }}
             className={field}
           >
             {choices.map((c) => (
@@ -314,30 +348,28 @@ function NewShare({ settings, run }: { settings: AppSettings; run: Run }) {
             ))}
           </select>
         </label>
-        <div className="grid content-start gap-1 text-sm">
-          <label htmlFor="partage-pseudo">Pseudo de ton ami</label>
-          <input
+        <div className="grid text-sm">
+          <UsernameSearch
             id="partage-pseudo"
+            label="Pseudo de ton ami"
+            hideLabel={false}
+            inputClass={field}
             value={name}
-            maxLength={20}
-            autoCapitalize="none"
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(e) => setName(e.target.value)}
-            className={field}
+            onChange={setName}
+            onPick={setName}
+            disabled={busy}
           />
-          {typed.length >= 2 && others.length > 0 && (
-            <div className="flex flex-wrap gap-1 pt-1" role="status">
-              {others.slice(0, 5).map((n) => (
-                <button key={n} type="button" className="chip" onClick={() => setName(n)}>
-                  {n}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
         <LimitField id="partage-limite" value={limit} onChange={setLimit} />
       </div>
+      <ModelRuleField
+        key={connection.id}
+        id="partage-modeles"
+        rule={rule}
+        onChange={setRule}
+        known={modelsOf(connection)}
+        connectionId={connection.id}
+      />
       {connection.kind === "gemini" && (
         <p className="text-sm text-zinc-500">
           Gemini : Google demande d&apos;avoir 18 ans, et une clé avec facturation activée (pas la clé
@@ -345,7 +377,11 @@ function NewShare({ settings, run }: { settings: AppSettings; run: Run }) {
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className="btn btn-sm" disabled={busy || !typed || value === null}>
+        <button
+          type="submit"
+          className="btn btn-sm"
+          disabled={busy || !typed || value === null || !ruleReady(rule)}
+        >
           Prêter cette IA
         </button>
         <p className="text-sm text-zinc-500">

@@ -40,6 +40,7 @@ PURPOSES: dict[str, str] = {
     "workshop": "Atelier (préparations approfondies)",
     "coach": "Révisions avec l'assistant",
     "exercise": "Aide aux exercices",
+    "connection_test": "Essais d'une IA prêtée",
     "other": "Autre",
 }
 
