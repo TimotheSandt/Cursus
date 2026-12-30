@@ -32,6 +32,8 @@
 
 - **Q33. Écrire depuis l'app Claude** (2026-12-29, CLA-*) : demandé par Timothe : cours créé sur le site, écrit par Claude dans l'app, qui en discute et fait choisir le nombre de leçons, avec la relecture. Règles d'Anthropic : garder un token d'abonnement ou faire passer nos demandes par lui est interdit ; ici l'élève lance tout dans l'app officielle, par une fonction officielle (connecteur). Aucun texte n'autorise nommément cet usage : ne jamais automatiser le lancement. Choix faits seul, à valider : 20 leçons au plus par demande, tests en plus ; Claude relit lui-même chaque leçon s'il n'y a pas d'IA de revue ; arrêt après 45 minutes sans nouvelle ; Claude proposé d'office aux comptes sans IA ; accès coupé après 90 jours sans s'en servir.
 
+- **Q38. Modèles d'une IA prêtée** (2026-12-30, AIP-21) : demandé par Timothe : limiter à une liste ou en interdire, en plus de la limite. Choix faits seul, à valider : par défaut tous les modèles ; avec « tous sauf », un nouveau modèle du fournisseur est permis ; un modèle interdit en cours de route laisse la place aux IA de secours de l'ami ; tester une IA prêtée compte dans la limite.
+
 ## Réglées
 
 - **Q9. Réorienter et publier** (réglée le 2026-12-19 par Timothe) : réorienter refait le cours, mais l'IA qui le réécrit garde les parties qui servent encore (CAD-04) ; la progression hors de ces parties est effacée (l'XP reste) ; « complété par l'auteur » = chaque leçon, test et examen fait, de chaque branche, sans obligation de réussite (résumés express non comptés) ; un cours publié ne se réoriente pas.
