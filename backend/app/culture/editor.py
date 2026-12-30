@@ -239,6 +239,12 @@ def not_personal(session: Session) -> list[ColumnElement[bool]]:
     return [TriviaQuestion.subject_key.not_in(keys)] if keys else []
 
 
+def refuse_personal(session: Session, subject: str) -> None:
+    row = subjects.Tree(session).get(subjects.key_of(subject)) if subject else None
+    if row is not None and row.personal:
+        raise CultureError("Ce sujet est personnel : il ne va pas dans le défi.")
+
+
 # --- Écrire à la main ---------------------------------------------------------------------
 
 
@@ -349,6 +355,9 @@ async def _save(
     q = validated(draft)
     if job.edits is None and draft.subject:
         draft.subject = await service.name_subject(session, job.user_id, writer, draft.subject)
+    if day is not None:
+        old = session.get(TriviaQuestion, job.edits) if job.edits is not None else None
+        refuse_personal(session, draft.subject if old is None else old.subject)
     session.commit()  # rend la connexion à la base pendant l'attente de l'IA
     with meter.context(purpose="culture"):
         [checked] = await generate.check(verifier, [generate.to_check(q)])
@@ -415,9 +424,7 @@ def start(
             name = subject
             if subject:
                 name = await service.name_subject(session, user_id, writer, subject)
-                row = subjects.Tree(session).get(subjects.key_of(name))
-                if row is not None and row.personal:
-                    raise CultureError("Ce sujet est personnel : il ne va pas dans le défi.")
+                refuse_personal(session, name)
             job.question_ids = await service.write_chosen(
                 session, user_id, writer, reviewer, theme, name, difficulty
             )

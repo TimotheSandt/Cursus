@@ -225,6 +225,26 @@ def test_question_filled_by_the_ai_is_not_human(client: TestClient, ai: CultureF
     assert q["human"] is False and q["topic"] == "Les métaux"
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"kind": "vrai_faux", "choices": ["Vrai", "Faux"], "correct_index": 0},
+        {"choices": ["Le cuivre", "Le zinc", "Le nickel", "L'or"]},
+        {"correct_index": 0},
+    ],
+    ids=["forme", "choix", "réponse"],
+)
+def test_ai_cannot_change_what_the_editor_wrote(
+    client: TestClient, ai: CultureFake, change: dict[str, Any]
+) -> None:
+    written = {**DRAFT, "topic": "Les métaux", **change}
+    ai.responses = [{"questions": [written]}, {"questions": [written]}]
+    sketch = {**DRAFT, "choices": ["", "", "Le mercure", ""], "explanation": ""}
+    job = _run(client, "/assist", kind="complete", draft=sketch)["job"]
+    assert job["status"] == "failed" and "réessaie" in job["error"]
+    assert job["draft"]["kind"] == "qcm" and job["draft"]["choices"] == sketch["choices"]
+
+
 def test_small_corrections_keep_it_human(client: TestClient, ai: CultureFake) -> None:
     typed = {**DRAFT, "question": "Quel métal es liquide à 20 °C ?"}
     texts = [DRAFT["question"], "Une toute autre explication, sans rapport.", *DRAFT["choices"]]
@@ -235,6 +255,15 @@ def test_small_corrections_keep_it_human(client: TestClient, ai: CultureFake) ->
     assert draft["explanation"] == DRAFT["explanation"]
     assert not draft["ai_helped"]
     assert _run(client, "/save", draft=draft)["job"]["questions"][0]["human"] is True
+
+
+def test_correction_never_changes_a_fact(client: TestClient, ai: CultureFake) -> None:
+    kept = "Le mercure ne gèle pas à 0 °C, il fond à -39 °C : il est donc liquide chez soi."
+    for wrong in (kept.replace("39", "38"), kept.replace("ne gèle pas", "gèle")):
+        ai.responses = [{"texts": [DRAFT["question"], wrong, *DRAFT["choices"]]}]
+        typed = {**DRAFT, "explanation": kept}
+        draft = _run(client, "/assist", kind="fix", draft=typed)["job"]["draft"]
+        assert draft["explanation"] == kept
 
 
 def test_editing_a_played_question_makes_a_new_one(
@@ -375,6 +404,12 @@ def test_personal_subjects_stay_out(
     body = {"day": data["day"], "question_ids": [data["job"]["questions"][0]["id"]]}
     assert client.post(f"{URL}/daily/questions", json=body).status_code == 404
     assert "personnel" in _run(client, "/write", subject="Mon village")["job"]["error"]
+    # Écrite à la main non plus : refusée avant de payer la vérification, brouillon gardé.
+    paid = len(ai.check_prompts)
+    draft = {**DRAFT, "subject": "Mon village"}
+    job = _run(client, "/save", draft=draft, day=data["day"])["job"]
+    assert "personnel" in job["error"] and job["draft"]["question"] == DRAFT["question"]
+    assert len(ai.check_prompts) == paid and _get(client)["questions"] == []
 
 
 def test_chosen_questions_are_not_shown_before_the_day(
