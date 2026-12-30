@@ -6,6 +6,7 @@ import {
   tasteLabel,
   courseLink,
   courseTopics,
+  explanationParts,
   firstUnanswered,
   isPreparation,
   levelChange,
@@ -15,6 +16,7 @@ import {
   type QuizResult,
   rankingText,
   rateText,
+  rightAnswerText,
   replayRequest,
   requestKey,
   scoreComment,
@@ -179,5 +181,35 @@ describe("banque de questions (CUL-15)", () => {
     expect(bankCost({ count: 12, cost_usd: 0, included_usd: 0.2 })).toBe("compris dans ton abonnement");
     expect(bankCost({ count: 12, cost_usd: 0, included_usd: 0 })).toBe("gratuit");
     expect(bankCost({ count: 12, cost_usd: null, included_usd: null })).toBe("prix du modèle inconnu");
+  });
+});
+
+describe("rightAnswerText", () => {
+  it("dit en toutes lettres si l'affirmation est vraie ou fausse", () => {
+    const vf = { kind: "vrai_faux" as const, choices: ["Vrai", "Faux"] };
+    expect(rightAnswerText({ ...vf, correct_index: 1 })).toBe("l'affirmation est fausse");
+    expect(rightAnswerText({ ...vf, correct_index: 0 })).toBe("l'affirmation est vraie");
+    expect(rightAnswerText({ ...vf, correct_index: null })).toBeNull();
+  });
+
+  it("donne le choix juste d'un QCM", () => {
+    const q = { kind: "qcm" as const, choices: ["Vénus", "Mercure"], correct_index: 1 };
+    expect(rightAnswerText(q)).toBe("c'était « Mercure »");
+  });
+});
+
+describe("explanationParts", () => {
+  it("isole le passage qui montre la réponse", () => {
+    expect(explanationParts("Non : des ultrasons. Et un détail.", "des ultrasons")).toEqual({
+      before: "Non : ",
+      key: "des ultrasons",
+      after: ". Et un détail.",
+    });
+  });
+
+  it("laisse tout en texte normal sans passage, ou s'il n'est pas dans l'explication", () => {
+    const plain = { before: "Un fait.", key: "", after: "" };
+    expect(explanationParts("Un fait.", null)).toEqual(plain);
+    expect(explanationParts("Un fait.", "autre")).toEqual(plain);
   });
 });

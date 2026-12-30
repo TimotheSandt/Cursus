@@ -49,7 +49,16 @@ class CultureFake(FakeProvider):
                 kind = "vrai_faux" if "0. Vrai / 1. Faux" in line else "qcm"
                 right = _right({"kind": kind, "question": question})
                 n = len(verdicts) + 1
-                verdicts.append({"number": n, "answer": right, "explained": right, "keep": True})
+                verdicts.append(
+                    {
+                        "number": n,
+                        "answer": right,
+                        "explained": right,
+                        "clear": True,
+                        "highlight": "",
+                        "keep": True,
+                    }
+                )
         return {"verdicts": verdicts}
 
 
@@ -400,7 +409,14 @@ def test_reviewer_drops_doubtful_questions(client: TestClient) -> None:
     reviewer.responses = [
         {
             "verdicts": [
-                {"number": n, "answer": a, "explained": a, "keep": n != 1}
+                {
+                    "number": n,
+                    "answer": a,
+                    "explained": a,
+                    "clear": True,
+                    "highlight": "",
+                    "keep": n != 1,
+                }
                 for n, a in enumerate(rights, 1)
             ]
         }
@@ -485,18 +501,162 @@ def test_check_needs_the_verifier_and_the_explanation_to_agree() -> None:
 
     item = generate.ToCheck("Affirmation ?", ["Vrai", "Faux"], "Elle est exacte : détail.", 0)
     cases = [
-        ({"answer": 0, "explained": 0, "keep": True}, True),
-        ({"answer": 1, "explained": 0, "keep": True}, False),  # la vérification n'est pas d'accord
-        ({"answer": 0, "explained": 1, "keep": True}, False),  # l'explication dit l'inverse
-        ({"answer": 0, "explained": -1, "keep": True}, False),  # explication confuse
-        ({"answer": 0, "explained": 0, "keep": False}, False),  # fait douteux
+        ({"answer": 0, "explained": 0, "clear": True, "highlight": "", "keep": True}, True),
+        (
+            {"answer": 1, "explained": 0, "clear": True, "highlight": "", "keep": True},
+            False,
+        ),  # la vérification n'est pas d'accord
+        (
+            {"answer": 0, "explained": 1, "clear": True, "highlight": "", "keep": True},
+            False,
+        ),  # l'explication dit l'inverse
+        (
+            {"answer": 0, "explained": -1, "clear": True, "highlight": "", "keep": True},
+            False,
+        ),  # explication confuse
+        (
+            {"answer": 0, "explained": 0, "clear": True, "highlight": "", "keep": False},
+            False,
+        ),  # fait douteux
     ]
     for verdict, expected in cases:
         verifier = FakeProvider([{"verdicts": [{"number": 1, **verdict}]}])
-        assert asyncio.run(generate.check(verifier, [item])) == [expected], verdict
+        assert asyncio.run(generate.check(verifier, [item]))[0].good is expected, verdict
     # Pas de verdict pour la question : pas confirmée.
     verifier = FakeProvider([{"verdicts": []}])
-    assert asyncio.run(generate.check(verifier, [item])) == [False]
+    assert asyncio.run(generate.check(verifier, [item]))[0].good is False
+
+
+# Cas signalé par Timothe : réponse « Faux » juste, mais l'explication ne dit jamais que ce ne
+# sont pas des infrasons.
+DOLPHIN = generate.ToCheck(
+    "Les dauphins s'orientent par écholocation grâce à des infrasons.",
+    ["Vrai", "Faux"],
+    "Les dauphins émettent des clics de haute fréquence, en grande partie des ultrasons. Ce sont "
+    "plutôt les éléphants et les grandes baleines qui communiquent par infrasons.",
+    1,
+)
+CLEAR = "Ce ne sont pas des infrasons, très graves, mais des ultrasons, très aigus."
+
+
+def _verdict(**changes: Any) -> dict[str, Any]:
+    base = {"number": 1, "answer": 1, "explained": 1, "clear": True, "highlight": "", "keep": True}
+    return {"verdicts": [{**base, **changes}]}
+
+
+def test_confusing_explanation_is_rewritten_then_checked_again() -> None:
+    verifier = FakeProvider(
+        [_verdict(clear=False, rewrite=CLEAR), _verdict(highlight="mais des ultrasons")]
+    )
+    result = asyncio.run(generate.check(verifier, [DOLPHIN]))
+    assert result == [generate.Checked(True, CLEAR, "mais des ultrasons")]
+    # La seconde vérification a lu la nouvelle explication.
+    assert CLEAR in verifier.prompts[1] and "éléphants" not in verifier.prompts[1]
+
+
+def test_confusing_explanation_is_never_kept_as_is() -> None:
+    cases: list[list[Any]] = [
+        [_verdict(clear=False)],  # pas de réécriture
+        [_verdict(clear=False, rewrite=CLEAR), _verdict(clear=False, rewrite=CLEAR)],
+        [_verdict(clear=False, rewrite=CLEAR), _verdict(explained=0)],
+        [_verdict(clear=False, rewrite=CLEAR, answer=0)],  # réponse enregistrée fausse
+        [_verdict(clear=False, rewrite=CLEAR, explained=0)],  # l'explication dit l'inverse
+        [_verdict(clear=False, rewrite="Vrai : " + CLEAR), _verdict()],
+    ]
+    for responses in cases:
+        verifier = FakeProvider(list(responses))
+        assert asyncio.run(generate.check(verifier, [DOLPHIN]))[0].good is False, responses
+        assert verifier.responses == []
+
+
+def test_highlight_is_a_real_passage_of_the_explanation() -> None:
+    text = "Elle date de 300 av. J.-C. environ. Un détail suit, pour en savoir plus."
+    assert generate.find_highlight(text, "« 300 av. J.-C. »") == "300 av. J.-C."
+    # Passage inventé ou absent : la première phrase, qui donne la réponse.
+    assert generate.find_highlight(text, "300 avant notre ère").startswith("Elle date de 300 av.")
+    clear = CLEAR + " Le dauphin écoute leur écho."
+    assert generate.find_highlight(clear, "") == CLEAR
+    # Tout mettre en avant ne distingue rien.
+    assert generate.find_highlight(CLEAR, CLEAR) == ""
+
+
+def test_highlight_is_shown_only_after_the_answer(client: TestClient, writer: CultureFake) -> None:
+    writer.responses = [batch("histoire")]
+    questions = [
+        {**q, "explanation": "Voici la preuve attendue ici. Et un détail."}
+        for q in writer.responses[0]["questions"]
+    ]
+    writer.responses = [{"questions": questions}]
+    quiz = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "histoire"}).json()
+    question = quiz["questions"][0]
+    assert question["highlight"] is None
+    answered = client.post(
+        f"/api/culture/quizzes/{quiz['id']}/answers",
+        json={"question_id": question["id"], "choice": 0},
+    ).json()
+    assert answered["question"]["highlight"] == "Voici la preuve attendue ici."
+
+
+def test_failed_second_check_settles_nothing() -> None:
+    verifier = FakeProvider([_verdict(clear=False, rewrite=CLEAR)])
+    result = asyncio.run(generate.check(verifier, [DOLPHIN]))
+    assert result == [generate.Checked(None, DOLPHIN.explanation)]
+
+
+def test_new_batch_keeps_the_rewritten_explanation() -> None:
+    questions = batch("nature")["questions"]
+    verdicts = [
+        {
+            "number": n,
+            "answer": q["correct_index"],
+            "explained": q["correct_index"],
+            "clear": n != 1,
+            "highlight": "",
+            "rewrite": CLEAR if n == 1 else "",
+            "keep": True,
+        }
+        for n, q in enumerate(questions, 1)
+    ]
+    again = _verdict(answer=questions[0]["correct_index"], explained=questions[0]["correct_index"])
+    reviewer = FakeProvider([{"verdicts": verdicts}, again])
+    writer = FakeProvider([{"questions": questions}])
+    kept = asyncio.run(generate.write_batch(writer, reviewer, "nature", "", []))
+    assert len(kept) == 12 and kept[0].explanation == CLEAR
+
+
+def test_old_confusing_question_is_rewritten_in_the_bank(session_factory: Any) -> None:
+    from app.culture import service
+    from app.models import TriviaQuestion
+
+    def add(session: Any, n: int) -> TriviaQuestion:
+        row = TriviaQuestion(
+            theme="nature",
+            difficulty=1,
+            kind="vrai_faux",
+            question=f"{DOLPHIN.question} ({n})",
+            choices=DOLPHIN.choices,
+            correct_index=1,
+            explanation=DOLPHIN.explanation,
+            topic="Les sons des animaux",
+            fingerprint=f"dauphins {n}",
+        )
+        session.add(row)
+        session.commit()
+        return row
+
+    with session_factory() as session:
+        row = add(session, 1)
+        verifier = FakeProvider([_verdict(clear=False, rewrite=CLEAR), _verdict()])
+        assert asyncio.run(service.confirm(session, verifier, [row])) is False
+        session.refresh(row)
+        assert (row.checked, row.status, row.explanation) == (True, "active", CLEAR)
+        # Seconde vérification en panne : la question reste, à vérifier la prochaine fois.
+        other = add(session, 2)
+        verifier = FakeProvider([_verdict(clear=False, rewrite=CLEAR)])
+        assert asyncio.run(service.confirm(session, verifier, [other])) is False
+        session.refresh(other)
+        assert (other.checked, other.status) == (False, "active")
+        assert other.explanation == DOLPHIN.explanation
 
 
 def test_explanation_starting_with_the_opposite_answer_is_a_contradiction() -> None:
@@ -650,7 +810,20 @@ def test_old_question_in_review_is_checked_before_coming_back(
         row.checked = False  # comme une question d'avant la vérification
         session.commit()
     # La vérification trouve une autre réponse que celle enregistrée.
-    writer.checks = [{"verdicts": [{"number": 1, "answer": 3, "explained": 3, "keep": True}]}]
+    writer.checks = [
+        {
+            "verdicts": [
+                {
+                    "number": 1,
+                    "answer": 3,
+                    "explained": 3,
+                    "clear": True,
+                    "highlight": "",
+                    "keep": True,
+                }
+            ]
+        }
+    ]
     tomorrow = datetime.now(UTC) + timedelta(days=1)
     monkeypatch.setattr(learning, "now", lambda: tomorrow)
     response = client.post("/api/culture/quizzes", json={"kind": "review"})

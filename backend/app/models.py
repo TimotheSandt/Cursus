@@ -1048,6 +1048,8 @@ class TriviaQuestion(Base):
     correct_index: Mapped[int] = mapped_column(Integer)
     # « Le saviez-vous ? » montré après la réponse.
     explanation: Mapped[str] = mapped_column(Text)
+    # Passage de l'explication qui montre la réponse, choisi à la vérification (CUL-17).
+    highlight: Mapped[str] = mapped_column(Text, default="", server_default="")
     # Sujet de cours proposé par « En faire un cours ».
     topic: Mapped[str] = mapped_column(String(120), default="", server_default="")
     # Autres cours proposés, à une autre échelle (plus précis ou plus large).

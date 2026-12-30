@@ -18,8 +18,8 @@ from app.ai.base import AIError, Provider
 from app.ai.roles import label_of
 from app.culture import rules
 from app.culture.generate import (
-    AIQuestion,
     ToCheck,
+    VerifiedQuestion,
     check,
     clean_explanation,
     contradicts,
@@ -265,6 +265,7 @@ def question_out(
         out.rating = rating  # type: ignore[assignment]
         out.correct_index = q.correct_index
         out.explanation = clean_explanation(q.explanation)
+        out.highlight = q.highlight or None
         out.topic = q.topic or None
         out.topics = [t for t in [q.topic, *(q.more_topics or [])] if t]
         out.stats = stats or AnswerStats(count=0, correct=0, rate=None)
@@ -356,7 +357,7 @@ def store(
     user_id: int,
     ai: str,
     subject: str,
-    questions: list[AIQuestion],
+    questions: list[VerifiedQuestion],
 ) -> int:
     """Ajoute un lot à la banque, sans les doublons ; renvoie le nombre ajouté."""
     added = 0
@@ -376,6 +377,7 @@ def store(
             choices=[c.strip() for c in q.choices],
             correct_index=q.correct_index,
             explanation=q.explanation.strip(),
+            highlight=q.highlight,
             topic=q.topic.strip()[:120],
             more_topics=q.more_topics,
             fingerprint=print_,
@@ -502,17 +504,26 @@ async def confirm(
     pending = [q for q in questions if not q.checked and q.status == "active"]
     if not pending:
         return False
-    items = [ToCheck(q.question, list(q.choices), q.explanation, q.correct_index) for q in pending]
+    items = [
+        ToCheck(q.question, list(q.choices), clean_explanation(q.explanation), q.correct_index)
+        for q in pending
+    ]
     verdicts: list[bool | None] = [
         False if contradicts(i) or cue_problems(i.choices, i.correct_index) else None for i in items
     ]
     if verifier is not None:
         try:
-            confirmed = await check(verifier, items)
+            checked = await check(verifier, items)
         except AIError as exc:
             logger.warning("Vérification des questions impossible : %s", exc)
         else:
-            verdicts = [v if v is False else ok for v, ok in zip(verdicts, confirmed, strict=True)]
+            for i, c in enumerate(checked):
+                if verdicts[i] is None:
+                    verdicts[i] = c.good
+                    if c.good:
+                        # Réécrite si elle semblait dire le contraire de la réponse (CUL-17).
+                        pending[i].explanation = c.explanation
+                        pending[i].highlight = c.highlight
     removed = False
     for q, verdict in zip(pending, verdicts, strict=True):
         if verdict is True:

@@ -142,6 +142,8 @@ class QuestionOut(BaseModel):
     correct: bool | None = None
     correct_index: int | None = None
     explanation: str | None = None
+    # Passage de l'explication qui montre la réponse, à mettre en avant.
+    highlight: str | None = None
     topic: str | None = None
     # Tous les cours proposés (topic en premier), une fois la question répondue.
     topics: list[str] = []
