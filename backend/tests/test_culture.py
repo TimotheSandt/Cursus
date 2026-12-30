@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.ai.base import AIError
-from app.culture import generate, rules
+from app.culture import generate, rules, similar
 from app.culture import jobs as culture_jobs
 from app.culture.routes import CultureAI, culture_ai
 from app.learning import rules as learning_rules
@@ -33,8 +33,21 @@ class CultureFake(FakeProvider):
         super().__init__(responses)
         self.checks: list[Any] = []
         self.check_prompts: list[str] = []
+        self.related: dict[str, Any] = {}
+        self.fits: Callable[[str], bool] = lambda line: False
+        self.related_prompts: list[str] = []
+        self.fit_prompts: list[str] = []
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        if system == similar.RELATED_SYSTEM:
+            # Nom gardé tel quel, sujet nouveau rangé dans « nature » ; `related` le complète.
+            typed = prompt.split("<sujet_demande>")[1].split("</sujet_demande>")[0]
+            self.related_prompts.append(prompt)
+            return {"name": typed, "theme": "nature", **self.related}
+        if system == similar.FIT_SYSTEM:
+            self.fit_prompts.append(prompt)
+            lines = [line for line in prompt.splitlines() if line[:1].isdigit()]
+            return {"fitting": [n for n, line in enumerate(lines, 1) if self.fits(line)]}
         if system != generate.CHECK_SYSTEM:
             return await super().complete_json(system, prompt, schema)
         self.check_prompts.append(prompt)

@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.ai import pool
 from app.ai.base import AIError
 from app.ai.roles import AISet, LabeledProvider
-from app.ai.routes import get_ai, get_provider
+from app.ai.routes import _account_ai, get_ai, get_provider
 from app.auth import external
 from app.auth.routes import UserDep
 from app.cards.routes import cards_provider
@@ -903,9 +903,34 @@ class ScriptedProvider:
                 "notions": [f"{wish} : base", f"{wish} : usage"],
                 "part": "approfondi",
             }
-        if "related" in properties:  # sujets proches de la banque (CUL-15)
+        if "related" in properties:  # nom et place d'un sujet (CUL-15, CUL-18)
+            typed = prompt.split("<sujet_demande>")[1].split("</sujet_demande>")[0]
             listed = [line for line in prompt.splitlines() if line[:1].isdigit()]
-            return {"related": list(range(1, len(listed) + 1)), "keywords": []}
+            name = {"les volcant": "Les volcans", "starwars": "Star Wars"}.get(typed, typed)
+            film = any(w in typed.lower() for w in ("star", "espoir", "empire", "alien"))
+            saga = [n for n, line in enumerate(listed, 1) if "Star Wars" in line]
+            inside = "espoir" in typed.lower() or "empire" in typed.lower()
+            return {
+                "name": name[:1].upper() + name[1:],
+                "theme": "ecrans" if film else "nature",
+                "parent": saga[0] if saga and inside else 0,
+                "moves": [
+                    {"number": n, "theme": "nature"}
+                    for n, line in enumerate(listed, 1)
+                    if "à ranger" in line
+                ],
+                "related": [],
+                "keywords": [],
+            }
+        if "merges" in properties:  # « Vérifier l'organisation » (ADM-09)
+            listed = [line for line in prompt.splitlines() if line[:1].isdigit()]
+            aliens = [n for n, line in enumerate(listed, 1) if "Alien" in line]
+            volcanoes = [n for n, line in enumerate(listed, 1) if "olcan" in line]
+            return {
+                "groups": [{"name": "La science-fiction", "theme": "ecrans"}],
+                "moves": [{"number": n, "theme": "ecrans", "parent": -1} for n in aliens],
+                "renames": [{"number": n, "name": "Les volcans du monde"} for n in volcanoes[:1]],
+            }
         if "fitting" in properties:  # questions reprises : les 5 premières
             return {"fitting": [1, 2, 3, 4, 5]}
         if "refused" in properties:  # questions de culture générale (CUL-01)
@@ -1133,6 +1158,7 @@ def _ai(user: UserDep, factory: FactoryDep) -> AISet:
 
 app.dependency_overrides[get_provider] = _provider
 app.dependency_overrides[get_ai] = _ai
+app.dependency_overrides[_account_ai] = _ai
 app.dependency_overrides[ideas_provider] = _provider
 app.dependency_overrides[detect_provider] = _provider
 
