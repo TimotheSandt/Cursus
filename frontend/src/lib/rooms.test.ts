@@ -35,6 +35,7 @@ const room = (patch: Partial<Room>): Room => ({
   theme: null,
   subject: "",
   seconds: 20,
+  reveal_seconds: 10,
   shared_ai: false,
   writer: null,
   my_ai: null,
@@ -66,7 +67,7 @@ describe("salons de quiz", () => {
     expect(text({})).toContain("l'IA de Ana en écrit");
     expect(text({ shared_ai: true })).toContain("une IA du salon en écrit");
     expect(text({ shared_ai: true, writer: "Bob" })).toContain("L'IA de Bob écrit");
-    expect(text({ status: "writing", shared_ai: true, writer: "Bob" })).not.toContain("toute seule");
+    expect(text({})).toContain("Ana commence la partie");
     expect([formatSpent(0), formatSpent(0.004), formatSpent(1.5)]).toEqual([
       "0,00 $",
       "moins de 0,01 $",

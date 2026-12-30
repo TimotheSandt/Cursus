@@ -304,6 +304,8 @@ Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre 
 | SAL-04 | Fin de partie : classement, XP (bonus au premier), questions à relire, erreurs dans « À revoir », rejouer avec d'autres questions | rooms, culture | ✅ |
 | SAL-05 | Salons dans l'app mobile | mobile | ⬜ |
 | SAL-06 | Salon participatif : les IA des joueurs qui l'acceptent écrivent les questions à tour de rôle, chacun avec sa limite | rooms, ai (pool) | ✅ |
+| SAL-07 | L'hôte commence la partie une fois les questions écrites, et choisit la durée de la correction (5 à 30 s, ou passage à la main) ; un autre joueur le remplace s'il est absent | rooms | ✅ |
+| SAL-08 | Choisir, changer puis valider sa réponse ; points selon le moment du clic et celui de la validation, validation d'office à la fin du temps | rooms | ✅ |
 
 ## Cours à plusieurs auteurs
 Demandés par Timothe le 2026-12-29 (« on co-auteur un cours et on utilise les IA des 2 (ou plus) […] pour que ce soit équitable »). Maquette validée le même jour.

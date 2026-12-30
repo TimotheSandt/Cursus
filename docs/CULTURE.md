@@ -136,12 +136,20 @@ Un quiz en direct entre amis (`/salons`), avec les questions de la banque commun
   qu'un ami lui prête. Un abonnement Claude n'écrit que ce que son titulaire lance lui-même : en
   hôte, ou avec « Écrire ma part maintenant » avant la partie. Personne d'accord : pas d'écriture,
   la banque commune seulement.
+- **L'hôte mène** (SAL-07) : si préparer les questions a pris plus de 3 s (une IA a écrit), rien
+  ne part tout seul, l'hôte clique sur « Commencer la partie ». Après la bonne réponse, la suite
+  vient au bout de 5, 10, 20 ou 30 s, ou seulement quand l'hôte la lance ; il peut toujours
+  passer plus tôt. Hôte absent depuis 10 s : un autre joueur peut prendre sa place.
+- **Valider** (SAL-08) : on choisit, on change autant qu'on veut, puis on valide, définitivement.
+  À la fin du temps, le choix en cours est validé d'office.
 - **Chrono** : 10, 20 ou 30 s par question. C'est la seule exception à la règle « sans chrono » :
   on se mesure aux autres, et un joueur ne doit pas pouvoir bloquer la partie. La question se
-  ferme dès que tous les présents ont répondu. Correction 9 s, l'hôte peut passer à la suite.
+  ferme dès que tous les présents ont validé.
 - **Points** : 100 par bonne réponse, plus jusqu'à 50 selon la vitesse (entiers les 2 premières
-  secondes, puis de moins en moins). Une erreur ne retire rien.
-- **Pas de fuite** : pendant une question, on voit qui a répondu, pas quoi ni s'il a juste.
+  secondes, puis de moins en moins). La vitesse est la moyenne entre le moment du clic sur la
+  réponse gardée et celui de sa validation, à l'heure du serveur : cliquer vite au hasard puis
+  valider à la fin ne donne que la moitié du bonus. Une erreur ne retire rien.
+- **Pas de fuite** : pendant une question, on voit qui a validé, pas quoi ni s'il a juste.
 - **XP** : ceux d'une partie normale, plus 5 au premier s'ils sont au moins deux à avoir joué.
   Le salon ne change pas le niveau par thème. Les erreurs vont dans « À revoir ».
 - Un salon sans activité est effacé après 24 h ; une invitation disparaît après 2 h.

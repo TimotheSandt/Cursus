@@ -18,6 +18,7 @@ from app.rooms import rules, service
 from tests.conftest import PASSWORD
 from tests.test_culture import CultureFake, _right, batch
 
+REVEAL = 10  # correction par défaut
 NewClient = Callable[[str], TestClient]
 
 
@@ -97,18 +98,24 @@ def _start(host: TestClient, code: str) -> dict[str, Any]:
 
 def _question(clock: Clock, clients: list[TestClient], code: str) -> dict[str, Any]:
     """Passe le compte à rebours (ou la correction) ; renvoie la question posée."""
-    clock.forward(max(rules.READY_SECONDS, rules.REVEAL_SECONDS))
+    clock.forward(max(rules.READY_SECONDS, REVEAL))
     states = [_state(c, code) for c in clients]
     assert states[-1]["phase"] == "question"
     question: dict[str, Any] = states[-1]["question"]
     return question
 
 
-def _answer(client: TestClient, code: str, q: dict[str, Any], good: bool) -> dict[str, Any]:
+def _answer(
+    client: TestClient, code: str, q: dict[str, Any], good: bool, validate: bool = True
+) -> dict[str, Any]:
     wrong = 1 - _right(q) if q["kind"] == "vrai_faux" else 1
     response = client.post(
         f"/api/rooms/{code}/answers",
-        json={"question_id": q["id"], "choice": _right(q) if good else wrong},
+        json={
+            "question_id": q["id"],
+            "choice": _right(q) if good else wrong,
+            "validate_choice": validate,
+        },
     )
     assert response.status_code == 200, response.text
     data: dict[str, Any] = response.json()
@@ -124,10 +131,12 @@ def _player(state: dict[str, Any], name: str) -> dict[str, Any]:
 
 
 def test_points_reward_speed_after_reading_time() -> None:
-    assert rules.points(False, 0, 20) == 0
-    assert rules.points(True, 1.5, 20) == 150
-    assert rules.points(True, 11, 20) == 125
-    assert rules.points(True, 20.5, 20) == 100
+    assert rules.points(False, 0, 0, 20) == 0
+    assert rules.points(True, 1, 2, 20) == 150
+    assert rules.points(True, 11, 11, 20) == 125
+    # Cliqué aussitôt, validé à la fin : la moitié du bonus.
+    assert rules.points(True, 2, 20, 20) == 125
+    assert rules.points(True, 20.5, 20.5, 20) == 100
 
 
 def test_ranks_share_a_tie() -> None:
@@ -297,7 +306,7 @@ def test_full_game(ana: TestClient, bob: TestClient, writer: CultureFake, clock:
         assert after["question"]["correct_index"] == _right(q) and after["question"]["explanation"]
         assert _player(after, "Ana")["last_points"] == 150
         assert _player(after, "Ana")["last_choice"] == _right(q)
-    clock.forward(rules.REVEAL_SECONDS)
+    clock.forward(REVEAL)
     end = _state(bob, code)
     assert end["status"] == "finished"
     first, second = _player(end, "Ana"), _player(end, "Bob")
@@ -368,11 +377,114 @@ def test_simultaneous_reads_advance_only_once(
             return f"{room.position} {room.phase}"
 
     # Chacun a lu la même phase finie avant de verrouiller : une seule avancée à chaque fois.
-    steps = [(rules.READY_SECONDS, "0 question"), (21, "0 reveal"), (9, "1 question")]
+    steps = [(rules.READY_SECONDS, "0 question"), (21, "0 reveal"), (REVEAL, "1 question")]
     for seconds, expected in steps:
         clock.forward(seconds)
         with ThreadPoolExecutor(6) as pool:
             assert set(pool.map(read, range(6))) == {expected}
+
+
+def test_a_choice_can_change_until_it_is_validated(
+    ana: TestClient, bob: TestClient, writer: CultureFake, clock: Clock
+) -> None:
+    writer.responses = [batch("histoire")]
+    code = _room(ana, bob)
+    _start(ana, code)
+    q = _question(clock, [ana, bob], code)
+    clock.forward(2)
+    state = _answer(ana, code, q, good=False, validate=False)
+    assert state["question"]["choice"] != _right(q) and not _player(state, "Ana")["answered"]
+    assert _state(bob, code)["question"]["choice"] is None  # le choix d'Ana reste caché
+    clock.forward(6)
+    # Le changement repart de zéro ; recliquer sur le même choix n'y change rien.
+    _answer(ana, code, q, good=True, validate=False)
+    _state(bob, code)
+    clock.forward(6)
+    assert _answer(ana, code, q, good=True, validate=False)["phase"] == "question"
+    state = _answer(ana, code, q, good=True)
+    assert _player(state, "Ana")["answered"] and state["phase"] == "question"
+    for validate in (False, True):
+        body = {"question_id": q["id"], "choice": 0, "validate_choice": validate}
+        assert ana.post(f"/api/rooms/{code}/answers", json=body).status_code == 409
+    state = _answer(bob, code, q, good=True)
+    assert state["phase"] == "reveal"
+    # Choisi à 8 s, validé à 14 s : la vitesse de 11 s. Bob, tout à 14 s.
+    assert _player(state, "Ana")["last_points"] == 125
+    assert _player(state, "Bob")["last_points"] == 117
+
+
+def test_a_choice_is_validated_at_the_end_of_the_time(
+    ana: TestClient, bob: TestClient, writer: CultureFake, clock: Clock
+) -> None:
+    writer.responses = [batch("histoire")]
+    code = _room(ana, bob)
+    _start(ana, code)
+    q = _question(clock, [ana, bob], code)
+    clock.forward(2)
+    _answer(ana, code, q, good=True, validate=False)
+    clock.forward(19)
+    state = _state(ana, code)
+    assert state["phase"] == "reveal" and state["question"]["correct"] is True
+    # Cliqué à 2 s, validé d'office à 20 s : la moitié du bonus. Bob n'a rien choisi.
+    assert _player(state, "Ana")["last_points"] == 125 and _player(state, "Ana")["score"] == 125
+    assert _player(state, "Bob")["last_points"] == 0
+    assert _player(state, "Bob")["last_choice"] is None
+    # La question suivante repart sans choix.
+    assert _question(clock, [ana, bob], code)["choice"] is None
+
+
+def test_host_moves_on_by_hand(
+    ana: TestClient, bob: TestClient, writer: CultureFake, clock: Clock
+) -> None:
+    writer.responses = [batch("histoire")]
+    code = _room(ana, bob, reveal_seconds=0)
+    _start(ana, code)
+    q = _question(clock, [ana, bob], code)
+    _answer(ana, code, q, good=True)
+    state = _answer(bob, code, q, good=True)
+    assert (state["phase"], state["remaining_ms"], state["phase_ms"]) == ("reveal", None, None)
+    clock.forward(3600)
+    assert _state(ana, code)["phase"] == "reveal"
+    # Bob ne peut pas prendre la main tant qu'Ana est là ; une fois absente, si.
+    assert bob.post(f"/api/rooms/{code}/host").status_code == 409
+    clock.forward(rules.PRESENT_SECONDS + 1)
+    assert bob.post(f"/api/rooms/{code}/host").json()["is_host"]
+    assert bob.post(f"/api/rooms/{code}/next", json={"number": 1}).json()["number"] == 2
+    assert ana.post(f"/api/rooms/{code}/next", json={"number": 2}).status_code == 403
+
+
+def test_host_starts_once_the_ai_has_written(
+    ana: TestClient, bob: TestClient, writer: CultureFake, clock: Clock
+) -> None:
+    class Slow(CultureFake):
+        async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+            clock.forward(5)
+            return await super().complete_json(system, prompt, schema)
+
+    slow = Slow([batch("histoire")])
+    app.dependency_overrides[culture_ai] = lambda: CultureAI(slow, None)
+    code = _room(ana, bob)
+    assert ana.post(f"/api/rooms/{code}/begin").status_code == 409
+    state = _start(ana, code)
+    assert (state["status"], state["phase"], state["question"]) == ("prepared", None, None)
+    clock.forward(30)
+    assert _state(bob, code)["status"] == "prepared"  # rien ne part tout seul
+    # Le temps se change encore ; changer les questions oblige à les préparer de nouveau.
+    assert ana.put(f"/api/rooms/{code}", json={"seconds": 30}).json()["status"] == "prepared"
+    assert bob.post(f"/api/rooms/{code}/begin").status_code == 403
+    state = ana.post(f"/api/rooms/{code}/begin").json()
+    assert (state["status"], state["phase"], state["seconds"]) == ("running", "ready", 30)
+
+
+def test_new_questions_settings_drop_the_prepared_ones(
+    ana: TestClient, bob: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    code = _room(ana, bob)
+    with session_factory() as session:
+        session.query(QuizRoom).one().status = "prepared"
+        session.commit()
+    changed = ana.put(f"/api/rooms/{code}", json={"kind": "theme", "theme": "sport"}).json()
+    assert changed["status"] == "lobby"
 
 
 def test_finished_game_cannot_be_answered_from_culture(
@@ -390,7 +502,7 @@ def test_finished_game_cannot_be_answered_from_culture(
         q = _question(clock, [ana, bob], code)
         _answer(ana, code, q, good=True)
         _answer(bob, code, q, good=True)
-    clock.forward(rules.REVEAL_SECONDS)
+    clock.forward(REVEAL)
     end = _state(ana, code)
     xp = ana.get("/api/learning").json()["total_xp"]
     late = ana.post(
@@ -412,7 +524,7 @@ def test_absent_player_is_not_awaited_and_gets_nothing(
     for _ in range(10):
         q = _question(clock, [ana], code)
         assert _answer(ana, code, q, good=True)["phase"] == "reveal"
-    clock.forward(rules.REVEAL_SECONDS)
+    clock.forward(REVEAL)
     end = _state(ana, code)
     assert end["status"] == "finished" and not _player(end, "Bob")["present"]
     assert end["xp"] == 30  # seul à jouer : pas de bonus « salon gagné »

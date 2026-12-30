@@ -16,6 +16,8 @@ class RoomIn(BaseModel):
     theme: str | None = None
     subject: str = Field(default="", max_length=120)
     seconds: Literal[10, 20, 30] = 20
+    # Secondes de correction avant la suite ; 0 : l'hôte passe à la main.
+    reveal_seconds: Literal[0, 5, 10, 20, 30] = 10
     # Participatif : les IA des joueurs d'accord écrivent à tour de rôle.
     shared_ai: bool = False
 
@@ -43,7 +45,7 @@ class PlayerOut(BaseModel):
     present: bool
     # Joue la partie en cours (sinon il attend la prochaine).
     playing: bool
-    # A répondu à la question affichée.
+    # A validé sa réponse à la question affichée.
     answered: bool
     # Sans les points de la question en cours tant que la réponse n'est pas montrée.
     score: int
@@ -64,11 +66,12 @@ class RoomOut(BaseModel):
     theme: str | None
     subject: str
     seconds: int
+    reveal_seconds: int
     shared_ai: bool
     # Joueur dont l'IA écrit (ou a écrit) les questions, en participatif.
     writer: str | None
     my_ai: MyAIOut | None = None
-    status: Literal["lobby", "writing", "preparing", "running", "finished"]
+    status: Literal["lobby", "writing", "preparing", "prepared", "running", "finished"]
     error: str | None
     is_host: bool
     host: str
@@ -77,7 +80,8 @@ class RoomOut(BaseModel):
     number: int
     total: int
     phase: Literal["ready", "question", "reveal"] | None
-    # Durée de la phase et temps restant : l'horloge du navigateur n'a pas à être juste.
+    # Durée de la phase et temps restant (l'horloge du navigateur n'a pas à être juste) ;
+    # None : l'hôte passe à la main.
     phase_ms: int | None
     remaining_ms: int | None
     question: QuestionOut | None
@@ -114,8 +118,11 @@ class InviteIn(BaseModel):
 
 
 class AnswerIn(BaseModel):
+    """Choix à la question affichée ; modifiable tant qu'il n'est pas validé."""
+
     question_id: int
     choice: int = Field(ge=0, le=3)
+    validate_choice: bool = False
 
 
 class NextIn(BaseModel):
