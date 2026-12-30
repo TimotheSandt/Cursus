@@ -25,6 +25,7 @@ from app.courses.coauthor_routes import router as coauthor_router
 from app.courses.routes import router as courses_router
 from app.courses.saved_ideas import router as saved_ideas_router
 from app.courses.sharing_routes import router as sharing_router
+from app.culture.editor_routes import router as culture_editor_router
 from app.culture.routes import router as culture_router
 from app.db import database_is_up, get_sessionmaker
 from app.documents.routes import router as documents_router
@@ -90,6 +91,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(external_login_router)
 app.include_router(admin_questions_router)
+app.include_router(culture_editor_router)
 app.include_router(admin_router)
 app.include_router(settings_router)
 app.include_router(courses_router)

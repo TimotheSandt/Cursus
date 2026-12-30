@@ -174,6 +174,8 @@ class QuestionOut(BaseModel):
     correct: bool | None = None
     correct_index: int | None = None
     explanation: str | None = None
+    # Écrite par un humain, seulement vérifiée par l'IA (CUL-26).
+    human: bool = False
     # Passage de l'explication qui montre la réponse, à mettre en avant.
     highlight: str | None = None
     topic: str | None = None

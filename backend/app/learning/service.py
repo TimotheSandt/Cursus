@@ -91,10 +91,11 @@ def aware(value: datetime) -> datetime:
 
 def zone_of(session: Session, user_id: int) -> ZoneInfo:
     """Fuseau de l'apprenant (sinon Europe/Paris)."""
-    return _zone(settings_of(session, user_id).timezone)
+    return zone(settings_of(session, user_id).timezone)
 
 
-def _zone(name: str) -> ZoneInfo:
+def zone(name: str) -> ZoneInfo:
+    """Fuseau de ce nom, sinon celui par défaut."""
     return ZoneInfo(name if valid_timezone(name) else DEFAULT_TIMEZONE)
 
 
@@ -218,7 +219,7 @@ def standings(session: Session, user_ids: list[int]) -> dict[int, Standing]:
     out: dict[int, Standing] = {}
     for user_id, by_day in by_user.items():
         level = rules.player_level(sum(by_day.values()))
-        today = moment.astimezone(_zone(zones.get(user_id, DEFAULT_TIMEZONE))).date()
+        today = moment.astimezone(zone(zones.get(user_id, DEFAULT_TIMEZONE))).date()
         current = _streak(by_day, today).current
         out[user_id] = Standing(level=level.level, title=level.title, streak=current)
     return out

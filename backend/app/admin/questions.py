@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.admin.service import log
 from app.ai.routes import AccountAIDep, FactoryDep
 from app.auth.routes import AdminDep
-from app.culture import review, rules, subjects
+from app.culture import review, rules, search, subjects
 from app.culture.bank import estimate
 from app.culture.generate import ThemeCode, clean_explanation
 from app.culture.themes import THEMES
@@ -114,6 +114,7 @@ class BankQuestionOut(BaseModel):
     served: int
     reports: int
     ai: str
+    human: bool
 
 
 class BankPageOut(BaseModel):
@@ -311,34 +312,7 @@ def list_questions(
 ) -> BankPageOut:
     """Questions d'un sujet (`subject`), générales d'un thème (`theme`), ou de toute la banque ;
     `q` : cherche dans la question, les choix et l'explication."""
-    stmt = select(TriviaQuestion).order_by(TriviaQuestion.id.desc())
-    if subject:
-        stmt = stmt.where(subjects.on_subject(session, subject))
-    elif theme:
-        stmt = stmt.where(TriviaQuestion.theme == theme, TriviaQuestion.subject_key == "")
-    if words := rules.normalize(q).split():
-        # Sans accents ni majuscules : comparé ici, pas en base (colonnes utiles seulement).
-        texts = session.execute(
-            stmt.with_only_columns(
-                TriviaQuestion.id,
-                TriviaQuestion.question,
-                TriviaQuestion.subject,
-                TriviaQuestion.explanation,
-                TriviaQuestion.choices,
-            )
-        )
-        found = []
-        for qid, question, about, explanation, choices in texts:
-            text = rules.normalize(" ".join([question, about, explanation, *choices]))
-            if all(w in text for w in words):
-                found.append(qid)
-        total = len(found)
-        stmt = stmt.where(TriviaQuestion.id.in_(found[offset : offset + PAGE]))
-    else:
-        count = stmt.with_only_columns(func.count(), maintain_column_froms=True).order_by(None)
-        total = session.scalar(count) or 0
-        stmt = stmt.offset(offset).limit(PAGE)
-    page = list(session.scalars(stmt))
+    total, page = search.questions(session, theme, subject, q, offset, PAGE)
     reports = {
         qid: n
         for qid, n in session.execute(
@@ -363,6 +337,7 @@ def list_questions(
                 served=r.served,
                 reports=reports.get(r.id, 0),
                 ai=r.ai,
+                human=r.human,
             )
             for r in page
         ],

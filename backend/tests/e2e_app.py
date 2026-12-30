@@ -38,7 +38,7 @@ from app.models import User
 from app.papers import client as papers_client
 from app.usage import meter
 from tests.conftest import EXAM, LESSON, LEVEL_PLAN, RECAP, TEST
-from tests.e2e_culture import culture_batch, culture_check
+from tests.e2e_culture import culture_batch, culture_check, culture_help
 from tests.fake_login import FakeServices
 
 # Délai simulé de chaque réponse (s), pour voir le suivi de génération dans l'interface.
@@ -933,6 +933,10 @@ class ScriptedProvider:
             }
         if "fitting" in properties:  # questions reprises : les 5 premières
             return {"fitting": [1, 2, 3, 4, 5]}
+        if "texts" in properties:  # fautes d'une question écrite à la main (CUL-26)
+            return {"texts": re.findall(r"<texte>(.*?)</texte>", prompt)}
+        if "<enonce>" in prompt:  # question à compléter (CUL-26)
+            return culture_help(prompt)
         if "refused" in properties:  # questions de culture générale (CUL-01)
             level = re.search(r"toutes de difficulté (\d)", prompt)
             return culture_batch("<sujet>" in prompt, int(level[1]) if level else None)

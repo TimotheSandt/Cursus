@@ -92,6 +92,7 @@ def accounts(session: Session) -> list[AccountOut]:
             is_admin=u.is_admin,
             sharing_blocked=u.sharing_blocked,
             suspended=u.suspended,
+            quiz_editor=u.quiz_editor,
             created_at=u.created_at,
             last_seen_at=u.last_seen_at,
             courses=total.get(u.id, 0),
@@ -163,6 +164,16 @@ def set_suspended(session: Session, user: User, suspended: bool) -> None:
     session.commit()
     if suspended:
         oauth.disconnect(session, user.id)
+
+
+def set_quiz_editor(session: Session, user: User, editor: bool) -> None:
+    """Donne ou retire le rôle de rédacteur de quiz (ADM-10) ; ses questions restent."""
+    if user.quiz_editor == editor:
+        return
+    user.quiz_editor = editor
+    done = "donné au" if editor else "retiré au"
+    log(session, f"Rôle de rédacteur de quiz {done} compte {_log_name(user)}")
+    session.commit()
 
 
 def new_password_link(session: Session, user: User) -> str:
