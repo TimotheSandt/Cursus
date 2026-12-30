@@ -42,5 +42,5 @@ def check(password: str, allow_weak: bool, *personal: str | None) -> None:
     if result["score"] < _MIN_SCORE:
         raise WeakPassword(
             "Mot de passe trop facile à deviner : évite les mots seuls, les suites, les dates, "
-            "ton pseudo et ton e-mail. Quatre mots sans rapport font un bon mot de passe."
+            "ton pseudo et ton e-mail. Essaie quatre mots sans rapport."
         )

@@ -64,14 +64,6 @@ export function SettingsView() {
         <UsernameForm />
       </section>
 
-      <section className="sheet" id="mot-de-passe">
-        <h2 className="sheet-title">Ton mot de passe</h2>
-        <p className="text-sm text-zinc-500">
-          Le changer déconnecte tes autres appareils et l&apos;app Claude.
-        </p>
-        <PasswordForm />
-      </section>
-
       {settings && (
         <section className="sheet" id="ia">
           <h2 className="sheet-title">Tes IA</h2>
@@ -142,6 +134,14 @@ export function SettingsView() {
           <ApiStatus />
         </section>
       )}
+
+      <section className="sheet" id="mot-de-passe">
+        <h2 className="sheet-title">Ton mot de passe</h2>
+        <p className="text-sm text-zinc-500">
+          Le changer déconnecte tes autres appareils et l&apos;app Claude.
+        </p>
+        <PasswordForm />
+      </section>
     </>
   );
 }
