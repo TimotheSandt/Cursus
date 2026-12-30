@@ -41,7 +41,7 @@ export function useConnectionModels(
     let cancelled = false;
     read(connectionId).then(
       (result) => {
-        fetched.set(connectionId, result);
+        if (!result.error) fetched.set(connectionId, result);
         if (!cancelled) setLoaded(result);
       },
       () => undefined, // « ↻ Modèles » montre l'erreur

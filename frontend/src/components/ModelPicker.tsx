@@ -23,6 +23,8 @@ type Props = {
    * rien. `exclude` : modèles déjà ajoutés, à ne plus proposer. */
   adding?: boolean;
   exclude?: string[];
+  /** Écrit à la place des prix (ex. modèles compris dans un abonnement). */
+  priceNote?: string;
   /** Nom du champ, s'il n'a pas de <label>. */
   label?: string;
   /** Boutons ajoutés sur la même ligne que le champ (ex. « Tester »). */
@@ -48,6 +50,7 @@ export function ModelPicker({
   required = false,
   adding = false,
   exclude = [],
+  priceNote,
   label,
   actions,
 }: Props) {
@@ -183,7 +186,9 @@ export function ModelPicker({
                     {m === custom ? `${adding ? "Ajouter" : "Utiliser"} « ${m} »` : modelLabel(m)}
                   </span>
                   {ready && m !== custom && (
-                    <span className="text-xs text-zinc-500 tabular-nums">{priceText(prices[m])}</span>
+                    <span className="text-xs text-zinc-500 tabular-nums">
+                      {priceNote ?? priceText(prices[m])}
+                    </span>
                   )}
                   {m === value && <span aria-hidden>✓</span>}
                 </li>
@@ -210,7 +215,9 @@ export function ModelPicker({
         )}
       </span>
       {price && text === null && (
-        <span className="text-xs font-normal text-zinc-500">{priceText(price)}, par million de tokens</span>
+        <span className="text-xs font-normal text-zinc-500">
+          {priceNote ?? `${priceText(price)}, par million de tokens`}
+        </span>
       )}
     </span>
   );

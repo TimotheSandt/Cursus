@@ -45,6 +45,10 @@ describe("recherche d'un modèle", () => {
     expect(filterModels(CHOICES, "sonnet-5")).toEqual(["claude-sonnet-5"]);
     expect(filterModels(CHOICES, " ")).toEqual(CHOICES);
   });
+  it("met le nom exact en premier", () => {
+    const opus = ["claude-opus-4-6-20260205", "claude-opus-5-6-fast", "claude-opus-5-6"];
+    expect(filterModels(opus, "claude opus 5 6")).toEqual([opus[2], opus[1], opus[0]]);
+  });
   it("rend toujours l'identifiant exact", () => {
     expect(findModel(CHOICES, "claude sonnet 5")).toBe("claude-sonnet-5");
     expect(findModel(CHOICES, "sonnet")).toBeNull();

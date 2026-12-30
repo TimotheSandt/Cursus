@@ -133,6 +133,7 @@
 | AIP-19 | Prêter une clé API à un ami, par pseudo, avec une limite en dollars par mois : il accepte, s'en sert comme d'une IA à lui sans voir la clé ; pause, limite modifiable, arrêt des deux côtés ; dépenses visibles dans Coûts. Pas l'abonnement Claude ni Ollama | 13 | ✅ |
 | AIP-20 | Base commune des contenus écrits à plusieurs (salons, cours à plusieurs auteurs) : accord et limite de chacun par contenu, tours équitables réservés en base, compte qui lance et compte qui paie notés (`ai/pool.py`). Serveur seulement, pas encore branchée à un écran | 13 | 🟡 |
 | AIP-21 | Modèles d'une IA prêtée au choix du propriétaire, en plus de la limite : tous, seulement certains, ou tous sauf certains, modifiable en cours de prêt. La liste part vide : on ajoute les modèles avec un champ de recherche qui montre leur prix. L'ami ne voit que les modèles permis, et peut tester l'IA (compté dans la limite) | 13 | ✅ |
+| AIP-22 | Une seule liste pour les IA du compte (demande de Timothe du 2026-12-30) : ordre changé en glissant, modèle changé sur place, rôles et assistants cochés sur chaque IA (un rôle ne va qu'à une IA) ; changer le modèle d'une ligne, ou le modèle par défaut de sa connexion, met à jour tous ses rôles ; une nouvelle connexion arrive en bas ; les choix faits avant sont repris. prix par million de tokens sous chaque modèle (« inclus » pour l'abonnement Claude). Remplace les cases de choix de UI-21 et la section « IA de secours » | 13 | ✅ |
 
 ## Niveaux, tests et génération complète (jalon 7)
 
@@ -256,6 +257,7 @@ Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validé
 | UI-21 | Réglages des IA plus lisibles : une case par rôle (principale, économique, revue, génération) en grille 2×2, de même pour les IA des assistants (révision, révision d'examen, assistant) avec l'IA utilisée ou la cause d'erreur, barre « Enregistrer / Annuler » qui suit l'écran quand quelque chose a changé ; connexions en cartes (fournisseur, modèle, rôles qui l'utilisent), ajout par choix du fournisseur en tuiles | ux | ✅ |
 | UI-22 | Réglages qui s'enregistrent tout seuls (IA, IA de secours, objectif du jour et fuseau ; un choix tout de suite, un champ tapé après une courte pause), avec « ✓ Enregistré » ; IA des assistants dans la même grille que les rôles ; une seule IA pour la révision d'un cours et la révision d'examen | ux | ✅ |
 | UI-23 | Liste des IA de secours : chaque ligne montre aussi les assistants qui l'utilisent (🎓 révision, 💬 assistant), en plus des rôles | ux | ✅ |
+| UI-27 | Noms de modèles lisibles partout où l'on choisit une IA (« claude-opus-5-5 » s'affiche « Claude Opus 5.5 », l'identifiant envoyé ne change pas) ; champ « modèle » avec recherche, liste au clavier ou à la souris, et saisie libre d'un modèle absent de la liste | ux | ✅ |
 
 ## Mécaniques d'apprentissage
 
