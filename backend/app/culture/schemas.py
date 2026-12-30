@@ -65,6 +65,41 @@ class PreparationOut(BaseModel):
     error: str | None = None
 
 
+class BankIn(BaseModel):
+    """Questions à ajouter à la banque commune (CUL-15)."""
+
+    kind: Literal["general", "theme", "subject"]
+    theme: str | None = None
+    subject: str = Field(default="", max_length=120)
+    count: Literal[12, 24, 48] = 12
+
+
+class BankOptionOut(BaseModel):
+    count: int
+    # Payé avec une clé, et compris dans un abonnement (None : tarif du modèle inconnu).
+    cost_usd: float | None
+    included_usd: float | None
+
+
+class BankJobOut(BaseModel):
+    kind: Literal["general", "theme", "subject"]
+    theme: str | None
+    subject: str
+    count: int
+    status: Literal["running", "done", "stopped", "failed"]
+    step: Literal["search", "write"]
+    reused: int
+    added: int
+    sources: list[str]
+    error: str | None
+
+
+class BankOut(BaseModel):
+    # Vide sans IA : le compte ne peut pas faire écrire de questions.
+    options: list[BankOptionOut]
+    job: BankJobOut | None
+
+
 class CultureOverview(BaseModel):
     themes: list[ThemeOut]
     daily: DailyOut

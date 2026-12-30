@@ -98,6 +98,7 @@ SKIPPED = {
     "ai_shares": "partages avec d'autres comptes",
     "ai_grants": "partages avec d'autres comptes",
     "ai_turns": "partages avec d'autres comptes",
+    "trivia_question_subjects": "rangement de la banque commune, propre à l'instance",
     "trivia_daily": "le défi du jour est commun à l'instance",
     "course_readers": "partages avec d'autres comptes",
     "course_offers": "partages avec d'autres comptes",

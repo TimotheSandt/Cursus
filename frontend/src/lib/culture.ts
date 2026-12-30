@@ -3,6 +3,7 @@
  * Voir docs/CULTURE.md.
  */
 import type { Reward } from "./api";
+import { formatUsd } from "./costs";
 
 export type QuizKind = "theme" | "mix" | "subject" | "daily" | "review" | "room";
 
@@ -139,6 +140,54 @@ export function preparationText(p: Preparation): string {
     return `Quiz « ${THEME_INFO[p.theme]?.label ?? p.theme} » en préparation…`;
   if (p.kind === "daily") return "Défi du jour en préparation…";
   return "Partie en préparation…";
+}
+
+export type BankKind = "general" | "theme" | "subject";
+
+export type BankRequest = { kind: BankKind; theme?: string; subject?: string; count: number };
+
+/** Remplissage de la banque de questions, en arrière-plan (CUL-15). */
+export type BankJob = {
+  kind: BankKind;
+  theme: string | null;
+  subject: string;
+  count: number;
+  status: "running" | "done" | "stopped" | "failed";
+  step: "search" | "write";
+  reused: number;
+  added: number;
+  sources: string[];
+  error: string | null;
+};
+
+export type BankOption = { count: number; cost_usd: number | null; included_usd: number | null };
+
+export type Bank = { options: BankOption[]; job: BankJob | null };
+
+const questions = (n: number) => `${n} question${n > 1 ? "s" : ""}`;
+
+/** Où vont les questions : « Banque générale », « Histoire », « Les volcans ». */
+export function bankTarget(job: Pick<BankJob, "kind" | "theme" | "subject">): string {
+  if (job.kind === "subject") return `« ${job.subject} »`;
+  if (job.kind === "theme" && job.theme) return `« ${THEME_INFO[job.theme]?.label ?? job.theme} »`;
+  return "tous les thèmes";
+}
+
+/** Coût estimé d'un remplissage. */
+export function bankCost(option: BankOption): string {
+  if (option.cost_usd === null || option.included_usd === null) return "prix du modèle inconnu";
+  const parts = [];
+  if (option.cost_usd > 0) parts.push(`environ ${formatUsd(option.cost_usd)}`);
+  if (option.included_usd > 0) parts.push("compris dans ton abonnement");
+  return parts.length ? parts.join(", le reste ") : "gratuit";
+}
+
+/** Avancement ou bilan : « 5 questions reprises, 12 questions nouvelles ». */
+export function bankCounts(job: Pick<BankJob, "reused" | "added">): string {
+  const parts = [];
+  if (job.reused) parts.push(`${questions(job.reused)} reprise${job.reused > 1 ? "s" : ""}`);
+  if (job.added) parts.push(`${questions(job.added)} nouvelle${job.added > 1 ? "s" : ""}`);
+  return parts.join(", ") || "aucune question ajoutée";
 }
 
 export type AnswerOut = { question: TriviaQuestion; finished: boolean; result: QuizResult | null };

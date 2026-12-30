@@ -1,6 +1,16 @@
 import type { Block, OpenAnswerBlock } from "./blocks";
 import type { AdminAccount, AdminReports, AdminSharedCourse, AdminSite } from "./admin";
-import type { AnswerOut, CultureOverview, Preparation, Quiz, QuizRequest, Rating } from "./culture";
+import type {
+  AnswerOut,
+  Bank,
+  BankJob,
+  BankRequest,
+  CultureOverview,
+  Preparation,
+  Quiz,
+  QuizRequest,
+  Rating,
+} from "./culture";
 import type { Board, Friends, Leaderboard, Period, Scope } from "./friends";
 import type {
   AdminLoginService,
@@ -1516,6 +1526,12 @@ export const api = {
   createQuiz: (body: QuizRequest) =>
     request<Quiz | Preparation>("/api/culture/quizzes", { method: "POST", body: JSON.stringify(body) }),
   getPreparation: (id: string) => request<Preparation>(`/api/culture/preparations/${id}`),
+  getBank: () => request<Bank>("/api/culture/bank"),
+  /** Ajoute des questions à la banque commune, en arrière-plan (CUL-15). */
+  fillBank: (body: BankRequest) =>
+    request<BankJob>("/api/culture/bank", { method: "POST", body: JSON.stringify(body) }),
+  stopBank: () => request<BankJob>("/api/culture/bank/stop", { method: "POST" }),
+  dismissBankReport: () => request<void>("/api/culture/bank/report", { method: "DELETE" }),
   getQuiz: (id: number) => request<Quiz>(`/api/culture/quizzes/${id}`),
   answerQuiz: (id: number, questionId: number, choice: number) =>
     request<AnswerOut>(`/api/culture/quizzes/${id}/answers`, {
