@@ -19,6 +19,7 @@ from app.ai.base import AIError, Provider
 from app.ai.roles import label_of
 from app.culture import rules, subjects
 from app.culture.generate import (
+    BATCH_SIZE,
     ToCheck,
     VerifiedQuestion,
     check,
@@ -45,6 +46,7 @@ from app.learning import rules as learning_rules
 from app.learning import service as learning
 from app.mcq import cue_problems, display_orders, spread_ranks
 from app.models import (
+    QuizRoom,
     TriviaAnswer,
     TriviaDaily,
     TriviaProgress,
@@ -232,12 +234,14 @@ def question_out(
     rating: str | None = None,
     *,
     revealed: bool = False,
+    level: int | None = None,
 ) -> QuestionOut:
-    """`revealed` : montre la bonne réponse même sans réponse du compte (salon, temps écoulé)."""
+    """`level` : difficulté dans cette partie, si elle n'est pas celle de la question.
+    `revealed` : montre la bonne réponse même sans réponse du compte (salon, temps écoulé)."""
     out = QuestionOut(
         id=q.id,
         theme=q.theme,
-        difficulty=q.difficulty,
+        difficulty=level or q.difficulty,
         kind="qcm" if q.kind == "qcm" else "vrai_faux",
         question=q.question,
         choices=list(q.choices),
@@ -256,6 +260,13 @@ def question_out(
         out.topics = [t for t in [q.topic, *(q.more_topics or [])] if t]
         out.stats = stats or AnswerStats(count=0, correct=0, rate=None)
     return out
+
+
+def levels_of(game: TriviaQuiz | QuizRoom) -> dict[int, int]:
+    """Difficulté des questions dans cette partie ; vide quand elle n'est pas notée."""
+    if len(game.levels) != len(game.question_ids):
+        return {}
+    return dict(zip(game.question_ids, game.levels, strict=True))
 
 
 def _daily_ranking(session: Session, quiz: TriviaQuiz) -> RankingOut:
@@ -291,6 +302,7 @@ def quiz_out(session: Session, user_id: int, quiz: TriviaQuiz) -> QuizOut:
         )
     }
     orders = display_order(session, quiz.question_ids)
+    levels = levels_of(quiz)
     answers = _answers(session, quiz)
     # Partie de salon finie : les questions restées sans réponse montrent aussi la leur.
     revealed = quiz.kind == "room" and quiz.finished_at is not None
@@ -299,8 +311,7 @@ def quiz_out(session: Session, user_id: int, quiz: TriviaQuiz) -> QuizOut:
     ratings = _ratings(session, user_id, quiz.question_ids)
     result = None
     if quiz.finished_at is not None:
-        themed = quiz.kind == "theme" and quiz.theme
-        after = level_of(session, user_id, quiz.theme) if themed and quiz.theme else None
+        after = level_of(session, user_id, quiz.theme) if quiz.level and quiz.theme else None
         result = _result(session, quiz, after)
     return QuizOut(
         id=quiz.id,
@@ -308,6 +319,7 @@ def quiz_out(session: Session, user_id: int, quiz: TriviaQuiz) -> QuizOut:
         title=_title(quiz),
         theme=quiz.theme,
         subject=quiz.subject,
+        difficulty=quiz.difficulty,
         level=quiz.level,
         questions=[
             question_out(
@@ -318,6 +330,7 @@ def quiz_out(session: Session, user_id: int, quiz: TriviaQuiz) -> QuizOut:
                 qid in reported,
                 ratings.get(qid),
                 revealed=revealed,
+                level=levels.get(qid),
             )
             for qid in quiz.question_ids
             if qid in questions
@@ -436,13 +449,19 @@ async def _fill(
     subject: str,
     *,
     tastes: bool = True,
+    difficulty: int | None = None,
 ) -> int:
-    """Fait écrire un lot de questions par l'IA du compte. Lève CultureError sans IA ;
+    """Fait écrire un lot de questions par l'IA du compte, toutes de `difficulty` si elle est
+    donnée ; renvoie le nombre ajouté. Lève CultureError sans IA ;
     Refused et AIError remontent."""
     if writer is None:
+        missing, choice = "", ""
+        if difficulty is not None:
+            missing = f" de difficulté « {rules.LEVEL_LABELS[difficulty]} »"
+            choice = "choisis une autre difficulté, ou "
         raise CultureError(
-            "Il n'y a plus assez de questions nouvelles : ajoute une IA dans Réglages pour "
-            "en faire écrire d'autres.",
+            f"Il n'y a plus assez de questions nouvelles{missing} : {choice}ajoute une IA dans "
+            "Réglages pour en faire écrire d'autres.",
             503,
         )
     key = subjects.key_of(subject)
@@ -460,6 +479,7 @@ async def _fill(
         recent,
         likes=likes,
         dislikes=dislikes,
+        difficulty=difficulty,
     )
     return store(session, user_id, label_of(writer), subject, written)
 
@@ -550,12 +570,19 @@ class _Below:
         return sum(map(len, self.levels))
 
 
-def _below(found: list[dict[str, dict[int, int]]], exclude: set[int]) -> _Below:
+def _below(
+    found: list[dict[str, dict[int, int]]], exclude: set[int], only: int | None = None
+) -> _Below:
+    """`only` : seulement les questions de cette difficulté."""
     out = _Below([], {})
     for level in found:
         rounds: list[tuple[int, float, int]] = []
         for questions in level.values():
-            ids = [q for q in questions if q not in exclude and q not in out.difficulty]
+            ids = [
+                q
+                for q, d in questions.items()
+                if q not in exclude and q not in out.difficulty and only in (None, d)
+            ]
             random.shuffle(ids)
             rounds += [(n, random.random(), qid) for n, qid in enumerate(ids)]
             out.difficulty |= {qid: questions[qid] for qid in ids}
@@ -563,11 +590,11 @@ def _below(found: list[dict[str, dict[int, int]]], exclude: set[int]) -> _Below:
     return out
 
 
-def _shares(own: bool, below: _Below) -> list[int]:
+def _shares(own: bool, below: _Below, size: int) -> list[int]:
     """Combien de questions prendre à chaque niveau (le choisi d'abord) ; `own` : le niveau
     choisi a des questions, ou une IA pour en écrire."""
     own = own or below.count == 0  # rien nulle part : au niveau choisi d'en écrire, ou de le dire
-    counts = rules.draw_depths([own, *map(bool, below.levels)], random.Random())
+    counts = rules.draw_depths([own, *map(bool, below.levels)], random.Random(), size)
     for depth, ids in enumerate(below.levels, 1):
         counts[0] += max(0, counts[depth] - len(ids))
         counts[depth] = min(counts[depth], len(ids))
@@ -581,9 +608,10 @@ async def _compose(
     below: _Below,
     shares: list[int],
     wanted: dict[int, int],
-) -> list[int]:
-    """Questions d'une partie : celles du niveau choisi et celles d'en dessous, selon `shares`.
-    Un niveau à court est complété par les autres. De facile à difficile."""
+) -> dict[int, int]:
+    """Questions d'une partie, avec leur difficulté : celles du niveau choisi et celles d'en
+    dessous, selon `shares`. Un niveau à court est complété par les autres."""
+    size = sum(wanted.values())
 
     async def confirmed(ids: list[int]) -> list[int]:
         rows = list(session.scalars(select(TriviaQuestion).where(TriviaQuestion.id.in_(ids))))
@@ -598,13 +626,23 @@ async def _compose(
     for qid in deeper:
         level = min((d for d in left if left[d]), key=lambda d: abs(d - below.difficulty[qid]))
         left[level] -= 1
-    ids = await _pick_confirmed(session, verifier, own, left, rules.QUIZ_SIZE - len(deeper))
+    ids = await _pick_confirmed(session, verifier, own, left, size - len(deeper))
     ids += deeper
-    if missing := rules.QUIZ_SIZE - len(ids):
+    if missing := size - len(ids):
         spare = [qid for level in below.levels for qid in level if qid not in ids]
         ids += (await confirmed(spare[: 2 * missing]))[:missing]
     difficulty = {q.id: q.difficulty for q in own} | below.difficulty
-    return sorted(ids, key=lambda qid: difficulty[qid])
+    return {qid: difficulty[qid] for qid in ids}
+
+
+def _rising(session: Session, levels: dict[int, int]) -> dict[int, int]:
+    """Les questions de la plus facile à la plus difficile (voir rules.rising_order)."""
+    rates = {qid: (s.correct, s.count) for qid, s in _stats(session, levels).items()}
+    return rules.rising_order(levels, rates)
+
+
+def _count_levels(questions: Iterable[TriviaQuestion]) -> Counter[int]:
+    return Counter(q.difficulty for q in questions)
 
 
 # --- Création d'une partie --------------------------------------------------------------
@@ -630,20 +668,25 @@ def _new_quiz(
     session: Session,
     user_id: int,
     kind: str,
-    ids: list[int],
+    questions: Sequence[int] | dict[int, int],
     *,
     theme: str | None = None,
     subject: str = "",
     level: int | None = None,
+    difficulty: str = "",
 ) -> TriviaQuiz:
+    """`questions` : ids dans l'ordre, avec leur difficulté dans la partie si elle est connue."""
+    ids = list(questions)
     quiz = TriviaQuiz(
         user_id=user_id,
         kind=kind,
         theme=theme,
         subject=subject,
         level=level,
+        difficulty=difficulty,
         day=learning.today_of(session, user_id).isoformat(),
         question_ids=ids,
+        levels=list(questions.values()) if isinstance(questions, dict) else [],
     )
     session.add(quiz)
     for q in session.scalars(select(TriviaQuestion).where(TriviaQuestion.id.in_(ids))):
@@ -671,8 +714,8 @@ async def _pick_daily_confirmed(session: Session, verifier: Provider | None) -> 
 
 
 def _pick_daily(session: Session) -> list[int]:
-    """10 questions de thèmes variés, surtout moyennes, les moins servies d'abord ;
-    au plus 2 par thème quand c'est possible."""
+    """10 questions de thèmes variés, de la plus facile à la plus difficile (CUL-23), les moins
+    servies d'abord ; au plus 2 par thème quand c'est possible."""
     pool = list(session.scalars(_active(session)))
     random.shuffle(pool)
     pool.sort(key=lambda q: q.served)
@@ -685,7 +728,27 @@ def _pick_daily(session: Session) -> list[int]:
     chosen = {q.id for q in spread}
     spread += [q for q in pool if q.id not in chosen]
     spread = spread_ranks(spread, _quiz_of)
-    return rules.pick([(q.id, q.difficulty) for q in spread], {1: 3, 2: 5, 3: 2})
+    difficulty = {q.id: q.difficulty for q in spread}
+    ids = rules.pick(list(difficulty.items()), rules.rising_mix())
+    return list(_rising(session, {qid: difficulty[qid] for qid in ids}))
+
+
+async def _fill_daily(
+    session: Session, user_id: int, writer: Provider | None, reviewer: Provider | None
+) -> None:
+    """Fait écrire ce qui manque au défi du jour : des questions, ou une difficulté presque
+    absente de la banque (sans IA, ou si elle échoue, on se contente de ce qu'il y a)."""
+    have = _count_levels(session.scalars(_active(session)))
+    enough = have.total() >= rules.QUIZ_SIZE
+    target = rules.to_write(have, rules.rising_mix(), rules.QUIZ_SIZE)
+    if target is None or (enough and writer is None):
+        return
+    try:
+        await _fill(session, user_id, writer, reviewer, None, "", difficulty=target or None)
+    except AIError as exc:
+        if not enough:
+            raise
+        logger.warning("Défi du jour sans questions nouvelles : %s", exc)
 
 
 async def create_quiz(
@@ -696,6 +759,7 @@ async def create_quiz(
     subject: str,
     writer: Provider | None,
     reviewer: Provider | None,
+    difficulty: str | None = None,
 ) -> TriviaQuiz:
     """Nouvelle partie (ou défi du jour déjà commencé). Lève CultureError, Refused, AIError.
     Les questions jamais vérifiées le sont avant d'être servies (IA de revue, sinon `writer`)."""
@@ -739,9 +803,7 @@ async def create_quiz(
             return mine
         daily = session.get(TriviaDaily, day)
         if daily is None:
-            bank = session.scalar(select(func.count()).select_from(_active(session).subquery()))
-            if (bank or 0) < rules.QUIZ_SIZE:
-                await _fill(session, uid, writer, reviewer, None, "")
+            await _fill_daily(session, uid, writer, reviewer)
             ids = await _pick_daily_confirmed(session, verifier)
             if len(ids) < rules.QUIZ_SIZE:
                 raise CultureError("Pas encore assez de questions pour le défi du jour.")
@@ -758,30 +820,35 @@ async def create_quiz(
     if kind == "theme":
         if theme not in THEME_BY_CODE:
             raise CultureError("Thème inconnu.", 422)
-        level = level_of(session, uid, theme)
-        wanted = rules.level_mix(level)
-        ids = await _quiz_questions(session, uid, writer, reviewer, theme, "", wanted, level)
-        if len(ids) < rules.QUIZ_SIZE:
+        chosen = difficulty or rules.BY_LEVEL
+        level = level_of(session, uid, theme) if chosen == rules.BY_LEVEL else None
+        wanted = rules.level_mix(level) if level else rules.quiz_mix(chosen)
+        picked = await _quiz_questions(session, uid, writer, reviewer, theme, "", wanted)
+        if len(picked) < rules.QUIZ_SIZE:
             raise CultureError("Pas assez de questions dans ce thème pour l'instant : réessaie.")
-        return _new_quiz(session, uid, "theme", ids, theme=theme, level=level)
+        return _new_quiz(session, uid, "theme", picked, theme=theme, level=level, difficulty=chosen)
+
+    # Le niveau du compte n'existe que par thème.
+    chosen = difficulty if difficulty in rules.FIXED else rules.RISING
+    wanted = rules.quiz_mix(chosen)
 
     if kind == "mix":
-        ids = await _quiz_questions(session, uid, writer, reviewer, None, "", {1: 3, 2: 4, 3: 3})
-        if len(ids) < rules.QUIZ_SIZE:
+        picked = await _quiz_questions(session, uid, writer, reviewer, None, "", wanted)
+        if len(picked) < rules.QUIZ_SIZE:
             raise CultureError("Pas assez de questions pour l'instant : réessaie.")
-        return _new_quiz(session, uid, "mix", ids)
+        return _new_quiz(session, uid, "mix", picked, difficulty=chosen)
 
     if kind == "subject":
         if len(rules.normalize(subject)) < 2:
             raise CultureError("Indique un sujet.", 422)
         name = subjects.known_name(session, subject)
         found = _unseen(session, uid, _active(session, subject_key=subjects.key_of(name)))
-        if len(found) < MIN_UNSEEN:
+        if rules.to_write(_count_levels(found), wanted, MIN_UNSEEN, balance=False) is not None:
             name = await name_subject(session, uid, writer, subject)
-        ids = await _quiz_questions(session, uid, writer, reviewer, None, name, {1: 3, 2: 4, 3: 3})
-        if len(ids) < rules.QUIZ_SIZE:
+        picked = await _quiz_questions(session, uid, writer, reviewer, None, name, wanted)
+        if len(picked) < rules.QUIZ_SIZE:
             raise CultureError("Pas assez de questions sur ce sujet pour l'instant : réessaie.")
-        return _new_quiz(session, uid, "subject", ids, subject=name)
+        return _new_quiz(session, uid, "subject", picked, subject=name, difficulty=chosen)
 
     raise CultureError("Sorte de partie inconnue.", 422)
 
@@ -805,25 +872,39 @@ async def _quiz_questions(
     theme: str | None,
     subject: str,
     wanted: dict[int, int],
-    level: int | None = None,
-) -> list[int]:
-    """Questions jamais vues d'une partie de thème, de mélange ou de sujet ; l'IA en écrit s'il
-    en manque. `level` : niveau du thème, qui doit avoir assez de questions."""
+) -> dict[int, int]:
+    """Questions jamais vues d'une partie de thème, de mélange ou de sujet, avec leur
+    difficulté ; l'IA écrit ce qui manque. Une seule difficulté demandée et plus d'IA : refusé
+    plutôt que complété avec d'autres difficultés."""
+    size, only = sum(wanted.values()), rules.only_level(wanted)
     key = subjects.key_of(subject)
     excluded = _seen(session, user_id) | _reported(session, user_id)
     bank = subjects.Bank(session)
-    below = _below(bank.levels(key) if key else bank.theme_levels(theme), excluded)
+    below = _below(bank.levels(key) if key else bank.theme_levels(theme), excluded, only)
     own = _unseen(session, user_id, _active(session, theme, key))
-    shares = _shares(bool(own) or writer is not None, below)
-    short = len(own) < shares[0] or (
-        level is not None
-        and sum(1 for q in own if q.difficulty == level) < min(wanted[level], shares[0]) // 2
-    )
-    # Sans IA, on se contente de ce qu'il y a si cela suffit.
-    if short and (writer is not None or len(own) + below.count < rules.QUIZ_SIZE):
-        await _fill(session, user_id, writer, reviewer, theme, subject)
+    fitting = any(only in (None, q.difficulty) for q in own)
+    shares = _shares(fitting or writer is not None, below, size)
+    for n in range(rules.max_batches(size, BATCH_SIZE)):
+        have = _count_levels(own)
+        target = rules.to_write(have, wanted, shares[0], balance=n == 0)
+        enough = (have.total() if only is None else have[only]) + below.count >= size
+        # Sans IA, on se contente de ce qu'il y a si cela suffit.
+        if target is None or (enough and writer is None):
+            break
+        try:
+            added = await _fill(
+                session, user_id, writer, reviewer, theme, subject, difficulty=target or None
+            )
+        except AIError as exc:
+            if not enough:
+                raise
+            logger.warning("Partie jouée sans questions nouvelles : %s", exc)
+            break
         own = _unseen(session, user_id, _active(session, theme, key))
-    return await _compose(session, reviewer or writer, own, below, shares, wanted)
+        if not added:
+            break
+    picked = await _compose(session, reviewer or writer, own, below, shares, wanted)
+    return _rising(session, picked)
 
 
 def _group_target(
@@ -834,14 +915,22 @@ def _group_target(
     return (theme if kind == "theme" else None), name, subjects.key_of(name)
 
 
-def needs_questions(
-    session: Session, user_ids: Sequence[int], kind: str, theme: str | None, subject: str
-) -> bool:
-    """Il manque des questions qu'aucun de ces joueurs n'a vues."""
+def missing_level(
+    session: Session,
+    user_ids: Sequence[int],
+    kind: str,
+    theme: str | None,
+    subject: str,
+    wanted: dict[int, int],
+    *,
+    balance: bool = True,
+) -> int | None:
+    """Difficulté qui manque parmi les questions qu'aucun de ces joueurs n'a vues ; 0 : de
+    toutes ; None : il y en a assez (voir rules.to_write)."""
     theme, _, key = _group_target(session, kind, theme, subject)
     known = {q for uid in user_ids for q in (*_seen(session, uid), *_reported(session, uid))}
-    fresh = sum(1 for q in session.scalars(_active(session, theme, key)) if q.id not in known)
-    return fresh < rules.QUIZ_SIZE
+    fresh = [q for q in session.scalars(_active(session, theme, key)) if q.id not in known]
+    return rules.to_write(_count_levels(fresh), wanted, sum(wanted.values()), balance=balance)
 
 
 async def write_questions(
@@ -853,14 +942,16 @@ async def write_questions(
     kind: str,
     theme: str | None,
     subject: str,
+    wanted: dict[int, int],
 ) -> None:
     """Fait écrire un lot pour un salon par l'IA de `user_id`. Refused et AIError remontent."""
     if kind == "subject":
         await name_subject(session, user_id, writer, subject)
-        if not needs_questions(session, user_ids, kind, theme, subject):
-            return  # le sujet existait sous un autre nom, avec assez de questions
+    level = missing_level(session, user_ids, kind, theme, subject, wanted)
+    if level is None:
+        return  # le sujet existait sous un autre nom, avec assez de questions
     theme, name, _ = _group_target(session, kind, theme, subject)
-    await _fill(session, user_id, writer, reviewer, theme, name)
+    await _fill(session, user_id, writer, reviewer, theme, name, difficulty=level or None)
 
 
 async def group_questions(
@@ -872,54 +963,72 @@ async def group_questions(
     subject: str,
     writer: Provider | None,
     reviewer: Provider | None,
-) -> list[int]:
-    """Questions d'une partie de salon : jamais vues par aucun des joueurs. L'IA de l'hôte en
-    écrit s'il en manque ; sans IA (ou si elle échoue), celles que le moins de joueurs ont déjà
-    vues complètent. Lève CultureError ou Refused, ou AIError si la banque ne suffit pas."""
+    wanted: dict[int, int],
+) -> dict[int, int]:
+    """Questions d'une partie de salon, avec leur difficulté : jamais vues par aucun des
+    joueurs. L'IA de l'hôte écrit ce qui manque ; sans IA (ou si elle échoue), celles que le
+    moins de joueurs ont déjà vues complètent, d'abord dans la difficulté demandée. Lève
+    CultureError ou Refused, ou AIError si la banque ne suffit pas."""
+    size, only = sum(wanted.values()), rules.only_level(wanted)
     theme, name, key = _group_target(session, kind, theme, subject)
     seen = Counter(qid for uid in user_ids for qid in _seen(session, uid))
     reported = {qid for uid in user_ids for qid in _reported(session, uid)}
 
+    def fits(q: TriviaQuestion) -> bool:
+        return only in (None, q.difficulty)
+
     def pool() -> list[TriviaQuestion]:
         found = [q for q in session.scalars(_active(session, theme, key)) if q.id not in reported]
         random.shuffle(found)
-        return sorted(found, key=lambda q: seen[q.id])
+        return sorted(found, key=lambda q: (not fits(q), seen[q.id]))
+
+    def fresh() -> list[TriviaQuestion]:
+        return [q for q in found if fits(q) and not seen[q.id]]
 
     found = pool()
-    if kind == "subject" and sum(1 for q in found if not seen[q.id]) < rules.QUIZ_SIZE:
+    if kind == "subject" and len(fresh()) < size:
         try:
             name = await name_subject(session, host_id, writer, subject)
         except AIError:
-            if len(found) < rules.QUIZ_SIZE:
+            if sum(map(fits, found)) < size:
                 raise
         key = subjects.key_of(name)
         found = pool()
     bank = subjects.Bank(session)
     below = _below(
-        bank.levels(key) if key else bank.theme_levels(theme), reported | {q for q in seen}
+        bank.levels(key) if key else bank.theme_levels(theme), reported | {q for q in seen}, only
     )
-    shares = _shares(bool(found) or writer is not None, below)
-    if sum(1 for q in found if not seen[q.id]) < shares[0]:
+    shares = _shares(any(map(fits, found)) or writer is not None, below, size)
+    for n in range(rules.max_batches(size, BATCH_SIZE)):
+        target = rules.to_write(_count_levels(fresh()), wanted, shares[0], balance=n == 0)
+        if target is None:
+            break
         try:
-            await _fill(session, host_id, writer, reviewer, theme, name)
+            added = await _fill(
+                session, host_id, writer, reviewer, theme, name, difficulty=target or None
+            )
         except (AIError, CultureError):
-            if len(found) + below.count < rules.QUIZ_SIZE:
+            if sum(map(fits, found)) + below.count < size:
                 raise
+            break
         found = pool()
-    fresh = [q for q in found if not seen[q.id]]
+        if not added:
+            break
     # Assez de nouvelles : rien que des nouvelles. Sinon les moins vues, juste ce qu'il faut.
-    usable = fresh if len(fresh) >= shares[0] else found[: shares[0]]
+    new = fresh()
+    usable = new if len(new) >= shares[0] else found[: shares[0]]
     verifier = reviewer or writer
-    ids = await _compose(session, verifier, usable, below, shares, {1: 3, 2: 4, 3: 3})
-    if len(ids) < rules.QUIZ_SIZE:
+    picked = await _compose(session, verifier, usable, below, shares, wanted)
+    if len(picked) < size:
         # Des questions écartées à la vérification : la suite de la liste les remplace.
-        rest = [q for q in pool() if q.id not in ids]
-        ids += await _pick_confirmed(
-            session, verifier, rest, {1: 3, 2: 4, 3: 3}, rules.QUIZ_SIZE - len(ids)
+        rest = {q.id: q for q in pool() if q.id not in picked}
+        more = await _pick_confirmed(
+            session, verifier, list(rest.values()), wanted, size - len(picked)
         )
-    if len(ids) < rules.QUIZ_SIZE:
+        picked |= {qid: rest[qid].difficulty for qid in more}
+    if len(picked) < size:
         raise CultureError("Pas assez de questions pour l'instant : réessaie.")
-    return ids
+    return _rising(session, picked)
 
 
 # --- Réponses ---------------------------------------------------------------------------
@@ -1005,14 +1114,13 @@ def answer(
     level_after: int | None = None
     if finished:
         quiz.finished_at = datetime.now(UTC)
-        if quiz.kind == "theme" and quiz.theme:
+        # Le niveau du thème ne suit que les parties jouées « à mon niveau » (CUL-24).
+        if quiz.theme and quiz.level:
             progress = session.get(TriviaProgress, (user_id, quiz.theme))
             if progress is None:
                 progress = TriviaProgress(user_id=user_id, theme=quiz.theme, level=rules.MIN_LEVEL)
                 session.add(progress)
-            progress.level = rules.next_level(
-                quiz.level or progress.level, quiz.correct, len(quiz.question_ids)
-            )
+            progress.level = rules.next_level(quiz.level, quiz.correct, len(quiz.question_ids))
             level_after = progress.level
     session.commit()
     if finished:
@@ -1027,6 +1135,7 @@ def answer(
         stats,
         question_id in _reported(session, user_id),
         _ratings(session, user_id, [question_id]).get(question_id),
+        level=levels_of(quiz).get(question_id),
     )
     return out, finished, result
 

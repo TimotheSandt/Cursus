@@ -688,3 +688,62 @@ def test_early_close_validates_an_absent_player_now(
     # Validé à la fermeture (13 s), pas à la fin prévue (20 s).
     assert _player(state, "Bob")["last_points"] == rules.points(True, 2, 13, 20)
     assert rules.points(True, 2, 13, 20) > rules.points(True, 2, 20, 20)
+
+
+def test_host_chooses_difficulty_and_number_of_questions(
+    ana: TestClient, bob: TestClient, writer: CultureFake, clock: Clock
+) -> None:
+    writer.responses = [batch("histoire", 3), batch("sport", 3)]
+    code = _room(ana, bob, difficulty="difficile", question_count=15)
+    state = _start(ana, code)
+    assert (state["difficulty"], state["question_count"], state["total"]) == ("difficile", 15, 15)
+    assert len(writer.prompts) == 2 and "toutes de difficulté 3" in writer.prompts[0]
+    assert _question(clock, [ana, bob], code)["difficulty"] == 3
+
+
+def test_a_room_gets_harder_by_default(
+    ana: TestClient, bob: TestClient, writer: CultureFake, session_factory: sessionmaker[Session]
+) -> None:
+    writer.responses = [batch("histoire")]
+    code = _room(ana, bob, question_count=5)
+    assert _start(ana, code)["total"] == 5
+    with session_factory() as session:
+        room = session.query(QuizRoom).one()
+        assert room.difficulty == "croissante" and room.levels == [1, 1, 2, 3, 3]
+        served = [session.get_one(TriviaQuestion, q).difficulty for q in room.question_ids]
+        assert served == room.levels
+
+
+def test_difficulty_or_count_drops_the_prepared_questions(
+    ana: TestClient,
+    bob: TestClient,
+    writer: CultureFake,
+    session_factory: sessionmaker[Session],
+) -> None:
+    code = _room(ana, bob)
+    for change in ({"difficulty": "facile"}, {"difficulty": "facile", "question_count": 20}):
+        with session_factory() as session:
+            session.query(QuizRoom).one().status = "prepared"
+            session.commit()
+        state = ana.put(f"/api/rooms/{code}", json=change).json()
+        assert state["status"] == "lobby"
+
+
+def test_number_of_questions_has_limits(ana: TestClient) -> None:
+    for count in (2, 31):
+        assert ana.post("/api/rooms", json={"question_count": count}).status_code == 422
+
+
+def test_seen_questions_of_the_difficulty_come_before_other_difficulties(
+    ana: TestClient, bob: TestClient, writer: CultureFake
+) -> None:
+    """Sans IA : 10 difficiles déjà vues plutôt que des faciles nouvelles."""
+    writer.responses = [batch("histoire", 3), batch("histoire", 1)]
+    hard = ana.post("/api/culture/quizzes", json={"kind": "mix", "difficulty": "difficile"}).json()
+    ana.post("/api/culture/quizzes", json={"kind": "mix", "difficulty": "facile"})
+    app.dependency_overrides[culture_ai] = lambda: CultureAI(None, None)
+    code = _room(ana, bob, difficulty="difficile")
+    state = _start(ana, code)
+    assert len(hard["questions"]) == state["total"] == 10 and state["error"] is None
+    easy = _room(ana, bob, difficulty="moyen")
+    assert "« Moyen »" in _start(ana, easy)["error"]

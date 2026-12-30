@@ -20,7 +20,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from app.ai.base import AIError, Provider, generate
-from app.culture.rules import fingerprint
+from app.culture.rules import LEVEL_LABELS, fingerprint
 from app.culture.themes import THEME_BY_CODE, THEME_CODES, THEMES
 from app.mcq import RULES as MCQ_RULES
 from app.mcq import aside_problems, cue_problems, rank_problems, rank_prompt
@@ -250,6 +250,7 @@ def write_prompt(
     avoid: list[str],
     likes: list[str] | None = None,
     dislikes: list[str] | None = None,
+    difficulty: int | None = None,
 ) -> str:
     themes = "\n".join(f"- {t.code} : {t.label} ({t.scope})" for t in THEMES)
     if subject:
@@ -277,9 +278,12 @@ def write_prompt(
             + "".join(f"<aime>{data_line(t)}</aime>\n" for t in likes or [])
             + "".join(f"<aime_pas>{data_line(t)}</aime_pas>\n" for t in dislikes or [])
         )
+    levels = "4 faciles (1), 4 moyennes (2), 4 difficiles (3)"
+    if difficulty is not None:
+        levels = f"toutes de difficulté {difficulty} ({LEVEL_LABELS[difficulty].lower()})"
     return (
         f"Thèmes possibles :\n{themes}\n\n{what}\n\n"
-        f"Écris {BATCH_SIZE} questions : 4 faciles (1), 4 moyennes (2), 4 difficiles (3) ; "
+        f"Écris {BATCH_SIZE} questions : {levels} ; "
         f'{TRUE_FALSE} vrai ou faux (vrai_faux, choix ["Vrai", "Faux"]), le reste en QCM à 4 '
         "choix plausibles (qcm), bonne réponse placée au hasard.\n"
         "Vrai ou faux : au moins un vrai et au moins un faux. Une affirmation fausse est un "
@@ -432,6 +436,18 @@ class Refused(Exception):
     """Sujet refusé par l'IA (personne privée, infos personnelles…)."""
 
 
+def _level_problems(batch: AIBatch, difficulty: int | None) -> list[str]:
+    """Lot demandé d'une seule difficulté, dont trop de questions en ont une autre."""
+    good = sum(1 for q in batch.questions if q.difficulty == difficulty)
+    if difficulty is None or batch.refused or good >= len(batch.questions) - 2:
+        return []
+    return [
+        f"toutes les questions doivent être de difficulté {difficulty} "
+        f"({LEVEL_LABELS[difficulty].lower()}) ; reçu : {good} sur {len(batch.questions)}. "
+        "Écris d'autres questions, sans changer seulement le chiffre"
+    ]
+
+
 async def write_batch(
     writer: Provider,
     reviewer: Provider | None,
@@ -440,18 +456,22 @@ async def write_batch(
     avoid: list[str],
     likes: list[str] | None = None,
     dislikes: list[str] | None = None,
+    difficulty: int | None = None,
 ) -> list[VerifiedQuestion]:
     """Un lot de questions vérifiées par `reviewer` (sinon par `writer`, dans un autre appel) :
     seules les questions confirmées sont renvoyées. Lève Refused si le sujet est refusé,
     AIError si l'écriture ou la vérification échoue (rien n'entre alors dans la banque)."""
     with meter.context(purpose="culture"):
-        prompt = write_prompt(theme, subject, avoid, likes, dislikes)
+        prompt = write_prompt(theme, subject, avoid, likes, dislikes, difficulty)
         batch = await generate(
             writer,
             WRITE_SYSTEM,
             prompt,
             AIBatch,
-            wish=lambda b: rank_problems([(q.choices, q.correct_index) for q in b.questions]),
+            wish=lambda b: [
+                *_level_problems(b, difficulty),
+                *rank_problems([(q.choices, q.correct_index) for q in b.questions]),
+            ],
         )
         if batch.refused:
             raise Refused(batch.refused)

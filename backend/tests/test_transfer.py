@@ -181,6 +181,7 @@ PLAIN_JSON = {
     ("mistakes", "block"),
     ("trivia_questions", "choices"),
     ("trivia_questions", "more_topics"),
+    ("trivia_quizzes", "levels"),
     ("workshops", "estimate"),
     ("workshops", "steps"),
     ("coach_sessions", "sheet_doc"),

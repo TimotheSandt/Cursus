@@ -9,6 +9,10 @@ from app.learning.schemas import Reward
 QuizKind = Literal["theme", "mix", "subject", "daily", "review", "room"]
 
 
+# Difficulté choisie au lancement (CUL-24), voir culture/rules.py.
+Difficulty = Literal["croissante", "facile", "moyen", "difficile"]
+
+
 class ThemeOut(BaseModel):
     code: str
     label: str
@@ -144,6 +148,9 @@ class QuizIn(BaseModel):
     kind: Literal["theme", "mix", "subject", "daily", "review"]
     theme: str | None = None
     subject: str = Field(default="", max_length=120)
+    # « niveau » : adaptée au niveau du compte, pour un thème seulement. None : « niveau » pour
+    # un thème, sinon croissante. Sans effet sur le défi du jour et les révisions.
+    difficulty: Difficulty | Literal["niveau"] | None = None
 
 
 class AnswerStats(BaseModel):
@@ -200,6 +207,8 @@ class QuizOut(BaseModel):
     title: str
     theme: str | None
     subject: str
+    # Difficulté choisie ; vide pour le défi du jour, les révisions et les anciennes parties.
+    difficulty: str
     level: int | None
     questions: list[QuestionOut]
     result: QuizResult | None

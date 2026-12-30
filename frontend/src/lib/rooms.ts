@@ -1,7 +1,7 @@
 /**
  * Salons de quiz entre amis (SAL-*) : types de l'API et petites règles d'affichage.
  */
-import { THEME_INFO, type TriviaQuestion } from "./culture";
+import { type Difficulty, THEME_INFO, type TriviaQuestion } from "./culture";
 
 export type RoomKind = "theme" | "mix" | "subject";
 
@@ -9,6 +9,9 @@ export type RoomSettings = {
   kind: RoomKind;
   theme: string | null;
   subject: string;
+  difficulty: Exclude<Difficulty, "niveau">;
+  /** Pour la prochaine partie ; `total` est celui de la partie en cours ou finie. */
+  question_count: number;
   seconds: number;
   /** Secondes de correction avant la suite ; 0 : l'hôte passe à la main. */
   reveal_seconds: number;
@@ -76,6 +79,17 @@ export type RoomsOverview = {
   recent_players: string[];
 };
 
+/** Mêmes bornes que le serveur. */
+export const MIN_QUESTIONS = 3;
+export const MAX_QUESTIONS = 30;
+export const COUNT_CHOICES = [5, 10, 15, 20, 30];
+
+/** Nombre de questions tapé, ou null s'il n'est pas permis. */
+export function parseCount(text: string): number | null {
+  const n = Number(text);
+  return Number.isInteger(n) && n >= MIN_QUESTIONS && n <= MAX_QUESTIONS ? n : null;
+}
+
 export const SECONDS_CHOICES: { value: number; label: string }[] = [
   { value: 10, label: "10 s · éclair" },
   { value: 20, label: "20 s · normal" },
@@ -86,6 +100,8 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   kind: "mix",
   theme: null,
   subject: "",
+  difficulty: "croissante",
+  question_count: 10,
   seconds: 20,
   reveal_seconds: 10,
   shared_ai: false,

@@ -111,9 +111,16 @@ async def create_quiz(
     preparation = jobs.preparations.running(user.id)
     if preparation is None:
         preparation = jobs.start(
-            factory, user.id, body.kind, body.theme, subject, ai.writer, ai.reviewer
+            factory,
+            user.id,
+            body.kind,
+            body.theme,
+            subject,
+            ai.writer,
+            ai.reviewer,
+            body.difficulty,
         )
-    elif not preparation.same_request(body.kind, body.theme, subject):
+    elif not preparation.same_request(body.kind, body.theme, subject, body.difficulty):
         raise HTTPException(
             status_code=409, detail="Une autre partie se prépare déjà : attends qu'elle soit prête."
         )

@@ -230,7 +230,7 @@ def test_theme_takes_questions_from_its_subjects(
     _add(session_factory, "Star Wars", 12, 3)
     _add(session_factory, "Matrix", sorted=True)
     _add(session_factory, "Pas encore rangé")
-    monkeypatch.setattr(rules, "draw_depths", lambda available, rng: [8, 2])
+    monkeypatch.setattr(rules, "draw_depths", lambda available, rng, size: [8, 2])
     quiz = _play(client, kind="theme", theme="ecrans")
     names = Counter(q["question"].rsplit(" ", 2)[0] for q in quiz["questions"])
     # Un de chaque sujet avant d'en reprendre un second au même.
@@ -396,7 +396,8 @@ def test_regular_players_add_new_questions(
     client: TestClient, ai: Fake, session_factory: Factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(contribute, "MIN_EVERY", 2)
-    _add(session_factory, "", 60)
+    for difficulty in (1, 2, 3):
+        _add(session_factory, "", 20, difficulty)
     ai.responses = [batch("histoire"), batch("histoire")]
     _play(client, kind="mix")
     assert _questions(session_factory) == 60
@@ -422,7 +423,8 @@ def test_contribution_can_be_turned_off(
     client: TestClient, ai: Fake, session_factory: Factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(contribute, "MIN_EVERY", 1)
-    _add(session_factory, "", 60)
+    for difficulty in (1, 2, 3):
+        _add(session_factory, "", 20, difficulty)
     assert client.get("/api/culture/bank").json()["contribute"] is True
     assert client.put("/api/culture/bank/contribution", json={"on": False}).status_code == 204
     _play(client, kind="mix")

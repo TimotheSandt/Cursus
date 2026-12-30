@@ -1363,8 +1363,18 @@ async function request<T>(
   return (await response.json()) as T;
 }
 
-function roomBody({ kind, theme, subject, seconds, reveal_seconds, shared_ai }: RoomSettings): string {
-  return JSON.stringify({ kind, theme, subject, seconds, reveal_seconds, shared_ai });
+function roomBody(s: RoomSettings): string {
+  const { kind, theme, subject, difficulty, question_count, seconds, reveal_seconds, shared_ai } = s;
+  return JSON.stringify({
+    kind,
+    theme,
+    subject,
+    difficulty,
+    question_count,
+    seconds,
+    reveal_seconds,
+    shared_ai,
+  });
 }
 
 export const api = {

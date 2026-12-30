@@ -4,7 +4,13 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { DIFFICULTY_LABELS, rightAnswerText, THEME_INFO, type TriviaQuestion } from "@/lib/culture";
+import {
+  DIFFICULTY_LABELS,
+  difficultyLabel,
+  rightAnswerText,
+  THEME_INFO,
+  type TriviaQuestion,
+} from "@/lib/culture";
 import { notifyLearning } from "@/lib/learning";
 import { byRank, medal, type Room, roomTitle, winnerText, writingText } from "@/lib/rooms";
 import { playCorrect, playFanfare, playFinish } from "@/lib/sounds";
@@ -199,7 +205,8 @@ function Waiting({ room, send }: { room: Room; send: Send }) {
               </>
             ) : (
               <p>
-                10 questions · {roomTitle(room)} · {room.seconds} s par question.
+                {room.question_count} questions · {roomTitle(room)} · {difficultyLabel(room.difficulty)} ·{" "}
+                {room.seconds} s par question.
                 {!preparing && !prepared && ` ${room.host} lance la partie quand tout le monde est là.`}
               </p>
             )}

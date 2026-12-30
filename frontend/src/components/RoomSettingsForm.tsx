@@ -1,8 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { THEME_INFO } from "@/lib/culture";
-import { REVEAL_CHOICES, type RoomSettings, SECONDS_CHOICES } from "@/lib/rooms";
+import { difficultyChoices, THEME_INFO } from "@/lib/culture";
+import {
+  COUNT_CHOICES,
+  MAX_QUESTIONS,
+  MIN_QUESTIONS,
+  parseCount,
+  REVEAL_CHOICES,
+  type RoomSettings,
+  SECONDS_CHOICES,
+} from "@/lib/rooms";
 
 /**
  * Questions et temps d'un salon. Chaque choix part tout de suite (`onChange`) ; un sujet précis
@@ -73,6 +81,44 @@ export function RoomSettingsForm({
           </form>
         )}
       </div>
+      <div className="grid gap-2" role="group" aria-label="Difficulté">
+        <p className="eyebrow">Difficulté</p>
+        <div className="flex flex-wrap gap-2">
+          {difficultyChoices("room").map((d) => (
+            <button
+              key={d.value}
+              type="button"
+              className="chip"
+              title={d.hint}
+              aria-pressed={value.difficulty === d.value}
+              onClick={() => onChange({ ...value, difficulty: d.value as RoomSettings["difficulty"] })}
+            >
+              {d.icon} {d.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="grid gap-2" role="group" aria-label="Nombre de questions">
+        <p className="eyebrow">Nombre de questions</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {COUNT_CHOICES.map((n) => (
+            <button
+              key={n}
+              type="button"
+              className="chip"
+              aria-pressed={value.question_count === n}
+              onClick={() => onChange({ ...value, question_count: n })}
+            >
+              {n}
+            </button>
+          ))}
+          <OtherCount
+            key={value.question_count}
+            value={value.question_count}
+            onChange={(n) => onChange({ ...value, question_count: n })}
+          />
+        </div>
+      </div>
       <div className="grid gap-2" role="group" aria-label="Temps par question">
         <p className="eyebrow">Temps par question</p>
         <div className="flex flex-wrap gap-2">
@@ -127,5 +173,40 @@ export function RoomSettingsForm({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Un autre nombre de questions, pris en compte avec Entrée ou en quittant le champ. */
+function OtherCount({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const chosen = COUNT_CHOICES.includes(value) ? "" : String(value);
+  const [text, setText] = useState(chosen);
+  const wrong = text !== "" && parseCount(text) === null;
+  const send = () => {
+    const n = parseCount(text);
+    if (n !== null && n !== value) onChange(n);
+  };
+  return (
+    <label className="flex items-center gap-2 text-sm">
+      Autre :
+      <input
+        type="number"
+        className="input w-24"
+        min={MIN_QUESTIONS}
+        max={MAX_QUESTIONS}
+        value={text}
+        placeholder={`${MIN_QUESTIONS} à ${MAX_QUESTIONS}`}
+        aria-invalid={wrong}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={send}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") send();
+        }}
+      />
+      {wrong && (
+        <span className="text-red-600" role="alert">
+          De {MIN_QUESTIONS} à {MAX_QUESTIONS}
+        </span>
+      )}
+    </label>
   );
 }

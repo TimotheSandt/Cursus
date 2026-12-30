@@ -39,6 +39,7 @@ class Preparation:
     kind: str
     theme: str | None
     subject: str
+    difficulty: str | None = None
     id: str = field(default_factory=lambda: secrets.token_urlsafe(12))
     quiz_id: int | None = None
     # Échec : code HTTP et raison montrée à l'élève.
@@ -52,8 +53,11 @@ class Preparation:
     def running(self) -> bool:
         return self.quiz_id is None and self.error is None
 
-    def same_request(self, kind: str, theme: str | None, subject: str) -> bool:
-        return (self.kind, self.theme, self.subject) == (kind, theme, subject)
+    def same_request(
+        self, kind: str, theme: str | None, subject: str, difficulty: str | None
+    ) -> bool:
+        mine = (self.kind, self.theme, self.subject, self.difficulty)
+        return mine == (kind, theme, subject, difficulty)
 
 
 class Preparations:
@@ -95,9 +99,10 @@ def start(
     subject: str,
     writer: Provider | None,
     reviewer: Provider | None,
+    difficulty: str | None = None,
 ) -> Preparation:
     """Lance la préparation (depuis la boucle asyncio de l'API)."""
-    preparation = Preparation(user_id, kind, theme, subject)
+    preparation = Preparation(user_id, kind, theme, subject, difficulty)
     preparations.add(preparation)
     preparation.task = asyncio.create_task(_run(factory, preparation, writer, reviewer))
     return preparation
@@ -119,7 +124,7 @@ async def _run(
             try:
                 async with asyncio.timeout(LIMIT):
                     quiz = await service.create_quiz(
-                        session, user, p.kind, p.theme, p.subject, writer, reviewer
+                        session, user, p.kind, p.theme, p.subject, writer, reviewer, p.difficulty
                     )
             except AIError as exc:
                 if writer is None:  # sans IA, service lève CultureError : ne devrait pas arriver
