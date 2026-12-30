@@ -195,16 +195,156 @@ def test_discovery_points_to_this_site(anonymous_client: TestClient) -> None:
     assert standard == resource
     server = anonymous_client.get("/.well-known/oauth-authorization-server/api/oauth").json()
     assert server["issuer"] == resource["authorization_servers"][0]
-    assert server["authorization_endpoint"] == "http://localhost:3000/connexion-claude"
+    assert server["authorization_endpoint"] == "http://localhost:3000/connexion-app"
     assert server["code_challenge_methods_supported"] == ["S256"]
 
 
-def test_only_claude_can_register(anonymous_client: TestClient) -> None:
-    ok = anonymous_client.post("/api/oauth/register", json={"redirect_uris": [CALLBACK]})
-    assert ok.status_code == 201 and ok.json()["token_endpoint_auth_method"] == "none"
-    for uri in ("https://evil.example/callback", "http://localhost.evil.example/callback"):
-        bad = anonymous_client.post("/api/oauth/register", json={"redirect_uris": [uri]})
-        assert bad.status_code == 400 and bad.json()["error"] == "invalid_redirect_uri"
+CODEX = "http://127.0.0.1:41234/callback/x7"
+GEMINI = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1a2b"
+
+
+def sign_up(client: TestClient, *uris: str, **fields: Any) -> Any:
+    return client.post("/api/oauth/register", json={"redirect_uris": list(uris), **fields})
+
+
+@pytest.mark.parametrize(
+    ("name", "uri", "expected"),
+    [
+        ("Claude", CALLBACK, ("known", "Claude", None)),
+        ("Claude Code (cursus)", "http://localhost:3/callback", ("computer", "Claude", None)),
+        ("Codex", CODEX, ("computer", "Codex", None)),
+        (
+            "Gemini CLI MCP Client",
+            "http://localhost:4/oauth/callback",
+            ("computer", "Gemini CLI", None),
+        ),
+        ("n'importe", "https://chatgpt.com/connector/oauth/AbC_9", ("known", "ChatGPT", None)),
+        (None, GEMINI, ("known", "Gemini", None)),
+        ("x", "https://antigravity.google/oauth-callback", ("known", "Antigravity", None)),
+        ("x", "cursor://anysphere.cursor-mcp/oauth/callback", ("known", "Cursor", None)),
+        (None, "http://[::1]:5/x", ("computer", "Programme de ton ordinateur", None)),
+        # Un site inconnu est montré par son adresse, quel que soit le nom qu'il se donne.
+        ("Claude", "https://Evil.example/cb?a=1", ("site", "evil.example", "Claude")),
+        (
+            "Gemini",
+            "https://oauth-redirect.googleusercontent.com/r/projet-inconnu",
+            ("site", "oauth-redirect.googleusercontent.com", "Gemini"),
+        ),
+    ],
+)
+def test_app_is_named_after_where_the_access_goes(
+    web: TestClient, name: str | None, uri: str, expected: tuple[str, str, str | None]
+) -> None:
+    app_id = sign_up(web, uri, client_name=name).json()["client_id"]
+    asked = {"client_id": app_id, "redirect_uri": uri}
+    seen = web.get("/api/oauth/app", params=asked).json()
+    assert (seen["kind"], seen["name"], seen["claims"]) == expected
+    code = code_of(ask_access(web, **asked))
+    assert exchange(web, code, **asked).status_code == 200
+    assert TestClient(app).get("/api/oauth/app", params=asked).status_code == 401
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "http://evil.example/callback",
+        "http://localhost.evil.example/callback",
+        "http://localhost@evil.example/callback",
+        "https://user@evil.example/callback",
+        "https://evil.example/callback#x",
+        "https://evil.example\\@claude.ai/callback",
+        "https://claude.ai\n.evil.example/",
+        "https://intranet/callback",
+        "javascript:alert(1)",
+        "data:text/html,x",
+        "monapp://callback",
+        "https://evil.example/" + "a" * 500,
+    ],
+)
+def test_unsafe_return_address_is_refused(anonymous_client: TestClient, uri: str) -> None:
+    bad = sign_up(anonymous_client, uri)
+    assert bad.status_code == 400 and bad.json()["error"] == "invalid_redirect_uri"
+
+
+def test_code_only_goes_to_an_address_the_app_registered(web: TestClient) -> None:
+    client_id = sign_up(web, CODEX, "javascript:alert(1)", client_name="Codex").json()["client_id"]
+    # Le port d'un programme local change à chaque lancement, pas le reste.
+    moved = CODEX.replace("41234", "50000")
+    assert ask_access(web, client_id=client_id, redirect_uri=moved).status_code == 200
+    for uri in (CODEX + "/autre", CALLBACK, "https://evil.example/", "javascript:alert(1)"):
+        assert ask_access(web, client_id=client_id, redirect_uri=uri).status_code == 400
+    # Un `client_id` fabriqué ou retouché ne vaut rien.
+    body, mac = client_id.split(".")
+    for forged in (body, f"{body}.", f"{body}A.{mac}", f"{body}.{mac[:-1]}", "é.é", ""):
+        assert ask_access(web, client_id=forged, redirect_uri=CODEX).status_code == 400
+
+
+def test_app_with_a_secret_must_give_it(web: TestClient) -> None:
+    """Gemini (l'app) s'identifie par l'en-tête Basic, d'autres dans le formulaire."""
+    made = sign_up(web, GEMINI, token_endpoint_auth_method="client_secret_basic").json()
+    assert made["token_endpoint_auth_method"] == "client_secret_basic"
+    asked = {"client_id": made["client_id"], "redirect_uri": GEMINI}
+
+    def trade(form: dict[str, str], secret: str | None) -> Any:
+        pair = base64.b64encode(f"{made['client_id']}:{secret}".encode()).decode()
+        headers = {"Authorization": f"Basic {pair}"} if secret else {}
+        return web.post("/api/oauth/token", data=form, headers=headers)
+
+    def form() -> dict[str, str]:
+        code = code_of(ask_access(web, **asked))
+        kind = {"grant_type": "authorization_code", "code_verifier": VERIFIER}
+        return {**kind, "code": code, "redirect_uri": GEMINI}
+
+    assert trade(form(), "faux").json()["error"] == "invalid_client"
+    assert trade({**form(), "client_id": made["client_id"]}, None).status_code == 400
+    in_form = {**form(), "client_id": made["client_id"], "client_secret": made["client_secret"]}
+    assert trade(in_form, None).status_code == 200
+    tokens = trade(form(), made["client_secret"]).json()
+    again = {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"]}
+    assert trade(again, "faux").status_code == 400
+    assert trade(again, made["client_secret"]).status_code == 200
+    assert [c["client"] for c in web.get("/api/claude").json()["connections"]] == ["Gemini"] * 2
+
+
+def test_another_app_writes_under_its_own_name(
+    web: TestClient, lessons: Callable[[int], dict[str, Lesson]]
+) -> None:
+    client_id = sign_up(web, CODEX, client_name="Codex").json()["client_id"]
+    asked = {"client_id": client_id, "redirect_uri": CODEX}
+    codex = Claude(
+        web, exchange(web, code_of(ask_access(web, **asked)), **asked).json()["access_token"]
+    )
+    course_id = new_course(web)["id"]
+    text = codex.call("commencer", cours_id=course_id, lecons=1)
+    assert web.get(f"/api/courses/{course_id}/claude").json()["app"] == "Codex"
+    text = codex.write(text, OUTLINE, LEVEL_PLAN, LESSON)
+    # Arrêt juste avant la relecture : l'app la reprend, comme Claude.
+    codex.call("arreter", cours_id=course_id)
+    assert lessons(course_id)["lesson:Le courant"].generated_by == "Codex (ton app)"
+    text = codex.call("commencer", cours_id=course_id, lecons=1)
+    assert brief(text)[1].strip() == "relecture"
+    assert "Claude" not in tools.INSTRUCTIONS + json.dumps(
+        [t.spec() for t in tools.TOOLS.values()], ensure_ascii=False
+    )
+
+
+def test_long_brief_comes_in_parts(web: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tools, "MAX_CHARS", 1500)
+    course_id = new_course(web)["id"]
+    claude = connect(web)
+    text = claude.call("commencer", cours_id=course_id, lecons=1)
+    total = int(re.findall(r"PARTIE 1 SUR (\d+)", text)[0])
+    assert total > 1 and "</demande>" not in text
+    parts = [text]
+    for n in range(2, total + 1):
+        assert f"partie={n}." in parts[-1]
+        parts.append(claude.call("consigne_en_cours", cours_id=course_id, partie=n))
+    assert "</demande>" in parts[-1] and "avant d'écrire, lis la suite" not in parts[-1]
+    assert all(len(p) < 1700 for p in parts)
+    assert "n'existe pas" in claude.call(
+        "consigne_en_cours", fails=True, cours_id=course_id, partie=total + 1
+    )
+    assert "CONSIGNE" in claude.give(text, OUTLINE)
 
 
 @pytest.mark.parametrize(
@@ -241,7 +381,11 @@ def test_authorize_needs_the_site_session_and_this_site(web: TestClient) -> None
 
 def test_refusal_goes_back_to_claude_without_code(web: TestClient) -> None:
     refused = ask_access(web, approve=False).json()["redirect_to"]
-    assert parse_qs(urlsplit(refused).query) == {"error": ["access_denied"], "state": ["abc"]}
+    assert parse_qs(urlsplit(refused).query) == {
+        "error": ["access_denied"],
+        "state": ["abc"],
+        "iss": ["http://localhost:3000/api/oauth"],
+    }
 
 
 def test_code_is_single_use_and_bound_to_its_request(web: TestClient) -> None:
@@ -325,6 +469,9 @@ def test_protocol_basics(web: TestClient) -> None:
     listed = claude.rpc("tools/list")["result"]["tools"]
     assert {t["name"] for t in listed} == set(tools.TOOLS)
     assert all(t["inputSchema"]["type"] == "object" for t in listed)
+    # Une app qui vérifie ses appels (Gemini CLI) doit laisser passer n'importe quel contenu.
+    sent = next(t for t in listed if t["name"] == "rendre")["inputSchema"]["properties"]["contenu"]
+    assert {"type": "object", "additionalProperties": True} in sent["anyOf"]
     assert claude.rpc("ping")["result"] == {}
     assert claude.rpc("prompts/list")["error"]["code"] == -32601
     bearer = {"Authorization": f"Bearer {claude.token}"}
@@ -616,7 +763,7 @@ def test_server_ai_leaves_a_claude_course_alone(client: TestClient, fake_provide
     with client:
         course_id = new_course(client)["id"]
         refused = client.post(f"/api/courses/{course_id}/generate")
-        assert refused.status_code == 409 and "Claude" in refused.json()["detail"]
+        assert refused.status_code == 409 and "app d'IA" in refused.json()["detail"]
         # Changement d'avis : les IA de Réglages prennent la suite.
         path = f"/api/courses/{course_id}/claude"
         course = client.put(path, json={"claude_app": False}).json()
@@ -638,7 +785,7 @@ def test_server_ai_leaves_a_claude_course_alone(client: TestClient, fake_provide
         level = f"/api/courses/{course_id}/levels/{first['id']}/generate"
         assert client.post(level).status_code == 409
         reorient = client.post(f"/api/courses/{course_id}/reorient", json={"brief": "x"})
-        assert reorient.status_code == 409 and "Claude" in reorient.json()["detail"]
+        assert reorient.status_code == 409 and "app d'IA" in reorient.json()["detail"]
         assert brief(text)
 
 
@@ -696,8 +843,8 @@ def test_official_mcp_client_connects_and_writes(web: TestClient, settings: Any)
             self.client = client_info
 
     async def open_browser(url: str) -> None:
-        # La page /connexion-claude transmet la demande telle quelle quand l'élève accepte.
-        assert url.startswith("http://localhost:3000/connexion-claude?")
+        # La page /connexion-app transmet la demande telle quelle quand l'élève accepte.
+        assert url.startswith("http://localhost:3000/connexion-app?")
         asked = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
         fields = oauth.AuthorizeIn.model_fields
         body = {k: v for k, v in asked.items() if k in fields}
@@ -707,7 +854,9 @@ def test_official_mcp_client_connects_and_writes(web: TestClient, settings: Any)
         back.update({k: v[0] for k, v in query.items()})
 
     async def wait_callback() -> AuthorizationCodeResult:
-        return AuthorizationCodeResult(code=back["code"], state=back.get("state"))
+        return AuthorizationCodeResult(
+            code=back["code"], state=back.get("state"), iss=back.get("iss")
+        )
 
     async def scenario() -> None:
         auth = OAuthClientProvider(
@@ -748,7 +897,7 @@ def test_new_documents_do_not_start_the_server_ai(web: TestClient) -> None:
     files = {"file": ("notes.txt", b"Notes de cours. " * 30, "text/plain")}
     document_id = web.post("/api/documents", files=files).json()["id"]
     sent = web.put(f"/api/courses/{course_id}/documents", json={"document_ids": [document_id]})
-    assert (sent.status_code, "app Claude" in sent.json()["detail"]) == (409, True)
+    assert (sent.status_code, "app d'IA" in sent.json()["detail"]) == (409, True)
     assert course_of(web, course_id)["documents"] == []
 
 

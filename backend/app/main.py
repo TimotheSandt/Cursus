@@ -58,7 +58,7 @@ def _allowed_origins() -> set[str]:
     return {o.rstrip("/") for o in get_settings().cors_origins}
 
 
-# Appelées par les serveurs de Claude, avec un jeton et jamais le cookie du site : une page
+# Appelées par les apps d'IA ou leurs serveurs, avec un jeton et jamais le cookie du site : une page
 # d'une autre origine n'y gagnerait rien.
 TOKEN_ONLY_PATHS = frozenset({"/api/mcp", "/api/oauth/token", "/api/oauth/register"})
 

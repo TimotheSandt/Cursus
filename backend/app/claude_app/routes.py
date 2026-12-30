@@ -1,19 +1,22 @@
-"""Routes du connecteur Claude : découverte et jetons OAuth, serveur MCP, et ce que le site
-affiche (connexion, avancement, choix de l'IA qui écrit)."""
+"""Routes du connecteur (Claude, Codex, Gemini… voir `apps.py`) : découverte et jetons OAuth,
+serveur MCP, et ce que le site affiche (connexion, avancement, choix de l'IA qui écrit)."""
 
+import base64
+import binascii
 import json
 import logging
 from datetime import datetime
 from typing import Annotated, Any
+from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.ai.routes import FactoryDep, SettingsDep, check_course_options
 from app.auth.routes import UserDep
-from app.claude_app import oauth, tools, writing
+from app.claude_app import apps, oauth, tools, writing
 from app.claude_app.desk import NAME, desk
 from app.config import Settings
 from app.courses import coauthors, jobs, saved_ideas, service
@@ -52,29 +55,53 @@ def _refused(exc: oauth.OAuthError) -> JSONResponse:
 
 
 class RegisterIn(BaseModel):
-    redirect_uris: list[str]
+    redirect_uris: list[str] = Field(max_length=apps.MAX_URIS)
     client_name: str | None = None
+    token_endpoint_auth_method: str | None = None
 
 
 @router.post("/api/oauth/register", status_code=201)
-def register(body: RegisterIn) -> Response:
-    """Enregistrement dynamique : rien n'est gardé, seules les adresses de retour de l'app
-    Claude sont acceptées."""
-    if not body.redirect_uris or not all(oauth.redirect_ok(u) for u in body.redirect_uris):
+def register(body: RegisterIn, settings: SettingsDep) -> Response:
+    """Enregistrement dynamique : rien n'est gardé, tout tient dans le `client_id` signé. Une
+    adresse de retour que Cursus ne sert pas est laissée de côté (RFC 7591, 3.2.1)."""
+    uris = [u for u in body.redirect_uris if apps.redirect_ok(u)]
+    if not uris:
         return _refused(
-            oauth.OAuthError("invalid_redirect_uri", "Seule l'app Claude peut se connecter ici.")
+            oauth.OAuthError(
+                "invalid_redirect_uri", "Adresse de retour refusée : https ou localhost seulement."
+            )
         )
-    return JSONResponse(
-        {
-            "client_id": oauth.CLIENT_ID,
-            "client_name": "Claude",
-            "redirect_uris": body.redirect_uris,
-            "grant_types": ["authorization_code", "refresh_token"],
-            "response_types": ["code"],
-            "token_endpoint_auth_method": "none",
-        },
-        status_code=201,
-    )
+    asked = body.token_endpoint_auth_method
+    method = asked if asked in oauth.AUTH_METHODS else "none"
+    client_id, secret = apps.register(settings, body.client_name, uris, method != "none")
+    out: dict[str, object] = {
+        "client_id": client_id,
+        "client_name": body.client_name or "App",
+        "redirect_uris": uris,
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": method,
+        "scope": oauth.SCOPE,
+    }
+    if secret is not None:
+        out |= {"client_secret": secret, "client_secret_expires_at": 0}
+    return JSONResponse(out, status_code=201, headers={"Cache-Control": "no-store"})
+
+
+class AppOut(BaseModel):
+    """App qui demande l'accès, pour la page d'accord."""
+
+    kind: apps.Kind
+    name: str
+    claims: str | None
+
+
+@router.get("/api/oauth/app", response_model=AppOut)
+def asking_app(client_id: str, redirect_uri: str, _: UserDep, settings: SettingsDep) -> AppOut:
+    app = apps.identify(settings, client_id, redirect_uri)
+    if app is None:
+        raise HTTPException(status_code=404, detail=oauth.UNKNOWN_APP)
+    return AppOut(kind=app.kind, name=apps.short(app.name), claims=app.claims)
 
 
 class RedirectOut(BaseModel):
@@ -83,24 +110,43 @@ class RedirectOut(BaseModel):
 
 @router.post("/api/oauth/authorize", response_model=RedirectOut)
 def authorize(body: oauth.AuthorizeIn, user: UserDep, settings: SettingsDep) -> RedirectOut:
-    """Accord (ou refus) donné par l'élève connecté, sur la page /connexion-claude."""
+    """Accord (ou refus) donné par l'élève connecté, sur la page /connexion-app."""
     try:
         return RedirectOut(redirect_to=oauth.authorize(settings, user, body))
     except oauth.OAuthError as exc:
         raise HTTPException(status_code=400, detail=exc.description) from exc
 
 
+def _credentials(request: Request, client_id: str, secret: str) -> tuple[str, str]:
+    """Identité de l'app : dans le formulaire ou dans l'en-tête Basic (RFC 6749, 2.3.1)."""
+    kind, _, value = request.headers.get("authorization", "").partition(" ")
+    if kind.lower() != "basic":
+        return client_id, secret
+    try:
+        user, _, password = base64.b64decode(value, validate=True).decode().partition(":")
+    except (binascii.Error, UnicodeDecodeError) as exc:
+        raise oauth.OAuthError("invalid_client", "En-tête Authorization illisible.") from exc
+    return unquote(user), unquote(password)
+
+
 @router.post("/api/oauth/token")
 def token(
+    request: Request,
     session: SessionDep,
+    settings: SettingsDep,
     grant_type: Annotated[str, Form()],
     code: Annotated[str, Form()] = "",
     code_verifier: Annotated[str, Form()] = "",
     redirect_uri: Annotated[str, Form()] = "",
     client_id: Annotated[str, Form()] = "",
+    client_secret: Annotated[str, Form()] = "",
     refresh_token: Annotated[str, Form()] = "",
 ) -> Response:
     try:
+        client_id, secret = _credentials(request, client_id, client_secret)
+        # Claude renouvelle parfois sans se nommer : son jeton suffit, comme avant.
+        if client_id or grant_type == "authorization_code":
+            oauth.check_client(settings, client_id, secret)
         if grant_type == "authorization_code":
             out = oauth.exchange_code(session, code, code_verifier, redirect_uri, client_id)
         elif grant_type == "refresh_token":
@@ -125,11 +171,11 @@ def _bearer(request: Request) -> str | None:
 def _caller(
     request: Request, session: SessionDep, settings: SettingsDep, factory: FactoryDep
 ) -> tools.Caller:
-    """Compte de l'app Claude (jeton du connecteur, jamais le cookie du site), sinon 401 avec
+    """Compte de l'app (jeton du connecteur, jamais le cookie du site), sinon 401 avec
     l'adresse où se connecter."""
     sent = _bearer(request)
-    user = oauth.user_for_access(session, sent) if sent else None
-    if user is None:
+    found = oauth.user_for_access(session, sent) if sent else None
+    if found is None:
         pointer = f"{oauth.issuer(settings)}/resource"
         error = ', error="invalid_token"' if sent else ""
         raise HTTPException(
@@ -140,7 +186,7 @@ def _caller(
                 f'scope="{oauth.SCOPE}"{error}'
             },
         )
-    caller = tools.Caller(factory, settings, user.id)
+    caller = tools.Caller(factory, settings, found[0].id, apps.short(found[1]))
     # Un outil peut attendre une consigne : la connexion à la base est rendue tout de suite.
     session.close()
     return caller
@@ -210,6 +256,7 @@ async def mcp(request: Request, caller: CallerDep) -> Response:
     return _error(id_, -32601, f"Méthode inconnue : {method}")
 
 
+@router.head("/api/mcp")
 @router.get("/api/mcp")
 @router.delete("/api/mcp")
 def mcp_no_stream(_: CallerDep) -> Response:
@@ -227,16 +274,18 @@ class GrantOut(BaseModel):
 
 
 class ConnectorOut(BaseModel):
-    # Adresse à coller dans Claude.
+    # Adresse à coller dans l'app.
     url: str
-    # Apps Claude connectées à ce compte (vide : pas encore connecté).
+    # Apps connectées à ce compte (vide : pas encore connecté).
     connections: list[GrantOut]
 
 
 class WritingOut(ConnectorOut):
-    """Où en est l'écriture d'un cours par l'app Claude."""
+    """Où en est l'écriture d'un cours par l'app de l'élève."""
 
     running: bool
+    # App qui écrit (« Claude », « Codex »…) ; None si rien ne tourne.
+    app: str | None
     activity: str | None
     written: list[str]
     wanted: int
@@ -259,7 +308,7 @@ def connector(user: UserDep, session: SessionDep, settings: SettingsDep) -> Conn
 
 @router.delete("/api/claude", response_model=ConnectorOut)
 def disconnect(user: UserDep, session: SessionDep, settings: SettingsDep) -> ConnectorOut:
-    """Coupe l'accès de l'app Claude à ce compte."""
+    """Coupe l'accès de toutes les apps à ce compte."""
     oauth.disconnect(session, user.id)
     return _connector(session, settings, user.id)
 
@@ -268,8 +317,8 @@ def disconnect(user: UserDep, session: SessionDep, settings: SettingsDep) -> Con
 def create_course(
     body: CourseCreate, user: UserDep, session: SessionDep, settings: SettingsDep
 ) -> CourseOut:
-    """Crée un cours à écrire depuis l'app Claude : rien n'est lancé ici, et aucune IA n'est
-    nécessaire dans Réglages."""
+    """Crée un cours à écrire depuis l'app d'IA de l'élève : rien n'est lancé ici, et aucune IA
+    n'est nécessaire dans Réglages."""
     options = (
         check_course_options(body.ai_options, session, settings, user) if body.ai_options else {}
     )
@@ -302,9 +351,9 @@ def create_course(
 def reorient_course(
     body: CourseReorient, course: OwnedCourseDep, user: UserDep, session: SessionDep
 ) -> CourseOut:
-    """Régénérer un cours écrit par l'app Claude : le nouveau plan l'attend."""
+    """Régénérer un cours écrit par l'app de l'élève : le nouveau plan l'attend."""
     if not service.is_claude(course):
-        raise HTTPException(status_code=409, detail="Ce cours n'est pas confié à Claude.")
+        raise HTTPException(status_code=409, detail="Ce cours n'est pas confié à ton app.")
     prepare_reorient(session, course, user, body)
     course.status = writing.WAITING
     session.commit()
@@ -320,6 +369,7 @@ def writing_state(
     return WritingOut(
         **_connector(session, settings, user.id).model_dump(),
         running=running,
+        app=seat.app if seat is not None and running else None,
         activity=seat.doing if seat is not None and running else None,
         written=seat.written if seat is not None else [],
         wanted=seat.wanted if seat is not None else 0,
@@ -327,7 +377,7 @@ def writing_state(
 
 
 class WriterIn(BaseModel):
-    # True : l'app Claude écrit la suite ; False : les IA de Réglages.
+    # True : l'app de l'élève écrit la suite ; False : les IA de Réglages.
     claude_app: bool
 
 
@@ -341,7 +391,7 @@ def choose_writer(
             status_code=409, detail="Une écriture est en cours : attends sa fin ou arrête-la."
         )
     if body.claude_app and coauthors.has_authors(session, course):
-        # Un abonnement ne sert que son titulaire : pas de cours à plusieurs dans l'app Claude.
+        # Un abonnement ne sert que son titulaire : pas de cours à plusieurs dans une app.
         raise HTTPException(
             status_code=409,
             detail="Ce cours a des co-auteurs (ou des invitations) : il s'écrit avec vos IA.",

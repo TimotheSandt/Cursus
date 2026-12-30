@@ -74,9 +74,11 @@ ProviderDep = Annotated[Provider, Depends(require_provider)]
 FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]
 
 LOCKED = "Termine d'abord les leçons et les tests du niveau."
-INTERRUPTED_CLAUDE = "Écriture interrompue (redémarrage du serveur) : relance-la depuis Claude."
+INTERRUPTED_CLAUDE = (
+    "Écriture interrompue (redémarrage du serveur) : relance-la depuis ton app d'IA."
+)
 BY_CLAUDE = (
-    "Ce cours s'écrit depuis ton app Claude : demande-lui la suite, ou choisis une autre IA sur la "
+    "Ce cours s'écrit depuis ton app d'IA : demande-lui la suite, ou choisis une autre IA sur la "
     "page du cours."
 )
 INTERRUPTED = "Génération interrompue (redémarrage du serveur) : relance-la."
@@ -98,7 +100,7 @@ def _level_status(level: CourseLevel) -> tuple[str, str | None]:
         and service.is_claude(level.course)
         and level.id not in jobs.jobs.levels
     ):
-        # L'app Claude planifie un niveau à la fois : les autres attendent leur tour.
+        # L'app planifie un niveau à la fois : les autres attendent leur tour.
         return service.TODO, None
     if level.status == "planning" and level.course_id not in jobs.jobs.courses:
         return "failed", INTERRUPTED
@@ -370,7 +372,7 @@ def owned_course_or_404(session: Session, user: User, course_id: int) -> Course:
 
 
 def not_by_claude(course: Course) -> None:
-    """Le serveur n'écrit pas un cours confié à l'app Claude : deux IA s'y mélangeraient."""
+    """Le serveur n'écrit pas un cours confié à l'app de l'élève : deux IA s'y mélangeraient."""
     if service.is_claude(course):
         raise HTTPException(status_code=409, detail=BY_CLAUDE)
 
@@ -905,7 +907,7 @@ def review_lesson(
     background: BackgroundTasks,
 ) -> LessonOut:
     """Fait relire la leçon par l'IA de revue, en arrière-plan ; suivi : GET de la leçon."""
-    # La relecture peut mener à une réécriture : c'est à Claude de la faire.
+    # La relecture peut mener à une réécriture : c'est à l'app de la faire.
     not_by_claude(lesson.module.course)
     ai = _ai_of(ai, lesson.module.course, session, settings, user, factory)
     if lesson.blocks is None:

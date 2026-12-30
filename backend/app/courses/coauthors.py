@@ -192,7 +192,7 @@ def invite(
         raise AuthorError("Ce cours est dans le catalogue public : retire-le d'abord.", 409)
     if service.is_claude(course):
         raise AuthorError(
-            "Ce cours s'écrit depuis ton app Claude, seulement pour toi : repasse aux IA de "
+            "Ce cours s'écrit depuis ton app d'IA, seulement pour toi : repasse aux IA de "
             "Réglages pour l'écrire à plusieurs.",
             409,
         )
