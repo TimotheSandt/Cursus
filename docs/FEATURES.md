@@ -300,9 +300,14 @@ Demandée par Timothe le 2026-12-19 (« un truc pour la culture G », inspiré d
 | CUL-11 | Questions variées : surtout des QCM (date, lieu, personne, œuvre…), 3 à 4 vrai ou faux par lot avec au moins un piège faux, pas de vrai ou faux trop précis (écarté aussi à la vérification) ; « Le saviez-vous ? » jamais répété | culture | ✅ |
 | CUL-13 | Noter chaque question « intéressant / moyen / pas intéressant » (par compte) : une question sans intérêt sort de « À revoir », les intéressantes y passent d'abord ; les prochaines parties prennent d'abord les thèmes et sujets qui plaisent, en dernier ceux qui ne plaisent pas ; l'IA qui écrit reçoit ces goûts ; goût par thème affiché (« Tu aimes », « Peu pour toi ») | culture | ✅ |
 | CUL-14 | Partie préparée en arrière-plan quand l'IA doit écrire des questions (plus d'erreur 524 derrière Cloudflare) : la page dit ce qui se prépare, ouvre la partie toute seule, et retrouve la préparation (ou son échec) si on la quitte | culture | ✅ |
-| CUL-15 | Bouton « Ajouter des questions » (tout compte qui a une IA) : remplit la banque commune en général, sur un thème ou sur un sujet précis ; nombre choisi (12, 24, 48) et coût estimé avant de lancer ; pour un sujet précis, l'IA cherche les sujets proches déjà en banque, reprend les questions qui conviennent et n'écrit que ce qui manque ; en arrière-plan, avec arrêt et bilan | culture | ✅ |
-| CUL-16 | Sujets populaires en avant : les plus joués aujourd'hui et ces 30 derniers jours, par au moins 2 comptes, sans dire qui ni combien ; complétés par des idées du jour quand il y a peu de parties ; « Quiz prêts » suit la même règle des 2 comptes, sauf pour ses propres sujets | culture | ✅ |
+| CUL-15 | Bouton « Ajouter des questions » (tout compte qui a une IA) : remplit la banque commune en général, sur un thème ou sur un sujet précis ; nombre choisi et coût estimé avant de lancer ; pour un sujet précis, l'IA cherche les sujets proches déjà en banque, reprend les questions qui conviennent et n'écrit que ce qui manque ; en arrière-plan, avec arrêt et bilan | culture | ✅ |
+| CUL-16 | Sujets populaires en avant : les plus joués aujourd'hui et ces 30 derniers jours, par au moins 2 comptes, sans dire qui ni combien ; complétés par des idées du jour quand il y a peu de parties ; « Quiz prêts » montre tous les sujets sauf les personnels des autres | culture | ✅ |
 | CUL-17 | Explication sans doute possible : l'IA qui vérifie juge aussi si l'explication est claire, la réécrit si elle peut sembler dire le contraire de la réponse (puis la revérifie), et désigne le passage qui montre la réponse, mis en avant à l'écran, le reste en texte normal ; l'écran dit « l'affirmation est fausse » en toutes lettres ; questions déjà en banque revérifiées une fois | culture | ✅ |
+| CUL-18 | Nom d'un sujet précis corrigé par l'IA (partie, salon, banque) ; un sujet de même sens déjà en banque est réutilisé et complété ; sujets personnels vus seulement de qui les a demandés | culture, rooms | ✅ |
+| CUL-19 | Sous-sujets sur plusieurs niveaux, rangés par l'IA à la création ; une partie prend moins de questions plus le niveau est profond ; jamais dit aux joueurs | culture | ✅ |
+| CUL-20 | Nombre libre de questions à ajouter à la banque (12 à 10 000), prix affiché, confirmation à partir de 1 $ | culture | ✅ |
+| CUL-21 | Chercher parmi les sujets existants, liste complète | culture | ✅ |
+| CUL-22 | Questions neuves de temps en temps même si la banque suffit, réparties selon l'usage de chaque compte ; peut se couper | culture | ✅ |
 ## Salons de quiz entre amis
 Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre potes, et rajouter un username pour se retrouver facilement »). Règles : `docs/CULTURE.md`, partie « Salons ».
 
@@ -343,6 +348,7 @@ Demandée par Timothe le 2026-12-29 (« est ce que j'ai un espace admin »), maq
 | ADM-06 | Inscriptions ouvertes ou fermées depuis le site ; journal des actions d'administration | admin | ✅ |
 | ADM-07 | Autoriser les mots de passe non sécurisés (4 caractères au moins), désactivé par défaut | admin, auth | ✅ |
 | ADM-08 | Configurer les services de connexion depuis le site : adresse de retour à copier, étapes, identifiant et secret (chiffré, jamais réaffiché) vérifiés à l'enregistrement | admin, auth | ✅ |
+| ADM-09 | Onglet « Culture G » : tous les sujets et toutes les questions avec réponses sans jouer, rangement à la main, « Vérifier l'organisation » par l'IA avec propositions à valider, déplacements de l'IA annulables | admin, culture | ✅ |
 
 ## Amis et classements
 Demandés par Timothe le 2026-12-29 (« un système d'ami, et un petit leaderboard, pour la culture G, les cours, le global, etc. »).

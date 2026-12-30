@@ -25,8 +25,11 @@ erreurs, et « en faire un cours » quand un sujet donne envie d'aller plus loin
 - **Un sujet précis** : l'élève tape « Les volcans » ou « La Rome antique » ; l'IA classe le
   sujet dans un thème et écrit les questions. Un sujet sur une personne privée ou avec des
   informations personnelles est refusé (les questions sont communes à tous les comptes).
-- **Quiz prêts** : sujets qui ont assez de questions (pas d'IA) et déjà finis par au moins
-  2 comptes, ou choisis d'avance (`IDEAS`) ; chacun y voit aussi les siens (CUL-16).
+  Son nom est corrigé, et un sujet déjà en banque sous un autre nom est réutilisé (CUL-18).
+- **Chercher un sujet** (CUL-21) : en tapant, les sujets existants s'affichent, avec leur nombre
+  de questions ; « Voir tous les sujets » donne la liste complète, à plat.
+- **Quiz prêts** : sujets qui ont assez de questions (pas d'IA), selon la règle « Qui voit quoi »
+  plus bas ; chacun y voit aussi les siens.
 - **À revoir** : les questions ratées reviennent le lendemain, puis 3 jours plus tard ;
   justes deux fois de suite, elles sont acquises (mêmes règles que le carnet d'erreurs).
 
@@ -99,20 +102,61 @@ défi, les sujets précis et les révisions ne changent pas le niveau.
   mémoire (perdue si le backend redémarre).
 - **Remplir la banque** (CUL-15, `bank.py`) : « Ajouter des questions » sur la page Culture G,
   pour tout compte qui a une IA (sauf partage bloqué par l'administrateur : ces questions vont
-  à tous). Tous les thèmes, un thème, ou un sujet précis ; 12, 24 ou 48
-  questions par lancement, avec le coût estimé. Pour un sujet précis (`similar.py`), un premier
+  à tous). Tous les thèmes, un thème, ou un sujet précis ; 12, 24, 48 ou
+  le nombre voulu (CUL-20, de 12 à 10 000), avec le coût estimé et une confirmation à partir de
+  1 $. L'écriture s'arrête après 2 lots de suite sans question nouvelle, pour ne pas payer pour
+  rien. Pour un sujet précis (`similar.py`), un premier
   appel compare le sujet à ceux de la banque : le même sujet autrement dit est complété au lieu
   d'en ouvrir un autre. Un second relit les questions des sujets proches et celles qui
   contiennent les mots du sujet (80 au plus), et garde celles qui conviennent. Elles servent
   alors aux deux sujets sans être copiées (`trivia_question_subjects`). L'IA n'écrit que ce qui
   manque, par lots vérifiés comme les autres. En arrière-plan, un seul à la fois par compte,
-  arrêtable : les lots déjà enregistrés restent. Le sujet rempli se voit d'abord dans « Quiz
-  prêts » de celui qui l'a rempli, puis chez tous quand 2 comptes l'ont joué (CUL-16).
+  arrêtable : les lots déjà enregistrés restent.
 - **Signalements** : une question signalée disparaît tout de suite pour celui qui la signale ;
   à 2 signalements de comptes différents (ou 1 de l'administrateur), elle est retirée pour tout
   le monde.
 - Les textes de l'élève (sujet, raison d'un signalement) sont passés à l'IA comme des
   données, jamais comme des consignes.
+
+## Sujets et rangement (CUL-18, CUL-19)
+Tout est dans `subjects.py`. **Les questions ne changent jamais** : elles gardent le sujet sous
+lequel elles ont été écrites, et tout est réuni à la lecture.
+- **Nom** : la première fois qu'un nom est tapé (partie, salon, banque), l'IA du compte le corrige
+  sans en changer le sens. Si un sujet veut dire la même chose, c'est lui qui sert et l'IA n'écrit
+  que ce qui manque. Le nom tapé est retenu : le retaper ne redemande rien à l'IA.
+- **Rangement** : dans la même réponse, l'IA place le sujet sous un thème ou sous un sujet plus
+  large (« Cinéma et séries » › « Star Wars » › un film), sur 5 niveaux au plus. Elle peut créer
+  un sujet plus large qui en réunit deux, ranger ceux d'avant, et déplacer 5 sujets au plus.
+  Chaque déplacement est noté et l'administrateur peut l'annuler. Un sujet que l'administrateur
+  a placé est **fixé** : l'IA n'y touche plus.
+- **Tirage** : une partie sur un thème ou un sujet prend environ 80 % de ses questions à ce
+  niveau, 15 % juste en dessous, 3 %, puis de moins en moins (`rules.depth_weight`). C'est
+  indicatif : tiré au sort question par question, et un niveau vide laisse sa part aux autres.
+  Une question d'un sous-sujet n'y vient que facile ou moyenne, et chaque sous-sujet passe à son
+  tour. Le défi du jour ne prend que des questions générales.
+- **Les joueurs ne savent rien de ces niveaux** : ni l'API ni les pages ne les montrent hors de
+  l'espace admin.
+
+## Qui voit quoi
+Tous les sujets sont visibles par tous, **sauf ceux que l'IA juge personnels** (petit village,
+école, employeur, famille…), vus seulement par ceux qui les ont demandés et par l'administrateur,
+et jamais tirés dans une autre partie. Un sujet d'avant le rangement, pas encore jugé, garde
+l'ancienne règle (fini par 2 comptes) jusqu'à ce que l'IA le range.
+
+## Contribution de chacun (CUL-22)
+Même quand la banque suffit, l'IA d'un compte écrit un lot de 12 questions neuves toutes les 10
+parties depuis ses dernières questions écrites : qui joue beaucoup contribue plus
+(`contribute.py`). Le thème le moins rempli d'abord.
+- En arrière-plan, après le lancement d'une partie par le titulaire de l'IA : rien n'est retardé.
+- Jamais avec une IA prêtée par un ami, ni pour un compte sans IA ou au partage bloqué.
+- Annoncé avec son coût sur la page Culture G, où une case le coupe ; dépense sur la page Coûts.
+- 6 h au moins entre deux essais, pour ne pas insister sur une IA en panne.
+
+## Espace admin (ADM-09)
+Onglet « Culture G » : l'arbre des sujets, toutes les questions avec leurs réponses, la recherche.
+L'administrateur renomme, range, marque personnel, sépare deux noms réunis, retire une question,
+annule un déplacement de l'IA. **Vérifier l'organisation** (`review.py`) : son IA relit le
+rangement (400 sujets au plus, coût affiché avant) et propose ; rien ne change sans son accord.
 
 ## Défi du jour
 Choisi à la première demande du jour (jour local du compte qui le demande) : 10 questions
@@ -134,12 +178,15 @@ Compte les parties **finies** sur un sujet précis, seul ou en salon (`popular.p
   seuls les sujets prêts sont montrés.
 
 ## Côté code
-- `backend/app/culture/` : `themes.py` (thèmes), `rules.py` (règles pures : composition,
+- `backend/app/culture/` : `themes.py` (thèmes), `subjects.py` (noms et rangement),
+  `similar.py` (sujets proches), `bank.py` (remplir), `contribute.py`, `review.py`, `popular.py`,
+  `rules.py` (règles pures : composition,
   niveau, XP, rang), `generate.py` (IA : écriture et relecture d'un lot), `jobs.py` (préparation en arrière-plan),
   `service.py` (banque,
   parties, réponses, défi, révisions, signalements), `routes.py` (`/api/culture`).
 - Tables : `trivia_questions`, `trivia_quizzes`, `trivia_answers`, `trivia_progress`,
-  `trivia_reviews`, `trivia_reports`, `trivia_daily`, `trivia_question_subjects`.
+  `trivia_reviews`, `trivia_reports`, `trivia_daily`, `trivia_question_subjects`,
+  `trivia_subjects` (sujets rangés et autres noms), `trivia_subject_moves` (déplacements de l'IA).
 - Frontend : `/culture` (`CultureView`), `/culture/partie/[id]` (`TriviaPlayer`),
   `lib/culture.ts`. Entrée « Culture G » dans la navigation principale ; « En faire un cours »
   ouvre `/nouveau?sujet=…`.
@@ -148,8 +195,6 @@ Compte les parties **finies** sur un sujet précis, seul ou en salon (`popular.p
 - Duel en direct entre deux comptes (QuizUp) : demande du temps réel, pas utile à un seul
   utilisateur.
 - Images dans les questions (drapeaux, tableaux) : les questions restent en texte.
-- Page d'administration des questions signalées : l'administrateur retire une question en la
-  signalant.
 
 ## Notes d'intérêt (CUL-13)
 Après chaque réponse : « 🤩 Intéressant », « 😐 Moyen », « 🥱 Pas intéressant » (re-cliquer retire la note).
