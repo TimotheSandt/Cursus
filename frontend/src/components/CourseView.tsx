@@ -253,7 +253,7 @@ export function CourseView() {
   const coursePct = course.steps_total ? Math.round((course.steps_completed / course.steps_total) * 100) : 0;
 
   return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[auto_1fr] lg:gap-y-6">
       <div className="grid grid-cols-1 content-start gap-6">
         <header className="grid gap-2">
           <p className="eyebrow">
@@ -367,13 +367,10 @@ export function CourseView() {
           )}
         </section>
         <CourseMistakes courseId={course.id} />
-        <CourseSources courseId={course.id} owner={writer} version={course.lessons_generated} />
-        {deleteLink}
-        {!owner && course.visibility === "public" && <ReportCourse courseId={course.id} />}
       </div>
 
       {/* Du plus utile au moins utile : où j'en suis, ce que je travaille, puis les outils. */}
-      <aside className="grid content-start gap-4" aria-label="À propos de ce cours">
+      <aside className="grid content-start gap-4 lg:row-span-2" aria-label="À propos de ce cours">
         {writer && chapters && <CourseDocuments course={course} onChange={setData} />}
         {current && current.status === "ready" && !chapters && (
           <div className="card grid gap-2">
@@ -491,6 +488,13 @@ export function CourseView() {
         <MapPlacement course={course} onChange={setData} />
         {owner && <SharePanel course={course} onChange={setData} />}
       </aside>
+
+      {/* Sous le chemin sur grand écran ; tout en bas, après la colonne, sur une seule colonne. */}
+      <div className="grid grid-cols-1 content-start gap-6">
+        <CourseSources courseId={course.id} owner={writer} version={course.lessons_generated} />
+        {deleteLink}
+        {!owner && course.visibility === "public" && <ReportCourse courseId={course.id} />}
+      </div>
     </div>
   );
 }
