@@ -1144,7 +1144,7 @@ class TriviaSubjectMove(Base):
 
 
 class TriviaQuiz(Base):
-    """Partie de 10 questions d'un compte."""
+    """Partie d'un compte (10 questions, ou le nombre choisi dans un salon)."""
 
     __tablename__ = "trivia_quizzes"
 
@@ -1158,7 +1158,13 @@ class TriviaQuiz(Base):
     day: Mapped[str] = mapped_column(String(10), index=True)
     # Niveau du thème au début de la partie (parties de thème).
     level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Difficulté choisie au lancement (niveau, croissante, facile, moyen, difficile) ; vide
+    # pour le défi du jour, les révisions et les parties d'avant ce choix.
+    difficulty: Mapped[str] = mapped_column(String(10), default="", server_default="")
     question_ids: Mapped[list[int]] = mapped_column(JSON)
+    # Difficulté de chaque question dans cette partie, dans le même ordre (une question facile
+    # d'un sous-sujet est moyenne dans un thème) ; vide : celle de la question.
+    levels: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")
     correct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -1267,6 +1273,12 @@ class QuizRoom(Base):
     kind: Mapped[str] = mapped_column(String(10))
     theme: Mapped[str | None] = mapped_column(String(20), nullable=True)
     subject: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # croissante, facile, moyen ou difficile (voir culture/rules.py).
+    difficulty: Mapped[str] = mapped_column(
+        String(10), default="croissante", server_default="croissante"
+    )
+    # Nombre de questions de la prochaine partie.
+    question_count: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
     # Secondes pour répondre à une question.
     seconds: Mapped[int] = mapped_column(Integer)
     # Secondes de correction avant la question suivante ; 0 : l'hôte passe à la main.
@@ -1284,6 +1296,8 @@ class QuizRoom(Base):
     # Pourquoi la dernière préparation a échoué (montré dans le salon).
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     question_ids: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")
+    # Difficulté de chaque question, dans le même ordre (voir TriviaQuiz.levels).
+    levels: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")
     position: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # ready (compte à rebours), question ou reveal (bonne réponse montrée).
     phase: Mapped[str] = mapped_column(String(10), default="ready", server_default="ready")

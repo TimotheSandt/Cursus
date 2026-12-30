@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
-import { type CultureTheme, preparationText, successRate, tasteLabel } from "@/lib/culture";
-import { useResource } from "@/lib/useResource";
+import { type CultureTheme, preparationText, type QuizRequest, successRate, tasteLabel } from "@/lib/culture";
+import { useResetOnHide, useResource } from "@/lib/useResource";
 import { useQuizStart } from "@/lib/useQuizStart";
+import { DifficultyDialog } from "./DifficultyDialog";
 import { ErrorBox } from "./ErrorBox";
 import { PopularSubjects } from "./PopularSubjects";
 import { QuestionBank } from "./QuestionBank";
@@ -20,6 +21,9 @@ export function CultureView() {
   const router = useRouter();
   const { data, error, reload } = useResource(useCallback(() => api.getCulture(), []));
   const { start, preparing, busy, error: startError } = useQuizStart(data?.preparing ?? null);
+  // Partie dont on demande la difficulté.
+  const [asking, setAsking] = useState<QuizRequest | null>(null);
+  useResetOnHide(() => setAsking(null));
 
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   if (!data) return <p className="text-zinc-500">Chargement…</p>;
@@ -43,6 +47,7 @@ export function CultureView() {
       </header>
 
       <PendingInvites />
+      {asking && <DifficultyDialog request={asking} onClose={() => setAsking(null)} onStart={start} />}
 
       {busy && (
         <p className="panel-ok" role="status">
@@ -68,8 +73,8 @@ export function CultureView() {
             🏆 Défi du jour
           </h2>
           <p className="text-zinc-600 dark:text-zinc-300">
-            10 questions de tous les thèmes, les mêmes pour tout le monde aujourd&apos;hui. Une seule partie
-            compte.
+            10 questions de tous les thèmes, de plus en plus difficiles, les mêmes pour tout le monde
+            aujourd&apos;hui. Une seule partie compte.
           </p>
           <p className="text-sm text-zinc-500">
             {daily.players === 0
@@ -135,7 +140,7 @@ export function CultureView() {
       <PopularSubjects
         popular={data.popular}
         disabled={busy !== null}
-        onPlay={(s) => start({ kind: "subject", subject: s })}
+        onPlay={(s) => setAsking({ kind: "subject", subject: s })}
       />
 
       <section className="card flex flex-wrap items-center justify-between gap-4" aria-labelledby="salons">
@@ -161,7 +166,7 @@ export function CultureView() {
           hasAi={data.has_ai}
           disabled={busy !== null}
           preparing={busy === "subject"}
-          onPlay={(s) => start({ kind: "subject", subject: s })}
+          onPlay={(s) => setAsking({ kind: "subject", subject: s })}
         />
         {!data.has_ai && (
           <p className="text-sm text-zinc-500">
@@ -184,7 +189,7 @@ export function CultureView() {
               theme={t}
               busy={busy === `theme:${t.code}`}
               disabled={busy !== null}
-              onPlay={() => start({ kind: "theme", theme: t.code })}
+              onPlay={() => setAsking({ kind: "theme", theme: t.code })}
             />
           ))}
           <li className="card grid content-start gap-2">
@@ -194,12 +199,12 @@ export function CultureView() {
               </span>
               Mélange
             </p>
-            <p className="text-sm text-zinc-500">Un peu de tout, de facile à difficile.</p>
+            <p className="text-sm text-zinc-500">Un peu de tous les thèmes.</p>
             <button
               type="button"
               className="btn btn-ghost btn-sm w-fit"
               disabled={busy !== null}
-              onClick={() => start({ kind: "mix" })}
+              onClick={() => setAsking({ kind: "mix" })}
             >
               {busy === "mix" ? "Préparation…" : "Jouer"}
             </button>
@@ -212,7 +217,7 @@ export function CultureView() {
         hasAi={data.has_ai}
         disabled={busy !== null}
         onChange={reload}
-        onPlay={start}
+        onPlay={setAsking}
       />
 
       {data.recent.length > 0 && (

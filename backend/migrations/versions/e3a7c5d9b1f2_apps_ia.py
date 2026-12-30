@@ -1,7 +1,7 @@
 """connecteur ouvert aux autres apps d'IA : nom d'app plus long (adresse d'un site)
 
 Revision ID: e3a7c5d9b1f2
-Revises: b4d7e2a9c6f1
+Revises: d5a8c3f1e7b2
 Create Date: 2026-12-30 07:00:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'e3a7c5d9b1f2'
-down_revision: Union[str, Sequence[str], None] = 'b4d7e2a9c6f1'
+down_revision: Union[str, Sequence[str], None] = 'd5a8c3f1e7b2'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

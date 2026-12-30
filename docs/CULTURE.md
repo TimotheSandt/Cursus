@@ -14,7 +14,7 @@ Cursus reprend ces quatre idées et ajoute ce qu'il sait déjà faire : XP et s�
 erreurs, et « en faire un cours » quand un sujet donne envie d'aller plus loin.
 
 ## Ce que voit l'élève (`/culture`)
-- **Défi du jour** : 10 questions de tous les thèmes, les mêmes pour tous les comptes ce
+- **Défi du jour** : 10 questions de tous les thèmes, de plus en plus difficiles, les mêmes pour tous les comptes ce
   jour-là. Une seule partie compte ; à la fin, le score moyen du jour et la part des joueurs
   battus.
 - **Thèmes** (10) : Histoire, Géographie, Sciences, Nature et animaux, Arts et littérature,
@@ -54,12 +54,27 @@ erreurs, et « en faire un cours » quand un sujet donne envie d'aller plus loin
 - Fin de partie : score, XP gagnés (avec la série et l'objectif du jour), changement de niveau
   du thème, et pour le défi la comparaison avec les autres joueurs.
 
+## Difficulté (CUL-23, CUL-24)
+Demandée au moment de lancer un quiz (thème, mélange, sujet précis, « Nouvelle partie ») :
+- **À mon niveau** (thèmes seulement, proposée d'office) : suit le niveau par thème, plus bas.
+- **De plus en plus difficile** (d'office ailleurs) : 3 faciles, puis 4 moyennes, puis 3 difficiles.
+- **Facile, Moyen ou Difficile** : la même du début à la fin.
+
+Le défi du jour est toujours de plus en plus difficile. À difficulté égale, les questions que les
+joueurs trouvent le plus souvent passent d'abord (`rules.rising_order`). Une question garde la
+difficulté qu'elle a dans la partie (`levels`) : facile sur un film, elle est moyenne dans
+« Cinéma et séries » et s'affiche ainsi.
+- **Ce qui manque** (`rules.to_write`) : quand une difficulté manque dans la banque, l'IA écrit un
+  lot de cette difficulté-là, 2 lots au plus pour 10 questions. Si elle échoue et que la banque
+  suffit, la partie se joue quand même. Sans IA, une difficulté choisie qui manque est dite, et
+  l'élève en choisit une autre ; après l'écriture, les plus proches complètent.
+
 ## Niveau par thème
 Trois niveaux de difficulté (1 facile, 2 moyen, 3 difficile), un par thème et par compte,
 facile au départ. Une partie d'un thème à son niveau N contient 6 questions de niveau N, 2 de
 niveau N−1 et 2 de niveau N+1 (au plus près quand il en manque). À la fin d'une partie de
-thème : 8/10 ou plus fait monter d'un niveau, 4/10 ou moins fait descendre. Le mélange, le
-défi, les sujets précis et les révisions ne changent pas le niveau.
+thème jouée « à mon niveau » : 8/10 ou plus fait monter d'un niveau, 4/10 ou moins fait
+descendre. Une partie de thème à la difficulté choisie, le mélange, le défi, les sujets précis et les révisions ne changent pas le niveau.
 
 ## XP
 - Partie terminée : 5 XP, plus 2 XP par bonne réponse, plus 5 XP sans faute.
@@ -213,8 +228,11 @@ Un quiz en direct entre amis (`/salons`), avec les questions de la banque commun
 - **Entrer** : par un code de 6 caractères, un lien (`/salons/CODE`) ou une invitation par pseudo.
   12 joueurs au plus, 2 au moins pour jouer. L'hôte règle et lance ; s'il part, la main passe
   à un autre. Qui arrive pendant une partie la regarde et joue la suivante.
-- **Questions** : 10, jamais vues par aucun des joueurs. L'IA **de l'hôte** en écrit s'il en
-  manque ; sans IA, ou si elle échoue, celles que le moins de joueurs ont vues complètent.
+- **Questions** : de 3 à 30, au choix de l'hôte (SAL-10 ; 10 d'office), jamais vues par aucun des
+  joueurs. L'IA **de l'hôte** en écrit s'il en manque, en plusieurs lots pour une longue partie ;
+  sans IA, ou si elle échoue, celles que le moins de joueurs ont vues complètent.
+- **Difficulté** (SAL-10) : de plus en plus difficile (d'office), facile, moyen ou difficile. Dans
+  une difficulté choisie, une question déjà vue passe avant une nouvelle d'une autre difficulté.
 - **Participatif** (SAL-06, au choix de l'hôte) : les IA des joueurs qui cochent « Mon IA
   participe » écrivent à tour de rôle, la moins servie d'abord. L'hôte participe d'office en
   activant l'option, et peut se retirer. Un lot de questions compte pour un tour ; si une IA

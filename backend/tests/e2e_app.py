@@ -934,7 +934,8 @@ class ScriptedProvider:
         if "fitting" in properties:  # questions reprises : les 5 premières
             return {"fitting": [1, 2, 3, 4, 5]}
         if "refused" in properties:  # questions de culture générale (CUL-01)
-            return culture_batch("<sujet>" in prompt)
+            level = re.search(r"toutes de difficulté (\d)", prompt)
+            return culture_batch("<sujet>" in prompt, int(level[1]) if level else None)
         if "verdicts" in properties:  # vérification des questions (CUL-10)
             return culture_check(prompt)
         if "domain_ideas" in properties:  # idées d'un domaine de la carte (CRS-13)

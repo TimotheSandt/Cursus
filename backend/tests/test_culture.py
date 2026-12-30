@@ -4,6 +4,7 @@ import asyncio
 import os
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -20,7 +21,7 @@ from app.learning import rules as learning_rules
 from app.learning import service as learning
 from app.main import app
 from app.mcq import value_rank
-from app.models import TriviaQuiz
+from app.models import TriviaQuestion, TriviaQuiz, User
 from tests.conftest import FakeProvider
 
 
@@ -1151,3 +1152,149 @@ def test_silent_ai_is_stopped(
     waiting = client.post("/api/culture/quizzes", json=VOLCANOES).json()
     failed = _wait_end(client, waiting["preparation_id"])
     assert failed["status"] == "failed" and "trop de temps" in failed["error"]
+
+
+# --- Difficulté choisie et défi de plus en plus dur (CUL-23, CUL-24) ----------------------
+
+
+def test_mix_for_a_chosen_difficulty() -> None:
+    assert rules.quiz_mix("croissante") == {1: 3, 2: 4, 3: 3}
+    assert rules.quiz_mix("croissante", 5) == {1: 2, 2: 1, 3: 2}
+    assert rules.quiz_mix("difficile", 20) == {3: 20}
+    assert all(sum(rules.quiz_mix("croissante", n).values()) == n for n in range(3, 31))
+
+
+def test_what_is_missing_for_a_mix() -> None:
+    rising = rules.rising_mix()
+    assert rules.to_write(Counter({1: 9}), rising, 10) == 0
+    assert rules.to_write(Counter({1: 9, 2: 9}), rising, 10) == 3
+    assert rules.to_write(Counter({1: 9, 2: 9}), rising, 10, balance=False) is None
+    assert rules.to_write(Counter({1: 3, 2: 4, 3: 3}), rising, 10) is None
+    assert rules.to_write(Counter({1: 40, 3: 9}), {3: 10}, 10) == 3
+    assert rules.to_write(Counter({3: 10}), {3: 10}, 10) is None
+
+
+def test_rising_order_uses_success_within_a_difficulty() -> None:
+    levels = {1: 3, 2: 1, 3: 1, 4: 2, 5: 1}
+    rates = {2: (1, 20), 3: (19, 20), 1: (20, 20)}
+    # 5 n'a pas de réponse : entre celle que presque tous trouvent et celle que presque
+    # personne ne trouve. Une difficile reste après une moyenne, même bien réussie.
+    assert list(rules.rising_order(levels, rates)) == [3, 5, 2, 4, 1]
+
+
+def _new(client: TestClient, **body: Any) -> dict[str, Any]:
+    response = client.post("/api/culture/quizzes", json=body)
+    assert response.status_code == 201, response.text
+    data: dict[str, Any] = response.json()
+    return data
+
+
+def _levels(quiz: dict[str, Any]) -> list[int]:
+    return [q["difficulty"] for q in quiz["questions"]]
+
+
+def test_daily_goes_from_easy_to_hard(client: TestClient, writer: CultureFake) -> None:
+    writer.responses = [batch("histoire")]
+    assert _levels(_new(client, kind="daily")) == [1] * 3 + [2] * 4 + [3] * 3
+
+
+def test_daily_has_hard_questions_written_when_the_bank_has_none(
+    client: TestClient, writer: CultureFake
+) -> None:
+    writer.responses = [batch("histoire", 1), batch("histoire", 2)]
+    _new(client, kind="theme", theme="histoire", difficulty="facile")
+    _new(client, kind="theme", theme="histoire", difficulty="moyen")
+    writer.responses = [batch("sport", 3)]
+    assert _levels(_new(client, kind="daily")) == [1] * 3 + [2] * 4 + [3] * 3
+    assert "toutes de difficulté 3 (difficile)" in writer.prompts[-1]
+
+
+def test_daily_is_played_when_the_ai_fails_but_the_bank_is_enough(
+    client: TestClient, writer: CultureFake
+) -> None:
+    writer.responses = [batch("histoire", 1)]  # puis l'IA échoue
+    _new(client, kind="theme", theme="histoire", difficulty="facile")
+    assert _levels(_new(client, kind="daily")) == [1] * 10
+
+
+def test_chosen_difficulty_is_kept_from_start_to_end(
+    client: TestClient, writer: CultureFake
+) -> None:
+    # La banque a 12 questions, dont 4 difficiles : l'IA en écrit d'autres, toutes difficiles.
+    writer.responses = [batch("histoire"), batch("histoire", 3)]
+    _new(client, kind="daily")
+    quiz = _new(client, kind="theme", theme="histoire", difficulty="difficile")
+    assert _levels(quiz) == [3] * 10
+    assert (quiz["difficulty"], quiz["level"]) == ("difficile", None)
+    assert "toutes de difficulté 3 (difficile)" in writer.prompts[-1]
+
+
+def test_mostly_wrong_difficulty_gets_one_correction() -> None:
+    ai = CultureFake([batch("histoire"), batch("histoire", 3)])
+    out = asyncio.run(generate.write_batch(ai, None, "histoire", "", [], difficulty=3))
+    assert {q.difficulty for q in out} == {3}
+    assert "doivent être de difficulté 3" in ai.prompts[1]
+
+
+def test_theme_level_only_follows_games_at_my_level(
+    client: TestClient, writer: CultureFake
+) -> None:
+    writer.responses = [batch("histoire"), batch("histoire")]
+    rising = _new(client, kind="theme", theme="histoire", difficulty="croissante")
+    assert _levels(rising) == [1] * 3 + [2] * 4 + [3] * 3
+    result = _play(client, rising)["result"]
+    assert result["level_before"] is None and result["level_after"] is None
+    mine = _new(client, kind="theme", theme="histoire")
+    assert (mine["difficulty"], mine["level"]) == ("niveau", 1)
+    assert _play(client, mine)["result"]["level_after"] == 2
+
+
+def test_without_ai_a_missing_difficulty_is_said(client: TestClient, writer: CultureFake) -> None:
+    writer.responses = [batch("histoire"), batch("sport")]
+    _new(client, kind="theme", theme="sport")
+    _new(client, kind="theme", theme="histoire")
+    app.dependency_overrides[culture_ai] = lambda: CultureAI(None, None)
+    response = client.post("/api/culture/quizzes", json={"kind": "mix", "difficulty": "difficile"})
+    assert response.status_code == 503
+    assert "« Difficile »" in response.json()["detail"]
+    assert "choisis une autre difficulté" in response.json()["detail"]
+
+
+def test_level_is_only_for_themes(client: TestClient, writer: CultureFake) -> None:
+    writer.responses = [batch("histoire")]
+    assert _new(client, kind="mix", difficulty="niveau")["difficulty"] == "croissante"
+    bad = client.post("/api/culture/quizzes", json={"kind": "mix", "difficulty": "impossible"})
+    assert bad.status_code == 422
+
+
+def test_question_of_a_narrower_subject_shows_its_level_in_this_game(
+    session_factory: Any, client: TestClient
+) -> None:
+    """Facile sur un film, moyenne dans le thème : montrée « Moyen », sinon l'ordre paraît faux."""
+    with session_factory() as session:
+        user = session.scalars(select(User)).one()
+        questions = [
+            TriviaQuestion(
+                theme="ecrans",
+                difficulty=1,
+                kind="qcm",
+                question=f"Question {n} ?",
+                choices=["A", "B", "C", "D"],
+                correct_index=2,
+                explanation="C.",
+                fingerprint=f"niveau-{n}",
+                checked=True,
+            )
+            for n in range(2)
+        ]
+        session.add_all(questions)
+        session.flush()
+        ids = [q.id for q in questions]
+        quiz = TriviaQuiz(user_id=user.id, kind="mix", day="2026-12-30", question_ids=ids)
+        quiz.levels = [1, 2]
+        old = TriviaQuiz(user_id=user.id, kind="mix", day="2026-12-30", question_ids=ids)
+        session.add_all([quiz, old])
+        session.commit()
+        new_id, old_id = quiz.id, old.id
+    assert _levels(client.get(f"/api/culture/quizzes/{new_id}").json()) == [1, 2]
+    assert _levels(client.get(f"/api/culture/quizzes/{old_id}").json()) == [1, 1]

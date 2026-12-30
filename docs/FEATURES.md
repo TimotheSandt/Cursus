@@ -311,6 +311,8 @@ Demandée par Timothe le 2026-12-19 (« un truc pour la culture G », inspiré d
 | CUL-20 | Nombre libre de questions à ajouter à la banque (12 à 10 000), prix affiché, confirmation à partir de 1 $ | culture | ✅ |
 | CUL-21 | Chercher parmi les sujets existants, liste complète | culture | ✅ |
 | CUL-22 | Questions neuves de temps en temps même si la banque suffit, réparties selon l'usage de chaque compte ; peut se couper | culture | ✅ |
+| CUL-23 | Défi du jour de plus en plus difficile : 3 faciles, 4 moyennes, 3 difficiles, puis selon la réussite des joueurs à difficulté égale | culture | ✅ |
+| CUL-24 | Difficulté choisie au lancement d'un quiz : à mon niveau (thème), de plus en plus difficile, facile, moyen ou difficile ; l'IA écrit la difficulté qui manque | culture | ✅ |
 ## Salons de quiz entre amis
 Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre potes, et rajouter un username pour se retrouver facilement »). Règles : `docs/CULTURE.md`, partie « Salons ».
 
@@ -326,6 +328,7 @@ Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre 
 | SAL-07 | L'hôte commence la partie une fois les questions écrites, et choisit la durée de la correction (5 à 30 s, ou passage à la main) ; un autre joueur le remplace s'il est absent | rooms | ✅ |
 | SAL-08 | Choisir, changer puis valider sa réponse ; points selon le moment du clic et celui de la validation, validation d'office à la fin du temps | rooms | ✅ |
 | SAL-09 | Bulle sur toutes les pages pour revenir au salon actif en un clic | rooms | ✅ |
+| SAL-10 | L'hôte choisit la difficulté (de plus en plus difficile, facile, moyen, difficile) et le nombre de questions (3 à 30) | rooms, culture | ✅ |
 
 ## Cours à plusieurs auteurs
 Demandés par Timothe le 2026-12-29 (« on co-auteur un cours et on utilise les IA des 2 (ou plus) […] pour que ce soit équitable »). Maquette validée le même jour.
