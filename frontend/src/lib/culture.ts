@@ -210,9 +210,8 @@ export type BankOption = { count: number; cost_usd: number | null; included_usd:
 export type Bank = {
   options: BankOption[];
   job: BankJob | null;
-  /** L'IA du compte écrit un lot de temps en temps, toutes les `contribute_every` parties. */
+  /** L'IA du compte écrit un lot de temps en temps. */
   contribute: boolean;
-  contribute_every: number;
 };
 
 /** Nombre libre de questions à ajouter (mêmes bornes que le serveur). */

@@ -1,8 +1,9 @@
 """Contribution de chacun à la banque (CUL-22) : même quand elle suffit, l'IA d'un compte écrit
 un lot de questions neuves de temps en temps, pour tous.
 
-Un lot toutes les `EVERY` parties depuis les dernières questions écrites par ce compte : qui joue
-beaucoup contribue plus, qui vient d'en faire écrire (partie, banque) ne contribue pas en plus.
+Un lot après un certain nombre de parties depuis les dernières questions écrites par ce compte :
+qui joue beaucoup contribue plus. Plus la banque est remplie, plus ce nombre est grand (`every`),
+sans jamais s'arrêter. Qui vient d'en faire écrire (partie, banque) ne contribue pas en plus.
 Le lot part après la création d'une partie lancée par le titulaire de l'IA, en arrière-plan,
 sans la retarder. Jamais avec une IA prêtée par un ami, ni pour un compte qui l'a coupé dans la
 page Culture G ou dont le partage est bloqué.
@@ -26,7 +27,10 @@ from app.models import TriviaQuestion, TriviaQuiz, User, UserSettings
 
 logger = logging.getLogger(__name__)
 
-EVERY = 10
+# Parties entre deux lots d'un compte : banque presque vide, puis bien remplie.
+MIN_EVERY, MAX_EVERY = 5, 50
+# Une partie de plus entre deux lots pour ce nombre de questions générales en banque.
+QUESTIONS_PER_STEP = 40
 LIMIT = 15 * 60.0
 # Après un essai (réussi ou non), secondes avant le suivant : une IA en panne n'est pas
 # redemandée à chaque partie.
@@ -65,6 +69,11 @@ def own(provider: Provider | None) -> Provider | None:
     return LabeledProvider(provider.inner, provider.label, provider.usage)
 
 
+def every(questions: int) -> int:
+    """Parties entre deux lots, selon le nombre de questions générales en banque."""
+    return min(MAX_EVERY, max(MIN_EVERY, questions // QUESTIONS_PER_STEP))
+
+
 def is_due(session: Session, user_id: int) -> bool:
     """Assez de parties depuis les dernières questions écrites par ce compte."""
     user = session.get(User, user_id)
@@ -76,12 +85,12 @@ def is_due(session: Session, user_id: int) -> bool:
     played = select(func.count()).select_from(TriviaQuiz).where(TriviaQuiz.user_id == user_id)
     if last is not None:
         played = played.where(TriviaQuiz.created_at > last)
-    return (session.scalar(played) or 0) >= EVERY
+    return (session.scalar(played) or 0) >= every(sum(_theme_counts(session).values()))
 
 
-def _poorest_theme(session: Session) -> str:
-    """Thème général qui a le moins de questions."""
-    counts = {
+def _theme_counts(session: Session) -> dict[str, int]:
+    """Questions générales en service, par thème."""
+    return {
         theme: int(n)
         for theme, n in session.execute(
             select(TriviaQuestion.theme, func.count())
@@ -89,6 +98,11 @@ def _poorest_theme(session: Session) -> str:
             .group_by(TriviaQuestion.theme)
         )
     }
+
+
+def _poorest_theme(session: Session) -> str:
+    """Thème général qui a le moins de questions."""
+    counts = _theme_counts(session)
     return min(THEME_CODES, key=lambda code: counts.get(code, 0))
 
 
