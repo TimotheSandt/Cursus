@@ -75,6 +75,14 @@ défi, les sujets précis et les révisions ne changent pas le niveau.
   est sûr. Un vrai ou faux dont l'explication commence par la réponse inverse (« Faux : … »
   pour une affirmation marquée vraie) est écarté sans appel. Si la vérification échoue, rien
   n'entre dans la banque (erreur de l'IA montrée à l'élève). Coût : un appel de plus par lot.
+- **Clarté de l'explication** (CUL-17) : la même vérification dit si un élève comprend dès la
+  première phrase pourquoi la réponse est juste. Sinon (elle parle d'ultrasons puis
+  d'infrasons sans dire ce qui est faux), elle la réécrit avec les mêmes faits, et la nouvelle
+  version est vérifiée à son tour, une seule fois ; encore confuse, la question est écartée.
+  Elle désigne aussi le passage qui montre la réponse (`highlight`), surligné à l'écran ; un
+  passage absent de l'explication est remplacé par la première phrase. Coût : un appel de plus
+  seulement si une explication est réécrite. Les questions en banque avant CUL-17 repassent une
+  fois par la vérification.
 - **Questions d'avant la vérification** : marquées « non vérifiées » ; elles sont vérifiées
   au moment d'être servies (partie, défi du jour, À revoir) par l'IA du compte qui joue.
   Fausses, elles sont retirées pour tous et remplacées. Sans IA, seules les contradictions

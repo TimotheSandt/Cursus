@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { choiceOrder } from "@/lib/answers";
 import { api } from "@/lib/api";
-import { DIFFICULTY_LABELS, THEME_INFO, type TriviaQuestion } from "@/lib/culture";
+import { DIFFICULTY_LABELS, rightAnswerText, THEME_INFO, type TriviaQuestion } from "@/lib/culture";
 import { notifyLearning } from "@/lib/learning";
 import { byRank, medal, type Room, roomTitle, winnerText, writingText } from "@/lib/rooms";
 import { playCorrect, playFanfare, playFinish } from "@/lib/sounds";
@@ -15,6 +15,7 @@ import { ErrorBox } from "./ErrorBox";
 import { InvitePanel } from "./InvitePanel";
 import { RoomAI } from "./RoomAI";
 import { RoomSettingsForm } from "./RoomSettingsForm";
+import { TriviaExplanation } from "./TriviaExplanation";
 import { UsernameGate } from "./UsernameForm";
 
 type Send = (request: Promise<Room>) => Promise<boolean>;
@@ -402,15 +403,14 @@ function Reveal({
   send: Send;
 }) {
   const points = room.players.find((p) => p.is_me)?.last_points ?? 0;
-  const right = `« ${q.choices[q.correct_index ?? 0]} »`;
+  const right = rightAnswerText(q);
   let title = `La bonne réponse : ${right}.`;
-  if (q.correct) title = `Bonne réponse ! +${points}`;
-  else if (canPlay)
-    title = q.choice === null ? `Temps écoulé : c'était ${right}.` : `Raté : c'était ${right}.`;
+  if (q.correct) title = `Bonne réponse, +${points} : ${right}.`;
+  else if (canPlay) title = `${q.choice === null ? "Temps écoulé" : "Raté"} : ${right}.`;
   return (
     <section className={`pop grid gap-3 ${q.correct || !canPlay ? "panel-ok" : "panel-ko"}`} role="status">
       <p className="text-lg font-bold">{title}</p>
-      {q.explanation && <p>{q.explanation}</p>}
+      {q.explanation && <TriviaExplanation text={q.explanation} highlight={q.highlight} />}
       <Countdown key={`r${room.number}`} deadline={deadline} total={room.phase_ms} />
       {room.is_host && (
         <button

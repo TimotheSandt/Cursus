@@ -61,6 +61,8 @@ export type TriviaQuestion = {
   correct: boolean | null;
   correct_index: number | null;
   explanation: string | null;
+  /** Passage de l'explication qui montre la réponse, à mettre en avant. */
+  highlight?: string | null;
   topic: string | null;
   /** Cours proposés, du plus utile aux autres échelles (topic en premier). */
   topics?: string[];
@@ -76,6 +78,32 @@ export const RATINGS: { value: Rating; label: string; icon: string }[] = [
   { value: "moyen", label: "Moyen", icon: "😐" },
   { value: "pas_interessant", label: "Pas intéressant", icon: "🥱" },
 ];
+
+/**
+ * La bonne réponse en toutes lettres (« l'affirmation est fausse », « c'était « Mercure » ») :
+ * l'explication seule peut laisser un doute (CUL-17). Null tant qu'elle n'est pas connue.
+ */
+export function rightAnswerText(
+  q: Pick<TriviaQuestion, "kind" | "choices" | "correct_index">,
+): string | null {
+  if (q.correct_index === null) return null;
+  if (q.kind === "vrai_faux") return `l'affirmation est ${q.correct_index === 0 ? "vraie" : "fausse"}`;
+  return `c'était « ${q.choices[q.correct_index]} »`;
+}
+
+/** L'explication coupée autour du passage à mettre en avant (vide s'il n'y en a pas). */
+export function explanationParts(
+  explanation: string,
+  highlight: string | null | undefined,
+): { before: string; key: string; after: string } {
+  const at = highlight ? explanation.indexOf(highlight) : -1;
+  if (!highlight || at < 0) return { before: explanation, key: "", after: "" };
+  return {
+    before: explanation.slice(0, at),
+    key: highlight,
+    after: explanation.slice(at + highlight.length),
+  };
+}
 
 /** Goût pour un thème, d'après l'intérêt moyen des questions notées. */
 export function tasteLabel(interest: number | null | undefined): string | null {
