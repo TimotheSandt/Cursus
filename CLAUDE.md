@@ -58,7 +58,7 @@ shellcheck deploy/install.sh
 - Lint React : pas de `setState` synchrone dans un `useEffect` ; utiliser `lib/useResource.ts`.
 - Pas de `Math.random()` dans un rendu (prérendu Next) : `shuffleDeterministic`.
 - Toute route qui lit ou modifie des données prend `UserDep` et filtre par `user_id` (cours via `courses.service.get_course/get_lesson`, documents par `Document.user_id`). Test d'isolation à ajouter pour chaque nouvelle route.
-- Toute route qui publie, partage ou invite prend `SharerDep` au lieu de `UserDep` (partage bloqué par l'administrateur, ADM-01).
+- Toute route qui publie, partage ou invite prend `SharerDep` au lieu de `UserDep` (partage bloqué par l'administrateur, ADM-01). Une route de rédaction de quiz prend `EditorDep` (ADM-10).
 - Tout nouveau mot de passe passe par `auth.service.check_password` (règles dans `auth/passwords.py`, réglage de l'espace admin).
 - `SECRET_KEY` chiffre les clés d'IA des comptes : ne jamais la changer en production.
 - Connexion avec un service (`auth/external.py`) : ne jamais relier un compte existant sur la seule foi de l'e-mail (Cursus ne vérifie pas ceux des comptes à mot de passe).

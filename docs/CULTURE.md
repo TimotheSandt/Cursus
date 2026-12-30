@@ -183,6 +183,32 @@ Choisi à la première demande du jour (jour local du compte qui le demande) : 1
 actives de thèmes variés, surtout de niveau moyen, celles qui ont le moins servi en premier.
 S'il n'y a pas assez de questions, un lot « mélange » est écrit par l'IA de ce compte. Un
 compte qui a déjà vu une question du défi peut la retrouver : c'est accepté.
+Un défi préparé par un rédacteur passe avant ce tirage (voir plus bas).
+
+## Rédaction (CUL-25, CUL-26, ADM-10)
+Page `/culture/redaction`, pour l'administrateur et les comptes à qui il donne le rôle « Rédacteur
+de quiz » (Administration, onglet Comptes). Le rôle n'ouvre rien d'autre. Un compte dont le partage
+est bloqué ne peut plus s'en servir, car ces questions vont à tous.
+
+**Prochain défi.** Celui de demain, au jour local du rédacteur. Il tire 10 questions, les range,
+en retire, en remplace, en cherche dans la banque, en écrit, ou en demande à l'IA (jusqu'à 12, sur un
+sujet précis ou non ; elles entrent dans la banque, il choisit lesquelles vont dans le défi).
+- Rien de préparé : tirage automatique, comme avant. Incomplet : complété depuis la banque.
+- Figé dès qu'un joueur le commence ; la page propose alors le jour suivant. Le jour change plus tôt
+  à l'est : à Toronto, un joueur en France peut commencer à 18 h la veille.
+- En attendant, ses questions ne sortent pas dans les autres parties, sauf s'il en reste trop peu.
+- Qui a vu les réponses en préparant (`trivia_daily.seen_by`) joue hors classement, et garde ses XP.
+
+**Questions écrites à la main.** Toujours vérifiées à l'aveugle avant d'être enregistrées, par l'IA
+du rédacteur, qui paie. Refusée, une question n'est pas enregistrée : la raison s'affiche et le
+brouillon reste. Personne ne peut passer outre. Sans IA, on peut seulement choisir dans la banque.
+Modifier une question déjà jouée en crée une nouvelle, pour garder les réponses passées justes.
+
+**« Écrite par un humain »** (`trivia_questions.human`), montrée aux joueurs, aussi en salon :
+- gardée si l'IA a seulement vérifié, corrigé les fautes ou rendu l'explication plus claire ;
+  « Corriger les fautes » est refusé si le texte change trop (`fix_typos`) ;
+- enlevée si l'IA a rempli ce qui manquait (choix, explication) ;
+- jamais donnée à une question de l'IA retouchée à la main.
 
 ## Sujets populaires (CUL-16)
 Compte les parties **finies** sur un sujet précis, seul ou en salon (`popular.py`).
@@ -200,6 +226,7 @@ Compte les parties **finies** sur un sujet précis, seul ou en salon (`popular.p
 ## Côté code
 - `backend/app/culture/` : `themes.py` (thèmes), `subjects.py` (noms et rangement),
   `similar.py` (sujets proches), `bank.py` (remplir), `contribute.py`, `review.py`, `popular.py`,
+  `editor.py`, `editor_routes.py` (rédaction), `search.py`,
   `rules.py` (règles pures : composition,
   niveau, XP, rang), `generate.py` (IA : écriture et relecture d'un lot), `jobs.py` (préparation en arrière-plan),
   `service.py` (banque,

@@ -313,6 +313,8 @@ Demandée par Timothe le 2026-12-19 (« un truc pour la culture G », inspiré d
 | CUL-22 | Questions neuves de temps en temps même si la banque suffit, réparties selon l'usage de chaque compte ; peut se couper | culture | ✅ |
 | CUL-23 | Défi du jour de plus en plus difficile : 3 faciles, 4 moyennes, 3 difficiles, puis selon la réussite des joueurs à difficulté égale | culture | ✅ |
 | CUL-24 | Difficulté choisie au lancement d'un quiz : à mon niveau (thème), de plus en plus difficile, facile, moyen ou difficile ; l'IA écrit la difficulté qui manque | culture | ✅ |
+| CUL-25 | Préparer le défi du lendemain : tirer, ranger, remplacer, chercher dans la banque, demander des questions à l'IA sur un sujet précis ; figé dès qu'un joueur commence | culture | ✅ |
+| CUL-26 | Questions écrites à la main, vérifiées par l'IA avant d'être jouées, avec la mention « Écrite par un humain » si l'IA n'a pas participé à leur création | culture | ✅ |
 ## Salons de quiz entre amis
 Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre potes, et rajouter un username pour se retrouver facilement »). Règles : `docs/CULTURE.md`, partie « Salons ».
 
@@ -355,6 +357,7 @@ Demandée par Timothe le 2026-12-29 (« est ce que j'ai un espace admin »), maq
 | ADM-07 | Autoriser les mots de passe non sécurisés (4 caractères au moins), désactivé par défaut | admin, auth | ✅ |
 | ADM-08 | Configurer les services de connexion depuis le site : adresse de retour à copier, étapes, identifiant et secret (chiffré, jamais réaffiché) vérifiés à l'enregistrement | admin, auth | ✅ |
 | ADM-09 | Onglet « Culture G » : tous les sujets et toutes les questions avec réponses sans jouer, rangement à la main, « Vérifier l'organisation » par l'IA avec propositions à valider, déplacements de l'IA annulables | admin, culture | ✅ |
+| ADM-10 | Rôle « Rédacteur de quiz », donné ou retiré par l'administrateur : prépare le défi et écrit des questions, aucun autre droit | admin, culture | ✅ |
 
 ## Amis et classements
 Demandés par Timothe le 2026-12-29 (« un système d'ami, et un petit leaderboard, pour la culture G, les cours, le global, etc. »).
