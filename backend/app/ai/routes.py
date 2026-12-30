@@ -313,7 +313,7 @@ def _follow_model(session: Session, user: User, row: AIConnection, before: str) 
     if row.model in lines:
         # Deux lignes distinctes : un rôle qui suivait le modèle par défaut reste sur la sienne.
         for role in roles:
-            if role.model is None and before in lines:
+            if role.model is None:
                 role.model = before
         return
     if before in lines:
