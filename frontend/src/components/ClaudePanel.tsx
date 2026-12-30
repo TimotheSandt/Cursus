@@ -2,14 +2,14 @@
 
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { api, type ClaudeWriting, type Course } from "@/lib/api";
-import { CLAUDE_NEW_CHAT_URL, claudeMessage } from "@/lib/claudeApp";
+import { type AIAppId, appOf, CLAUDE_NEW_CHAT_URL, claudeMessage, shortName } from "@/lib/claudeApp";
 import { usePolling, useResource } from "@/lib/useResource";
 import { ConnectSteps, CopyLine } from "./ClaudeSteps";
 import { CopyButton } from "./CopyButton";
 import { ErrorBox } from "./ErrorBox";
 
 /**
- * Cours écrit depuis l'app Claude de l'élève (CLA-02) : comment la connecter, quoi lui dire, puis
+ * Cours écrit depuis l'app d'IA de l'élève (CLA-02) : comment la connecter, quoi lui dire, puis
  * l'avancement en direct. `ask` : demande précise à mettre dans le message (un niveau, une leçon).
  */
 export function ClaudePanel({
@@ -21,11 +21,12 @@ export function ClaudePanel({
   course: Pick<Course, "id" | "title" | "topic" | "status">;
   /** Le cours a changé de main ou s'est arrêté. */
   onChange: () => void;
-  /** Claude a avancé (plan ou leçon écrits) : le cours est à relire. */
+  /** L'app a avancé (plan ou leçon écrits) : le cours est à relire. */
   onProgress: () => void;
   ask?: string;
 }) {
   const [error, setError] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<AIAppId | null>(null);
   const seen = useRef<string | null>(null);
   const fetcher = useCallback(async () => {
     const state = await api.claudeWriting(course.id);
@@ -35,7 +36,7 @@ export function ClaudePanel({
     return state;
   }, [course.id, onProgress]);
   const { data: state, error: loadError, reload } = useResource(fetcher);
-  // Suivi tout le temps : l'écriture se lance ailleurs, dans la discussion avec Claude.
+  // Suivi tout le temps : l'écriture se lance ailleurs, dans la discussion avec l'app.
   usePolling(true, reload, 4000);
 
   const act = async (action: () => Promise<Course>) => {
@@ -54,7 +55,7 @@ export function ClaudePanel({
     try {
       return await api.generateCourse(course.id);
     } catch (e) {
-      // Aucune IA prête dans Réglages : le cours reste à Claude.
+      // Aucune IA prête dans Réglages : le cours reste à l'app.
       await api.setClaudeWriter(course.id, true);
       throw e;
     }
@@ -71,44 +72,52 @@ export function ClaudePanel({
       <p className="text-zinc-500">Chargement…</p>
     );
 
-  const connected = state.connections.length > 0;
+  // La dernière app utilisée passe devant.
+  const last = state.connections[0]?.client;
+  const connected = last !== undefined;
+  const app = chosen ?? appOf(last);
+  const steps = <ConnectSteps url={state.url} app={app} onChoose={setChosen} />;
   return (
-    <section className="card grid gap-5" aria-label="Écriture par Claude">
+    <section className="card grid gap-5" aria-label="Écriture par ton app">
       {state.running ? (
         <Running state={state} onStop={() => void act(() => api.stopClaude(course.id))} />
       ) : (
         <>
           <div className="grid gap-1">
             <h2 className="text-2xl font-bold">
-              {course.status === "ready" ? "La suite s'écrit dans Claude" : "Continue dans l'app Claude"}
+              {course.status === "ready" ? "La suite s'écrit dans ton app" : "Continue dans ton app d'IA"}
             </h2>
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              Claude écrit ce cours avec ton abonnement. Il te demande combien de leçons tu veux, les relit,
+              Elle écrit ce cours avec ton abonnement. Elle te demande combien de leçons tu veux, les relit,
               et elles arrivent ici au fur et à mesure.
             </p>
           </div>
-          <Step number={1} done={connected} title={connected ? "Claude est connecté" : "Connecte Claude"}>
+          <Step
+            number={1}
+            done={connected}
+            title={connected ? `${shortName(last)} : connecté` : "Connecte ton app"}
+          >
             {connected ? (
               <details className="text-sm text-zinc-500">
-                <summary className="cursor-pointer">Connecter un autre compte Claude</summary>
-                <div className="mt-3">
-                  <ConnectSteps url={state.url} />
-                </div>
+                <summary className="cursor-pointer">Connecter une autre app ou un autre compte</summary>
+                <div className="mt-3">{steps}</div>
               </details>
             ) : (
-              <ConnectSteps url={state.url} />
+              steps
             )}
           </Step>
           <Step number={2} title="Demande-lui d'écrire">
             <div className="grid gap-3 text-sm">
               <p>Colle ce message dans une nouvelle discussion. Change-le comme tu veux.</p>
-              <CopyLine text={claudeMessage(course, ask)} label="Message pour Claude" />
-              <CopyButton
-                text={claudeMessage(course, ask)}
-                label="Copier et ouvrir Claude ↗"
-                className={`btn w-fit ${connected ? "btn-rust" : "btn-ghost"}`}
-                onCopied={() => window.open(CLAUDE_NEW_CHAT_URL, "_blank", "noopener")}
-              />
+              <CopyLine text={claudeMessage(course, ask)} label="Message pour ton app" />
+              {app === "claude" && (
+                <CopyButton
+                  text={claudeMessage(course, ask)}
+                  label="Copier et ouvrir Claude ↗"
+                  className={`btn w-fit ${connected ? "btn-rust" : "btn-ghost"}`}
+                  onCopied={() => window.open(CLAUDE_NEW_CHAT_URL, "_blank", "noopener")}
+                />
+              )}
             </div>
           </Step>
         </>
@@ -161,9 +170,9 @@ function Running({ state, onStop }: { state: ClaudeWriting; onStop: () => void }
           className="mt-1.5 size-4 shrink-0 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent motion-reduce:animate-none"
         />
         <div className="grid gap-1">
-          <h2 className="text-2xl font-bold">Claude écrit ton cours</h2>
+          <h2 className="text-2xl font-bold">{state.app ?? "Ton app"} écrit ton cours</h2>
           <p className="text-zinc-600 dark:text-zinc-400">
-            {state.activity ? `En ce moment : ${state.activity}.` : "Il commence."}
+            {state.activity ? `En ce moment : ${state.activity}.` : "Ça commence."}
             {state.wanted > 0 &&
               ` ${state.wanted} leçon${state.wanted > 1 ? "s" : ""} demandée${state.wanted > 1 ? "s" : ""}.`}
           </p>
@@ -182,7 +191,7 @@ function Running({ state, onStop }: { state: ClaudeWriting; onStop: () => void }
         </ul>
       )}
       <p className="text-sm text-zinc-500">
-        Garde ta discussion avec Claude ouverte : s&apos;il s&apos;arrête, écris-lui « continue ».
+        Garde ta discussion ouverte dans l&apos;app : si elle s&apos;arrête, écris-lui « continue ».
       </p>
       <button type="button" className="btn btn-ghost btn-sm w-fit" onClick={onStop}>
         Arrêter l&apos;écriture

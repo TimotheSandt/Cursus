@@ -20,7 +20,7 @@ export function CourseRow({
     c.status === "planning"
       ? "✨ l'IA prépare le plan…"
       : c.status === "waiting"
-        ? "✍️ à écrire dans ton app Claude"
+        ? "✍️ à écrire dans ton app d'IA"
         : c.status === "failed"
           ? "⚠️ création échouée"
           : c.generating

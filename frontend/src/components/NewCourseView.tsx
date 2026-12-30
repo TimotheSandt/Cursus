@@ -115,14 +115,14 @@ export function NewCourseView() {
   // Discussion de cadrage (facultative) et son résumé, modifiable avant la création.
   const [framing, setFraming] = useState(false);
   const [brief, setBrief] = useState("");
-  // Qui écrit : les IA de Réglages, ou l'app Claude de l'élève (tant qu'il n'a pas choisi : Claude
+  // Qui écrit : les IA de Réglages, ou l'app d'IA de l'élève (tant qu'il n'a pas choisi : l'app
   // s'il n'a aucune IA, sinon ses IA).
   const { data: settings } = useResource(useCallback(() => api.getSettings(), []));
-  const [writer, setWriter] = useState<"ia" | "claude" | null>(null);
-  const claudeApp = (writer ?? (settings?.connections.length === 0 ? "claude" : "ia")) === "claude";
+  const [writer, setWriter] = useState<"ia" | "app" | null>(null);
+  const claudeApp = (writer ?? (settings?.connections.length === 0 ? "app" : "ia")) === "app";
   const generateAll = wantsAll && !claudeApp;
   const [coauthors, setCoauthors] = useState(NO_COAUTHORS);
-  // Un cours écrit depuis l'app Claude l'est par une seule personne.
+  // Un cours écrit depuis une app l'est par une seule personne.
   const invited = claudeApp ? [] : coauthors.names;
   const wrongLimit = invited.length > 0 && parseOptionalLimit(coauthors.limit) === undefined;
   const [createError, setCreateError] = useState<string | null>(null);
@@ -152,7 +152,7 @@ export function NewCourseView() {
   const optionsSummary = [
     selected.length ? `${selected.length} source${selected.length > 1 ? "s" : ""}` : "sans document",
     usePapers ? "papiers scientifiques" : null,
-    claudeApp ? "écrit par Claude" : generateAll ? "tout générer" : "écrit au fil de l'eau",
+    claudeApp ? "écrit par ton app" : generateAll ? "tout générer" : "écrit au fil de l'eau",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -340,11 +340,11 @@ export function NewCourseView() {
             <legend className="mb-1 font-bold text-zinc-600 dark:text-zinc-400">Qui écrit le cours ?</legend>
             <div className="grid gap-2 sm:grid-cols-2">
               <WriterChoice
-                title="Claude, dans ton app"
-                help="Avec ton abonnement Claude, sans clé. Vous en parlez ensemble, et tu choisis combien de leçons écrire."
+                title="Ton app d'IA"
+                help="Claude, Codex, Gemini, Mistral… avec ton abonnement, sans clé. Vous en parlez ensemble, et tu choisis combien de leçons écrire."
                 checked={claudeApp}
                 disabled={creating}
-                onChoose={() => setWriter("claude")}
+                onChoose={() => setWriter("app")}
               />
               <WriterChoice
                 title="Les IA de tes Réglages"
@@ -469,7 +469,7 @@ export function NewCourseView() {
               {creating && created === null
                 ? "Création…"
                 : claudeApp
-                  ? "Créer et continuer dans Claude"
+                  ? "Créer et continuer dans ton app"
                   : "Tracer le chemin"}
             </button>
             {!claudeApp && (

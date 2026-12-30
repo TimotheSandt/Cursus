@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { accessRequest, accessTarget, claudeMessage, rewriteMessage } from "./claudeApp";
+import { AI_APPS, accessRequest, appOf, claudeMessage, rewriteMessage, shortName } from "./claudeApp";
 
 const course = { id: 12, title: "", topic: "l'électricité", status: "waiting" };
 
-describe("messages à coller dans Claude", () => {
+describe("messages à coller dans l'app", () => {
   it("nomme le cours et fait choisir le nombre de leçons", () => {
     const first = claudeMessage(course);
     expect(first).toContain("« l'électricité » (n° 12)");
@@ -46,12 +46,18 @@ describe("demande d'accès", () => {
     broken.delete("code_challenge");
     expect(accessRequest(broken)).toBeNull();
   });
+});
 
-  it("dit où part l'accès", () => {
-    expect(accessTarget("https://claude.ai/api/mcp/auth_callback")).toBe("claude");
-    expect(accessTarget("http://localhost:5432/callback")).toBe("computer");
-    expect(accessTarget("https://claude.ai.evil.example/x")).toBe("unknown");
-    expect(accessTarget("http://localhost@evil.example/callback")).toBe("unknown");
-    expect(accessTarget("n'importe quoi")).toBe("unknown");
+describe("app connectée", () => {
+  it("retrouve ses étapes", () => {
+    const seen = ["App Claude", "Claude Code", "Codex", "ChatGPT", "Antigravity", "Gemini CLI", "Mistral"];
+    expect(seen.map(appOf)).toEqual(["claude", "claude", "codex", "codex", "gemini", "gemini", "mistral"]);
+    expect(appOf("Cursor")).toBe("autre");
+    expect(appOf(undefined)).toBe(AI_APPS[0].id);
+  });
+
+  it("la nomme simplement", () => {
+    expect(shortName("App Claude")).toBe("Claude");
+    expect(shortName("Gemini CLI")).toBe("Gemini CLI");
   });
 });
