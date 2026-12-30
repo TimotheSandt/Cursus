@@ -85,6 +85,7 @@ function StatusTag({ account }: { account: AdminAccount }) {
   if (account.is_admin) return <span className="tag">admin</span>;
   if (account.suspended) return <span className="tag">⛔ suspendu</span>;
   if (account.sharing_blocked) return <span className="tag">🔒 partage bloqué</span>;
+  if (account.quiz_editor) return <span className="tag">✍️ rédacteur</span>;
   return null;
 }
 
@@ -216,6 +217,20 @@ function AccountCard({
           >
             Ne peut plus publier, partager ni inviter. Ses liens s&apos;arrêtent et ses parcours sortent du
             catalogue. {name} continue d&apos;apprendre.
+          </Toggle>
+          <Toggle
+            checked={a.quiz_editor}
+            disabled={busy}
+            onChange={() =>
+              void run(async () =>
+                onChange(await api.adminUpdateAccount(a.id, { quiz_editor: !a.quiz_editor })),
+              )
+            }
+            title="Rédacteur de quiz"
+          >
+            Peut préparer le défi du lendemain et écrire des questions pour la banque, vérifiées par sa propre
+            IA. Aucun autre droit d&apos;administration.{" "}
+            {a.quiz_editor && a.sharing_blocked && "Sans effet tant que le partage est bloqué."}
           </Toggle>
           <Toggle
             checked={a.suspended}

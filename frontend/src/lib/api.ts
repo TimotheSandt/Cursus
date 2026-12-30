@@ -7,6 +7,7 @@ import type {
   AdminSharedCourse,
   AdminSite,
   AdminSubjects,
+  AccountChange,
 } from "./admin";
 import type {
   AnswerOut,
@@ -21,6 +22,7 @@ import type {
   QuizRequest,
   Rating,
 } from "./culture";
+import type { Draft, Editor, EditorQuestion, SaveRequest } from "./editor";
 import type { Board, Friends, Leaderboard, Period, Scope } from "./friends";
 import type {
   AdminLoginService,
@@ -1084,6 +1086,8 @@ export type User = {
   is_admin: boolean;
   /** L'administrateur a bloqué le partage de ce compte. */
   sharing_blocked: boolean;
+  /** Peut préparer le défi et écrire des questions (l'administrateur, ou qui il a choisi). */
+  quiz_editor: boolean;
   /** Faux : compte créé avec un service (Google…), sans mot de passe. */
   has_password: boolean;
 };
@@ -1581,6 +1585,25 @@ export const api = {
     ),
   stopBank: () => request<BankJob>("/api/culture/bank/stop", { method: "POST" }),
   dismissBankReport: () => request<void>("/api/culture/bank/report", { method: "DELETE" }),
+  /** Atelier des rédacteurs (CUL-25, CUL-26). */
+  getEditor: () => request<Editor>("/api/culture/editor"),
+  arrangeDaily: (body: { day: string; before: number[]; question_ids: number[] }) =>
+    request<Editor>("/api/culture/editor/daily", { method: "PUT", body: JSON.stringify(body) }),
+  addToDaily: (body: { day: string; question_ids: number[]; replace?: number }) =>
+    request<Editor>("/api/culture/editor/daily/questions", { method: "POST", body: JSON.stringify(body) }),
+  drawDaily: (day: string) =>
+    request<Editor>("/api/culture/editor/daily/draw", { method: "POST", body: JSON.stringify({ day }) }),
+  askEditorQuestions: (body: { subject?: string; theme?: string; difficulty?: number }) =>
+    request<Editor>("/api/culture/editor/write", { method: "POST", body: JSON.stringify(body) }),
+  assistQuestion: (body: { kind: "complete" | "fix"; draft: Draft; edits?: number }) =>
+    request<Editor>("/api/culture/editor/assist", { method: "POST", body: JSON.stringify(body) }),
+  saveQuestion: (body: SaveRequest) =>
+    request<Editor>("/api/culture/editor/save", { method: "POST", body: JSON.stringify(body) }),
+  forgetEditorJob: () => request<void>("/api/culture/editor/job", { method: "DELETE" }),
+  editorQuestions: (where: { mine: boolean; theme: string; q: string; offset: number }) => {
+    const params = new URLSearchParams({ ...where, mine: String(where.mine), offset: String(where.offset) });
+    return request<{ total: number; questions: EditorQuestion[] }>(`/api/culture/editor/questions?${params}`);
+  },
   getQuiz: (id: number) => request<Quiz>(`/api/culture/quizzes/${id}`),
   answerQuiz: (id: number, questionId: number, choice: number) =>
     request<AnswerOut>(`/api/culture/quizzes/${id}/answers`, {
@@ -1823,7 +1846,7 @@ export const api = {
   reportCourse: (id: number, reason: string) =>
     request<void>(`/api/courses/${id}/report`, { method: "POST", body: JSON.stringify({ reason }) }),
   adminAccounts: () => request<AdminAccount[]>("/api/admin/accounts"),
-  adminUpdateAccount: (id: number, change: { sharing_blocked?: boolean; suspended?: boolean }) =>
+  adminUpdateAccount: (id: number, change: AccountChange) =>
     request<AdminAccount[]>(`/api/admin/accounts/${id}`, { method: "PUT", body: JSON.stringify(change) }),
   adminPasswordLink: (id: number) =>
     request<{ token: string; hours: number }>(`/api/admin/accounts/${id}/password-link`, { method: "POST" }),

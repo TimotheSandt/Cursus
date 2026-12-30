@@ -71,6 +71,8 @@ export type TriviaQuestion = {
   id: number;
   theme: string;
   difficulty: number;
+  /** Écrite par un humain, seulement vérifiée par l'IA (CUL-26). */
+  human?: boolean;
   kind: "vrai_faux" | "qcm";
   question: string;
   choices: string[];

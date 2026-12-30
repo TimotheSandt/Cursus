@@ -7,6 +7,7 @@ export type AdminAccount = {
   is_admin: boolean;
   sharing_blocked: boolean;
   suspended: boolean;
+  quiz_editor: boolean;
   created_at: string;
   last_seen_at: string | null;
   courses: number;
@@ -14,6 +15,8 @@ export type AdminAccount = {
   followers: number;
   public: number;
 };
+
+export type AccountChange = Partial<Pick<AdminAccount, "sharing_blocked" | "suspended" | "quiz_editor">>;
 
 export type AdminSharedCourse = {
   id: number;
@@ -88,6 +91,7 @@ export type AdminBankQuestion = {
   served: number;
   reports: number;
   ai: string;
+  human: boolean;
 };
 
 /**

@@ -30,6 +30,7 @@ import { useQuizStart } from "@/lib/useQuizStart";
 import { useResetOnHide, useResource } from "@/lib/useResource";
 import { DifficultyDialog } from "./DifficultyDialog";
 import { ErrorBox } from "./ErrorBox";
+import { HumanTag } from "./HumanTag";
 import { RewardPanel } from "./RewardPanel";
 import { CourseSuggestions } from "./SavedIdeas";
 import { TriviaExplanation } from "./TriviaExplanation";
@@ -182,6 +183,7 @@ function QuestionCard({
           )}
           <span className="tag">{DIFFICULTY_LABELS[q.difficulty] ?? ""}</span>
           {q.kind === "vrai_faux" && <span className="tag tag-teal">Vrai ou faux ?</span>}
+          {q.human && <HumanTag />}
         </div>
         <p className="font-display text-2xl leading-snug font-bold sm:text-3xl">{q.question}</p>
         <div className={`grid gap-3 ${q.kind === "vrai_faux" ? "grid-cols-2" : "sm:grid-cols-2"}`}>
