@@ -8,6 +8,7 @@ import { type CultureTheme, preparationText, successRate, tasteLabel } from "@/l
 import { useResource } from "@/lib/useResource";
 import { useQuizStart } from "@/lib/useQuizStart";
 import { ErrorBox } from "./ErrorBox";
+import { QuestionBank } from "./QuestionBank";
 import { PendingInvites } from "./RoomInvites";
 
 const LEVEL_TAG: Record<number, string> = { 1: "tag-moss", 2: "tag-sun", 3: "tag-rust" };
@@ -228,6 +229,14 @@ export function CultureView() {
           </li>
         </ul>
       </section>
+
+      <QuestionBank
+        themes={data.themes}
+        hasAi={data.has_ai}
+        disabled={busy !== null}
+        onChange={reload}
+        onPlay={start}
+      />
 
       {data.recent.length > 0 && (
         <section className="grid gap-3" aria-labelledby="parties">

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  bankCost,
+  bankCounts,
+  bankTarget,
   tasteLabel,
   courseLink,
   courseTopics,
@@ -155,5 +158,25 @@ describe("partie préparée en arrière-plan", () => {
     expect(preparationText({ ...preparation, kind: "theme", theme: "sport" })).toContain("Sport");
     expect(requestKey(preparation)).toBe("subject");
     expect(requestKey({ kind: "theme", theme: "arts" })).toBe("theme:arts");
+  });
+});
+
+describe("banque de questions (CUL-15)", () => {
+  it("dit où vont les questions", () => {
+    expect(bankTarget({ kind: "general", theme: null, subject: "" })).toBe("tous les thèmes");
+    expect(bankTarget({ kind: "theme", theme: "histoire", subject: "" })).toBe("« Histoire »");
+    expect(bankTarget({ kind: "subject", theme: null, subject: "Les volcans" })).toBe("« Les volcans »");
+  });
+
+  it("distingue les questions reprises des nouvelles", () => {
+    expect(bankCounts({ reused: 5, added: 1 })).toBe("5 questions reprises, 1 question nouvelle");
+    expect(bankCounts({ reused: 0, added: 0 })).toBe("aucune question ajoutée");
+  });
+
+  it("montre le coût, l'abonnement ou un prix inconnu", () => {
+    expect(bankCost({ count: 12, cost_usd: 0.25, included_usd: 0 })).toMatch(/^environ /);
+    expect(bankCost({ count: 12, cost_usd: 0, included_usd: 0.2 })).toBe("compris dans ton abonnement");
+    expect(bankCost({ count: 12, cost_usd: 0, included_usd: 0 })).toBe("gratuit");
+    expect(bankCost({ count: 12, cost_usd: null, included_usd: null })).toBe("prix du modèle inconnu");
   });
 });
