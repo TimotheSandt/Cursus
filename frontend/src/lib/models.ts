@@ -2,3 +2,54 @@
 export function modelChoices(known: string[], fromProvider: string[] | undefined): string[] {
   return [...new Set(fromProvider?.length ? fromProvider : known)];
 }
+
+const ACRONYMS = new Set(["gpt", "oss", "glm", "ai"]);
+
+/**
+ * Nom de modèle lisible, pour l'affichage seulement : « claude-opus-5-5 » → « Claude Opus 5.5 ».
+ * Deux petits nombres qui se suivent sont une version ; une date garde son espace.
+ */
+export function modelLabel(model: string): string {
+  const spaced = model
+    .replace(/(^|-)(\d{1,2})-(\d{1,2})(?=-|$)/g, "$1$2.$3")
+    .replace(/-+/g, " ")
+    .trim();
+  if (!spaced) return model;
+  return spaced.replace(
+    /(^|[ /])([a-z][a-z]*)/g,
+    (_, before: string, word: string) =>
+      before + (ACRONYMS.has(word) ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1)),
+  );
+}
+
+/** « Connexion · modèle » avec un modèle lisible ; le nom de la connexion ne change pas. */
+export function readableAI(label: string): string {
+  const at = label.lastIndexOf(" · ");
+  if (at < 0) return label;
+  return `${label.slice(0, at)} · ${modelLabel(label.slice(at + 3))}`;
+}
+
+// « opus 5.5 », « opus-5-5 » et « Opus 5 5 » se valent.
+const plain = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[-.\s]+/g, " ")
+    .trim();
+
+/** Modèles qui contiennent tous les mots tapés, avec ou sans tirets. */
+export function filterModels(choices: string[], text: string): string[] {
+  const words = plain(text).split(" ").filter(Boolean);
+  return choices.filter((m) => words.every((w) => plain(m).includes(w)));
+}
+
+/** Modèle proposé qui porte ce nom (identifiant ou nom lisible), sinon null. */
+export function findModel(choices: string[], text: string): string | null {
+  const exact = text.trim();
+  if (choices.includes(exact)) return exact;
+  return choices.find((m) => plain(m) === plain(exact)) ?? null;
+}
+
+/** Identifiant à envoyer pour un texte tapé : un modèle proposé, sinon le texte sans espaces. */
+export function modelId(choices: string[], text: string): string {
+  return findModel(choices, text) ?? text.trim().replace(/\s+/g, "-");
+}
