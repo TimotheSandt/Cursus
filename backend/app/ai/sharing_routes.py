@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.ai import sharing
+from app.ai.model_rule import Mode, ModelRule
 from app.ai.registry import get_kind
 from app.auth.routes import SharerDep, UserDep
 from app.db import get_session
@@ -18,6 +19,11 @@ router = APIRouter(prefix="/api/settings/shares")
 SessionDep = Annotated[Session, Depends(get_session)]
 # Dollars par mois.
 Limit = Annotated[float, Field(ge=0.1, le=1000, allow_inf_nan=False)]
+
+Models = Annotated[
+    list[Annotated[str, Field(min_length=1, max_length=200, pattern=r"^\S+$")]],
+    Field(max_length=50),
+]
 
 
 class ShareOut(BaseModel):
@@ -32,6 +38,8 @@ class ShareOut(BaseModel):
     spent_usd: float
     accepted: bool
     paused: bool
+    models_mode: Mode
+    models: list[str]
     created_at: datetime
 
 
@@ -44,11 +52,16 @@ class ShareIn(BaseModel):
     connection_id: int
     username: str = Field(min_length=1, max_length=100)
     limit_usd: Limit
+    models_mode: Mode = "all"
+    models: Models = []
 
 
 class ShareChange(BaseModel):
     limit_usd: Limit
     paused: bool = False
+    # Absent : modèles permis inchangés.
+    models_mode: Mode | None = None
+    models: Models = []
 
 
 def _share(
@@ -56,6 +69,7 @@ def _share(
 ) -> ShareOut:
     kind = get_kind(conn.kind, is_admin=False)
     provider = kind.label if kind else conn.kind
+    rule = sharing.rule_of(share)
     return ShareOut(
         id=share.id,
         connection_id=conn.id,
@@ -66,6 +80,8 @@ def _share(
         spent_usd=sharing.spent(session, owner_id, share),
         accepted=share.accepted_at is not None,
         paused=share.paused,
+        models_mode=rule.mode,
+        models=list(rule.names),
         created_at=share.created_at,
     )
 
@@ -93,7 +109,14 @@ def read_shares(user: UserDep, session: SessionDep) -> SharesOut:
 def create_share(body: ShareIn, user: SharerDep, session: SessionDep) -> SharesOut:
     """Invite un compte, par son pseudo, à utiliser une connexion."""
     try:
-        sharing.create(session, user, body.connection_id, body.username, body.limit_usd)
+        sharing.create(
+            session,
+            user,
+            body.connection_id,
+            body.username,
+            body.limit_usd,
+            ModelRule(body.models_mode, tuple(body.models)),
+        )
     except sharing.ShareError as exc:
         raise _error(exc) from exc
     return _out(session, user)
@@ -101,9 +124,10 @@ def create_share(body: ShareIn, user: SharerDep, session: SessionDep) -> SharesO
 
 @router.put("/{share_id}", response_model=SharesOut)
 def change_share(share_id: int, body: ShareChange, user: UserDep, session: SessionDep) -> SharesOut:
-    """Change la limite, met en pause ou reprend (propriétaire)."""
+    """Change la limite et les modèles permis, met en pause ou reprend (propriétaire)."""
+    rule = ModelRule(body.models_mode, tuple(body.models)) if body.models_mode else None
     try:
-        sharing.change(session, user, share_id, body.limit_usd, body.paused)
+        sharing.change(session, user, share_id, body.limit_usd, body.paused, rule)
     except sharing.ShareError as exc:
         raise _error(exc) from exc
     return _out(session, user)

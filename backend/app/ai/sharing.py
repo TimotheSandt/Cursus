@@ -24,7 +24,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, AIUnavailable, Image, Provider, sees_images
-from app.ai.registry import SHAREABLE, AIContext, Connection, SharedBy
+from app.ai.model_rule import Mode, ModelRule
+from app.ai.registry import SHAREABLE, AIContext, Connection, SharedBy, get_kind
 from app.auth.service import username_key
 from app.models import AIConnection, AIFallback, AIGrant, AIRole, AIShare, AIUsage, User
 from app.usage import meter
@@ -90,6 +91,28 @@ def given(session: Session, user_id: int) -> list[Row]:
     return [(share, conn, friend) for share, conn, friend in rows]
 
 
+def rule_of(share: AIShare) -> ModelRule:
+    if share.models_mode not in ("only", "except"):
+        return ModelRule()
+    mode: Mode = "only" if share.models_mode == "only" else "except"
+    return ModelRule(mode, tuple(share.models))
+
+
+def _set_rule(share: AIShare, rule: ModelRule) -> None:
+    """Enregistre les modèles permis, sans doublon."""
+    names = list(dict.fromkeys(rule.names)) if rule.mode != "all" else []
+    if rule.mode != "all" and not names:
+        raise ShareError("Choisis au moins un modèle, ou permets tous les modèles.")
+    share.models_mode = rule.mode
+    share.models = names
+
+
+def lent_model(share: AIShare, conn: AIConnection) -> str:
+    """Modèle par défaut de la connexion, tel que l'invité le voit."""
+    kind = get_kind(conn.kind, is_admin=False)
+    return rule_of(share).default(conn.model, kind.models if kind else ())
+
+
 def shared_by(session: Session, share: AIShare, owner: User) -> SharedBy:
     return SharedBy(
         owner_id=owner.id,
@@ -99,11 +122,17 @@ def shared_by(session: Session, share: AIShare, owner: User) -> SharedBy:
         prices=custom_prices(session, owner.id),
         share_id=share.id,
         paused=share.paused,
+        rule=rule_of(share),
     )
 
 
 def create(
-    session: Session, owner: User, connection_id: int, username: str, limit_usd: float
+    session: Session,
+    owner: User,
+    connection_id: int,
+    username: str,
+    limit_usd: float,
+    rule: ModelRule = ModelRule(),  # noqa: B008  (immuable)
 ) -> AIShare:
     conn = session.get(AIConnection, connection_id)
     if conn is None or conn.user_id != owner.id:
@@ -125,6 +154,7 @@ def create(
     if len(shares) >= MAX_SHARES:
         raise ShareError(f"{MAX_SHARES} amis au plus par connexion.")
     share = AIShare(connection_id=conn.id, user_id=friend.id, limit_usd=limit_usd)
+    _set_rule(share, rule)
     session.add(share)
     try:
         session.commit()
@@ -142,8 +172,18 @@ def _owned(session: Session, user: User, share_id: int) -> AIShare:
     return share
 
 
-def change(session: Session, owner: User, share_id: int, limit_usd: float, paused: bool) -> None:
+def change(
+    session: Session,
+    owner: User,
+    share_id: int,
+    limit_usd: float,
+    paused: bool,
+    rule: ModelRule | None = None,
+) -> None:
+    """`rule` None : modèles permis inchangés."""
     share = _owned(session, owner, share_id)
+    if rule is not None:
+        _set_rule(share, rule)
     share.limit_usd = limit_usd
     share.paused = paused
     session.commit()
@@ -161,9 +201,10 @@ def accept(session: Session, user: User, share_id: int) -> None:
         select(func.max(AIFallback.position)).where(AIFallback.user_id == user.id)
     )
     conn = session.get(AIConnection, share.connection_id)
-    if last is not None and conn is not None:
+    model = lent_model(share, conn) if conn is not None else ""
+    if last is not None and conn is not None and model:
         session.add(
-            AIFallback(user_id=user.id, position=last + 1, connection_id=conn.id, model=conn.model)
+            AIFallback(user_id=user.id, position=last + 1, connection_id=conn.id, model=model)
         )
     session.commit()
 
@@ -214,6 +255,10 @@ def grant_left(session: Session, context: AIContext, grant: AIGrant) -> bool:
     return context_spent(session, context, grant.user_id) < grant.limit_usd
 
 
+def refused_model(owner: str, model: str) -> str:
+    return f"{owner} ne te permet pas le modèle {model} : choisis-en un autre."
+
+
 @dataclass(frozen=True)
 class Guard:
     """Vérifie en base, avant chaque appel, que la connexion prêtée peut encore servir. Lève
@@ -221,6 +266,7 @@ class Guard:
 
     factory: Callable[[], Session]
     shared: SharedBy
+    model: str
 
     def check(self) -> None:
         with self.factory() as session:
@@ -248,6 +294,8 @@ class Guard:
             raise AIUnavailable(f"{owner} ne partage plus cette IA avec toi.")
         if share.paused:
             raise AIUnavailable(f"{owner} a mis en pause le partage de cette IA.")
+        if not rule_of(share).allows(self.model):
+            raise AIUnavailable(refused_model(owner, self.model))
         if spent(session, self.shared.owner_id, share) >= share.limit_usd:
             raise AIUnavailable(
                 f"Limite du mois atteinte pour l'IA partagée par {owner}. Elle repart le 1er "

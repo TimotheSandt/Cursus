@@ -135,7 +135,9 @@ def _connections(session: Session, settings: Settings, user: User) -> dict[int, 
     for share, row, owner in sharing.received(session, user.id):
         if share.accepted_at is not None:
             shared = sharing.shared_by(session, share, owner)
-            out[row.id] = replace(_connection(settings, row), shared=shared)
+            out[row.id] = replace(
+                _connection(settings, row), shared=shared, model=sharing.lent_model(share, row)
+            )
     return out
 
 
@@ -160,6 +162,16 @@ def _uses(session: Session, user: User) -> dict[str, AIRole]:
 def _role_rows(session: Session, user: User) -> dict[str, AIRole]:
     rows = session.scalars(select(AIRole).where(AIRole.user_id == user.id))
     return {row.role: row for row in rows}
+
+
+def _allowed(conn: Connection, model: str | None) -> bool:
+    return conn.shared is None or not model or conn.shared.rule.allows(model)
+
+
+def _check_model(conn: Connection, model: str | None) -> None:
+    """422 si l'ami qui prête cette connexion ne permet pas ce modèle."""
+    if conn.shared is not None and model and not _allowed(conn, model):
+        raise HTTPException(status_code=422, detail=sharing.refused_model(conn.shared.owner, model))
 
 
 @dataclass(frozen=True)
@@ -220,7 +232,11 @@ def _build(
                 f"Choisis un autre modèle, ou demande à {shared.owner} d'indiquer son tarif "
                 "(page Coûts)."
             )
-        guard = sharing.Guard(factory, shared) if factory else None
+        if factory is None and not shared.rule.allows(choice.model):
+            # Aperçu des réglages. En vrai, le Guard refuse l'appel et les IA de secours prennent
+            # le relais.
+            raise AIUnavailable(sharing.refused_model(shared.owner, choice.model))
+        guard = sharing.Guard(factory, shared, choice.model) if factory else None
         provider = sharing.SharedProvider(provider, conn, guard)
         if usage is not None:
             usage = replace(
@@ -258,7 +274,8 @@ def _ranking(session: Session, user: User, connections: dict[int, Connection]) -
     out: list[_Choice] = []
     for row in _stored_ranking(session, user):
         choice = _Choice(row.connection_id, row.model)
-        if row.connection_id in connections and choice not in out:
+        conn = connections.get(row.connection_id)
+        if conn is not None and _allowed(conn, row.model) and choice not in out:
             out.append(choice)
     if out:
         return out
@@ -459,6 +476,8 @@ class ConnectionOut(BaseModel):
     base_url: str | None
     secret_hint: str | None  # 4 derniers caractères, pour reconnaître la clé
     complete: bool
+    # Modèles à proposer à la saisie (seulement ceux qu'un ami permet, s'il la prête).
+    models: list[str]
     # Pseudo de l'ami qui partage cette connexion ; None : connexion du compte.
     shared_by: str | None = None
 
@@ -597,6 +616,7 @@ def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
                 base_url=c.base_url if c.shared is None else None,
                 secret_hint=c.secret[-4:] if c.secret and c.shared is None else None,
                 complete=c.is_complete(user.is_admin),
+                models=_offered(c, user),
                 shared_by=c.shared.owner if c.shared is not None else None,
             )
             for conn_id, c in connections.items()
@@ -641,6 +661,12 @@ def _out(session: Session, settings: Settings, user: User) -> SettingsOut:
         },
         can_store_keys=bool(settings.secret_key),
     )
+
+
+def _offered(conn: Connection, user: User) -> list[str]:
+    kind = get_kind(conn.kind, user.is_admin)
+    known = list(kind.models) if kind else []
+    return conn.shared.rule.offered(known) if conn.shared is not None else known
 
 
 def _provider_name(conn: Connection, user: User) -> str:
@@ -737,6 +763,8 @@ def check_course_options(
         choice: RoleIn | None = getattr(options, name)
         if choice is not None and choice.connection_id not in connections:
             raise HTTPException(status_code=422, detail="Configure d'abord cette connexion.")
+        if choice is not None:
+            _check_model(connections[choice.connection_id], choice.model)
     return options.model_dump(exclude_none=True)
 
 
@@ -823,6 +851,12 @@ def update_roles(
             continue
         if choice.connection_id not in connections:
             raise HTTPException(status_code=422, detail="Configure d'abord cette connexion.")
+        # Un choix interdit depuis n'empêche pas d'enregistrer le reste.
+        if row is None or (row.connection_id, row.model) != (
+            choice.connection_id,
+            choice.model or None,
+        ):
+            _check_model(connections[choice.connection_id], choice.model)
         if row is None:
             row = AIRole(user_id=user.id, role=name)
             session.add(row)
@@ -876,6 +910,7 @@ def update_fallbacks(
         conn = connections.get(entry.connection_id)
         if conn is None:
             raise HTTPException(status_code=422, detail="Configure d'abord cette connexion.")
+        _check_model(conn, entry.model)
         choice = _Choice(entry.connection_id, entry.model or conn.model)
         if choice not in entries:
             entries.append(choice)
@@ -1067,4 +1102,6 @@ async def connection_models(
         return ModelsOut(models=[], error="Service injoignable." if hidden else str(exc))
     except TimeoutError:
         return ModelsOut(models=[], error=f"Pas de réponse en {TEST_TIMEOUT:.0f} s.")
+    if conn.shared is not None:
+        models = conn.shared.rule.keep(models)
     return ModelsOut(models=models, error=None)

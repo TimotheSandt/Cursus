@@ -201,6 +201,9 @@ class AIShare(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     # Dollars par mois civil (UTC).
     limit_usd: Mapped[float] = mapped_column(Float)
+    # Modèles permis (ai/model_rule.py) : « all », « only » (seulement `models`) ou « except ».
+    models_mode: Mapped[str] = mapped_column(String(10), default="all", server_default="all")
+    models: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     paused: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Vide tant que l'invité n'a pas accepté.
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
