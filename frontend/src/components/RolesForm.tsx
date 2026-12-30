@@ -342,7 +342,7 @@ export function RolesForm({
                   <ModelPicker
                     key={conn.id}
                     id={`role-${name}-model`}
-                    known={settings.kinds.find((k) => k.name === conn.kind)?.models ?? []}
+                    known={conn.models}
                     connectionId={conn.id}
                     placeholder={conn.model}
                     value={role.model}

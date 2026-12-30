@@ -914,11 +914,15 @@ export type AIConnection = {
   /** 4 derniers caractères du secret enregistré. */
   secret_hint: string | null;
   complete: boolean;
+  /** Modèles à proposer (seulement ceux que l'ami permet, s'il la prête). */
+  models: string[];
   /** Pseudo de l'ami qui partage cette connexion ; null : connexion du compte. */
   shared_by: string | null;
 };
+/** Modèles permis sur une IA prêtée : tous, seulement `models`, ou tous sauf `models`. */
+export type ModelRule = { models_mode: "all" | "only" | "except"; models: string[] };
 /** Partage d'une connexion : `username` est l'autre compte (invité ou propriétaire). */
-export type AIShare = {
+export type AIShare = ModelRule & {
   id: number;
   connection_id: number;
   username: string;
@@ -1658,9 +1662,10 @@ export const api = {
       { method: "POST" },
     ),
   getShares: () => request<AIShares>("/api/settings/shares"),
-  createShare: (input: { connection_id: number; username: string; limit_usd: number }) =>
+  createShare: (input: { connection_id: number; username: string; limit_usd: number } & ModelRule) =>
     request<AIShares>("/api/settings/shares", { method: "POST", body: JSON.stringify(input) }),
-  changeShare: (id: number, input: { limit_usd: number; paused: boolean }) =>
+  /** Sans règle : modèles permis inchangés. */
+  changeShare: (id: number, input: { limit_usd: number; paused: boolean } & Partial<ModelRule>) =>
     request<AIShares>(`/api/settings/shares/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   acceptShare: (id: number) => request<AIShares>(`/api/settings/shares/${id}/accept`, { method: "POST" }),
   /** Arrêter (propriétaire), refuser ou ne plus utiliser (invité). */
