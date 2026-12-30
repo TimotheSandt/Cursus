@@ -551,6 +551,9 @@ def test_highlight_is_a_real_passage_of_the_explanation() -> None:
     assert generate.find_highlight(text, "300 avant notre ère").startswith("Elle date de 300 av.")
     clear = CLEAR + " Le dauphin écoute leur écho."
     assert generate.find_highlight(clear, "") == CLEAR
+    # Un bout de mot (« son » dans « infrasons ») n'est pas un passage ; un nombre, si.
+    assert generate.find_highlight(clear, "son") == CLEAR
+    assert generate.find_highlight("Un piano a 88 touches.", "88") == "88"
     # Tout mettre en avant ne distingue rien.
     assert generate.find_highlight(CLEAR, CLEAR) == ""
 
