@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.ai.base import AIError
 from app.ai.roles import AISet
 from app.ai.routes import _account_ai
-from app.culture import tagging
+from app.culture import rules, tagging
 from app.main import app
 from app.models import TriviaQuestion
 from tests.test_culture import CultureFake
@@ -57,7 +57,7 @@ def _add(factory: Factory, text: str, **values: Any) -> int:
         "choices": ["Vénus", "Mars", "Terre", "Lune"],
         "correct_index": 0,
         "explanation": "Oui.",
-        "fingerprint": text,
+        "fingerprint": rules.fingerprint(text),
         "checked": True,
     }
     with factory() as s:
