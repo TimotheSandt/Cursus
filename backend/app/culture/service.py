@@ -820,11 +820,20 @@ def active_only(session: Session, ids: Sequence[int]) -> list[int]:
     return [qid for qid in ids if qid in active]
 
 
+def _daily_pool(session: Session, kept: Sequence[int]) -> list[TriviaQuestion]:
+    """De quoi compléter `kept`, sans les questions d'un autre défi préparé (sauf s'il n'en reste
+    pas assez) : elles sortiraient un jour trop tôt."""
+    found = [q for q in session.scalars(_active(session)) if q.id not in kept]
+    kept_back = reserved(session)
+    free = [q for q in found if q.id not in kept_back]
+    return free if len(free) >= rules.QUIZ_SIZE - len(kept) else found
+
+
 def _pick_daily(session: Session, kept: Sequence[int]) -> list[int]:
     """Complète `kept` à 10 questions de thèmes variés, de la plus facile à la plus difficile
     (CUL-23), les moins servies d'abord ; au plus 2 par thème quand c'est possible."""
     mine = list(session.scalars(select(TriviaQuestion).where(TriviaQuestion.id.in_(kept))))
-    pool = [q for q in session.scalars(_active(session)) if q.id not in kept]
+    pool = _daily_pool(session, kept)
     random.shuffle(pool)
     pool.sort(key=lambda q: q.served)
     pool = twins.apart(pool, mine)
@@ -860,7 +869,7 @@ async def _fill_daily(
     absente de la banque (sans IA, ou si elle échoue, on se contente de ce qu'il y a)."""
     mine = session.scalars(select(TriviaQuestion).where(TriviaQuestion.id.in_(kept)))
     wanted = rules.rest_of(rules.rising_mix(), _count_levels(mine))
-    have = _count_levels(q for q in session.scalars(_active(session)) if q.id not in kept)
+    have = _count_levels(_daily_pool(session, kept))
     need = rules.QUIZ_SIZE - len(kept)
     enough = have.total() >= need
     target = rules.to_write(have, wanted, need)
