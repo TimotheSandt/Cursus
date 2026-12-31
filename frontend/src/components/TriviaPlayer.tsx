@@ -285,6 +285,11 @@ function RatingButtons({
           <span aria-hidden>{r.icon}</span> {r.label}
         </button>
       ))}
+      {current === "interessant" && (
+        <Link href="/culture/interessantes" className="text-zinc-500 underline">
+          Retrouver mes questions intéressantes
+        </Link>
+      )}
       {current === "pas_interessant" && (
         <span className="text-zinc-500">
           Noté : moins de questions de ce genre, et elle ne reviendra pas.

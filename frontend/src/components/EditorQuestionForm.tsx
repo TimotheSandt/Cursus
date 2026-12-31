@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { DIFFICULTY_LABELS, THEME_INFO } from "@/lib/culture";
 import { type Draft, withKind } from "@/lib/editor";
+import { CategoryPicker } from "./CategoryPicker";
 
 /** Écrire ou modifier une question ; rien n'est enregistré avant la vérification par l'IA. */
 export function EditorQuestionForm({
@@ -27,6 +28,7 @@ export function EditorQuestionForm({
   const [draft, setDraft] = useState(initial);
   const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
   const written = draft.question.trim().length >= 8;
+  const placed = !!(draft.theme || draft.subject);
   const missing = draft.choices.some((c) => !c.trim()) || !draft.explanation.trim();
 
   return (
@@ -108,21 +110,26 @@ export function EditorQuestionForm({
             onChange={(e) => set({ explanation: e.target.value })}
           />
         </label>
+        {!editing && (
+          <CategoryPicker value={{ theme: draft.theme, subject: draft.subject }} onChange={(c) => set(c)} />
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="grid min-w-0 gap-1 text-sm">
-            Thème
-            <select
-              className="input min-w-0"
-              value={draft.theme}
-              onChange={(e) => set({ theme: e.target.value })}
-            >
-              {Object.entries(THEME_INFO).map(([code, t]) => (
-                <option key={code} value={code}>
-                  {t.icon} {t.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {editing && (
+            <label className="grid min-w-0 gap-1 text-sm">
+              Thème
+              <select
+                className="input min-w-0"
+                value={draft.theme}
+                onChange={(e) => set({ theme: e.target.value })}
+              >
+                {Object.entries(THEME_INFO).map(([code, t]) => (
+                  <option key={code} value={code}>
+                    {t.icon} {t.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="grid min-w-0 gap-1 text-sm">
             Difficulté
             <select
@@ -138,21 +145,6 @@ export function EditorQuestionForm({
             </select>
           </label>
         </div>
-        {!editing && !forDaily && (
-          <label className="grid min-w-0 gap-1 text-sm">
-            Sujet précis (facultatif)
-            <input
-              className="input"
-              maxLength={120}
-              value={draft.subject}
-              placeholder="Les volcans, la Rome antique…"
-              onChange={(e) => set({ subject: e.target.value })}
-            />
-            <span className="text-zinc-500">
-              Avec un sujet, la question sert surtout aux parties sur ce sujet. Sans, à celles du thème.
-            </span>
-          </label>
-        )}
         {draft.ai_helped && (
           <p className="text-sm text-zinc-500">
             L&apos;IA a écrit une partie de cette question : elle n&apos;aura pas la mention « écrite par un
@@ -160,7 +152,7 @@ export function EditorQuestionForm({
           </p>
         )}
         <div className="flex flex-wrap gap-2">
-          <button type="submit" className="btn" disabled={!hasAi || !written || missing}>
+          <button type="submit" className="btn" disabled={!hasAi || !written || missing || !placed}>
             {forDaily ? "Vérifier et mettre dans le défi" : "Vérifier et enregistrer"}
           </button>
           <button type="button" className="btn btn-ghost" onClick={onCancel}>

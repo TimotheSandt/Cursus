@@ -19,12 +19,13 @@ import type {
   BankRequest,
   CultureOverview,
   CultureSubject,
+  InterestingList,
   Preparation,
   Quiz,
   QuizRequest,
   Rating,
 } from "./culture";
-import type { Draft, Editor, EditorQuestion, SaveRequest } from "./editor";
+import type { Draft, Editor, EditorQuestion, KnownCategory, SaveRequest } from "./editor";
 import type { Board, Friends, Leaderboard, Period, Scope } from "./friends";
 import type {
   AdminLoginService,
@@ -1614,6 +1615,10 @@ export const api = {
   saveQuestion: (body: SaveRequest) =>
     request<Editor>("/api/culture/editor/save", { method: "POST", body: JSON.stringify(body) }),
   forgetEditorJob: () => request<void>("/api/culture/editor/job", { method: "DELETE" }),
+  editorCategories: (q: string) =>
+    request<{ exact: boolean; categories: KnownCategory[] }>(
+      `/api/culture/editor/categories?q=${encodeURIComponent(q)}`,
+    ),
   editorQuestions: (where: { mine: boolean; theme: string; q: string; offset: number }) => {
     const params = new URLSearchParams({ ...where, mine: String(where.mine), offset: String(where.offset) });
     return request<{ total: number; questions: EditorQuestion[] }>(`/api/culture/editor/questions?${params}`);
@@ -1629,6 +1634,11 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ rating }),
     }),
+  /** Questions notées « intéressant », avec leurs réponses (CUL-28). */
+  getInteresting: (where: { q: string; theme: string; limit: number }) =>
+    request<InterestingList>(
+      `/api/culture/questions/interesting?${new URLSearchParams({ ...where, limit: String(where.limit) })}`,
+    ),
   reportQuestion: (id: number, reason: string) =>
     request<{ hidden: boolean }>(`/api/culture/questions/${id}/report`, {
       method: "POST",

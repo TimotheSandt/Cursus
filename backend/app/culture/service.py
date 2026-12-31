@@ -32,6 +32,8 @@ from app.culture.schemas import (
     AnswerStats,
     CultureOverview,
     DailyOut,
+    InterestingListOut,
+    InterestingOut,
     QuestionOut,
     QuizOut,
     QuizResult,
@@ -1367,6 +1369,74 @@ def rate(session: Session, user_id: int, question_id: int, rating: str | None) -
     return True
 
 
+def _interesting(session: Session, user_id: int) -> Select[TriviaQuestion, datetime]:
+    """Questions que le compte a notées « intéressant », les dernières notées d'abord. Une
+    question notée avant d'y répondre n'y est pas encore : la liste montre les réponses. Celles
+    mises de côté depuis (double, retirée) y restent."""
+    # Partie de salon finie : les réponses ont été montrées même sans avoir répondu.
+    revealed: set[int] = set()
+    rooms = select(TriviaQuiz.question_ids).where(
+        TriviaQuiz.user_id == user_id,
+        TriviaQuiz.kind == "room",
+        TriviaQuiz.finished_at.is_not(None),
+    )
+    for ids in session.scalars(rooms):
+        revealed.update(ids)
+    answered = exists().where(
+        TriviaAnswer.user_id == user_id, TriviaAnswer.question_id == TriviaQuestion.id
+    )
+    return (
+        select(TriviaQuestion, TriviaRating.updated_at)
+        .join(TriviaRating, TriviaRating.question_id == TriviaQuestion.id)
+        .where(
+            TriviaRating.user_id == user_id,
+            TriviaRating.rating == "interessant",
+            or_(answered, TriviaQuestion.id.in_(revealed)),
+        )
+        .order_by(TriviaRating.updated_at.desc(), TriviaRating.id.desc())
+    )
+
+
+def interesting(
+    session: Session, user_id: int, query: str, theme: str, limit: int
+) -> InterestingListOut:
+    """Questions notées « intéressant » (CUL-28), à relire : `query` cherche dans la question,
+    les choix, l'explication et les cours proposés, sans accents ni majuscules."""
+    words = rules.normalize(query).split()
+    themes: Counter[str] = Counter()
+    found: list[tuple[TriviaQuestion, datetime]] = []
+    for q, rated_at in session.execute(_interesting(session, user_id)):
+        themes[q.theme] += 1
+        if theme and q.theme != theme:
+            continue
+        topics = [q.topic, *(q.more_topics or [])]
+        text = rules.normalize(" ".join([q.question, q.explanation, *q.choices, *topics]))
+        if all(w in text for w in words):
+            found.append((q, rated_at))
+    return InterestingListOut(
+        total=len(found),
+        themes=dict(themes),
+        questions=[
+            InterestingOut(
+                id=q.id,
+                theme=q.theme,
+                difficulty=q.difficulty,
+                kind="qcm" if q.kind == "qcm" else "vrai_faux",
+                question=q.question,
+                choices=list(q.choices),
+                correct_index=q.correct_index,
+                explanation=clean_explanation(q.explanation),
+                highlight=q.highlight or None,
+                topics=[t for t in [q.topic, *(q.more_topics or [])] if t],
+                human=q.human,
+                withdrawn=q.status == "hidden",
+                rated_at=rated_at,
+            )
+            for q, rated_at in found[:limit]
+        ],
+    )
+
+
 def report(session: Session, user: User, question_id: int, reason: str) -> bool | None:
     """Signale une question servie au compte ; renvoie si elle est retirée pour tous
     (None : question jamais servie à ce compte)."""
@@ -1563,4 +1633,8 @@ def overview(session: Session, user_id: int, has_ai: bool) -> CultureOverview:
         answered=total,
         correct=good,
         has_ai=has_ai,
+        interesting=session.scalar(
+            select(func.count()).select_from(_interesting(session, user_id).subquery())
+        )
+        or 0,
     )

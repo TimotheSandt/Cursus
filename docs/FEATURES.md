@@ -316,6 +316,8 @@ Demandée par Timothe le 2026-12-19 (« un truc pour la culture G », inspiré d
 | CUL-25 | Préparer le défi du lendemain : tirer, ranger, remplacer, chercher dans la banque, demander des questions à l'IA sur un sujet précis ; figé dès qu'un joueur commence | culture | ✅ |
 | CUL-26 | Questions écrites à la main, vérifiées par l'IA avant d'être jouées, avec la mention « Écrite par un humain » si l'IA n'a pas participé à leur création | culture | ✅ |
 | CUL-27 | Pas de question en double : quasi identiques, une seule gardée ; même chose à deviner sous une autre forme, jamais dans la même partie. Tags donnés par l'IA, comparaison seulement entre questions qui les partagent | culture | ✅ |
+| CUL-28 | Retrouver les questions notées « Intéressant » pour relire leur réponse et leur explication : liste, recherche, filtre par thème | culture | ✅ |
+| CUL-29 | Rédaction : chercher la catégorie d'une question parmi celles qui existent (thèmes et sujets), ou en créer une ; une catégorie déjà présente sous un autre nom est reconnue | culture | ✅ |
 | CUL-30 | Espace admin : liste des questions retirées avec la raison, tags visibles sur chaque question, tags donnés aux anciennes questions par l'IA de l'administrateur | culture | ✅ |
 | CUL-31 | Espace admin : « Chercher les doubles » compare entre elles les questions déjà en banque, coût affiché avant ; quasi identiques, la plus jouée reste et l'autre est mise de côté ; même chose sous une autre forme, jamais dans la même partie | culture | ✅ |
 ## Salons de quiz entre amis
