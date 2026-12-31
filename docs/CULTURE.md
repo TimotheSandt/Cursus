@@ -203,7 +203,10 @@ panne, le bouton reprend le reste. Il ne retire rien.
 banque, avec les mêmes règles que pour une question nouvelle. Celles sans tags en reçoivent d'abord.
 Chaque question jamais comparée (`compared`) l'est à ses 10 voisines les plus proches au plus, par
 lots de 8 ; sans voisine, aucun appel : le coût affiché est un maximum. Quasi identiques, la plus
-jouée reste. Une paire déjà jugée n'est pas redemandée, et une question remise en jeu le reste.
+jouée reste. Deux questions ne vont ensemble que si elles demandent le **même fait** : le même domaine, le
+même métier ou la même tournure ne suffit pas (Gaudí et Pei, Mozart et Vivaldi). L'IA doit nommer ce
+fait ; et deux QCM dont les réponses n'ont rien en commun sont écartés sous 80 % de confiance
+(`twins.likely`, aussi pour les questions nouvelles). Une paire déjà jugée n'est pas redemandée, et une question remise en jeu le reste.
 
 **IA trop lente ou en panne** (CUL-32, `lots.py`, pour les tags et les doubles) : chaque IA a 3 minutes
 par appel. Trop lente, elle est relancée là où elle s'est arrêtée, avec un lot deux fois plus petit ;
@@ -223,6 +226,10 @@ rien ne change et la paire attend dans « À décider » (`pairs.py`, table `tri
 l'une ou l'autre, garder les deux mais jamais ensemble, ou garder les deux sans lien. Le réglage vaut
 pour les recherches suivantes ; « Jamais » arrête aussi la mise de côté au démarrage. Les questions
 nouvelles ne sont pas concernées : quasi identiques, elles n'entrent pas dans la banque.
+Les paires sont montrées par **groupes** : A et B, B et C, A et C se décident ensemble (6 questions au
+plus). Retirer A fait disparaître ses paires ; B et C, si l'IA ne les avait pas jugées, restent à décider
+avec la plus basse des deux confiances (`pairs.pass_on`). Remettre A fait revenir ses paires. Au
+démarrage, les paires en attente que `twins.likely` refuse sont écartées, sans IA.
 Une question retirée se remet en jeu ou se **supprime définitivement**, après confirmation. Jamais
 jouée, elle est effacée ; déjà jouée, elle n'est plus montrée ni remise en jeu, mais reste lisible
 dans les anciennes parties (`deleted`).

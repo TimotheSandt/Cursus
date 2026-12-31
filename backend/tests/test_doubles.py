@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Callable, Iterator
+from itertools import pairwise
 from typing import Any
 
 import pytest
@@ -12,9 +13,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.ai.base import AIError
 from app.ai.roles import AISet
 from app.ai.routes import _account_ai
-from app.culture import doubles, tagging, twins
+from app.culture import doubles, pairs, tagging, twins
 from app.main import app
-from app.models import TriviaDaily, TriviaQuestion, TriviaRating, User
+from app.models import TriviaDaily, TriviaQuestion, TriviaRating, TriviaTwin, User
 from tests.test_culture import CultureFake
 from tests.test_tagging import _add, _list, _state
 
@@ -189,13 +190,19 @@ def test_only_an_admin_with_an_ai_compares(client: TestClient, new_client: NewCl
 
 def _pairs(client: TestClient) -> list[dict[str, Any]]:
     page = client.get("/api/admin/question-pairs").json()
-    assert page["total"] == len(page["pairs"]) == _state(client)["pairs_waiting"]
-    found: list[dict[str, Any]] = page["pairs"]
-    return found
+    assert page["total"] == len(page["groups"]) == _state(client)["pairs_waiting"]
+    text = {q["id"]: q["question"] for g in page["groups"] for q in g["questions"]}
+    return [
+        p | {"double": text[p["double_id"]], "kept": text[p["kept_id"]]}
+        for g in page["groups"]
+        for p in g["pairs"]
+    ]
 
 
-def _decide(client: TestClient, decision: str, ids: list[int] | None = None) -> None:
-    body = {"ids": ids, "decision": decision}
+def _decide(
+    client: TestClient, decision: str, ids: list[int] | None = None, question: int | None = None
+) -> None:
+    body = {"ids": ids, "decision": decision, "question_id": question}
     assert client.post("/api/admin/question-pairs", json=body).status_code == 204
 
 
@@ -208,7 +215,7 @@ def _unsure(client: TestClient, ai: Fake, factory: Factory, identical: bool = Tr
     assert (done["retired"], done["linked"], done["waiting"]) == (0, 0, 1)
     [pair] = _pairs(client)
     assert (pair["confidence"], pair["identical"]) == (60, identical)
-    assert (pair["double"]["question"], pair["kept"]["question"]) == (SLOW, ROTATION)
+    assert (pair["double"], pair["kept"]) == (SLOW, ROTATION)
     # Rien n'a bougé avant la décision.
     rows = _rows(factory)
     assert {(r.status, r.fact) for r in rows.values()} == {("active", "")}
@@ -220,8 +227,8 @@ def _unsure(client: TestClient, ai: Fake, factory: Factory, identical: bool = Tr
     ("decision", "slow", "rotation", "linked"),
     [
         ("accept", "double", "active", True),
-        ("retire_double", "double", "active", True),
-        ("retire_kept", "active", "double", True),
+        ("retire double_id", "double", "active", True),
+        ("retire kept_id", "active", "double", True),
         ("link", "active", "active", True),
         ("apart", "active", "active", False),
     ],
@@ -236,7 +243,8 @@ def test_unsure_pair_waits_for_the_admin(
     linked: bool,
 ) -> None:
     pair = _unsure(client, ai, session_factory)
-    _decide(client, decision, [pair])
+    name, _, side = decision.partition(" ")
+    _decide(client, name, [pair], _pairs(client)[0][side] if side else None)
     rows = _rows(session_factory)
     assert (rows[SLOW].status, rows[ROTATION].status) == (slow, rotation)
     assert bool(rows[SLOW].fact and rows[SLOW].fact == rows[ROTATION].fact) == linked
@@ -244,6 +252,147 @@ def test_unsure_pair_waits_for_the_admin(
     hidden = _list(client, hidden=True)["questions"]
     if hidden:
         assert hidden[0]["twin"] in (SLOW, ROTATION) and hidden[0]["confidence"] == 60
+
+
+def _several(factory: Factory, *found: tuple[int, int, int]) -> list[int]:
+    """Quatre questions, et des paires (place, place, confiance) à décider."""
+    ids = [_add(factory, f"Question {name} ?") for name in "ABCD"]
+    with factory() as s:
+        for one, two, sure in found:
+            pair = TriviaTwin(question_id=ids[one], kept_id=ids[two], confidence=sure)
+            pair.identical, pair.status = True, "waiting"
+            s.add(pair)
+        s.commit()
+    return ids
+
+
+def _left(client: TestClient) -> list[set[str]]:
+    return [{p["double"][9], p["kept"][9]} for p in _pairs(client)]
+
+
+def test_three_questions_are_decided_together(client: TestClient, session_factory: Factory) -> None:
+    a, _, c, _ = _several(session_factory, (0, 1, 70), (2, 1, 60), (0, 2, 50))
+    [group] = client.get("/api/admin/question-pairs").json()["groups"]
+    assert (len(group["questions"]), len(group["pairs"])) == (3, 3)
+    ids = [p["id"] for p in group["pairs"]]
+    # A retirée : A-B et A-C n'ont plus lieu d'être, B-C reste.
+    _decide(client, "retire", ids, a)
+    assert _left(client) == [{"B", "C"}]
+    # A remise : sa paire avec C redevient utile.
+    client.post(f"/api/admin/questions/{a}", json={"keep": True})
+    assert _left(client) == [{"B", "C"}, {"A", "C"}]
+    _decide(client, "apart", ids, c)
+    assert _left(client) == []
+
+
+def test_pair_never_judged_is_shown_when_its_link_goes(
+    client: TestClient, session_factory: Factory
+) -> None:
+    # L'IA a relié A à B et A à C, sans parler de B et C.
+    a, b, c, _ = _several(session_factory, (0, 1, 70), (0, 2, 60))
+    _decide(client, "retire", None, a)
+    [pair] = _pairs(client)
+    assert ({pair["double_id"], pair["kept_id"]}, pair["confidence"]) == ({b, c}, 60)
+
+
+def test_pairs_judged_in_one_batch_are_not_doubled(
+    client: TestClient, ai: Fake, session_factory: Factory
+) -> None:
+    # A est retirée d'office ; B-C est jugée dans la même réponse, après elle.
+    for name, served in (("A", 0), ("B", 2), ("C", 1)):
+        _add(session_factory, f"Question {name} ?", served=served)
+
+    def judge(lines: list[str]) -> dict[str, Any]:
+        n = {x[x.index(" ?") - 1]: i for i, x in enumerate(lines, 1)}
+        found = [("A", "C", 60, True), ("A", "B", 91, True), ("B", "C", 95, False)]
+        return {
+            "pairs": [
+                {"number": n[a], "same_as": n[b], "confidence": sure, "identical": same}
+                for a, b, sure, same in found
+            ]
+        }
+
+    ai.judge = judge
+    done = _run(client)["doubles"]
+    assert (done["status"], done["retired"], done["linked"]) == ("done", 1, 1)
+    assert _pairs(client) == []
+
+
+def test_accepting_everything_leaves_one_of_each_group(
+    client: TestClient, session_factory: Factory
+) -> None:
+    _several(session_factory, (0, 1, 70), (0, 2, 60))
+    _decide(client, "accept")
+    rows = _rows(session_factory)
+    assert sorted(r.status for r in rows.values()) == ["active", "active", "double", "double"]
+    assert _pairs(client) == []
+
+
+def test_a_group_stays_readable(session_factory: Factory) -> None:
+    ids = [_add(session_factory, f"Question {n} ?") for n in range(9)]
+    with session_factory() as s:
+        for one, two in pairwise(ids):
+            pair = TriviaTwin(question_id=one, kept_id=two, confidence=60)
+            pair.identical, pair.status = True, "waiting"
+            s.add(pair)
+        s.commit()
+        found = pairs.groups(s)
+    assert max(len(g.questions) for g in found) == pairs.MAX_GROUP
+    assert sum(len(g.pairs) for g in found) == 8
+
+
+# Paires données par une vraie IA à 60 % (Timothe, 2026-12-31) : même domaine, rien d'autre.
+UNRELATED = [
+    (
+        ("À quel architecte doit-on la conception de la Sagrada Família ?", "Antoni Gaudí"),
+        ("Quel architecte a conçu la pyramide de verre du Louvre ?", "Ieoh Ming Pei"),
+    ),
+    (
+        ("Quel compositeur a écrit « La Flûte enchantée » ?", "Wolfgang Amadeus Mozart"),
+        ("Quel compositeur a écrit « Les Quatre Saisons » ?", "Vivaldi"),
+    ),
+    (
+        ("Au volley-ball en salle, combien de joueurs par équipe sur le terrain ?", "6"),
+        ("Sous quel nom le volley-ball a-t-il été présenté en 1895 ?", "Mintonette"),
+    ),
+]
+
+
+@pytest.mark.parametrize(("one", "two"), UNRELATED)
+def test_same_domain_is_not_a_pair(
+    client: TestClient,
+    ai: Fake,
+    session_factory: Factory,
+    one: tuple[str, str],
+    two: tuple[str, str],
+) -> None:
+    ids = [
+        _add(session_factory, text, tags=["domaine"], choices=[right, "Autre"])
+        for text, right in (one, two)
+    ]
+    ai.judge = _pair(one[0], two[0], identical=False, confidence=60)
+    assert _run(client)["doubles"]["waiting"] == 0 and len(ai.prompts) == 1
+    assert _pairs(client) == []
+    # Déjà en attente avec l'ancienne règle : écartée au démarrage, sans IA.
+    with session_factory() as s:
+        pair = TriviaTwin(question_id=ids[0], kept_id=ids[1], confidence=60)
+        pair.identical, pair.status = False, "waiting"
+        s.add(pair)
+        s.commit()
+        assert (pairs.drop_unlikely(s), pairs.drop_unlikely(s)) == (1, 0)
+    assert len(ai.prompts) == 1
+
+
+def test_different_answers_can_be_the_same_fact(session_factory: Factory) -> None:
+    _add(session_factory, SLOW)
+    _add(session_factory, LONG, kind="vrai_faux", choices=["Vrai", "Faux"])
+    # Posée à l'envers : la réponse de l'une est dans l'énoncé de l'autre.
+    _add(session_factory, "Où est la Sagrada Família de Gaudí ?", choices=["Barcelone"])
+    _add(session_factory, "Quel architecte a marqué Barcelone ?", choices=["Antoni Gaudí"])
+    rows = _rows(session_factory)
+    slow, long, where, who = rows.values()
+    assert twins.likely(slow, long, 55) and twins.likely(where, who, 55)
+    assert not twins.likely(slow, who, 79) and twins.likely(slow, who, twins.UNLIKELY)
 
 
 def test_accepting_everything_only_links_other_forms(
