@@ -17,9 +17,9 @@ import logging
 import re
 import uuid
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
@@ -92,6 +92,16 @@ class Asked(Protocol):
     def fact(self) -> str: ...
 
 
+# Colonnes comparées (celles de `Asked`), pour lire la banque sans le reste.
+_COMPARED = (
+    TriviaQuestion.question,
+    TriviaQuestion.kind,
+    TriviaQuestion.choices,
+    TriviaQuestion.correct_index,
+    TriviaQuestion.tags,
+    TriviaQuestion.fact,
+)
+
 # --- Ressemblance, sans IA ------------------------------------------------------------------
 
 
@@ -153,36 +163,38 @@ def identical(a: Asked, b: Asked) -> bool:
     )
 
 
-class _Kept:
+class _Kept[Q: Asked]:
     """Questions retenues, retrouvées par leurs mots : assez rapide pour toute la banque."""
 
-    def __init__(self, questions: Iterable[Asked]) -> None:
-        self._texts: list[_Text] = []
+    def __init__(self, questions: Iterable[Q] = ()) -> None:
+        self._kept: list[tuple[Q, _Text]] = []
         self._by_word: dict[str, list[int]] = {}
         self._facts: set[str] = set()
         for q in questions:
             self.add(q)
 
-    def add(self, q: Asked) -> None:
+    def add(self, q: Q) -> None:
         text = _text(q)
         for w in text.words:
-            self._by_word.setdefault(w, []).append(len(self._texts))
-        self._texts.append(text)
+            self._by_word.setdefault(w, []).append(len(self._kept))
+        self._kept.append((q, text))
         if q.fact:
             self._facts.add(q.fact)
 
-    def has(self, q: Asked) -> bool:
-        if q.fact and q.fact in self._facts:
-            return True
+    def alike(self, q: Asked) -> Iterator[Q]:
+        """Celles qui font deviner la même chose, d'après leurs mots."""
         text = _text(q)
         common = Counter(n for w in text.words for n in self._by_word.get(w, ()))
-        return any(
-            count >= SAME * len(text.words) and _same(text, self._texts[n])
-            for n, count in common.items()
-        )
+        for n, count in common.items():
+            other, words = self._kept[n]
+            if count >= SAME * len(text.words) and _same(text, words):
+                yield other
+
+    def has(self, q: Asked) -> bool:
+        return bool(q.fact and q.fact in self._facts) or any(True for _ in self.alike(q))
 
 
-def apart[Q: Asked](questions: Iterable[Q], taken: Iterable[Asked] = ()) -> list[Q]:
+def apart[Q: Asked](questions: Iterable[Q], taken: Iterable[Q] = ()) -> list[Q]:
     """Les questions dans leur ordre, sans celles qui font deviner la même chose qu'une
     précédente ou qu'une de `taken`."""
     kept = _Kept(taken)
@@ -197,24 +209,23 @@ def apart[Q: Asked](questions: Iterable[Q], taken: Iterable[Asked] = ()) -> list
 def set_aside(session: Session) -> int:
     """Met de côté les questions quasi identiques d'avant la comparaison : la plus jouée de
     chaque groupe reste. Rien n'est effacé (`SET_ASIDE`). Renvoie leur nombre."""
-    stmt = select(TriviaQuestion).where(TriviaQuestion.status == "active")
-    kept: dict[tuple[str, int, frozenset[str], frozenset[str]], list[TriviaQuestion]] = {}
+    q = TriviaQuestion
+    stmt = select(q.id, *_COMPARED).where(q.status == "active").order_by(q.served.desc(), q.id)
+    kept = _Kept[Any]()
     count = 0
-    for q in session.scalars(stmt.order_by(TriviaQuestion.served.desc(), TriviaQuestion.id)):
-        text = _text(q)
-        # `identical` demande la même forme, la même réponse et les mêmes noms.
-        index = q.correct_index if q.kind != "qcm" else 0
-        group = kept.setdefault((q.kind, index, text.answer, text.names), [])
-        same = [other for other in group if identical(q, other)]
+    for row in session.execute(stmt).all():
+        same = [other for other in kept.alike(row) if identical(row, other)]
         # Déjà comparées par l'IA, ou remise en service par l'administrateur (mise de côté, elle a
         # reçu le `fact` de sa jumelle) : pas touchée.
-        if not same or any((q.fact and q.fact == o.fact) or (q.tags and o.tags) for o in same):
-            group.append(q)
+        if not same or any(
+            (row.fact and row.fact == o.fact) or (row.tags and o.tags) for o in same
+        ):
+            kept.add(row)
             continue
-        twin = same[0]
-        logger.info("Question en double mise de côté : n° %s (= n° %s)", q.id, twin.id)
-        _join(session, twin, q)
-        q.status = SET_ASIDE
+        twin, double = session.get_one(q, same[0].id), session.get_one(q, row.id)
+        logger.info("Question en double mise de côté : n° %s (= n° %s)", double.id, twin.id)
+        _join(session, twin, double)
+        double.status = SET_ASIDE
         count += 1
     session.commit()
     return count
@@ -228,11 +239,11 @@ def _tag_keys(q: Asked) -> set[str]:
     return {key for t in q.tags if (key := " ".join(map(_stem, normalize(t).split())))}
 
 
-def _neighbours(new: Sequence[Asked], bank: Sequence[Asked]) -> list[list[int]]:
+def _neighbours(new: Sequence[Asked], bank: Sequence[Any]) -> list[list[int]]:
     """Pour chaque question nouvelle, les places dans `[*new, *bank]` des questions à lui
     comparer : les précédentes du lot, et les plus proches de la banque. Un tag rare rapproche
     plus qu'un tag que tout le sujet partage."""
-    everything = [*new, *bank]
+    everything: list[Any] = [*new, *bank]
     texts = [_text(q) for q in everything]
     tags = [_tag_keys(q) for q in everything]
     count = Counter(t for keys in tags for t in keys)
@@ -280,16 +291,20 @@ async def compare(
     ou à une précédente de `new`, avec le texte de celle-ci. Celles qui font seulement deviner la
     même chose reçoivent le même `fact`. Si l'IA échoue, les mots décident seuls : le lot, déjà
     payé, n'est pas perdu."""
-    stmt = select(TriviaQuestion).where(TriviaQuestion.status == "active")
+    # Seulement ce qui se compare : la banque entière tient en peu de mémoire.
+    stmt = select(TriviaQuestion.id, *_COMPARED).where(TriviaQuestion.status == "active")
     if ignore is not None:
         stmt = stmt.where(TriviaQuestion.id != ignore)
-    bank = list(session.scalars(stmt.order_by(TriviaQuestion.id)))
+    bank = session.execute(stmt.order_by(TriviaQuestion.id)).all()
     near = _neighbours(new, bank)
     if not any(near):
         return {}
     # Numéros montrés à l'IA : les nouvelles d'abord, puis les voisines de la banque.
     close = sorted({j - len(new) for js in near for j in js if j >= len(new)})
-    shown: list[VerifiedQuestion | TriviaQuestion] = [*new, *(bank[j] for j in close)]
+    shown: list[VerifiedQuestion | TriviaQuestion] = [
+        *new,
+        *(session.get_one(TriviaQuestion, bank[j].id) for j in close),
+    ]
     number = {j: n for n, j in enumerate([*range(len(new)), *(len(new) + j for j in close)], 1)}
     pairs = [
         AITwin(number=i + 1, same_as=number[j], identical=identical(new[i], shown[number[j] - 1]))
