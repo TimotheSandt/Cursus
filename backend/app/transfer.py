@@ -100,6 +100,7 @@ SKIPPED = {
     "ai_grants": "partages avec d'autres comptes",
     "ai_turns": "partages avec d'autres comptes",
     "trivia_question_subjects": "rangement de la banque commune, propre à l'instance",
+    "trivia_twins": "doubles de la banque commune, propres à l'instance",
     "trivia_subjects": "rangement de la banque commune, propre à l'instance",
     "trivia_subject_moves": "rangement de la banque commune, propre à l'instance",
     "trivia_daily": "le défi du jour est commun à l'instance",

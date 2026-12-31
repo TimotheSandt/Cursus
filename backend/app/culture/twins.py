@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 from app.ai.base import AIError, Provider, generate
 from app.culture.generate import VerifiedQuestion, clean_tags, data_line
 from app.culture.rules import normalize
-from app.models import TriviaQuestion
+from app.models import InstanceSettings, TriviaQuestion
 from app.usage import meter
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,8 @@ MAX_NEIGHBOURS = 10
 NEAR, SAME, IDENTICAL = 0.4, 0.6, 0.75
 # Question en double mise de côté : plus servie, mais gardée avec les réponses des joueurs.
 SET_ASIDE = "double"
+# Réglage de l'administrateur tant qu'il n'a rien choisi (voir InstanceSettings.doubles_auto).
+DEFAULT_AUTO, NEVER_AUTO = 90, 101
 
 # Mots qui ne disent pas de quoi parle une question (sans accents).
 _EMPTY = set(
@@ -54,7 +56,9 @@ On te donne des questions et, pour certaines, les numéros des questions à leur
   ou si la difficulté diffère. Deux faits différents sur le même sujet n'en sont pas (la durée du
   jour de Vénus et sa température). number : la question à comparer ; same_as : l'autre ;
   identical : true si elles ont la même forme et presque la même phrase, au point qu'un joueur
-  croirait revoir la même question ; false si la forme ou l'angle change. Aucune : liste vide ;
+  croirait revoir la même question ; false si la forme ou l'angle change. confidence : de 0 à
+  100, à quel point tu es sûr de ta réponse pour cette paire (100 : aucun doute ; 50 : une chance
+  sur deux). Baisse-la dès qu'un mot peut changer la réponse attendue. Aucune paire : liste vide ;
 - tags : pour chaque question marquée [sans tags], 2 à 5 tags : les choses précises dont elle
   parle (noms propres, objet, notion) et ce qu'elle demande, en minuscules, au singulier."""
 
@@ -63,6 +67,7 @@ class AITwin(BaseModel):
     number: int
     same_as: int
     identical: bool = False
+    confidence: int = 0
 
 
 class AITags(BaseModel):
@@ -206,9 +211,19 @@ def apart[Q: Asked](questions: Iterable[Q], taken: Iterable[Q] = ()) -> list[Q]:
     return out
 
 
+def auto_level(session: Session) -> int | None:
+    """Confiance à partir de laquelle l'IA agit sans demander ; None : jamais."""
+    row = session.get(InstanceSettings, 1)
+    level = DEFAULT_AUTO if row is None else row.doubles_auto
+    return None if level >= NEVER_AUTO else level
+
+
 def set_aside(session: Session) -> int:
     """Met de côté les questions quasi identiques d'avant la comparaison : la plus jouée de
-    chaque groupe reste. Rien n'est effacé (`SET_ASIDE`). Renvoie leur nombre."""
+    chaque groupe reste. Rien n'est effacé (`SET_ASIDE`), et rien ne bouge si l'administrateur veut
+    décider de tout (`doubles_auto`). Renvoie leur nombre."""
+    if auto_level(session) is None:
+        return 0
     q = TriviaQuestion
     stmt = select(q.id, *COMPARED).where(q.status == "active").order_by(q.served.desc(), q.id)
     kept = _Kept[Any]()

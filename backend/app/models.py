@@ -144,6 +144,9 @@ class InstanceSettings(Base):
     allow_weak_passwords: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false()
     )
+    # Confiance (0 à 100) à partir de laquelle « Chercher les doubles » agit sans demander
+    # (CUL-31) : 0 toujours, 101 jamais (aucune confiance n'y arrive).
+    doubles_auto: Mapped[int] = mapped_column(Integer, default=90, server_default="90")
 
 
 class AdminAction(Base):
@@ -1088,6 +1091,9 @@ class TriviaQuestion(Base):
     # active, hidden (retirée après signalements, ou écartée à la vérification) ou double
     # (mise de côté, une autre dit la même chose presque mot pour mot).
     status: Mapped[str] = mapped_column(String(10), default="active", server_default="active")
+    # Supprimée par l'administrateur, mais déjà jouée : gardée pour les anciennes parties des
+    # joueurs, plus montrée ailleurs (une question jamais jouée est vraiment effacée).
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Réponse confirmée par une vérification de l'IA (CUL-10). Les questions d'avant la
     # vérification sont vérifiées au moment d'être servies.
     checked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
@@ -1101,6 +1107,30 @@ class TriviaQuestion(Base):
     # Écrite par un humain, l'IA n'a fait que la vérifier ou corriger des détails (CUL-26).
     human: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TriviaTwin(Base):
+    """Paire de questions rapprochée par « Chercher les doubles » (CUL-31), avec la confiance de
+    l'IA. Gardée une fois décidée : la paire n'est pas redemandée."""
+
+    __tablename__ = "trivia_twins"
+    __table_args__ = (UniqueConstraint("question_id", "kept_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Celle à retirer (ou retirée), et celle qui reste.
+    question_id: Mapped[int] = mapped_column(
+        ForeignKey("trivia_questions.id", ondelete="CASCADE"), index=True
+    )
+    kept_id: Mapped[int] = mapped_column(
+        ForeignKey("trivia_questions.id", ondelete="CASCADE"), index=True
+    )
+    # Quasi identiques : l'une est de trop. Sinon : même chose sous une autre forme.
+    identical: Mapped[bool] = mapped_column(Boolean)
+    # De 0 à 100.
+    confidence: Mapped[int] = mapped_column(Integer)
+    # waiting (à décider), retired, linked (gardées, jamais dans la même partie) ou apart
+    # (gardées, sans lien).
+    status: Mapped[str] = mapped_column(String(10), index=True)
 
 
 class TriviaQuestionSubject(Base):

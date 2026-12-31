@@ -3,12 +3,14 @@ import type {
   AdminAccount,
   AdminBankPage,
   AdminDoubles,
+  AdminPair,
   AdminReports,
   AdminReview,
   AdminSharedCourse,
   AdminSite,
   AdminSubjects,
   AdminTagging,
+  PairDecision,
   AccountChange,
 } from "./admin";
 import type {
@@ -1906,6 +1908,21 @@ export const api = {
       body: JSON.stringify({ numbers }),
     }),
   adminStartDoubles: () => request<AdminDoubles>("/api/admin/question-doubles", { method: "POST" }),
+  adminPairs: (offset: number) =>
+    request<{ total: number; pairs: AdminPair[] }>(`/api/admin/question-pairs?offset=${offset}`),
+  /** `ids` null : toutes les paires qui attendent. */
+  adminSettlePairs: (ids: number[] | null, decision: PairDecision) =>
+    request<void>("/api/admin/question-pairs", {
+      method: "POST",
+      body: JSON.stringify({ ids, decision }),
+    }),
+  adminSetDoublesAuto: (confidence: number | null) =>
+    request<AdminSubjects>("/api/admin/question-pairs/auto", {
+      method: "PUT",
+      body: JSON.stringify({ confidence }),
+    }),
+  adminDeleteQuestions: (ids: number[]) =>
+    request<void>("/api/admin/question-deletions", { method: "POST", body: JSON.stringify({ ids }) }),
   adminStartTagging: () => request<AdminTagging>("/api/admin/question-tags", { method: "POST" }),
   adminQuestions: (where: {
     theme?: string;

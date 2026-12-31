@@ -125,7 +125,7 @@ def settle_question(
     question_id: int, body: QuestionIn, _: AdminDep, session: SessionDep
 ) -> Response:
     question = session.get(TriviaQuestion, question_id)
-    if question is None:
+    if question is None or question.deleted:
         raise HTTPException(status_code=404, detail="Question introuvable")
     service.settle_question(session, question, body.keep)
     return Response(status_code=204)

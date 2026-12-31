@@ -1,4 +1,4 @@
-"""questions de culture générale déjà comparées au reste de la banque
+"""questions en double : comparées, paires à décider, réglage et suppression
 
 Revision ID: c3f8a1d6e9b4
 Revises: a9c4e7b2d5f8
@@ -24,8 +24,34 @@ def upgrade() -> None:
         'trivia_questions',
         sa.Column('compared', sa.Boolean(), server_default=sa.false(), nullable=False),
     )
+    op.add_column(
+        'trivia_questions',
+        sa.Column('deleted', sa.Boolean(), server_default=sa.false(), nullable=False),
+    )
+    op.add_column(
+        'instance_settings',
+        sa.Column('doubles_auto', sa.Integer(), server_default='90', nullable=False),
+    )
+    op.create_table(
+        'trivia_twins',
+        sa.Column('id', sa.Integer(), nullable=False),
+        sa.Column('question_id', sa.Integer(), nullable=False),
+        sa.Column('kept_id', sa.Integer(), nullable=False),
+        sa.Column('identical', sa.Boolean(), nullable=False),
+        sa.Column('confidence', sa.Integer(), nullable=False),
+        sa.Column('status', sa.String(length=10), nullable=False),
+        sa.ForeignKeyConstraint(['question_id'], ['trivia_questions.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['kept_id'], ['trivia_questions.id'], ondelete='CASCADE'),
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('question_id', 'kept_id'),
+    )
+    for column in ('question_id', 'kept_id', 'status'):
+        op.create_index(op.f(f'ix_trivia_twins_{column}'), 'trivia_twins', [column])
 
 
 def downgrade() -> None:
     """Downgrade schema."""
+    op.drop_table('trivia_twins')
+    op.drop_column('instance_settings', 'doubles_auto')
+    op.drop_column('trivia_questions', 'deleted')
     op.drop_column('trivia_questions', 'compared')

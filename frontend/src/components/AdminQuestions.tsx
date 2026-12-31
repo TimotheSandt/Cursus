@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type AdminBankQuestion, type AdminSubject, type AdminSubjects, subjectRows } from "@/lib/admin";
+import {
+  AUTO_LEVELS,
+  type PairDecision,
+  type AdminBankQuestion,
+  type AdminSubject,
+  type AdminSubjects,
+  subjectRows,
+} from "@/lib/admin";
 import { api } from "@/lib/api";
 import { bankCost, DIFFICULTY_LABELS, THEME_INFO } from "@/lib/culture";
 import { usePolling, useResource } from "@/lib/useResource";
@@ -125,7 +132,7 @@ export function AdminQuestions() {
           <Questions
             key={`${place.theme}/${place.subject}`}
             place={place}
-            version={`${data.untagged}/${data.doubles?.retired ?? 0}`}
+            version={`${data.untagged}/${data.doubles?.retired ?? 0}/${data.pairs_waiting}`}
             onChange={reload}
           />
         </div>
@@ -281,8 +288,9 @@ function Doubles({ data, busy, act }: { data: AdminSubjects; busy: boolean; act:
             {uncompared > 0
               ? `${count(uncompared, "question")} pas encore comparée${uncompared > 1 ? "s" : ""} aux autres.`
               : "Toutes les questions ont été comparées."}{" "}
-            Presque identiques : la plus jouée reste, l&apos;autre va dans « Retirées des parties ». Même
-            réponse à deviner sous une autre forme : les deux restent, jamais dans la même partie.
+            L&apos;IA donne sa confiance pour chaque paire. Presque identiques : la plus jouée reste,
+            l&apos;autre va dans « Retirées des parties ». Même réponse à deviner sous une autre forme : les
+            deux restent, jamais dans la même partie.
           </p>
         </div>
         {!running && uncompared > 0 && (
@@ -315,10 +323,146 @@ function Doubles({ data, busy, act }: { data: AdminSubjects; busy: boolean; act:
       {doubles && !(running && doubles.step === "tags") && (
         <p className="text-sm">
           {running ? "Pour l'instant" : "Dernière recherche"} : {count(doubles.retired, "question")} retirée
-          {doubles.retired > 1 && "s"}, {count(doubles.linked, "paire")} à ne plus jouer ensemble.
+          {doubles.retired > 1 && "s"}, {count(doubles.linked, "paire")} à ne plus jouer ensemble,{" "}
+          {doubles.waiting} à décider.
         </p>
       )}
+      <label className="flex flex-wrap items-center gap-2 text-sm">
+        Agir sans me demander :
+        <select
+          className="input !w-auto"
+          value={data.doubles_auto ?? "never"}
+          disabled={busy}
+          onChange={(e) => {
+            const level = e.target.value === "never" ? null : Number(e.target.value);
+            void act(() => api.adminSetDoublesAuto(level));
+          }}
+        >
+          {AUTO_LEVELS.map((l) => (
+            <option key={l.label} value={l.value ?? "never"}>
+              {l.label}
+            </option>
+          ))}
+        </select>
+        <span className="text-zinc-500">En dessous, rien ne change avant ta décision.</span>
+      </label>
+      <Pairs waiting={data.pairs_waiting} busy={busy} act={act} />
     </section>
+  );
+}
+
+const PAIRS_PAGE = 20;
+
+/** Paires dont l'IA n'était pas assez sûre : l'administrateur décide quand il veut. */
+function Pairs({ waiting, busy, act }: { waiting: number; busy: boolean; act: Act }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="grid gap-3">
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm w-fit"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {open ? "▾" : "▸"} À décider ({waiting})
+      </button>
+      {open &&
+        (waiting === 0 ? (
+          <p className="text-sm text-zinc-500">Rien à décider.</p>
+        ) : (
+          <PairList key={waiting} waiting={waiting} busy={busy} act={act} />
+        ))}
+    </div>
+  );
+}
+
+function PairList({ waiting, busy, act }: { waiting: number; busy: boolean; act: Act }) {
+  const [all, setAll] = useState(false);
+  const { data, error, reload } = useResource(useCallback(() => api.adminPairs(0), []));
+  const decide = (ids: number[] | null, decision: PairDecision) =>
+    void act(() => api.adminSettlePairs(ids, decision));
+
+  if (!data) return error ? <ErrorBox message={error} onRetry={reload} /> : <p>Chargement…</p>;
+  return (
+    <div className="grid gap-3">
+      {all ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span>
+            Suivre l&apos;IA pour {waiting > 1 ? `les ${waiting} paires` : "cette paire"}, même celles dont
+            elle doute ?
+          </span>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => decide(null, "accept")}>
+            Oui
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAll(false)}>
+            Non
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="btn btn-ghost btn-sm w-fit" onClick={() => setAll(true)}>
+          Tout accepter
+        </button>
+      )}
+      <ul className="grid gap-3">
+        {data.pairs.map((p) => (
+          <li key={p.id} className="grid gap-3 rounded-xl border border-[var(--line)] p-3">
+            <p className="text-sm">
+              <strong>Confiance : {p.confidence} %.</strong>{" "}
+              {p.identical
+                ? "L'IA les trouve presque identiques et retirerait la moins jouée."
+                : "L'IA pense qu'elles font deviner la même chose, et garderait les deux dans des parties différentes."}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(["double", "kept"] as const).map((side) => (
+                <div
+                  key={side}
+                  className="grid content-between gap-2 rounded-lg bg-[var(--soft)] p-3 text-sm"
+                >
+                  <div className="grid gap-1">
+                    <p className="font-semibold break-words">{p[side].question}</p>
+                    <p className="break-words">✓ {p[side].choices[p[side].correct_index]}</p>
+                    <p className="text-zinc-500">
+                      {DIFFICULTY_LABELS[p[side].difficulty]} · servie {p[side].served} fois
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className={`btn btn-sm w-fit ${p.identical && side === "double" ? "" : "btn-ghost"}`}
+                    disabled={busy}
+                    onClick={() => decide([p.id], side === "double" ? "retire_double" : "retire_kept")}
+                  >
+                    Retirer celle-ci
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={`btn btn-sm ${p.identical ? "btn-ghost" : ""}`}
+                disabled={busy}
+                onClick={() => decide([p.id], "link")}
+              >
+                Garder les deux, jamais ensemble
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={busy}
+                onClick={() => decide([p.id], "apart")}
+              >
+                Rien à voir : garder les deux
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {data.total > PAIRS_PAGE && (
+        <p className="text-sm text-zinc-500">
+          Les {PAIRS_PAGE} plus sûres sont affichées, les suivantes arrivent quand tu décides.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -512,18 +656,43 @@ function Questions({
     shown.current = version;
     reload();
   }, [version, reload]);
-  const settle = async (q: AdminBankQuestion) => {
+  // Suppression à confirmer : ces questions (une, ou toutes celles affichées).
+  const [deleting, setDeleting] = useState<number[]>([]);
+  const change = async (action: () => Promise<void>, gone: number) => {
     setActionError(null);
+    setDeleting([]);
     try {
-      await api.adminSettleQuestion(q.id, q.hidden);
-      // La dernière de la page est partie dans l'autre liste : revenir à la page d'avant.
-      if (data?.questions.length === 1 && offset > 0) setOffset(offset - 50);
+      await action();
+      // La page est vide : revenir à celle d'avant.
+      if (data?.questions.length === gone && offset > 0) setOffset(offset - 50);
       else reload();
       onChange();
     } catch (e) {
       setActionError(e instanceof Error ? e.message : String(e));
     }
   };
+
+  const settle = (q: AdminBankQuestion) => change(() => api.adminSettleQuestion(q.id, q.hidden), 1);
+  const confirmation = (
+    <div className="panel-ko grid gap-2 text-sm" role="alert">
+      <p>
+        Supprimer définitivement {deleting.length > 1 ? `ces ${deleting.length} questions` : "cette question"}{" "}
+        ? Impossible de revenir en arrière. Une question déjà jouée reste lisible dans les anciennes parties.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => void change(() => api.adminDeleteQuestions(deleting), deleting.length)}
+        >
+          Supprimer
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDeleting([])}>
+          Annuler
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <section className="grid min-w-0 gap-3" aria-label="Questions">
@@ -545,6 +714,7 @@ function Questions({
             onClick={() => {
               setHidden(h);
               setOffset(0);
+              setDeleting([]);
             }}
           >
             {h ? "Retirées des parties" : "En service"}
@@ -566,6 +736,20 @@ function Questions({
           {theme && ` générale${data.total > 1 ? "s" : ""} (celles des sujets sont dans chaque sujet)`}
         </p>
       )}
+      {data &&
+        hidden &&
+        data.questions.length > 1 &&
+        (deleting.length > 1 ? (
+          confirmation
+        ) : (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm w-fit"
+            onClick={() => setDeleting(data.questions.map((q) => q.id))}
+          >
+            Supprimer les {data.questions.length} affichées
+          </button>
+        ))}
       <ul className="grid gap-3">
         {data?.questions.map((q) => (
           <li key={q.id} className="card grid gap-2 !p-4">
@@ -582,7 +766,9 @@ function Questions({
             <p className="text-sm break-words">{q.explanation}</p>
             {q.hidden && (
               <p className="panel-ok text-sm break-words">
-                {q.twin ? `Retirée car presque identique à : « ${q.twin} »` : "Retirée des parties."}
+                {q.twin
+                  ? `Retirée car presque identique à : « ${q.twin} »${q.confidence === null ? "" : ` (confiance : ${q.confidence} %)`}`
+                  : "Retirée des parties."}
               </p>
             )}
             <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -612,10 +798,18 @@ function Questions({
                   .filter(Boolean)
                   .join(" · ")}
               </span>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => void settle(q)}>
-                {q.hidden ? "La remettre" : "Retirer"}
-              </button>
+              <span className="flex flex-wrap gap-2">
+                {q.hidden && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDeleting([q.id])}>
+                    Supprimer
+                  </button>
+                )}
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void settle(q)}>
+                  {q.hidden ? "La remettre" : "Retirer"}
+                </button>
+              </span>
             </div>
+            {deleting.length === 1 && deleting[0] === q.id && confirmation}
           </li>
         ))}
       </ul>

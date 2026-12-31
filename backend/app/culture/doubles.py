@@ -3,6 +3,10 @@ demande de l'administrateur et avec son IA. Mêmes règles que pour une question
 (`twins.py`) : quasi identiques, la plus jouée reste et l'autre est mise de côté (jamais effacée) ;
 même chose à deviner sous une autre forme, les deux restent mais jamais dans la même partie.
 
+L'IA donne sa confiance pour chaque paire. À partir du niveau réglé par l'administrateur
+(`twins.auto_level`), c'est fait d'office ; en dessous, rien ne change et la paire attend sa
+décision (`pairs.py`).
+
 Les questions sans tags en reçoivent d'abord. Puis chaque question jamais comparée (`compared`)
 l'est à ses voisines ; sans voisine, aucun appel. Tourne en arrière-plan, gardé en mémoire ; chaque
 lot est enregistré tout de suite : après une panne, le travail reprend où il en était.
@@ -22,7 +26,7 @@ from app.ai.base import AIError, Provider, generate
 from app.ai.routes import log_ai_failure
 from app.culture import tagging, twins
 from app.culture.generate import clean_tags
-from app.models import TriviaQuestion
+from app.models import TriviaQuestion, TriviaTwin
 from app.usage import meter
 
 logger = logging.getLogger(__name__)
@@ -41,6 +45,8 @@ class DoublesJob:
     # Questions mises de côté, et paires gardées mais plus jamais jouées ensemble.
     retired: int = 0
     linked: int = 0
+    # Paires laissées à la décision de l'administrateur.
+    waiting: int = 0
     status: Literal["running", "done", "failed"] = "running"
     error: str | None = None
     # Référence gardée : asyncio ne retient pas lui-même les tâches en cours.
@@ -115,7 +121,10 @@ async def _read(session: Session) -> _Bank:
     q = TriviaQuestion
     stmt = select(q.id, q.compared, *twins.COMPARED).where(q.status == "active").order_by(q.id)
     rows = session.execute(stmt).all()
-    return _Bank(rows, await asyncio.to_thread(twins.Nearby, rows))
+    place = {row.id: i for i, row in enumerate(rows)}
+    known = session.execute(select(TriviaTwin.question_id, TriviaTwin.kept_id)).all()
+    asked = {frozenset((place[a], place[b])) for a, b in known if a in place and b in place}
+    return _Bank(rows, await asyncio.to_thread(twins.Nearby, rows), asked)
 
 
 async def _compare(
@@ -150,22 +159,37 @@ async def _compare(
     for item in tags:
         if (row := shown.get(item.number)) is not None and not row.tags:
             row.tags = clean_tags(item.tags)
+    auto = twins.auto_level(session)
+    seen: set[frozenset[int]] = set()
     for pair in pairs:
         n, m = pair.number, pair.same_as
-        # Seulement les paires demandées : un numéro inventé ne retire rien.
-        if m not in asked.get(n, ()) and n not in asked.get(m, ()):
+        # Seulement les paires demandées, une fois : un numéro inventé ne retire rien.
+        if (m not in asked.get(n, ()) and n not in asked.get(m, ())) or frozenset((n, m)) in seen:
             continue
+        seen.add(frozenset((n, m)))
         one, two = shown.get(n), shown.get(m)
         if one is None or two is None or "active" != one.status or "active" != two.status:
             continue
+        kept, double = sorted((one, two), key=lambda r: (-r.served, r.id))
+        found = TriviaTwin(
+            question_id=double.id,
+            kept_id=kept.id,
+            identical=pair.identical and one.kind == two.kind,
+            confidence=min(100, max(0, pair.confidence)),
+            status="waiting",
+        )
+        session.add(found)
+        if auto is None or found.confidence < auto:
+            job.waiting += 1
+            continue
         twins.join(session, one, two)
-        if pair.identical and one.kind == two.kind:
-            kept, double = sorted((one, two), key=lambda r: (-r.served, r.id))
+        if found.identical:
             logger.info("Question en double mise de côté : n° %s (= n° %s)", double.id, kept.id)
-            double.status = twins.SET_ASIDE
+            double.status, found.status = twins.SET_ASIDE, "retired"
             bank.gone.add(places[(n if double is one else m) - 1])
             job.retired += 1
         else:
+            found.status = "linked"
             job.linked += 1
     session.flush()
     session.execute(
