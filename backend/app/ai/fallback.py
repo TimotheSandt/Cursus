@@ -14,7 +14,14 @@ import time
 from collections.abc import Awaitable, Callable, Hashable, Sequence
 from typing import Any
 
-from app.ai.base import AIError, AIUnavailable, Image, sees_images
+from app.ai.base import (
+    AIError,
+    AITooSlow,
+    AIUnavailable,
+    Image,
+    current_patience,
+    sees_images,
+)
 from app.ai.roles import LabeledProvider
 
 logger = logging.getLogger("cursus.ai")
@@ -65,6 +72,8 @@ class FallbackProvider(LabeledProvider):
         self._built: dict[int, LabeledProvider] = {0: primary}
         self._start = 0
         self._since = 0.0
+        # Trop lente une fois : l'IA du rôle n'est pas réessayée, chaque essai perdu se paie.
+        self._too_slow = False
 
     @property
     def backup_labels(self) -> list[str]:
@@ -110,8 +119,10 @@ class FallbackProvider(LabeledProvider):
         self, call: Callable[[LabeledProvider], Awaitable[Any]], needs_vision: bool = False
     ) -> Any:
         count = len(self._makers)
-        if self._start and time.monotonic() - self._since >= RETRY_PRIMARY_AFTER:
+        waited = time.monotonic() - self._since >= RETRY_PRIMARY_AFTER
+        if self._start and waited and not self._too_slow:
             self._start = 0
+        given = current_patience()
         tries = list(range(self._start, count)) + list(range(self._start))
         failures: list[tuple[str, AIError]] = []
         for index in tries:
@@ -121,6 +132,10 @@ class FallbackProvider(LabeledProvider):
                     continue  # pas une panne : cette IA ne lit simplement pas les images
                 result = await call(provider)
             except AIError as exc:
+                if isinstance(exc, AITooSlow):
+                    if given is not None and not given.backups:
+                        raise
+                    self._too_slow = self._too_slow or index == 0
                 failures.append((self._labels[index], exc))
                 if index != tries[-1]:
                     logger.warning(
@@ -142,6 +157,9 @@ class FallbackProvider(LabeledProvider):
             raise AIError("Aucune IA de la liste ne lit les images.")
         details = " ; ".join(f"{label} : {exc}" for label, exc in failures)
         # Rien que des IA prêtées qui ne le sont plus : pas une panne, l'appelant peut passer au
-        # contributeur suivant.
-        error = AIUnavailable if all(isinstance(e, AIUnavailable) for _, e in failures) else AIError
+        # contributeur suivant. Rien que des IA trop lentes : il peut leur demander moins.
+        error = next(
+            (k for k in (AIUnavailable, AITooSlow) if all(isinstance(e, k) for _, e in failures)),
+            AIError,
+        )
         raise error(f"Aucune IA n'a répondu (secours compris). {details}")

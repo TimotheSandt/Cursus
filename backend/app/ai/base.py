@@ -3,7 +3,9 @@
 import base64
 import json
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Protocol, cast, runtime_checkable
 
@@ -19,6 +21,35 @@ class AIError(Exception):
 class AIUnavailable(AIError):
     """L'IA d'un autre compte ne peut plus servir : accord retiré, partage en pause ou limite
     atteinte. Ce n'est pas une panne."""
+
+
+class AITooSlow(AIError):
+    """L'IA n'a pas répondu dans le temps donné par `patience`."""
+
+
+@dataclass(frozen=True)
+class Patience:
+    limit: float
+    backups: bool
+
+
+_patience: ContextVar[Patience | None] = ContextVar("ai_patience", default=None)
+
+
+def current_patience() -> Patience | None:
+    return _patience.get()
+
+
+@contextmanager
+def patience(limit: float, *, backups: bool = True) -> Iterator[None]:
+    """Laisse `limit` secondes à chaque IA pour répondre ; au-delà, AITooSlow, et les IA de
+    secours prennent la suite. Une limite posée autour de tout l'appel les arrêterait aussi.
+    `backups=False` : une IA trop lente n'est pas remplacée (l'appelant veut lui demander moins)."""
+    token = _patience.set(Patience(limit, backups))
+    try:
+        yield
+    finally:
+        _patience.reset(token)
 
 
 class Provider(Protocol):

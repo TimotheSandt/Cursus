@@ -14,7 +14,6 @@ lot est enregistré tout de suite : après une panne, le travail reprend où il 
 
 import asyncio
 import logging
-import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -24,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider, generate
 from app.ai.routes import log_ai_failure
-from app.culture import tagging, twins
+from app.culture import lots, tagging, twins
 from app.culture.generate import clean_tags
 from app.models import TriviaQuestion, TriviaTwin
 from app.usage import meter
@@ -32,9 +31,9 @@ from app.usage import meter
 logger = logging.getLogger(__name__)
 
 # Questions comparées par appel, chacune à `twins.MAX_NEIGHBOURS` voisines au plus.
-BATCH = 15
+BATCH = 8
 # Jetons moyens d'un appel (entrée, sortie), pour l'estimation.
-TOKENS = (6_000.0, 900.0)
+TOKENS = (3_800.0, 600.0)
 
 
 @dataclass
@@ -49,6 +48,7 @@ class DoublesJob:
     waiting: int = 0
     status: Literal["running", "done", "failed"] = "running"
     error: str | None = None
+    note: str | None = None
     # Référence gardée : asyncio ne retient pas lui-même les tâches en cours.
     task: asyncio.Task[None] | None = None
 
@@ -69,10 +69,6 @@ def waiting(session: Session) -> int:
     q = TriviaQuestion
     stmt = select(func.count(q.id)).where(q.status == "active", q.compared.is_(False))
     return session.scalar(stmt) or 0
-
-
-def batches(count: int) -> int:
-    return math.ceil(count / BATCH)
 
 
 def start(
@@ -141,8 +137,13 @@ async def _compare(
     if asked:
         prompt = twins.twins_prompt([bank.rows[p] for p in places], asked)
         session.commit()  # rend la connexion à la base pendant l'attente de l'IA
-        with meter.context(purpose="culture"):
-            out = await generate(judge, twins.TWINS_SYSTEM, prompt, twins.AITwins)
+        try:
+            with meter.context(purpose="culture"):
+                out = await generate(judge, twins.TWINS_SYSTEM, prompt, twins.AITwins)
+        except BaseException:
+            # Jamais jugées : à redemander si le lot est relancé.
+            bank.asked.difference_update(frozenset((i, j)) for i, js in near.items() for j in js)
+            raise
         pairs, tags = out.pairs, out.tags
     q = TriviaQuestion
     ids = [bank.rows[p].id for p in places]
@@ -212,25 +213,21 @@ async def _run(
     try:
         with factory() as session:
             ids = tagging.ids_without_tags(session)
-            for at in range(0, len(ids), tagging.BATCH):
-                async with asyncio.timeout(tagging.STEP_LIMIT):
-                    await tagging.tag(session, tagger, ids[at : at + tagging.BATCH])
-                job.done = min(at + tagging.BATCH, len(ids))
+            await lots.run(
+                ids, tagging.BATCH, tagger, lambda lot: tagging.tag(session, tagger, lot), job
+            )
             ai = judge
             bank = await _read(session)
             todo = [i for i, row in enumerate(bank.rows) if not row.compared]
             job.step, job.done, job.total = "compare", 0, len(todo)
-            for at in range(0, len(todo), BATCH):
-                async with asyncio.timeout(tagging.STEP_LIMIT):
-                    await _compare(session, judge, bank, todo[at : at + BATCH], job)
-                job.done = min(at + BATCH, len(todo))
+            await lots.run(
+                todo, BATCH, judge, lambda lot: _compare(session, judge, bank, lot, job), job
+            )
         job.status = "done"
         return
     except AIError as exc:
         log_ai_failure(exc, ai, user_id, "recherche des questions en double")
         job.error = str(exc)
-    except TimeoutError:
-        job.error = "L'IA met trop de temps à répondre : réessaie plus tard."
     except Exception:
         logger.exception("Recherche des questions en double")
         job.error = "Erreur interne pendant la comparaison des questions."

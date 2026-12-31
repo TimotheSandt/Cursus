@@ -44,7 +44,7 @@ class Fake(CultureFake):
             return {"tagged": [{"number": n + 1, "tags": ["vénus"]} for n in range(len(lines))]}
         assert system == twins.TWINS_SYSTEM
         self.prompts.append(prompt)
-        if len(self.prompts) == self.fail_at:
+        if self.fail_at and len(self.prompts) >= self.fail_at:
             raise AIError("Plus de crédit.")
         return self.judge(lines)
 
