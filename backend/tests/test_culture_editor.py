@@ -160,16 +160,15 @@ def test_handwritten_question_is_checked_then_marked_as_human(
     assert client.get(f"{URL}/questions?mine=true").json()["total"] == 1
     with session_factory() as s:
         assert s.get_one(TriviaQuestion, q["id"]).checked
+        # 9 autres questions en banque : une partie de 10 prend forcément la sienne.
         s.execute(
-            update(TriviaQuestion).where(TriviaQuestion.id.in_(ids[3:])).values(status="hidden")
+            update(TriviaQuestion).where(TriviaQuestion.id.in_(ids[9:])).values(status="hidden")
         )
         s.commit()
-    ai.responses = [batch("sport")]
+    app.dependency_overrides[culture_ai] = lambda: CultureAI(None, None)
     quiz = _new(client, kind="mix")
     shown = {x["id"]: x["human"] for x in quiz["questions"]}
-    assert set(shown) - {q["id"]} and not any(v for k, v in shown.items() if k != q["id"])
-    if q["id"] in shown:
-        assert shown[q["id"]] is True
+    assert shown == {**dict.fromkeys(ids[:9], False), q["id"]: True}
 
 
 @pytest.mark.parametrize(
@@ -427,6 +426,16 @@ def test_chosen_questions_are_not_shown_before_the_day(
     player = new_client("ami@example.com")
     quiz = _new(player, kind="mix")
     assert not set(ids[:10]) & {q["id"] for q in quiz["questions"]}
+
+
+def test_tomorrows_questions_are_not_drawn_today(client: TestClient, ai: CultureFake) -> None:
+    ids = _bank(client, ai) + _bank(client, ai, "sport")
+    day = _get(client)["day"]
+    # Jamais servies : sans réserve, elles auraient autant de chances que les autres.
+    body = {"day": day, "question_ids": ids[:10]}
+    assert client.post(f"{URL}/daily/questions", json=body).status_code == 200
+    today = {q["id"] for q in _new(client, kind="daily")["questions"]}
+    assert len(today) == 10 and not today & set(ids[:10])
 
 
 def test_question_removed_from_the_bank_is_replaced(
