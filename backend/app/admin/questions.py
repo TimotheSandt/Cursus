@@ -346,12 +346,18 @@ async def start_tagging(admin: AdminDep, factory: FactoryDep, ai: AccountAIDep) 
     return TaggingOut(status=job.status, done=job.done, total=job.total, error=job.error)
 
 
-def _twins_of(session: Session, page: list[TriviaQuestion]) -> dict[str, str]:
-    """Question en service pour chaque `fact` des doubles de la page."""
-    facts = {r.fact for r in page if r.status == twins.SET_ASIDE and r.fact}
+def _twins_of(session: Session, page: list[TriviaQuestion]) -> dict[int, str]:
+    """Pour chaque double de la page, la question gardée. Un même `fact` réunit aussi des questions
+    d'une autre forme : seule une quasi identique explique le retrait."""
+    doubles = [r for r in page if r.status == twins.SET_ASIDE and r.fact]
     q = TriviaQuestion
-    stmt = select(q.fact, q.question).where(q.fact.in_(facts), q.status == "active")
-    return {fact: text for fact, text in session.execute(stmt.order_by(q.id.desc()))}
+    stmt = select(q).where(q.fact.in_({d.fact for d in doubles}), q.status == "active")
+    kept = session.scalars(stmt.order_by(q.served.desc(), q.id)).all()
+    return {
+        d.id: same.question
+        for d in doubles
+        if (same := next((k for k in kept if k.fact == d.fact and twins.identical(d, k)), None))
+    }
 
 
 @router.get("/questions", response_model=BankPageOut)
@@ -400,7 +406,7 @@ def list_questions(
                 ai=r.ai,
                 human=r.human,
                 tags=list(r.tags),
-                twin=twin.get(r.fact) if r.status == twins.SET_ASIDE else None,
+                twin=twin.get(r.id),
             )
             for r in page
         ],

@@ -95,27 +95,27 @@ def test_retired_questions_have_their_own_list(
 ) -> None:
     empty = _list(client, hidden=True)
     assert (empty["total"], empty["active"], empty["hidden"]) == (0, 0, 0)
-    _add(session_factory, "Quelle planète a le jour le plus long ?", fact="f", tags=["rotation"])
-    double = _add(
-        session_factory, "Quelle planète a un jour très long ?", fact="f", status="double"
-    )
+    # Même chose à deviner sous une autre forme : ce n'est pas elle qui explique le retrait.
+    other = {"kind": "vrai_faux", "choices": ["Vrai", "Faux"], "served": 9}
+    _add(session_factory, "Le jour de Vénus dure plus que son année.", fact="f", **other)
+    kept = "Quelle planète a le jour le plus long ?"
+    _add(session_factory, kept, fact="f", tags=["rotation"])
+    retired = "Quelle planète a donc le jour le plus long ?"
+    double = _add(session_factory, retired, fact="f", status="double")
     _add(session_factory, "Une question signalée ?", status="hidden")
 
     active, hidden = _list(client), _list(client, hidden=True)
-    assert (active["total"], active["active"], active["hidden"]) == (1, 1, 2)
-    assert (hidden["total"], hidden["active"], hidden["hidden"]) == (2, 1, 2)
+    assert (active["total"], active["active"], active["hidden"]) == (2, 2, 2)
+    assert (hidden["total"], hidden["active"], hidden["hidden"]) == (2, 2, 2)
     assert active["questions"][0]["tags"] == ["rotation"]
     twins = {q["question"]: q["twin"] for q in hidden["questions"]}
-    assert twins == {
-        "Quelle planète a un jour très long ?": "Quelle planète a le jour le plus long ?",
-        "Une question signalée ?": None,
-    }
+    assert twins == {retired: kept, "Une question signalée ?": None}
     # La recherche porte aussi sur les tags, et les deux nombres la suivent.
     found = _list(client, q="Rotation")
     assert (found["active"], found["hidden"]) == (1, 0)
 
     assert client.post(f"/api/admin/questions/{double}", json={"keep": True}).status_code == 204
-    assert _list(client, hidden=True)["total"] == 1 and _list(client)["total"] == 2
+    assert _list(client, hidden=True)["total"] == 1 and _list(client)["total"] == 3
 
 
 def test_old_questions_get_tags_in_batches(
