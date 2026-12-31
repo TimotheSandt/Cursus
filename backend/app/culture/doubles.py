@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.ai.base import AIError, Provider, generate
 from app.ai.routes import log_ai_failure
 from app.culture import lots, tagging, twins
+from app.culture import pairs as pairs_
 from app.culture.generate import clean_tags
 from app.models import TriviaQuestion, TriviaTwin
 from app.usage import meter
@@ -162,7 +163,8 @@ async def _compare(
             row.tags = clean_tags(item.tags)
     auto = twins.auto_level(session)
     seen: set[frozenset[int]] = set()
-    for pair in pairs:
+    # Les moins sûres d'abord : une question retirée ensuite laisse ses autres paires à décider.
+    for pair in sorted(pairs, key=lambda p: p.confidence):
         n, m = pair.number, pair.same_as
         # Seulement les paires demandées, une fois : un numéro inventé ne retire rien.
         if (m not in asked.get(n, ()) and n not in asked.get(m, ())) or frozenset((n, m)) in seen:
@@ -170,6 +172,8 @@ async def _compare(
         seen.add(frozenset((n, m)))
         one, two = shown.get(n), shown.get(m)
         if one is None or two is None or "active" != one.status or "active" != two.status:
+            continue
+        if not twins.likely(one, two, pair.confidence):
             continue
         kept, double = sorted((one, two), key=lambda r: (-r.served, r.id))
         found = TriviaTwin(
@@ -189,6 +193,8 @@ async def _compare(
             double.status, found.status = twins.SET_ASIDE, "retired"
             bank.gone.add(places[(n if double is one else m) - 1])
             job.retired += 1
+            session.flush()
+            pairs_.pass_on(session, double.id)
         else:
             found.status = "linked"
             job.linked += 1

@@ -3,7 +3,7 @@ import type {
   AdminAccount,
   AdminBankPage,
   AdminDoubles,
-  AdminPair,
+  AdminPairGroup,
   AdminReports,
   AdminReview,
   AdminSharedCourse,
@@ -1909,12 +1909,12 @@ export const api = {
     }),
   adminStartDoubles: () => request<AdminDoubles>("/api/admin/question-doubles", { method: "POST" }),
   adminPairs: (offset: number) =>
-    request<{ total: number; pairs: AdminPair[] }>(`/api/admin/question-pairs?offset=${offset}`),
-  /** `ids` null : toutes les paires qui attendent. */
-  adminSettlePairs: (ids: number[] | null, decision: PairDecision) =>
+    request<{ total: number; groups: AdminPairGroup[] }>(`/api/admin/question-pairs?offset=${offset}`),
+  /** `ids` null : toutes les paires qui attendent. `questionId` : seulement celles de cette question. */
+  adminSettlePairs: (ids: number[] | null, decision: PairDecision, questionId?: number) =>
     request<void>("/api/admin/question-pairs", {
       method: "POST",
-      body: JSON.stringify({ ids, decision }),
+      body: JSON.stringify({ ids, decision, question_id: questionId ?? null }),
     }),
   adminSetDoublesAuto: (confidence: number | null) =>
     request<AdminSubjects>("/api/admin/question-pairs/auto", {

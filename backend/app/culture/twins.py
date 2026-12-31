@@ -37,6 +37,8 @@ logger = logging.getLogger(__name__)
 MAX_NEIGHBOURS = 10
 # Part de mots communs : l'IA compare ; même chose à deviner ; quasi identiques.
 NEAR, SAME, IDENTICAL = 0.4, 0.6, 0.75
+# Confiance qu'il faut à l'IA pour relier deux QCM dont les réponses n'ont rien en commun.
+UNLIKELY = 80
 # Question en double mise de côté : plus servie, mais gardée avec les réponses des joueurs.
 SET_ASIDE = "double"
 # Réglage de l'administrateur tant qu'il n'a rien choisi (voir InstanceSettings.doubles_auto).
@@ -51,14 +53,22 @@ _EMPTY = set(
 
 TWINS_SYSTEM = """Tu évites les questions en double dans une banque de quiz de culture générale.
 On te donne des questions et, pour certaines, les numéros des questions à leur comparer.
-- pairs : les paires qui font deviner la même chose : connaître la réponse de l'une donne celle de
-  l'autre, même si la forme change (vrai ou faux, choix multiples), si elle est posée à l'envers
-  ou si la difficulté diffère. Deux faits différents sur le même sujet n'en sont pas (la durée du
-  jour de Vénus et sa température). number : la question à comparer ; same_as : l'autre ;
-  identical : true si elles ont la même forme et presque la même phrase, au point qu'un joueur
-  croirait revoir la même question ; false si la forme ou l'angle change. confidence : de 0 à
-  100, à quel point tu es sûr de ta réponse pour cette paire (100 : aucun doute ; 50 : une chance
-  sur deux). Baisse-la dès qu'un mot peut changer la réponse attendue. Aucune paire : liste vide ;
+- pairs : les paires qui demandent le même fait : qui connaît la réponse de l'une a forcément celle
+  de l'autre, même si la forme change (vrai ou faux, choix multiples), si elle est posée à l'envers
+  ou si la difficulté diffère. Partager un domaine, un métier, un lieu, un sujet ou une tournure ne
+  suffit jamais. Ne sont PAS des paires :
+  · l'architecte de la Sagrada Família (Gaudí) et celui de la pyramide du Louvre (Pei) ;
+  · le compositeur de « La Flûte enchantée » (Mozart) et celui des « Quatre Saisons » (Vivaldi) ;
+  · le nombre de joueurs au volley-ball et le premier nom du volley-ball ;
+  · la durée du jour de Vénus et sa température.
+  Deux réponses différentes : presque toujours deux faits différents, sauf un vrai ou faux ou une
+  question posée à l'envers. La plupart des questions qu'on te donne n'ont aucune paire : une liste
+  vide est une bonne réponse. number : la question à comparer ; same_as : l'autre ; fact : le fait
+  unique que les deux demandent, en une phrase (si tu ne peux pas l'écrire, ce n'est pas une
+  paire) ; identical : true si elles ont la même forme et presque la même phrase, au point qu'un
+  joueur croirait revoir la même question ; false si la forme ou l'angle change. confidence : de 0
+  à 100, la probabilité qu'elles demandent bien ce même fait (100 : aucun doute). En dessous de
+  50, ne donne pas la paire ;
 - tags : pour chaque question marquée [sans tags], 2 à 5 tags : les choses précises dont elle
   parle (noms propres, objet, notion) et ce qu'elle demande, en minuscules, au singulier."""
 
@@ -66,6 +76,8 @@ On te donne des questions et, pour certaines, les numéros des questions à leur
 class AITwin(BaseModel):
     number: int
     same_as: int
+    # Écrit avant le reste, pour que l'IA cherche le fait commun ; pas gardé.
+    fact: str = ""
     identical: bool = False
     confidence: int = 0
 
@@ -154,6 +166,17 @@ def _same(a: _Text, b: _Text) -> bool:
 def alike(a: Asked, b: Asked) -> bool:
     """Font deviner la même chose, d'après leurs mots."""
     return _same(_text(a), _text(b))
+
+
+def likely(a: Asked, b: Asked, confidence: int) -> bool:
+    """La paire donnée par l'IA tient debout : deux QCM dont la réponse de l'un n'apparaît nulle
+    part dans l'autre (Gaudí et Pei) ne partagent en général que leur domaine."""
+    if confidence >= UNLIKELY or a.kind != "qcm" or b.kind != "qcm":
+        return True
+    one, two = _text(a), _text(b)
+    if not one.answer or not two.answer:
+        return True
+    return bool(one.answer & two.words or two.answer & one.words)
 
 
 def identical(a: Asked, b: Asked) -> bool:
@@ -372,6 +395,8 @@ async def compare(
         if late > len(new) or late < old <= len(new):
             late, old = old, late  # la nouvelle, ou la seconde du lot, est celle qui part
         one, two = shown[old - 1], shown[late - 1]
+        if not likely(one, two, pair.confidence):
+            continue
         if pair.identical and one.kind == two.kind and late <= len(new):
             found.setdefault(late - 1, one.question)
         join(session, one, two)

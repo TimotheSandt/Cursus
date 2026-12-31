@@ -27,7 +27,7 @@ from app.courses.coauthor_routes import router as coauthor_router
 from app.courses.routes import router as courses_router
 from app.courses.saved_ideas import router as saved_ideas_router
 from app.courses.sharing_routes import router as sharing_router
-from app.culture import twins
+from app.culture import pairs, twins
 from app.culture.editor_routes import router as culture_editor_router
 from app.culture.routes import router as culture_router
 from app.db import database_is_up, get_sessionmaker
@@ -48,6 +48,7 @@ def _set_twins_aside() -> None:
     try:
         with get_sessionmaker()() as session:
             twins.set_aside(session)
+            pairs.drop_unlikely(session)
     except SQLAlchemyError as exc:
         logger.warning("Questions en double pas cherchées au démarrage : %s", exc)
 

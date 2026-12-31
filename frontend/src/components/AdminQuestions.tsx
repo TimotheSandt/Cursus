@@ -6,6 +6,7 @@ import {
   AUTO_LEVELS,
   type PairDecision,
   type AdminBankQuestion,
+  type AdminPairGroup,
   type AdminSubject,
   type AdminSubjects,
   subjectRows,
@@ -18,6 +19,12 @@ import { ErrorBox } from "./ErrorBox";
 type Place = { theme?: string; subject?: string };
 
 const count = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
+
+/** Change quand des questions sont retirées, remises, marquées ou décidées : les listes se relisent. */
+const bankVersion = (data: AdminSubjects) => {
+  const hidden = [...data.themes, ...data.subjects].reduce((n, s) => n + s.hidden, 0);
+  return `${data.untagged}/${hidden}/${data.pairs_waiting}`;
+};
 
 /** Toute la banque de Culture G : thèmes, sujets rangés dessous, questions et réponses (ADM-09). */
 export function AdminQuestions() {
@@ -132,7 +139,7 @@ export function AdminQuestions() {
           <Questions
             key={`${place.theme}/${place.subject}`}
             place={place}
-            version={`${data.untagged}/${data.doubles?.retired ?? 0}/${data.pairs_waiting}`}
+            version={bankVersion(data)}
             onChange={reload}
           />
         </div>
@@ -324,8 +331,7 @@ function Doubles({ data, busy, act }: { data: AdminSubjects; busy: boolean; act:
       {doubles && !(running && doubles.step === "tags") && (
         <p className="text-sm">
           {running ? "Pour l'instant" : "Dernière recherche"} : {count(doubles.retired, "question")} retirée
-          {doubles.retired > 1 && "s"}, {count(doubles.linked, "paire")} à ne plus jouer ensemble,{" "}
-          {doubles.waiting} à décider.
+          {doubles.retired > 1 && "s"}, {count(doubles.linked, "paire")} à ne plus jouer ensemble.
         </p>
       )}
       <label className="flex flex-wrap items-center gap-2 text-sm">
@@ -347,7 +353,7 @@ function Doubles({ data, busy, act }: { data: AdminSubjects; busy: boolean; act:
         </select>
         <span className="text-zinc-500">En dessous, rien ne change avant ta décision.</span>
       </label>
-      <Pairs waiting={data.pairs_waiting} busy={busy} act={act} />
+      <Pairs waiting={data.pairs_waiting} version={bankVersion(data)} busy={busy} act={act} />
     </section>
   );
 }
@@ -355,7 +361,17 @@ function Doubles({ data, busy, act }: { data: AdminSubjects; busy: boolean; act:
 const PAIRS_PAGE = 20;
 
 /** Paires dont l'IA n'était pas assez sûre : l'administrateur décide quand il veut. */
-function Pairs({ waiting, busy, act }: { waiting: number; busy: boolean; act: Act }) {
+function Pairs({
+  waiting,
+  version,
+  busy,
+  act,
+}: {
+  waiting: number;
+  version: string;
+  busy: boolean;
+  act: Act;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <div className="grid gap-3">
@@ -371,7 +387,7 @@ function Pairs({ waiting, busy, act }: { waiting: number; busy: boolean; act: Ac
         (waiting === 0 ? (
           <p className="text-sm text-zinc-500">Rien à décider.</p>
         ) : (
-          <PairList key={waiting} waiting={waiting} busy={busy} act={act} />
+          <PairList key={version} waiting={waiting} busy={busy} act={act} />
         ))}
     </div>
   );
@@ -380,8 +396,8 @@ function Pairs({ waiting, busy, act }: { waiting: number; busy: boolean; act: Ac
 function PairList({ waiting, busy, act }: { waiting: number; busy: boolean; act: Act }) {
   const [all, setAll] = useState(false);
   const { data, error, reload } = useResource(useCallback(() => api.adminPairs(0), []));
-  const decide = (ids: number[] | null, decision: PairDecision) =>
-    void act(() => api.adminSettlePairs(ids, decision));
+  const decide = (ids: number[] | null, decision: PairDecision, question?: number) =>
+    void act(() => api.adminSettlePairs(ids, decision, question)).then(reload);
 
   if (!data) return error ? <ErrorBox message={error} onRetry={reload} /> : <p>Chargement…</p>;
   return (
@@ -389,8 +405,8 @@ function PairList({ waiting, busy, act }: { waiting: number; busy: boolean; act:
       {all ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span>
-            Suivre l&apos;IA pour {waiting > 1 ? `les ${waiting} paires` : "cette paire"}, même celles dont
-            elle doute ?
+            Suivre l&apos;IA pour {waiting > 1 ? `les ${waiting} groupes` : "ce groupe"}, même quand elle
+            doute ?
           </span>
           <button type="button" className="btn btn-sm" disabled={busy} onClick={() => decide(null, "accept")}>
             Oui
@@ -405,57 +421,8 @@ function PairList({ waiting, busy, act }: { waiting: number; busy: boolean; act:
         </button>
       )}
       <ul className="grid gap-3">
-        {data.pairs.map((p) => (
-          <li key={p.id} className="grid gap-3 rounded-xl border border-[var(--line)] p-3">
-            <p className="text-sm">
-              <strong>Confiance : {p.confidence} %.</strong>{" "}
-              {p.identical
-                ? "L'IA les trouve presque identiques et retirerait la moins jouée."
-                : "L'IA pense qu'elles font deviner la même chose, et garderait les deux dans des parties différentes."}
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {(["double", "kept"] as const).map((side) => (
-                <div
-                  key={side}
-                  className="grid content-between gap-2 rounded-lg bg-[var(--soft)] p-3 text-sm"
-                >
-                  <div className="grid gap-1">
-                    <p className="font-semibold break-words">{p[side].question}</p>
-                    <p className="break-words">✓ {p[side].choices[p[side].correct_index]}</p>
-                    <p className="text-zinc-500">
-                      {DIFFICULTY_LABELS[p[side].difficulty]} · servie {p[side].served} fois
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className={`btn btn-sm w-fit ${p.identical && side === "double" ? "" : "btn-ghost"}`}
-                    disabled={busy}
-                    onClick={() => decide([p.id], side === "double" ? "retire_double" : "retire_kept")}
-                  >
-                    Retirer celle-ci
-                  </button>
-                </div>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className={`btn btn-sm ${p.identical ? "btn-ghost" : ""}`}
-                disabled={busy}
-                onClick={() => decide([p.id], "link")}
-              >
-                Garder les deux, jamais ensemble
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={busy}
-                onClick={() => decide([p.id], "apart")}
-              >
-                Rien à voir : garder les deux
-              </button>
-            </div>
-          </li>
+        {data.groups.map((g) => (
+          <PairGroup key={g.pairs[0].id} group={g} busy={busy} decide={decide} />
         ))}
       </ul>
       {data.total > PAIRS_PAGE && (
@@ -464,6 +431,100 @@ function PairList({ waiting, busy, act }: { waiting: number; busy: boolean; act:
         </p>
       )}
     </div>
+  );
+}
+
+/** Deux questions qui se ressemblent, ou plus : A et B, B et C, A et C se décident ensemble. */
+function PairGroup({
+  group: { questions, pairs },
+  busy,
+  decide,
+}: {
+  group: AdminPairGroup;
+  busy: boolean;
+  decide: (ids: number[], decision: PairDecision, question?: number) => void;
+}) {
+  const ids = pairs.map((p) => p.id);
+  const many = questions.length > 2;
+  const letter = (id: number) => "ABCDEF"[questions.findIndex((q) => q.id === id)];
+  const extra = new Set(pairs.filter((p) => p.identical).map((p) => p.double_id));
+  return (
+    <li className="grid gap-3 rounded-xl border border-[var(--line)] p-3">
+      {many ? (
+        <div className="text-sm">
+          <strong>{questions.length} questions se ressemblent.</strong>
+          <ul>
+            {pairs.map((p) => (
+              <li key={p.id}>
+                {[letter(p.double_id), letter(p.kept_id)].sort().join(" et ")} : confiance {p.confidence} %,{" "}
+                {p.identical ? "presque identiques" : "même chose à deviner"}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <p className="text-sm">
+          <strong>Confiance : {pairs[0].confidence} %.</strong>{" "}
+          {pairs[0].identical
+            ? "L'IA les trouve presque identiques et retirerait la moins jouée."
+            : "L'IA pense qu'elles font deviner la même chose, et garderait les deux dans des parties différentes."}
+        </p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {questions.map((q) => (
+          <div key={q.id} className="grid content-between gap-2 rounded-lg bg-[var(--soft)] p-3 text-sm">
+            <div className="grid gap-1">
+              <p className="font-semibold break-words">
+                {many && `${letter(q.id)}. `}
+                {q.question}
+              </p>
+              <p className="break-words">✓ {q.choices[q.correct_index]}</p>
+              <p className="text-zinc-500">
+                {DIFFICULTY_LABELS[q.difficulty]} · servie {q.served} fois
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={`btn btn-sm ${extra.has(q.id) ? "" : "btn-ghost"}`}
+                disabled={busy}
+                onClick={() => decide(ids, "retire", q.id)}
+              >
+                Retirer celle-ci
+              </button>
+              {many && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={busy}
+                  onClick={() => decide(ids, "apart", q.id)}
+                >
+                  Rien à voir avec les autres
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={`btn btn-sm ${extra.size > 0 ? "btn-ghost" : ""}`}
+          disabled={busy}
+          onClick={() => decide(ids, "link")}
+        >
+          Garder les {many ? questions.length : "deux"}, jamais ensemble
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          disabled={busy}
+          onClick={() => decide(ids, "apart")}
+        >
+          Rien à voir : garder les {many ? questions.length : "deux"}
+        </button>
+      </div>
+    </li>
   );
 }
 

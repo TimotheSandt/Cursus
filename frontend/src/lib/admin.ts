@@ -80,7 +80,7 @@ export type AdminSubjects = {
   doubles_cost_usd: number | null;
   doubles_included_usd: number | null;
   doubles: AdminDoubles | null;
-  /** Paires à décider, et confiance à partir de laquelle l'IA agit d'office (null : jamais). */
+  /** Groupes à décider, et confiance à partir de laquelle l'IA agit d'office (null : jamais). */
   pairs_waiting: number;
   doubles_auto: number | null;
 };
@@ -90,11 +90,14 @@ export type AdminPair = {
   confidence: number;
   identical: boolean;
   /** Celle que l'IA propose de retirer, et l'autre. */
-  double: AdminBankQuestion;
-  kept: AdminBankQuestion;
+  double_id: number;
+  kept_id: number;
 };
 
-export type PairDecision = "accept" | "retire_double" | "retire_kept" | "link" | "apart";
+/** Questions qui se ressemblent (A, B et C), et les paires à décider entre elles. */
+export type AdminPairGroup = { questions: AdminBankQuestion[]; pairs: AdminPair[] };
+
+export type PairDecision = "accept" | "retire" | "link" | "apart";
 
 /** Choix du réglage « sans me demander » : confiance demandée à l'IA. */
 export const AUTO_LEVELS: { value: number | null; label: string }[] = [

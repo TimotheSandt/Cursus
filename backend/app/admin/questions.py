@@ -2,10 +2,10 @@
 toutes les questions avec leur réponse, sans jouer."""
 
 from collections.abc import Sequence
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -114,7 +114,7 @@ class SubjectTreeOut(BaseModel):
     doubles_cost_usd: float | None
     doubles_included_usd: float | None
     doubles: DoublesOut | None
-    # Paires à décider, et confiance à partir de laquelle l'IA agit d'office (None : jamais).
+    # Groupes à décider, et confiance à partir de laquelle l'IA agit d'office (None : jamais).
     pairs_waiting: int
     doubles_auto: int | None
 
@@ -164,19 +164,34 @@ class PairOut(BaseModel):
     confidence: int
     identical: bool
     # Celle que l'IA propose de retirer (la moins jouée), et l'autre.
-    double: BankQuestionOut
-    kept: BankQuestionOut
+    double_id: int
+    kept_id: int
+
+
+class GroupOut(BaseModel):
+    """Questions qui se ressemblent, et les paires à décider entre elles."""
+
+    questions: list[BankQuestionOut]
+    pairs: list[PairOut]
 
 
 class PairsOut(BaseModel):
     total: int
-    pairs: list[PairOut]
+    groups: list[GroupOut]
 
 
 class PairsIn(BaseModel):
     # None : toutes celles qui attendent.
     ids: list[int] | None = Field(default=None, max_length=1000)
     decision: pairs.Decision
+    # Seulement les paires de cette question ; c'est elle que « retire » retire.
+    question_id: int | None = None
+
+    @model_validator(mode="after")
+    def _one_question(self) -> Self:
+        if self.decision == "retire" and self.question_id is None:
+            raise ValueError("Indique la question à retirer.")
+        return self
 
 
 class AutoIn(BaseModel):
@@ -325,7 +340,7 @@ def _tree(session: Session, admin_id: int, ai: AccountAIDep) -> SubjectTreeOut:
         doubles_cost_usd=doubles_cost,
         doubles_included_usd=doubles_included,
         doubles=_doubles_out(),
-        pairs_waiting=pairs.count(session),
+        pairs_waiting=len(pairs.groups(session)),
         doubles_auto=twins.auto_level(session),
     )
 
@@ -503,27 +518,34 @@ def _shown(session: Session, page: Sequence[TriviaQuestion]) -> list[BankQuestio
 def list_pairs(
     _: AdminDep, session: SessionDep, offset: Annotated[int, Query(ge=0)] = 0
 ) -> PairsOut:
-    """Paires que l'IA n'a pas osé traiter seule, les plus sûres d'abord."""
-    found = pairs.waiting(session, offset, PAIRS_PAGE)
-    shown = {q.id: q for q in _shown(session, pairs.questions_of(session, found))}
+    """Groupes que l'IA n'a pas osé traiter seule, les plus sûres d'abord."""
+    every = pairs.groups(session)
+    page = every[offset : offset + PAIRS_PAGE]
+    shown = {q.id: q for q in _shown(session, pairs.questions_of(session, page))}
     return PairsOut(
-        total=pairs.count(session),
-        pairs=[
-            PairOut(
-                id=p.id,
-                confidence=p.confidence,
-                identical=p.identical,
-                double=shown[p.question_id],
-                kept=shown[p.kept_id],
+        total=len(every),
+        groups=[
+            GroupOut(
+                questions=[shown[i] for i in sorted(g.questions)],
+                pairs=[
+                    PairOut(
+                        id=p.id,
+                        confidence=p.confidence,
+                        identical=p.identical,
+                        double_id=p.question_id,
+                        kept_id=p.kept_id,
+                    )
+                    for p in g.pairs
+                ],
             )
-            for p in found
+            for g in page
         ],
     )
 
 
 @router.post("/question-pairs", status_code=204)
 def settle_pairs(body: PairsIn, _: AdminDep, session: SessionDep) -> Response:
-    pairs.settle(session, body.ids, body.decision)
+    pairs.settle(session, body.ids, body.decision, body.question_id)
     return Response(status_code=204)
 
 
