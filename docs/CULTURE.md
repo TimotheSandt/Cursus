@@ -105,6 +105,20 @@ descendre. Une partie de thème à la difficulté choisie, le mélange, le défi
   passage absent de l'explication est remplacé par la première phrase. Coût : un appel de plus
   seulement si une explication est réécrite. Les questions en banque avant CUL-17 repassent une
   fois par la vérification.
+- **Pas de question en double** (CUL-27, `twins.py`), règle de Timothe : deux questions quasi
+  identiques, une seule est gardée ; la même chose à deviner sous une autre forme (vrai ou faux,
+  puis QCM), les deux sont gardées, **jamais dans la même partie**.
+  - La vérification donne 2 à 5 **tags** à chaque question. L'IA ne la compare qu'à celles qui ont
+    un tag commun ou presque les mêmes mots (10 au plus par question, toutes difficultés, tous
+    sujets, et le reste du lot). Vaut pour toutes les entrées : partie, banque, contribution, salon,
+    rédaction. Coût : un petit appel par lot, aucun s'il n'y a pas de voisine ; si l'IA échoue, les
+    mots décident.
+  - Celles qui vont ensemble portent le même `fact`. Toute partie (défi, révision et salon compris)
+    les écarte, ainsi que celles qui disent la même chose avec les mêmes mots, sans IA. S'il en
+    manque, l'IA écrit un lot ; sans IA, la partie est refusée plutôt que répétitive.
+  - Questions d'avant : la règle de mots s'applique tout de suite. Au démarrage, les quasi identiques
+    sont **mises de côté** (état `double`, la plus jouée reste), jamais effacées ; l'administrateur
+    les voit comme « retirées » et peut les remettre. L'IA leur donne des tags quand elle les relit.
 - **Questions d'avant la vérification** : marquées « non vérifiées » ; elles sont vérifiées
   au moment d'être servies (partie, défi du jour, À revoir) par l'IA du compte qui joue.
   Fausses, elles sont retirées pour tous et remplacées. Sans IA, seules les contradictions
@@ -225,7 +239,7 @@ Compte les parties **finies** sur un sujet précis, seul ou en salon (`popular.p
 
 ## Côté code
 - `backend/app/culture/` : `themes.py` (thèmes), `subjects.py` (noms et rangement),
-  `similar.py` (sujets proches), `bank.py` (remplir), `contribute.py`, `review.py`, `popular.py`,
+  `similar.py` (sujets proches), `twins.py` (questions en double), `bank.py` (remplir), `contribute.py`, `review.py`, `popular.py`,
   `editor.py`, `editor_routes.py` (rédaction), `search.py`,
   `rules.py` (règles pures : composition,
   niveau, XP, rang), `generate.py` (IA : écriture et relecture d'un lot), `jobs.py` (préparation en arrière-plan),

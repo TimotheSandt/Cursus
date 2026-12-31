@@ -142,7 +142,7 @@ def _questions(session: Session, user: User, ids: list[int]) -> list[EditorQuest
             explanation=clean_explanation(q.explanation),
             topic=q.topic,
             human=q.human,
-            hidden=q.status == "hidden",
+            hidden=q.status != "active",
             served=q.served,
             editable=editor.may_edit(q, user.id, user.is_admin, coming),
         )

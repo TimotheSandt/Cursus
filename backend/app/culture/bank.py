@@ -45,6 +45,8 @@ STOP_WAIT = 5.0
 WRITE_TOKENS = (3_500.0, 4_500.0)
 CHECK_TOKENS = (3_000.0, 1_500.0)
 SEARCH_TOKENS = (4_000.0, 800.0)
+# Comparaison aux questions qui ont les mêmes tags (CUL-27).
+TWINS_TOKENS = (3_000.0, 300.0)
 
 BankKind = Literal["general", "theme", "subject"]
 BankStatus = Literal["running", "done", "stopped", "failed"]
@@ -120,6 +122,7 @@ def option(
             (writer, batches, WRITE_TOKENS),
             (writer, 2, SEARCH_TOKENS),
             (reviewer or writer, batches, CHECK_TOKENS),
+            (reviewer or writer, batches, TWINS_TOKENS),
         ],
     )
     return BankOptionOut(count=count, cost_usd=cost, included_usd=included)

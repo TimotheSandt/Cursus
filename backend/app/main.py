@@ -2,12 +2,14 @@
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.admin.questions import router as admin_questions_router
 from app.admin.routes import router as admin_router
@@ -25,6 +27,7 @@ from app.courses.coauthor_routes import router as coauthor_router
 from app.courses.routes import router as courses_router
 from app.courses.saved_ideas import router as saved_ideas_router
 from app.courses.sharing_routes import router as sharing_router
+from app.culture import twins
 from app.culture.editor_routes import router as culture_editor_router
 from app.culture.routes import router as culture_router
 from app.db import database_is_up, get_sessionmaker
@@ -38,10 +41,21 @@ from app.usage import catalog
 from app.usage.routes import router as usage_router
 from app.workshop.routes import router as workshop_router
 
+logger = logging.getLogger(__name__)
+
+
+def _set_twins_aside() -> None:
+    try:
+        with get_sessionmaker()() as session:
+            twins.set_aside(session)
+    except SQLAlchemyError as exc:
+        logger.warning("Questions en double pas cherchées au démarrage : %s", exc)
+
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """Tâche de fond : tarifs des IA tenus à jour."""
+    """Questions en double mises de côté au démarrage ; tâche de fond : tarifs des IA à jour."""
+    await asyncio.to_thread(_set_twins_aside)
     url = get_settings().ai_prices_url
     task = asyncio.create_task(catalog.keep_fresh(get_sessionmaker(), url)) if url else None
     yield

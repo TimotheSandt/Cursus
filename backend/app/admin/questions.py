@@ -146,8 +146,9 @@ def _tree(session: Session, admin_id: int, ai: AccountAIDep) -> SubjectTreeOut:
         )
     ):
         if not key:
-            general[theme, status] = n
-        elif status == "hidden":
+            state = "active" if status == "active" else "hidden"
+            general[theme, state] = general.get((theme, state), 0) + n
+        elif status != "active":
             canonical = bank.tree.canonical(key)
             hidden[canonical] = hidden.get(canonical, 0) + n
     out = []
@@ -333,7 +334,7 @@ def list_questions(
                 choices=list(r.choices),
                 correct_index=r.correct_index,
                 explanation=clean_explanation(r.explanation),
-                hidden=r.status == "hidden",
+                hidden=r.status != "active",
                 served=r.served,
                 reports=reports.get(r.id, 0),
                 ai=r.ai,
