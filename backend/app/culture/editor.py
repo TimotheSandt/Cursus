@@ -15,6 +15,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
+from difflib import get_close_matches
 from typing import Literal
 
 from sqlalchemy import ColumnElement, select
@@ -23,9 +24,10 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
 from app.ai.routes import log_ai_failure
-from app.culture import generate, rules, service, subjects, twins
+from app.culture import generate, popular, rules, service, subjects, twins
 from app.culture.generate import AIQuestion, Refused, Sketch, VerifiedQuestion
 from app.culture.service import CultureError
+from app.culture.themes import THEME_CODES
 from app.learning import service as learning
 from app.mcq import cue_problems
 from app.models import AdminAction, LearnerSettings, TriviaDaily, TriviaQuestion
@@ -47,6 +49,7 @@ JobKind = Literal["draw", "write", "complete", "fix", "save"]
 class Draft:
     """Question écrite à la main, telle qu'elle est dans le formulaire."""
 
+    # Vide avec un sujet nouveau : l'IA le range, et la question prend son thème.
     theme: str
     difficulty: int
     kind: Literal["vrai_faux", "qcm"]
@@ -248,6 +251,48 @@ def refuse_personal(session: Session, subject: str) -> None:
         raise CultureError("Ce sujet est personnel : il ne va pas dans le défi.")
 
 
+@dataclass(frozen=True)
+class Category:
+    """Sujet précis déjà en banque, proposé pour ranger une question."""
+
+    subject: str
+    theme: str
+    questions: int
+
+
+MAX_CATEGORIES = 24
+# Deux mots aussi proches n'en font sans doute qu'un, mal tapé (« volcant », « volcans »).
+SAME_WORD = 0.8
+
+
+def categories(session: Session, user_id: int, query: str) -> tuple[bool, list[Category]]:
+    """Sujets existants qui ont tous les mots cherchés, sous n'importe lequel de leurs noms, puis
+    ceux qui leur ressemblent ; sans recherche, les plus fournis. Jamais un sujet personnel.
+    Renvoie aussi si l'un d'eux porte déjà exactement ce nom : pas besoin de le créer."""
+    bank = subjects.Bank(session)
+    tree = bank.tree
+    wanted, words = subjects.key_of(query), rules.normalize(query).split()
+    exact, found = False, []
+    for key in popular.visible(session, bank, user_id):
+        row = tree.get(key)
+        if row is not None and row.personal:
+            continue
+        name = bank.name(key) or key
+        names = {rules.normalize(name), *tree.names_of(key)}
+        text = " ".join(names)
+        if all(w in text for w in words):
+            rank = 0 if wanted in names else 1
+        elif all(get_close_matches(w, text.split(), 1, SAME_WORD) for w in words):
+            rank = 2
+        else:
+            continue
+        exact = exact or bool(wanted and not rank)
+        category = Category(name, bank.theme(key), len(bank.own(key)))
+        found.append((rank, -category.questions, rules.normalize(name), category))
+    found.sort(key=lambda f: f[:3])
+    return exact, [f[3] for f in found[:MAX_CATEGORIES]]
+
+
 # --- Écrire à la main ---------------------------------------------------------------------
 
 
@@ -261,6 +306,8 @@ def validated(draft: Draft) -> AIQuestion:
     problem = ""
     if len(draft.question.strip()) < 8:
         problem = "Écris la question."
+    elif not draft.theme and len(rules.normalize(draft.subject)) < 2:
+        problem = "Choisis une catégorie."
     elif len(choices) != (2 if draft.kind == "vrai_faux" else 4) or not all(choices):
         problem = "Remplis les 4 choix."
     elif len({c.casefold() for c in choices}) != len(choices):
@@ -273,16 +320,19 @@ def validated(draft: Draft) -> AIQuestion:
         problem = f"La bonne réponse se devine : {'; '.join(cues)}."
     if problem:
         raise CultureError(problem, 422)
-    return AIQuestion(
-        theme=draft.theme,
-        difficulty=draft.difficulty,
-        kind=draft.kind,
-        question=" ".join(draft.question.split()),
-        choices=choices,
-        correct_index=draft.correct_index,
-        explanation=" ".join(draft.explanation.split()),
-        # Facultatif : sans cours à proposer, la question n'en propose pas.
-        topic=draft.topic.strip() or "aucun",
+    return AIQuestion.model_validate(
+        {
+            # Sujet nouveau : provisoire, `_save` met le thème où il est rangé.
+            "theme": draft.theme or THEME_CODES[0],
+            "difficulty": draft.difficulty,
+            "kind": draft.kind,
+            "question": " ".join(draft.question.split()),
+            "choices": choices,
+            "correct_index": draft.correct_index,
+            "explanation": " ".join(draft.explanation.split()),
+            # Facultatif : sans cours à proposer, la question n'en propose pas.
+            "topic": draft.topic.strip() or "aucun",
+        }
     )
 
 
@@ -356,9 +406,14 @@ async def _save(
 ) -> None:
     draft = job.draft
     assert draft is not None
-    q = validated(draft)
     if job.edits is None and draft.subject:
         draft.subject = await service.name_subject(session, job.user_id, writer, draft.subject)
+        key = subjects.key_of(draft.subject)
+        bank = subjects.Bank(session)
+        draft.theme = bank.theme(bank.tree.canonical(key)) or draft.theme
+    if not draft.theme:  # jamais le thème provisoire de `validated`
+        raise CultureError("Cette catégorie n'est rangée sous aucun thème : choisis-en une autre.")
+    q = validated(draft)
     if day is not None:
         old = session.get(TriviaQuestion, job.edits) if job.edits is not None else None
         refuse_personal(session, draft.subject if old is None else old.subject)
@@ -475,6 +530,7 @@ async def _complete(job: EditorJob, draft: Draft, writer: Provider) -> None:
             draft.correct_index,
             draft.explanation,
             draft.topic,
+            draft.subject,
         ),
     )
     job.draft = Draft(

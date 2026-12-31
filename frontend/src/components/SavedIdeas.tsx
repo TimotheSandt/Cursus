@@ -140,16 +140,26 @@ export function SavedIdeasList({
 }
 
 /** Cours proposés après une question (Culture G) : liens discrets, une étoile garde le sujet. */
-export function CourseSuggestions({
-  topics,
-  reason,
-  source,
-}: {
+export function CourseSuggestions(props: {
   topics: string[];
   reason: string;
   source: SavedIdeaInput["source"];
 }) {
-  const saved = useSavedIdeas();
+  return <CourseTopics {...props} saved={useSavedIdeas()} />;
+}
+
+/** Pareil dans une liste : les idées gardées (`saved`) ne sont chargées qu'une fois pour toutes. */
+export function CourseTopics({
+  topics,
+  reason,
+  source,
+  saved,
+}: {
+  topics: string[];
+  reason: string;
+  source: SavedIdeaInput["source"];
+  saved: SavedIdeas;
+}) {
   const [busy, setBusy] = useState(false);
   if (topics.length === 0) return null;
   const toggle = (topic: string) => {

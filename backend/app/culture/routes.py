@@ -20,6 +20,7 @@ from app.culture.schemas import (
     BankOut,
     ContributeIn,
     CultureOverview,
+    InterestingListOut,
     PreparationOut,
     QuizIn,
     QuizOut,
@@ -256,6 +257,18 @@ def answer(quiz_id: int, body: AnswerIn, user: UserDep, session: SessionDep) -> 
     except service.CultureError as exc:
         raise _error(exc) from exc
     return AnswerOut(question=question, finished=finished, result=result)
+
+
+@router.get("/questions/interesting", response_model=InterestingListOut)
+def interesting(
+    user: UserDep,
+    session: SessionDep,
+    q: Annotated[str, Query(max_length=120)] = "",
+    theme: Annotated[str, Query(max_length=20)] = "",
+    limit: Annotated[int, Query(ge=1, le=10_000)] = 20,
+) -> InterestingListOut:
+    """Questions que le compte a notées « intéressant », avec leurs réponses (CUL-28)."""
+    return service.interesting(session, user.id, q, theme, limit)
 
 
 @router.put("/questions/{question_id}/rating", response_model=RatingOut)

@@ -3,8 +3,9 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { bankCost, DIFFICULTY_LABELS, THEME_INFO } from "@/lib/culture";
-import type { Editor, EditorQuestion } from "@/lib/editor";
+import type { Category, Editor, EditorQuestion } from "@/lib/editor";
 import { useResource } from "@/lib/useResource";
+import { CategoryPicker } from "./CategoryPicker";
 import { EditorQuestionCard, SmallButton } from "./EditorQuestionCard";
 import { ErrorBox } from "./ErrorBox";
 
@@ -20,10 +21,9 @@ export function EditorAsk({
   busy: boolean;
   onAsk: (request: { subject?: string; theme?: string; difficulty?: number }) => void;
 }) {
-  const [subject, setSubject] = useState("");
-  const [theme, setTheme] = useState("");
+  const [category, setCategory] = useState<Category>({ theme: "", subject: "" });
   const [difficulty, setDifficulty] = useState("");
-  const about = subject.trim();
+  const { subject, theme } = category;
   return (
     <form
       className="card grid gap-4"
@@ -31,38 +31,13 @@ export function EditorAsk({
       onSubmit={(e) => {
         e.preventDefault();
         onAsk({
-          ...(about ? { subject: about } : theme && { theme }),
+          ...(subject ? { subject } : theme && { theme }),
           ...(difficulty && { difficulty: Number(difficulty) }),
         });
       }}
     >
-      <label className="grid min-w-0 gap-1 text-sm">
-        Sujet précis (facultatif)
-        <input
-          className="input"
-          value={subject}
-          maxLength={120}
-          onChange={(e) => setSubject(e.target.value)}
-          placeholder="Les volcans, la Rome antique, les échecs…"
-        />
-      </label>
+      <CategoryPicker optional value={category} onChange={setCategory} />
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="grid min-w-0 gap-1 text-sm">
-          Thème
-          <select
-            className="input"
-            value={about ? "" : theme}
-            disabled={!!about}
-            onChange={(e) => setTheme(e.target.value)}
-          >
-            <option value="">{about ? "Celui du sujet" : "Tous les thèmes"}</option>
-            {Object.entries(THEME_INFO).map(([code, t]) => (
-              <option key={code} value={code}>
-                {t.icon} {t.label}
-              </option>
-            ))}
-          </select>
-        </label>
         <label className="grid min-w-0 gap-1 text-sm">
           Difficulté
           <select
@@ -80,7 +55,7 @@ export function EditorAsk({
         </label>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className="btn" disabled={busy || about.length === 1}>
+        <button type="submit" className="btn" disabled={busy}>
           Proposer des questions
         </button>
         <p className="text-sm text-zinc-500">
