@@ -205,20 +205,13 @@ def set_aside(session: Session) -> int:
         # `identical` demande la même forme, la même réponse et les mêmes noms.
         index = q.correct_index if q.kind != "qcm" else 0
         group = kept.setdefault((q.kind, index, text.answer, text.names), [])
-        # Déjà comparées par l'IA, ou remises en service par l'administrateur : pas touchées.
-        twin = next(
-            (
-                other
-                for other in group
-                if identical(q, other)
-                and not (q.fact and q.fact == other.fact)
-                and not (q.tags and other.tags)
-            ),
-            None,
-        )
-        if twin is None:
+        same = [other for other in group if identical(q, other)]
+        # Déjà comparées par l'IA, ou remise en service par l'administrateur (mise de côté, elle a
+        # reçu le `fact` de sa jumelle) : pas touchée.
+        if not same or any((q.fact and q.fact == o.fact) or (q.tags and o.tags) for o in same):
             group.append(q)
             continue
+        twin = same[0]
         logger.info("Question en double mise de côté : n° %s (= n° %s)", q.id, twin.id)
         _join(session, twin, q)
         q.status = SET_ASIDE

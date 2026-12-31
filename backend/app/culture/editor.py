@@ -376,8 +376,14 @@ async def _save(
         }
     )
     before = session.get(TriviaQuestion, job.edits) if job.edits is not None else None
-    # Même énoncé qu'avant : rien de nouveau à comparer.
-    if before is None or before.fingerprint != rules.fingerprint(q.question):
+    if (
+        before is not None
+        and before.fingerprint == rules.fingerprint(q.question)
+        and _same_answers(before, q)
+    ):
+        # Même question qu'avant : rien à comparer, elle garde ses liens avec les autres.
+        verified.tags, verified.fact = verified.tags or list(before.tags), before.fact
+    else:
         for other in (
             await twins.compare(session, verifier, [verified], ignore=job.edits)
         ).values():

@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.ai.base import AIError
-from app.culture import service, twins
+from app.culture import rules, service, twins
 from app.culture.generate import VerifiedQuestion
 from app.culture.routes import CultureAI, culture_ai
 from app.main import app
@@ -327,31 +327,51 @@ def test_editor_cannot_put_the_same_fact_twice(client: TestClient, session: Sess
     assert session.scalars(select(TriviaDaily)).one().question_ids == [rows[0].id]
 
 
+DRAFT = {
+    "theme": "sciences",
+    "difficulty": 2,
+    "kind": "vrai_faux",
+    "choices": ["Vrai", "Faux"],
+    "correct_index": 0,
+    "explanation": "Vénus tourne sur elle-même en 243 jours, contre 225 pour son orbite.",
+}
+
+
+def _save(client: TestClient, question: str, **body: Any) -> dict[str, Any]:
+    draft = {**DRAFT, "question": question}
+    sent = client.post("/api/culture/editor/save", json={"draft": draft, **body})
+    assert sent.status_code == 202, sent.text
+    for _ in range(400):
+        job: dict[str, Any] = client.get("/api/culture/editor").json()["job"]
+        if job["status"] != "running":
+            return job
+        time.sleep(0.01)
+    raise AssertionError("le travail ne finit pas")
+
+
 def test_editor_saves_a_question_only_once(client: TestClient, ai: CultureFake) -> None:
-    draft = {
-        "theme": "sciences",
-        "difficulty": 2,
-        "kind": "vrai_faux",
-        "choices": ["Vrai", "Faux"],
-        "correct_index": 0,
-        "explanation": "Vénus tourne sur elle-même en 243 jours, contre 225 pour son orbite.",
-    }
     ai.twins = [{"pairs": [{"number": 1, "same_as": 2, "identical": True}]}]
     with client:
-        jobs = []
-        for text in (TOUR, COURT):
-            sent = client.post(
-                "/api/culture/editor/save", json={"draft": {**draft, "question": text}}
-            )
-            assert sent.status_code == 202, sent.text
-            for _ in range(400):
-                job = client.get("/api/culture/editor").json()["job"]
-                if job["status"] != "running":
-                    break
-                time.sleep(0.01)
-            jobs.append(job)
-    assert jobs[0]["status"] == "done"
-    assert jobs[1]["status"] == "failed" and TOUR in jobs[1]["error"]
+        assert _save(client, TOUR)["status"] == "done"
+        job = _save(client, COURT)
+    assert job["status"] == "failed" and TOUR in job["error"]
+
+
+def test_editing_only_the_explanation_keeps_the_link(
+    client: TestClient, ai: CultureFake, session: Session
+) -> None:
+    row = _row(TOUR, fact="venus", tags=["vénus"], fingerprint=rules.fingerprint(TOUR))
+    session.add_all([row, _row(QCM, PLANETS, 2, fact="venus")])
+    session.commit()
+    with client:
+        assert _save(client, TOUR, edits=row.id)["status"] == "done"
+        session.refresh(row)
+        assert (row.fact, row.tags) == ("venus", ["vénus"])
+        assert row.explanation == DRAFT["explanation"] and ai.twin_prompts == []
+        # Un autre fait : l'ancien lien ne vaut plus.
+        assert _save(client, "Le poulpe a trois cœurs.", edits=row.id)["status"] == "done"
+    session.refresh(row)
+    assert row.fact == ""
 
 
 # --- Questions d'avant ----------------------------------------------------------------------
@@ -370,3 +390,24 @@ def test_old_doubles_are_set_aside_not_deleted(session: Session) -> None:
     session.commit()
     assert twins.set_aside(session) == 0
     assert service.active_only(session, [rows[0].id]) == [rows[0].id]
+
+
+def test_question_put_back_by_the_admin_stays(client: TestClient, session: Session) -> None:
+    """Même si elle est quasi identique à deux questions qui ne le sont pas entre elles."""
+    common = "Le vieux moulin blanc tourne grâce au vent venu"
+    rows = [
+        _row(f"{common} nord froid."),
+        _row(f"{common} colline verte."),
+        _row(f"{common}."),
+    ]
+    rows[0].served, rows[1].served = 9, 8
+    session.add_all(rows)
+    session.commit()
+    assert not twins.identical(rows[0], rows[1])
+    assert twins.identical(rows[2], rows[0]) and twins.identical(rows[2], rows[1])
+    assert twins.set_aside(session) == 1 and rows[2].status == "double"
+    sent = client.post(f"/api/admin/questions/{rows[2].id}", json={"keep": True})
+    assert sent.status_code == 204, sent.text
+    session.refresh(rows[2])
+    assert rows[2].status == "active"
+    assert twins.set_aside(session) == 0
