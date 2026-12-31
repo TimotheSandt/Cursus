@@ -23,8 +23,17 @@ def _key(discipline: str | None) -> str:
 
 def _map_course(session: Session, user_id: int, course: Course) -> MapCourse:
     progress = courses.progress_of(session, user_id, course)
-    lessons = courses.path_lessons(course)
-    following = courses.course_next_lesson(course, progress)
+    # Parcours qui se sépare : le tronc commun et les chemins commencés seulement.
+    followed = {lv.id for lv in courses.followed_levels(course, progress)}
+    if courses.is_chapters(course) or not courses.paths_of(course):
+        followed = {lv.id for lv in course.levels}
+    lessons = [le for le in courses.path_lessons(course) if courses.lesson_level(le).id in followed]
+    # Chemin à choisir : le bouton mène à la page du cours, pas au premier chemin.
+    following = (
+        None
+        if courses.path_choice(course, progress)
+        else courses.course_next_lesson(course, progress)
+    )
     seen: dict[str, NotionState] = {}
     for states in course_mastery(session, user_id, course, progress).values():
         for s in states:

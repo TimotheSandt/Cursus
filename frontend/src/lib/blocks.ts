@@ -80,10 +80,24 @@ export type SceneObject = {
   label?: string | null;
   opacity: number;
 };
+/** Vraie surface en relief y = f(x, z), dessinée avec une maille. */
+export type SceneSurface = {
+  expr: string;
+  x_min: number;
+  x_max: number;
+  z_min: number;
+  z_max: number;
+  color_low: string;
+  color_high: string;
+  label?: string | null;
+  opacity: number;
+};
 export type Scene3DBlock = {
   type: "scene3d";
   title: string;
   objects: SceneObject[];
+  /** Absent des scènes écrites avant les surfaces. */
+  surfaces?: SceneSurface[];
   params: PlotParam[];
   animate: boolean;
   camera: number[];

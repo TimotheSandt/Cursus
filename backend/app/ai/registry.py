@@ -7,9 +7,12 @@ utilisateurs ou de faire passer leurs requêtes par un abonnement Free/Pro/Max ;
 n'est donc proposé qu'à l'administrateur, pour son propre usage.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from app.ai.base import AIError, Provider
+from app.ai.model_rule import ModelRule
+from app.usage.pricing import Price, current_models, is_retired
 
 
 @dataclass(frozen=True)
@@ -69,7 +72,8 @@ KINDS: tuple[Kind, ...] = (
         "https://aistudio.google.com/apikey",
         hint="Offre gratuite possible (quota limité).",
         models=(
-            "gemini-4-argon",
+            # Remplace gemini-4-argon depuis le 2026-12-15 (même prix).
+            "gemini-4-carbon",
             "gemini-3.8-flash",
             "gemini-3.6-flash",
             "gemini-3.5-flash-lite",
@@ -139,6 +143,24 @@ KINDS: tuple[Kind, ...] = (
 
 _BY_NAME = {k.name: k for k in KINDS}
 
+# Connexions qu'un compte peut partager avec un ami (sharing.py) : clés API payées à l'usage.
+# Jamais l'abonnement Claude (conditions d'Anthropic). Pas Ollama : rien à payer, donc une
+# limite en dollars n'arrêterait rien.
+SHAREABLE = frozenset(
+    {"anthropic", "gemini", "openai", "mistral", "openrouter", "openai_compatible"}
+)
+
+
+# Fournisseur du relevé automatique (usage/catalog.py) dont un type propose les modèles.
+_CATALOG = {"claude_subscription": "anthropic"}
+
+
+def known_models(kind: Kind) -> list[str]:
+    """Modèles à proposer sans interroger le fournisseur : ceux conseillés (sauf ceux retirés
+    depuis), puis ceux du dernier relevé automatique."""
+    found = current_models(_CATALOG.get(kind.name, kind.name))
+    return list(dict.fromkeys([*(m for m in kind.models if not is_retired(m)), *found]))
+
 
 def kinds_for(is_admin: bool) -> list[Kind]:
     return [k for k in KINDS if is_admin or not k.admin_only]
@@ -152,6 +174,41 @@ def get_kind(name: str, is_admin: bool) -> Kind | None:
 
 
 @dataclass(frozen=True)
+class AIContext:
+    """Contenu écrit à plusieurs (pool.py) : « room » ou « course », et son identifiant."""
+
+    kind: str
+    id: int
+
+
+@dataclass(frozen=True)
+class SharedBy:
+    """À qui appartient une connexion prêtée, qui s'en sert, et à quel titre : un partage entre
+    amis (`share_id`) ou un contenu écrit à plusieurs (`context`)."""
+
+    owner_id: int
+    owner: str
+    owner_is_admin: bool
+    # Compte qui a lancé la demande (peut être le propriétaire, dans un contenu à plusieurs).
+    used_by_id: int
+    # Tarifs saisis par le propriétaire : la limite se compte à son tarif.
+    prices: Mapping[str, Price]
+    share_id: int | None = None
+    paused: bool = False
+    context: AIContext | None = None
+    # Modèles que le propriétaire permet.
+    rule: ModelRule = ModelRule()
+    # Contenu à plusieurs : compte dont c'est le tour (l'IA est à lui, ou un ami la lui prête),
+    # et compte qui a lancé la demande.
+    contributor_id: int | None = None
+    launcher_id: int | None = None
+
+    @property
+    def lent(self) -> bool:
+        return self.owner_id != self.used_by_id
+
+
+@dataclass(frozen=True)
 class Connection:
     """Connexion d'un compte, secret déchiffré (None si absent ou illisible)."""
 
@@ -159,10 +216,17 @@ class Connection:
     model: str
     base_url: str | None
     secret: str | None
+    # Connexion d'un autre compte, partagée avec celui-ci.
+    shared: SharedBy | None = None
+
+    @property
+    def kind_label(self) -> str:
+        kind = _BY_NAME.get(self.kind)
+        return kind.label if kind else self.kind
 
     def is_complete(self, is_admin: bool) -> bool:
         kind = get_kind(self.kind, is_admin)
-        if kind is None:
+        if kind is None or (self.shared is not None and self.shared.paused):
             return False
         if kind.secret == "required" and not self.secret:
             return False
@@ -175,8 +239,20 @@ def build_provider(conn: Connection, is_admin: bool) -> Provider:
     kind = get_kind(conn.kind, is_admin)
     if kind is None:
         raise AIError(f"Fournisseur inconnu : {conn.kind}")
+    if conn.shared is not None:
+        # Un abonnement ne sert qu'à ce que son titulaire lance lui-même.
+        if conn.shared.lent and kind.name not in SHAREABLE:
+            raise AIError(f"{kind.label} : cette connexion ne se partage pas.")
+        if conn.shared.paused:
+            raise AIError(f"{conn.shared.owner} a mis en pause le partage de cette IA.")
+        # L'adresse vient du propriétaire (l'invité ne peut pas la changer) : ses droits.
+        is_admin = conn.shared.owner_is_admin
     if not conn.is_complete(is_admin):
         raise AIError(f"{kind.label} : configuration incomplète, à compléter dans Réglages.")
+    if kind.name == "anthropic" and conn.shared is not None:
+        from app.ai.anthropic_api import AnthropicApiProvider
+
+        return AnthropicApiProvider(conn.model, conn.secret or "")
     if kind.name in ("claude_subscription", "anthropic"):
         from app.ai.claude import ClaudeProvider
 

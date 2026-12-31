@@ -3,9 +3,10 @@
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from app.ai.options import CourseAIOptions
+from app.courses.regenerate import Keep
 from app.learning.rules import Difficulty
 from app.learning.schemas import AnswerIn, NotionState, Reward
 from app.profile.schemas import AdaptationOut
@@ -18,10 +19,12 @@ ModuleKind = Literal["module", "recap", "exam"]
 LevelStatus = Literal["planning", "ready", "failed", "todo"]
 # Mini-niveau d'un chapitre (cours en chapitres) ou partie « pour aller plus loin ».
 LevelPart = Literal["bases", "coeur", "approfondi", "plus_loin"]
-CourseStatus = Literal["planning", "ready", "failed"]
-# owner : auteur ; reader : suit le cours (partagé, lien, catalogue) ; visitor : cours public
+# waiting : le plan s'écrit depuis l'app Claude de l'auteur (voir app/claude_app).
+CourseStatus = Literal["planning", "ready", "failed", "waiting"]
+# owner : créateur ; author : co-auteur (COA-01) ; reader : suit le cours (partagé, lien,
+# catalogue) ; visitor : cours public
 # ouvert sans le suivre.
-Role = Literal["owner", "reader", "visitor"]
+Role = Literal["owner", "author", "reader", "visitor"]
 Visibility = Literal["private", "public"]
 # « parcours » : de débutant à expert en niveaux séparés ; « cours » : un seul niveau (choisi
 # par l'élève ou par l'IA), en chapitres comme un cours classique, pour travailler un cours ou
@@ -44,7 +47,8 @@ ValidatedBy = Literal["exam", "recap", "essentiel"]
 class CourseCreate(BaseModel):
     topic: str = Field(min_length=2, max_length=300)
     format: CourseFormatIn = "parcours"
-    # Plage de niveaux : de `level` à `level_end` (même niveau si absent).
+    # Ignorés (anciens clients) : un parcours va toujours des bases à l'expert, et l'IA choisit
+    # le niveau d'un cours. Voir `service.level_bounds`.
     level: Level = "debutant"
     level_end: Level | None = None
     # Cours en chapitres : toujours vrai (l'IA choisit le niveau, `level` est ignoré).
@@ -95,9 +99,17 @@ class CourseUnlockIn(BaseModel):
 
 
 class CourseReorient(BaseModel):
-    """Nouvelles attentes après la discussion de réorientation (CAD-03) : nouveau plan."""
+    """Régénérer un cours (CAD-03, CAD-06) : au moins une raison parmi de nouvelles attentes, les
+    nouveautés de Cursus et des sources qui ont changé."""
 
-    brief: str = Field(min_length=1, max_length=3000)
+    # Attentes après la discussion ; vide : celles du cours ne changent pas.
+    brief: str = Field(default="", max_length=3000)
+    keep: Keep = "parts"
+    # Profiter de ce que Cursus sait faire maintenant (chemins, exercices plus variés…).
+    modernize: bool = False
+    # Nouvelle liste des documents du cours (None : ne change pas).
+    document_ids: list[int] | None = Field(default=None, max_length=50)
+    # Ignorés, comme à la création (`service.level_bounds`).
     level: Level = "debutant"
     level_end: Level | None = None
     # Cours en chapitres : l'IA choisit le niveau (None : ne change pas).
@@ -107,8 +119,8 @@ class CourseReorient(BaseModel):
 
     @model_validator(mode="after")
     def _check_range(self) -> "CourseReorient":
-        if not self.brief.strip():
-            raise ValueError("attentes vides")
+        if not self.brief.strip() and not self.modernize and self.document_ids is None:
+            raise ValueError("dis ce qui doit changer")
         if self.level_end is not None and LEVEL_ORDER.index(self.level_end) < LEVEL_ORDER.index(
             self.level
         ):
@@ -191,6 +203,8 @@ class LessonSummary(BaseModel):
     generated: bool
     generating: bool
     generation_error: str | None
+    # Pas écrite parce qu'un auteur a arrêté la génération (pas une panne).
+    stopped: bool = False
     completed: bool
     # Étape fermée tant qu'on n'y est pas arrivé (voir courses.service.lock_reason).
     locked: bool
@@ -239,6 +253,8 @@ class CourseSummary(BaseModel):
     created_at: datetime
     status: CourseStatus
     error: str | None
+    # Cours écrit depuis l'app Claude de l'auteur, pas par les IA de Réglages.
+    claude_app: bool = False
     full_generation: bool
     use_papers: bool
     # Génération complète en cours (en arrière-plan).
@@ -246,9 +262,20 @@ class CourseSummary(BaseModel):
     lessons_total: int
     lessons_generated: int
     lessons_completed: int
+    # Niveaux à suivre : tout le cours, ou le tronc commun et les chemins commencés d'un
+    # parcours qui se sépare (le premier chemin tant qu'aucun n'est commencé).
     levels_total: int
     levels_validated: int
+    # Étapes de ces niveaux (`lessons_*` compte tout le cours, chemins non suivis compris).
+    steps_total: int
+    steps_completed: int
     next_lesson_id: int | None
+    # Parcours qui se sépare : ses routes complètes (noms des chemins pris à chaque
+    # séparation), le chemin où en est ce compte (vide : aucun commencé), et si c'est le
+    # moment d'en choisir un (tout est validé jusqu'à une séparation).
+    paths: list[list[str]] = []
+    chosen_path: list[str] = []
+    path_choice: bool = False
     # Cours en chapitres : ce compte a levé l'ordre imposé (toutes les étapes ouvertes).
     unlocked: bool = False
 
@@ -261,6 +288,9 @@ class LevelOut(BaseModel):
     level: Level
     # Cours en chapitres : mini-niveau ou « plus_loin » ; None pour un parcours.
     part: LevelPart | None = None
+    # Chemin du niveau dans un parcours qui se sépare : noms pris à chaque séparation (vide :
+    # tronc commun).
+    path: list[str] = []
     title: str
     description: str
     notions: list[str]
@@ -279,6 +309,9 @@ class LevelOut(BaseModel):
     next_lesson_id: int | None
     # Maîtrise de chaque notion du niveau pour ce compte.
     mastery: list[NotionState] = []
+    # Cours régénéré : ce compte avait déjà fait presque la même chose dans l'ancienne version ;
+    # le résumé express puis l'examen suffisent (simple indication).
+    already_seen: bool = False
     # Branche commencée par ce compte (None : aucune, ou niveau sans branche).
     chosen_branch: str | None = None
     # Dans l'ordre : résumé express, modules, examen du niveau.
@@ -295,11 +328,15 @@ class CourseOut(CourseSummary):
     # Auteur seulement : étapes qu'il doit encore faire avant de pouvoir publier (None pour
     # les autres comptes).
     author_steps_left: int | None = None
+    # Auteur seulement : pourquoi l'administrateur a retiré le cours du partage.
+    removed_reason: str | None = None
+    # Auteurs seulement : une génération vient d'être arrêtée ; ce qui a été coupé ou gardé.
+    stopped: str | None = None
 
 
 class LessonOut(BaseModel):
     id: int
-    # Rôle du compte sur le cours : seul l'auteur (owner) fait écrire ou régénérer.
+    # Rôle du compte sur le cours : seuls les auteurs (owner, author) font écrire ou régénérer.
     role: Role
     course_id: int
     course_title: str
@@ -313,12 +350,20 @@ class LessonOut(BaseModel):
     # None tant que la leçon n'est pas générée, ou tant que l'étape est fermée.
     blocks: list[dict[str, Any]] | None
     generating: bool
+    # Écrite depuis l'app Claude de l'auteur : l'ouvrir ne lance pas son écriture.
+    claude_app: bool = False
+    # Une suggestion acceptée modifie la leçon en ce moment (elle reste lisible).
+    updating: bool = False
     generation_error: str | None
+    # Pas écrite parce qu'un auteur a arrêté la génération (pas une panne).
+    stopped: bool = False
     locked: bool
     lock_reason: str | None = None
     sources: list[Source]
     # IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »).
     generated_by: str | None
+    # Cours à plusieurs auteurs : pseudo de celui dont l'IA a écrit la leçon.
+    written_by: str | None = None
     # Relecture par l'IA de revue (voir app/courses/review.py) : auteur seulement.
     review: dict[str, Any] | None
     reviewed_by: str | None
@@ -338,6 +383,8 @@ class LessonOut(BaseModel):
     # Test de section : sa première leçon (pour refaire la section après un échec).
     section_first_lesson_id: int | None = None
     next_lesson_id: int | None
+    # Dernière étape avant une séparation : la suite est un chemin à choisir (page du cours).
+    choose_path: bool = False
     # Version réécrite pour ce compte (« Adapter pour moi »), None s'il n'en a pas.
     adaptation: AdaptationOut | None = None
     notions: list[str] = []
@@ -398,6 +445,14 @@ class SharedOut(BaseModel):
 
     course: CourseOut | None = None
     offer: OfferOut | None = None
+
+
+class ReportIn(BaseModel):
+    """Signalement d'un cours du catalogue."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    reason: str = Field(min_length=3, max_length=500)
 
 
 class ReshareOut(BaseModel):

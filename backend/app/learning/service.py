@@ -84,9 +84,18 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
+def aware(value: datetime) -> datetime:
+    """Date lue en base, avec son fuseau (SQLite le perd)."""
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
 def zone_of(session: Session, user_id: int) -> ZoneInfo:
     """Fuseau de l'apprenant (sinon Europe/Paris)."""
-    name = settings_of(session, user_id).timezone
+    return zone(settings_of(session, user_id).timezone)
+
+
+def zone(name: str) -> ZoneInfo:
+    """Fuseau de ce nom, sinon celui par défaut."""
     return ZoneInfo(name if valid_timezone(name) else DEFAULT_TIMEZONE)
 
 
@@ -177,6 +186,43 @@ def _xp_by_day(session: Session, user_id: int) -> dict[str, int]:
 
 def _streak(by_day: dict[str, int], today: date) -> rules.Streak:
     return rules.streak((date.fromisoformat(d) for d, xp in by_day.items() if xp > 0), today)
+
+
+@dataclass(frozen=True)
+class Standing:
+    """Ce qu'un ami voit d'un compte."""
+
+    level: int
+    title: str
+    streak: int
+
+
+def standings(session: Session, user_ids: list[int]) -> dict[int, Standing]:
+    """Niveau et série de plusieurs comptes, en deux requêtes quel que soit leur nombre."""
+    by_user: dict[int, dict[str, int]] = {i: {} for i in user_ids}
+    rows = session.execute(
+        select(XPEvent.user_id, XPEvent.day, func.sum(XPEvent.amount))
+        .where(XPEvent.user_id.in_(user_ids))
+        .group_by(XPEvent.user_id, XPEvent.day)
+    )
+    for user_id, day, total in rows:
+        by_user[user_id][day] = int(total or 0)
+    zones = {
+        user_id: name
+        for user_id, name in session.execute(
+            select(LearnerSettings.user_id, LearnerSettings.timezone).where(
+                LearnerSettings.user_id.in_(user_ids)
+            )
+        )
+    }
+    moment = now()
+    out: dict[int, Standing] = {}
+    for user_id, by_day in by_user.items():
+        level = rules.player_level(sum(by_day.values()))
+        today = moment.astimezone(zone(zones.get(user_id, DEFAULT_TIMEZONE))).date()
+        current = _streak(by_day, today).current
+        out[user_id] = Standing(level=level.level, title=level.title, streak=current)
+    return out
 
 
 def _streak_out(s: rules.Streak) -> StreakOut:
@@ -310,7 +356,7 @@ def _course_totals(session: Session, user_id: int) -> _Totals:
         progress = courses.progress_of(session, user_id, course)
         validated = [lv for lv in course.levels if courses.validated_by(lv, progress)]
         totals.levels += len(validated)
-        if course.levels and len(validated) == len(course.levels):
+        if courses.is_finished(course, progress):
             totals.courses += 1
         for states in course_mastery(session, user_id, course, progress).values():
             totals.notions += sum(1 for s in states if s.mastery == "maitrise")

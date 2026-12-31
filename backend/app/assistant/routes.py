@@ -14,7 +14,7 @@ from app.ai.routes import (
     SettingsDep,
     ai_failure,
     check_use_choice,
-    get_provider,
+    require_provider,
     use_provider,
 )
 from app.assistant import service
@@ -75,7 +75,7 @@ async def ask(
     session: SessionDep,
     settings: SettingsDep,
     factory: FactoryDep,
-    main: Annotated[Provider, Depends(get_provider)],
+    main: Annotated[Provider, Depends(require_provider)],
 ) -> AssistantReply:
     choice = check_use_choice(body.ai, session, settings, user) if body.ai is not None else None
     provider = use_provider(main, ("assistant",), choice, session, settings, user, factory)

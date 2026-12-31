@@ -1,14 +1,21 @@
 """Règles de la culture générale : fonctions pures, testées sans base."""
 
 import hashlib
+import math
+import random
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 QUIZ_SIZE = 10
 MIN_LEVEL, MAX_LEVEL = 1, 3
 LEVEL_LABELS = {1: "Facile", 2: "Moyen", 3: "Difficile"}
+# Difficulté choisie au lancement (CUL-24) : une seule du début à la fin, ou « croissante ».
+# « niveau » : adaptée au niveau du compte dans le thème.
+FIXED = {"facile": 1, "moyen": 2, "difficile": 3}
+RISING, BY_LEVEL = "croissante", "niveau"
 # Fin d'une partie de thème : au moins UP bonnes réponses fait monter, au plus DOWN descendre.
 LEVEL_UP, LEVEL_DOWN = 8, 4
 
@@ -74,6 +81,77 @@ def level_mix(level: int) -> dict[int, int]:
     return mix
 
 
+def rising_mix(size: int = QUIZ_SIZE) -> dict[int, int]:
+    """Du plus facile au plus difficile : 3 faciles, 4 moyennes et 3 difficiles sur 10."""
+    ends = (size * 3 + 5) // 10
+    return {1: ends, 2: size - 2 * ends, 3: ends}
+
+
+def quiz_mix(difficulty: str, size: int = QUIZ_SIZE) -> dict[int, int]:
+    """Nombre de questions par difficulté pour la difficulté choisie."""
+    return {FIXED[difficulty]: size} if difficulty in FIXED else rising_mix(size)
+
+
+def only_level(wanted: dict[int, int]) -> int | None:
+    """La difficulté demandée quand il n'y en a qu'une."""
+    return next(iter(wanted)) if len(wanted) == 1 else None
+
+
+def rest_of(wanted: dict[int, int], have: Counter[int]) -> dict[int, int]:
+    """Ce qu'il reste à prendre par difficulté quand `have` est déjà choisi. Trop d'une
+    difficulté : c'est la plus demandée qui cède la place."""
+    left = {d: max(0, n - have[d]) for d, n in wanted.items()}
+    for _ in range(sum(left.values()) - max(0, sum(wanted.values()) - have.total())):
+        left[max(left, key=lambda d: left[d])] -= 1
+    return left
+
+
+def insert_rising(ids: Sequence[int], levels: dict[int, int], new: int) -> list[int]:
+    """Ajoute une question avant la première qui est plus difficile, sans toucher à l'ordre
+    des autres."""
+    at = next((i for i, q in enumerate(ids) if levels[q] > levels[new]), len(ids))
+    return [*ids[:at], new, *ids[at:]]
+
+
+def to_write(
+    have: Counter[int], wanted: dict[int, int], need: int, *, balance: bool = True
+) -> int | None:
+    """Ce qu'il manque pour prendre `need` questions en suivant `wanted`, sachant qu'on en a
+    `have` par difficulté : None (rien), une difficulté, ou 0 (de toutes). Avec `balance`, il
+    manque aussi quelque chose quand une difficulté qui compte (un quart des questions ou plus)
+    n'a pas la moitié de ce qu'il en faut."""
+    only = only_level(wanted)
+    if only is not None:
+        return only if have[only] < need else None
+    if have.total() < need:
+        return 0
+    if not balance:
+        return None
+    size = sum(wanted.values())
+    short = [d for d, n in wanted.items() if 4 * n >= size and have[d] < (min(n, need) + 1) // 2]
+    if not short:
+        return None
+    return short[0] if len(short) == 1 else 0
+
+
+def max_batches(size: int, batch: int) -> int:
+    """Lots à écrire au plus pour une partie : un de plus que nécessaire, car la vérification
+    écarte des questions."""
+    return math.ceil(size / batch) + 1
+
+
+def rising_order(levels: dict[int, int], rates: dict[int, tuple[int, int]]) -> dict[int, int]:
+    """Questions (id → difficulté) de la plus facile à la plus difficile ; à difficulté égale,
+    celles que les joueurs trouvent le plus souvent d'abord. `rates` : (justes, réponses) ;
+    peu de réponses pèsent peu, comme si 3 joueurs sur 5 avaient déjà trouvé."""
+
+    def key(qid: int) -> tuple[int, float]:
+        good, count = rates.get(qid, (0, 0))
+        return levels[qid], -(good + 3) / (count + 5)
+
+    return {qid: levels[qid] for qid in sorted(levels, key=key)}
+
+
 def pick(
     candidates: Sequence[tuple[int, int]], wanted: dict[int, int], size: int = QUIZ_SIZE
 ) -> list[int]:
@@ -98,6 +176,23 @@ def pick(
         )
         chosen += rest[: size - len(chosen)]
     return [qid for qid, _ in sorted(chosen[:size], key=lambda c: c[1])]
+
+
+def depth_weight(depth: int) -> float:
+    """Part des questions prises à chaque niveau de sujets (ordre de grandeur donné par Timothe) :
+    80 % au niveau choisi, 15 % juste en dessous, 3 % ensuite, puis de moins en moins."""
+    return 80.0 if depth == 0 else 15.0 / 5 ** (depth - 1)
+
+
+def draw_depths(available: Sequence[bool], rng: random.Random, size: int = QUIZ_SIZE) -> list[int]:
+    """Nombre de questions à prendre par niveau : tiré au sort question par question, car
+    arrondir sur 10 questions ne prendrait jamais rien aux niveaux profonds."""
+    counts = [0] * len(available)
+    weights = [depth_weight(d) if ok else 0.0 for d, ok in enumerate(available)]
+    if any(weights):
+        for depth in rng.choices(range(len(available)), weights, k=size):
+            counts[depth] += 1
+    return counts
 
 
 def next_level(level: int, correct: int, total: int = QUIZ_SIZE) -> int:

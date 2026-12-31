@@ -89,6 +89,8 @@ def test_connections_are_encrypted_masked_and_per_account(
             "base_url": None,
             "secret_hint": "1234",
             "complete": True,
+            "models": data["connections"][0]["models"],
+            "shared_by": None,
         }
     ]
     # Aucun rôle choisi : la première connexion complète sert d'IA principale.
@@ -841,7 +843,8 @@ def test_provider_model_list_is_read_with_the_connection_key(
     monkeypatch.setattr(_HttpProvider, "transport", httpx2.MockTransport(handle))
     conn_id = add(client, "openai", model="gpt-6.2-sol", secret="sk-bonne")
     url = f"/api/settings/connections/{conn_id}/models"
-    assert client.get(url).json() == {"models": ["gpt-6-luna", "gpt-6.2-sol"], "error": None}
+    listed = client.get(url).json()
+    assert (listed["models"], listed["error"]) == (["gpt-6-luna", "gpt-6.2-sol"], None)
     assert str(calls[0].url) == "https://api.openai.com/v1/models"
     assert calls[0].method == "GET" and calls[0].headers["authorization"] == "Bearer sk-bonne"
 
@@ -863,7 +866,8 @@ def test_model_list_requests_are_spaced(
     )
     url = f"/api/settings/connections/{add(client, 'openai', model='m', secret='k')}/models"
     assert client.get(url).status_code == 200
-    assert client.get(url).status_code == 429
+    assert client.get(url).status_code == 200  # déjà lue : pas de nouvel appel
+    assert client.get(f"{url}?refresh=true").status_code == 429
 
 
 def test_ollama_and_anthropic_model_lists(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,3 +1,4 @@
+import itertools
 import os
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -14,12 +15,19 @@ from app.ai.routes import get_provider
 from app.auth import security
 from app.auth.routes import login_attempts
 from app.cards.generate import jobs as card_jobs
+from app.claude_app.desk import desk
 from app.config import Settings, get_settings
-from app.courses import ideas, sources
+from app.courses import ideas, service, sources
 from app.courses.jobs import jobs
+from app.culture import contribute, doubles, lots, review, tagging
+from app.culture.bank import bank_jobs
+from app.culture.editor import editor_jobs
+from app.culture.jobs import preparations
 from app.db import Base, get_session, get_session_factory
 from app.main import app
+from app.models import User
 from app.profile.jobs import jobs as profile_jobs
+from app.usage import pricing
 from app.workshop import service as workshops
 
 # Clé Fernet de test (32 octets en base64 url).
@@ -190,6 +198,33 @@ def session_factory() -> Iterator[sessionmaker[Session]]:
     engine.dispose()
 
 
+_level_bounds = service.level_bounds
+
+
+@pytest.fixture(autouse=True)
+def short_courses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Parcours courts pendant les tests : la plage demandée est suivie (« débutant » par
+    défaut), comme pour un parcours créé avant que tous aillent des bases à l'expert. Le vrai
+    comportement se teste avec `full_range`."""
+    monkeypatch.setattr(service, "level_bounds", lambda _format, level, end: (level, end or level))
+
+
+@pytest.fixture(autouse=True)
+def no_price_download(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Un test qui démarre l'application entière (`with client`) ne relève pas les vrais tarifs :
+    chaque test part des tarifs intégrés."""
+    monkeypatch.setattr(get_settings(), "ai_prices_url", "")
+    pricing.set_live(None)
+    yield
+    pricing.set_live(None)
+
+
+@pytest.fixture
+def full_range(short_courses: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Parcours réels : toujours des bases au niveau expert."""
+    monkeypatch.setattr(service, "level_bounds", _level_bounds)
+
+
 @pytest.fixture
 def fake_provider() -> FakeProvider:
     return FakeProvider()
@@ -205,15 +240,26 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     login_attempts._failures.clear()
     ai_routes._last_test.clear()
     ai_routes._last_models.clear()
+    ai_routes._models_cache.clear()
     jobs.clear()
+    desk.clear()
     card_jobs.clear()
     profile_jobs.clear()
+    preparations.clear()
+    bank_jobs.clear()
+    editor_jobs.clear()
+    contribute.clear()
+    review.current.job = None
+    tagging.current.job = None
+    doubles.current.job = None
+    monkeypatch.setattr(lots, "PAUSE", 0.0)
     ideas.cache.clear()
     workshops.running.clear()
     yield
     login_attempts._failures.clear()
     ai_routes._last_test.clear()
     ai_routes._last_models.clear()
+    ai_routes._models_cache.clear()
 
 
 @pytest.fixture
@@ -241,8 +287,13 @@ def anonymous_client(
     app.dependency_overrides.clear()
 
 
+_numbers = itertools.count(1)
+
+
 def register(client: TestClient, email: str) -> TestClient:
-    response = client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
+    """Inscrit un compte, avec un pseudo quelconque."""
+    body = {"email": email, "password": PASSWORD, "username": f"eleve-{next(_numbers)}"}
+    response = client.post("/api/auth/register", json=body)
     assert response.status_code == 201, response.text
     return client
 
@@ -255,6 +306,23 @@ def new_client(anonymous_client: TestClient) -> Callable[[str], TestClient]:
         return register(TestClient(app), email)
 
     return make
+
+
+@pytest.fixture
+def before_usernames(
+    session_factory: sessionmaker[Session],
+) -> Callable[[TestClient], TestClient]:
+    """Retire son pseudo à un compte, comme ceux créés avant qu'il soit obligatoire."""
+
+    def forget(client: TestClient) -> TestClient:
+        user_id = client.get("/api/auth/me").json()["id"]
+        with session_factory() as s:
+            user = s.get_one(User, user_id)
+            user.username = user.username_key = None
+            s.commit()
+        return client
+
+    return forget
 
 
 @pytest.fixture

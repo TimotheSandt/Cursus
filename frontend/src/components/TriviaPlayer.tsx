@@ -1,22 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
-import { choiceOrder } from "@/lib/answers";
 import {
-  courseLink,
   courseTopics,
   DIFFICULTY_LABELS,
+  difficultyLabel,
   firstUnanswered,
   levelChange,
+  preparationText,
   type Quiz,
+  type QuizRequest,
   type QuizResult,
   type Rating,
   RATINGS,
   rankingText,
   rateText,
+  rightAnswerText,
   replayRequest,
   scoreComment,
   THEME_INFO,
@@ -24,10 +26,14 @@ import {
 } from "@/lib/culture";
 import { cultureReason } from "@/lib/ideas";
 import { notifyLearning } from "@/lib/learning";
+import { useQuizStart } from "@/lib/useQuizStart";
 import { useResetOnHide, useResource } from "@/lib/useResource";
+import { DifficultyDialog } from "./DifficultyDialog";
 import { ErrorBox } from "./ErrorBox";
+import { HumanTag } from "./HumanTag";
 import { RewardPanel } from "./RewardPanel";
-import { KeepIdeaButtons } from "./SavedIdeas";
+import { CourseSuggestions } from "./SavedIdeas";
+import { TriviaExplanation } from "./TriviaExplanation";
 
 /** Une partie de culture G : une question à la fois, l'explication après chaque réponse. */
 export function TriviaPlayer() {
@@ -81,6 +87,7 @@ export function TriviaPlayer() {
             ← Culture G
           </Link>
           <h1 className="text-3xl font-bold">{quiz.title}</h1>
+          {quiz.difficulty && <p className="text-sm text-zinc-500">{difficultyLabel(quiz.difficulty)}</p>}
         </div>
         <Dots quiz={quiz} current={showResults ? -1 : current} onPick={(i) => setIndex(i)} />
       </header>
@@ -97,7 +104,7 @@ export function TriviaPlayer() {
           onAnswer={answer}
           error={answerError}
           next={
-            question.choice === null
+            question.correct_index === null
               ? null
               : current + 1 < quiz.questions.length
                 ? () => setIndex(current + 1)
@@ -124,7 +131,7 @@ function Dots({ quiz, current, onPick }: { quiz: Quiz; current: number; onPick: 
             <button
               type="button"
               className={`block h-3 w-7 rounded-full ${color} ${i === current ? "ring-2 ring-indigo-500 ring-offset-2 dark:ring-offset-zinc-900" : ""}`}
-              disabled={q.choice === null}
+              disabled={q.correct_index === null}
               aria-label={`Question ${i + 1}${q.correct === null ? "" : q.correct ? " : juste" : " : fausse"}`}
               aria-current={i === current ? "step" : undefined}
               onClick={() => onPick(i)}
@@ -160,7 +167,8 @@ function QuestionCard({
   onRated: (rating: Rating | null) => void;
 }) {
   const theme = THEME_INFO[q.theme];
-  const done = q.choice !== null;
+  // Bonne réponse connue : on a répondu, ou la partie du salon est finie (temps écoulé).
+  const done = q.correct_index !== null;
   return (
     <section className="grid gap-4">
       <div className="card grid gap-5">
@@ -175,10 +183,11 @@ function QuestionCard({
           )}
           <span className="tag">{DIFFICULTY_LABELS[q.difficulty] ?? ""}</span>
           {q.kind === "vrai_faux" && <span className="tag tag-teal">Vrai ou faux ?</span>}
+          {q.human && <HumanTag />}
         </div>
         <p className="font-display text-2xl leading-snug font-bold sm:text-3xl">{q.question}</p>
         <div className={`grid gap-3 ${q.kind === "vrai_faux" ? "grid-cols-2" : "sm:grid-cols-2"}`}>
-          {choiceOrder(q.choices, q.question).map((i) => {
+          {q.order.map((i) => {
             const choice = q.choices[i];
             let style = "border-zinc-300 hover:border-indigo-500 dark:border-zinc-700";
             if (done) {
@@ -206,17 +215,17 @@ function QuestionCard({
       {done && (
         <div className={`pop grid gap-3 ${q.correct ? "panel-ok" : "panel-ko"}`}>
           <p className="text-lg font-bold">
-            {q.correct
-              ? "Bonne réponse !"
-              : `Raté : la bonne réponse était « ${q.choices[q.correct_index ?? 0]} ».`}
+            {q.correct ? "Bonne réponse" : q.choice === null ? "Pas répondu à temps" : "Raté"} :{" "}
+            {rightAnswerText(q)}.
           </p>
           {q.explanation && (
-            <p>
-              <b>Le saviez-vous ?</b> {q.explanation}
-            </p>
+            <div>
+              <p className="text-sm text-zinc-600 dark:text-zinc-300">Le saviez-vous ?</p>
+              <TriviaExplanation text={q.explanation} highlight={q.highlight} />
+            </div>
           )}
           <p className="text-sm">{rateText(q.stats)}</p>
-          {!q.correct && q.rating !== "pas_interessant" && (
+          {q.correct === false && q.rating !== "pas_interessant" && (
             <p className="text-sm">Elle reviendra demain dans « À revoir ».</p>
           )}
           <RatingButtons question={q} onRated={onRated} />
@@ -226,20 +235,14 @@ function QuestionCard({
                 {last ? "Voir le résultat" : "Suivante →"}
               </button>
             )}
-            {courseTopics(q).map((topic, i) => (
-              <Link key={topic} href={courseLink(topic)} className="btn btn-ghost btn-sm">
-                {i === 0 ? "📚 En faire un cours : " : "📚 Ou : "}
-                {topic}
-              </Link>
-            ))}
             <ReportButton question={q} onReported={onReported} />
-            <KeepIdeaButtons
-              key={q.id}
-              topics={courseTopics(q)}
-              reason={cultureReason(q.question)}
-              source="culture"
-            />
           </div>
+          <CourseSuggestions
+            key={q.id}
+            topics={courseTopics(q)}
+            reason={cultureReason(q.question)}
+            source="culture"
+          />
         </div>
       )}
     </section>
@@ -282,6 +285,11 @@ function RatingButtons({
           <span aria-hidden>{r.icon}</span> {r.label}
         </button>
       ))}
+      {current === "interessant" && (
+        <Link href="/culture/interessantes" className="text-zinc-500 underline">
+          Retrouver mes questions intéressantes
+        </Link>
+      )}
       {current === "pas_interessant" && (
         <span className="text-zinc-500">
           Noté : moins de questions de ce genre, et elle ne reviendra pas.
@@ -338,10 +346,9 @@ function Results({
   result: QuizResult;
   onReview: (i: number) => void;
 }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useResetOnHide(() => setBusy(false));
+  const { start, preparing, busy, error } = useQuizStart();
+  const [asking, setAsking] = useState<QuizRequest | null>(null);
+  useResetOnHide(() => setAsking(null));
   const change = levelChange(result);
   const replay = replayRequest(quiz);
   const theme = quiz.theme ? THEME_INFO[quiz.theme] : null;
@@ -367,25 +374,28 @@ function Results({
         )}
         {result.ranking && <p className="font-semibold">{rankingText(result.ranking)}</p>}
         {error && <ErrorBox message={error} />}
+        {asking && <DifficultyDialog request={asking} onClose={() => setAsking(null)} onStart={start} />}
+        {preparing && (
+          <p className="panel-ok" role="status">
+            <strong>{preparationText(preparing)}</strong> L&apos;IA écrit et vérifie des questions nouvelles :
+            cela peut prendre quelques minutes. La partie s&apos;ouvrira toute seule.
+          </p>
+        )}
         <div className="flex flex-wrap gap-3">
           {replay && (
             <button
               type="button"
               className="btn btn-rust"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true);
-                api.createQuiz(replay).then(
-                  (next) => router.push(`/culture/partie/${next.id}`),
-                  (e: unknown) => {
-                    setBusy(false);
-                    setError(e instanceof Error ? e.message : String(e));
-                  },
-                );
-              }}
+              disabled={busy !== null}
+              onClick={() => (replay.kind === "review" ? start(replay) : setAsking(replay))}
             >
               {busy ? "Préparation…" : "Nouvelle partie"}
             </button>
+          )}
+          {quiz.kind === "room" && (
+            <Link href="/salons" className="btn btn-rust">
+              Retour aux salons
+            </Link>
           )}
           <Link href="/culture" className="btn btn-ghost">
             Retour à la culture G

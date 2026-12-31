@@ -185,7 +185,7 @@ def test_lesson_written_during_a_review_gets_an_extra_round(
                 with session_factory() as other:
                     lesson = other.get(Lesson, ids[2])
                     assert lesson is not None
-                    await jobs._review_written(other, ai_box[0], lesson, 1)
+                    await jobs.review_written(other, ai_box[0], lesson, 1)
             return await super().complete_json(system, prompt, schema)
 
     # 1re relecture : avis sur toutes les étapes sauf L3 (écrite pendant la relecture).

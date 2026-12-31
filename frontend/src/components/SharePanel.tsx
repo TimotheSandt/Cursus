@@ -5,6 +5,7 @@ import { api, type Course, type Reader, type Sharing, shareUrl } from "@/lib/api
 import { isChapters } from "@/lib/courseFormat";
 import { publishBlocker } from "@/lib/publish";
 import { useResource } from "@/lib/useResource";
+import { useAuth } from "./AuthProvider";
 import { buttonClass } from "./blocks/Feedback";
 import { ErrorBox } from "./ErrorBox";
 
@@ -46,7 +47,12 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
   };
 
   const link = sharing?.link_token ? shareUrl(sharing.link_token, window.location.origin) : null;
-  const blocker = publishBlocker(course);
+  const forbidden = useAuth().user?.sharing_blocked
+    ? "L'administrateur a bloqué le partage pour ton compte."
+    : course.removed_reason
+      ? "L'administrateur a retiré ce cours du partage."
+      : null;
+  const blocker = forbidden ?? publishBlocker(course);
 
   return (
     <details className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
@@ -56,6 +62,7 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
       <div className="mt-3 grid gap-5 text-sm">
         {loadError && <ErrorBox message={loadError} onRetry={reload} />}
         {error && <ErrorBox message={error} />}
+        {forbidden && <p className="text-amber-700 dark:text-amber-400">{forbidden}</p>}
         <p className="text-zinc-500" data-testid="share-exercises-note">
           📝 Les exercices du cours sont partagés avec lui (énoncé et fichiers du sujet), sans ta discussion
           avec l&apos;assistant, ton travail ni ton avancement. Pour les montrer, partage l&apos;exercice
@@ -110,7 +117,7 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
           ) : (
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || forbidden !== null}
               className={`${buttonClass} w-fit`}
               onClick={() => run(() => api.enableLink(course.id))}
             >
@@ -141,7 +148,7 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
               onChange={(e) => setEmail(e.target.value)}
               className="flex-1 input"
             />
-            <button type="submit" className={buttonClass} disabled={busy}>
+            <button type="submit" className={buttonClass} disabled={busy || forbidden !== null}>
               Partager
             </button>
           </form>
@@ -177,7 +184,7 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
             </p>
             <button
               type="button"
-              disabled={busy || !sharing?.readers.some((r) => r.state === "accepted")}
+              disabled={busy || forbidden !== null || !sharing?.readers.some((r) => r.state === "accepted")}
               className={`${buttonClass} w-fit`}
               onClick={() =>
                 run(async () => {
@@ -222,9 +229,9 @@ export function SharePanel({ course, onChange }: { course: Course; onChange: (c:
                   Seul un cours généré en entier, que tu as fait toi-même jusqu&apos;au bout, sur un sujet
                   général, peut être public. Les sujets sur une personne ou avec des informations personnelles
                   sont refusés ; l&apos;IA vérifie avant de publier. Un cours publié ne peut plus être
-                  réorienté.
+                  régénéré.
                 </p>
-                {blocker && <p className="text-amber-700 dark:text-amber-400">{blocker}</p>}
+                {blocker && !forbidden && <p className="text-amber-700 dark:text-amber-400">{blocker}</p>}
                 <button
                   type="button"
                   disabled={busy || blocker !== null}

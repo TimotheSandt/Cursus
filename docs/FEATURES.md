@@ -33,7 +33,7 @@
 | CRS-10 | Cours en chapitres tiré de plusieurs documents : chaque document garde ses propres chapitres, dans l'ordre des documents | — | ✅ |
 | CRS-07 | Idées de sujets de la page de création tirées des cours faits / en cours : 2 proches, 1 un peu à côté, 1 très à côté (« D'autres idées ») ; liste de départ sans cours ni IA | — | ✅ |
 | CRS-11 | Les modules se connaissent : le plan d'un niveau voit les modules et leçons déjà prévus ailleurs, et chaque leçon reçoit la carte du cours (autres modules de son niveau et des autres, essentiel des leçons déjà écrites) pour ne pas réexpliquer ; un rappel bref reste permis quand il aide à apprendre, sans en abuser | — | ✅ |
-| CRS-12 | Garder une idée de cours pour plus tard (« Intéressant »), sans rien générer : étoile sur les idées de la page de création et sur le sujet tapé, bouton « ☆ Cours pour plus tard » (un par sujet proposé) après une question de Culture G ; liste des idées gardées sur la page de création (clic = sujet choisi, ✕ = retirer), l'idée quitte la liste quand le cours est créé | — | ✅ |
+| CRS-12 | Garder une idée de cours pour plus tard (« Intéressant »), sans rien générer : étoile sur les idées de la page de création et sur le sujet tapé, étoile à côté de chaque cours proposé après une question de Culture G ; liste des idées gardées sur la page de création (clic = sujet choisi, ✕ = retirer), l'idée quitte la liste quand le cours est créé | — | ✅ |
 | CRS-13 | Depuis la carte du savoir, « Créer un cours ici » (domaine, ou discipline d'un domaine) ouvre la création avec des idées de ce domaine / cette discipline, qui ne dépendent pas des cours ni du profil de l'élève (seuls les sujets qu'il a déjà sont écartés) ; « D'autres idées » ; liste de départ par domaine sans IA | — | ✅ |
 
 ## BLK : blocs interactifs
@@ -49,7 +49,9 @@
 | BLK-08 | Scène 3D manipulable (three.js) | 2 | ✅ |
 | BLK-09 | Simulations paramétrables (équations différentielles intégrées en RK4 : pendule, ressort, circuit RC…) | 2 | ✅ |
 | BLK-10 | Mini-jeu généré par l'IA en bac à sable (iframe isolée) | 2 | ✅ |
-| BLK-11 | QCM sans indice involontaire (leçons, tests, examens, résumés, Culture G) : bonne réponse pas plus souvent la plus longue ni la seule avec des parenthèses que le hasard (permis de temps en temps), pas de « toutes les réponses » (refusé à la validation, l'IA corrige ; question de Culture G écartée) ; consignes contre les autres biais (forme, nuances, mots de l'énoncé, distracteurs absurdes) ; relecture qui les signale ; ordre des choix mélangé à l'affichage (nombres et dates triés, Vrai/Faux gardé) | 2 | ✅ |
+| BLK-11 | QCM sans indice involontaire (leçons, tests, examens, résumés, Culture G) : bonne réponse pas plus souvent la plus longue ni la seule avec des parenthèses que le hasard (permis de temps en temps), pas de « toutes les réponses » (refusé à la validation, l'IA corrige ; question de Culture G écartée) ; consignes contre les autres biais (forme, nuances, mots de l'énoncé, distracteurs absurdes) ; relecture qui les signale ; ordre des choix tiré au sort à l'affichage, nombres et dates compris (Vrai/Faux gardé), places de la bonne réponse équilibrées dans une même partie, leçon ou test | 2 | ✅ |
+| BLK-12 | Scènes 3D : vraies surfaces en relief y = f(x, z) (maille colorée selon la hauteur) ; étiquettes qui ne se recouvrent jamais, légende sous la scène, bouton pour cacher les noms | 2 | ✅ |
+| BLK-13 | QCM à nombres ou dates : la bonne valeur est tantôt la plus petite, tantôt au milieu, tantôt la plus grande (rangs tirés au sort et donnés à l'IA, une correction demandée si elle reste au milieu) ; questions déjà en banque : celles du milieu ne passent pas plus souvent que les autres tant qu'il y a le choix | 2 | ✅ |
 
 ## EXO : exercices réels corrigés par l'IA
 | ID | Fonctionnalité | Jalon | État |
@@ -86,6 +88,7 @@
 | DEP-11 | Copie des données de la prod dans la staging (`deploy/copie-prod.sh`), prod seulement lue | 9 | ✅ |
 | DEP-12 | Anciennes versions : historique, liste, suppression, nombre gardé (`deploy/versions.sh` : list, remove, clean, keep), nettoyage après chaque mise à jour | 9 | ✅ |
 | DEP-13 | Images légères : frontend en sortie « standalone » de Next, backend sans uv ni cache de téléchargement | 9 | ✅ |
+| DEP-14 | Import d'un compte depuis une autre instance (staging vers prod) sans rien perdre (`deploy/importer-instance.sh`) : bilan avant accord, sauvegarde, relançable | 9 | ✅ |
 
 ## ACC : comptes
 | ID | Fonctionnalité | Jalon | État |
@@ -96,6 +99,9 @@
 | ACC-04 | Abonnement Claude réservé à l'administrateur (voir AIP-02 : plus de clés du serveur) | 5 | ✅ |
 | ACC-05 | Pages connexion / inscription, réglages des clés | 5 | ✅ |
 | ACC-06 | Mot de passe oublié (e-mail) | plus tard | ⬜ |
+| ACC-08 | Mots de passe plus sûrs : 12 caractères au moins et difficiles à deviner (mots courants, suites, dates, pseudo et e-mail refusés), à l'inscription, au changement et avec le lien de nouveau mot de passe ; les comptes existants se connectent toujours | auth | ✅ |
+| ACC-09 | Changer son mot de passe dans Réglages (l'ancien est redemandé) ; ferme les autres sessions et l'accès de l'app Claude | auth | ✅ |
+| ACC-10 | Se connecter avec Google, GitHub ou Discord : bouton affiché seulement si le service est configuré ; compte créé sans mot de passe (pseudo demandé ensuite) ; un compte existant n'est relié qu'après connexion avec son mot de passe, ou depuis Réglages, où l'on peut aussi retirer un service | auth | ✅ |
 
 ## Fournisseurs d'IA par compte (jalon 6)
 
@@ -123,17 +129,23 @@
 | AIP-16 | Génération par défaut réglable : la leçon demandée seule (défaut), toute sa section ou tout son niveau (la leçon demandée d'abord) ; Réglages ou paramètres avancés du cours | 13 | ✅ |
 | AIP-14 | Modèles proposés à la saisie : modèles connus de chaque fournisseur, et liste réelle demandée au fournisseur avec la clé de la connexion (bouton « Modèles du fournisseur ») | 13 | ✅ |
 | AIP-17 | IA de secours classées : liste « connexion + modèle » rangée de la plus forte à la plus faible (par défaut le modèle de base de chaque connexion ; plusieurs modèles d'une même connexion possibles) ; quand l'IA d'un rôle échoue, essai des IA plus bas dans la liste, puis plus haut seulement si le compte l'autorise ; désactivable ; vaut aussi pour les IA choisies dans les paramètres avancés d'un cours | 13 | ✅ |
+| AIP-18 | Gemini : schémas envoyés sans bornes (longueurs, nombre d'éléments, minimum…), dites dans les descriptions et toujours vérifiées sur la réponse ; sinon Gemini refuse la relecture d'un niveau (400 « too many states for serving ») ; schéma refusé quand même : essai en JSON simple ; types de blocs donnés en « enum », et un type inventé d'après son champ (« markdown » pour « text ») est corrigé au lieu de refaire la leçon | 13 | ✅ |
+| AIP-19 | Prêter une clé API à un ami, par pseudo, avec une limite en dollars par mois : il accepte, s'en sert comme d'une IA à lui sans voir la clé ; pause, limite modifiable, arrêt des deux côtés ; dépenses visibles dans Coûts. Pas l'abonnement Claude ni Ollama | 13 | ✅ |
+| AIP-20 | Base commune des contenus écrits à plusieurs (salons, cours à plusieurs auteurs) : accord et limite de chacun par contenu, tours équitables réservés en base, compte qui lance et compte qui paie notés (`ai/pool.py`). Serveur seulement, pas encore branchée à un écran | 13 | 🟡 |
+| AIP-21 | Modèles d'une IA prêtée au choix du propriétaire, en plus de la limite : tous, seulement certains, ou tous sauf certains, modifiable en cours de prêt. La liste part vide : on ajoute les modèles avec un champ de recherche qui montre leur prix. L'ami ne voit que les modèles permis, et peut tester l'IA (compté dans la limite) | 13 | ✅ |
+| AIP-22 | Une seule liste pour les IA du compte (demande de Timothe du 2026-12-30) : ordre changé en glissant, modèle changé sur place, rôles et assistants cochés sur chaque IA (un rôle ne va qu'à une IA) ; changer le modèle d'une ligne, ou le modèle par défaut de sa connexion, met à jour tous ses rôles ; une nouvelle connexion arrive en bas ; les choix faits avant sont repris. prix par million de tokens sous chaque modèle (« inclus » pour l'abonnement Claude). Remplace les cases de choix de UI-21 et la section « IA de secours » | 13 | ✅ |
 
 ## Niveaux, tests et génération complète (jalon 7)
 
 | ID | Fonctionnalité | Jalon | État |
 |---|---|---|---|
-| LVL-01 | Plage de niveaux à la création : de (débutant, intermédiaire, avancé, expert) à (idem), ex. « débutant → avancé » ; depuis le jalon 11, débutant → expert par défaut, une étape par niveau (NIV-01) | 7 | ✅ |
+| LVL-01 | Plage de niveaux à la création : de (débutant, intermédiaire, avancé, expert) à (idem), ex. « débutant → avancé » ; depuis le jalon 11, débutant → expert par défaut, une étape par niveau (NIV-01) ; choix retiré le 2026-12-25 (NIV-08) | 7 | ✅ |
 | LVL-02 | Niveau expert (contenu, exigences et exercices adaptés) | 7 | ✅ |
 | TST-01 | Test de fin de module (questions notées, score, corrigé expliqué) | 7 | ✅ |
 | TST-02 | Examen déblocable une fois les modules faits ; depuis le jalon 11, un examen par niveau (NIV-01) au lieu d'un examen final du cours | 7 | ✅ |
 | GEN-01 | Option « générer le cours en entier » : toutes les leçons et tests en arrière-plan | 7 | ✅ |
 | GEN-02 | Suivi de la génération (avancement, reprise après erreur) sans requête longue (évite la coupure Cloudflare à 100 s) | 7 | ✅ |
+| GEN-03 | Arrêter ce que l'IA écrit ou relit sur un cours (« Tout générer », un niveau, un plan, une leçon, documents ajoutés), depuis les pages du cours, du niveau ou de la leçon : l'appel à l'IA est coupé, ce qui est écrit reste, l'étape en cours est abandonnée et la page le dit ; reprise avec les mêmes boutons ; demande de Timothe du 2026-12-29 | 7 | ✅ |
 
 ## Partage et publication (jalon 8)
 
@@ -172,6 +184,8 @@ Demande de Timothe (2026-12-17) : chaque cours va de débutant à expert par dé
 | NIV-04 | On avance dans l'ordre : leçon après leçon, section après section, niveau (ou chapitre) après niveau validé ; une étape déjà faite reste ouverte ; la raison du verrou est affichée (demande de Timothe 2026-12-19) | 11 | ✅ |
 | NIV-05 | Le test d'une section, ouvert dès qu'on arrive à la section, la valide s'il est réussi (70 %) : la section suivante s'ouvre sans faire ses leçons. Un test raté ne valide rien, même toutes les leçons faites : on le retente tout de suite ou on refait la section | 11 | ✅ |
 | NIV-06 | L'examen d'un niveau permet de le passer directement : il s'ouvre quand le tronc commun et une branche sont faits, ou dès que le résumé express a été vu (minimum pour sauter des parties) ; réussi, il valide le niveau | 11 | ✅ |
+| NIV-07 | Parcours qui se sépare en chemins après un tronc commun (ex. l'IA : bases communes, puis images ou texte), quand le sujet mène à plusieurs directions ou que l'élève les cite ; un chemin peut se séparer encore plus loin ; chaque bout va jusqu'à l'expert. Un chemin suffit pour finir, et on peut en suivre plusieurs en même temps, chacun à son rythme, sans en finir un avant l'autre. Un seul tracé qui oscille et se sépare ; trop de branches : seuls les départs se voient, puis la branche suivie, les autres rangées sur le côté et rouvrables (demandes et maquettes validées par Timothe, 2026-12-25) | — | ✅ |
+| NIV-08 | Plus de niveau à choisir à la création ni en réorientant : un parcours part toujours des bases et finit au niveau expert ; on s'arrête quand on veut, ou on passe un niveau par son résumé express puis son examen (demande de Timothe 2026-12-25) | — | ✅ |
 
 ## Cadrage du cours (jalon 12)
 Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un sujet large.
@@ -180,9 +194,12 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 |---|---|---|---|
 | CAD-01 | Discussion facultative avec l'IA avant de créer un cours : questions sur le but, ce que l'élève sait déjà, ce qu'il veut (ou pas) voir | 12 | ✅ |
 | CAD-02 | Résumé du cadrage, modifiable, transmis au plan et aux leçons | 12 | ✅ |
-| CAD-03 | Réorienter un cours qui ne plaît pas : discussion avec l'IA (qui voit le plan actuel), nouvelles attentes et niveaux modifiables, puis nouveau plan et nouvelles leçons ; seulement avant la publication (demande du 2026-12-19) | 12 | ✅ |
+| CAD-03 | Réorienter un cours qui ne plaît pas : discussion avec l'IA (qui voit le plan actuel), nouvelles attentes modifiables, puis nouveau plan et nouvelles leçons ; seulement avant la publication (demande du 2026-12-19) | 12 | ✅ |
 | CAD-05 | La discussion avec l'IA (avant la création et pour réorienter) lit les sources fournies (documents importés, pages web, papiers déjà trouvés pour le cours) : ses questions partent de leur contenu, sans supposer de connaissances qu'elles n'exigent pas (demande du 2026-12-19) | 12 | ✅ |
 | CAD-04 | Garder des parties en réorientant : l'IA qui refait le cours choisit les modules déjà écrits qui servent encore la nouvelle direction ; ils restent tels quels (leçons, tests, progression), replacés dans le niveau du nouveau plan le plus proche (cours en chapitres : chapitre de même rang), et l'IA planifie le reste autour (demande du 2026-12-19) | 12 | ✅ |
+| CAD-06 | Bouton « Régénérer » : l'élève écrit d'abord ce qui lui déplaît et l'IA lui répond (elle ne commence pas par une question) ; case « Profiter des nouveautés de Cursus », avec ou sans discussion ; au choix, garder ce qui va bien, reprendre seulement des idées de l'ancien cours, ou repartir de zéro (demande du 2026-12-25 ; remplace la réorientation, CAD-03) | 12 | ✅ |
+| CAD-07 | Régénérer quand les sources ont changé : les pages web du cours sont relues et comparées à la version importée ; reprendre la version actuelle, ajouter ou retirer des documents (demande du 2026-12-25) | 12 | ✅ |
+| CAD-08 | Après une régénération, signaler les niveaux très proches de ce qu'on avait déjà fait, pour passer directement par le résumé express et l'examen ; simple indication, rien n'est validé (demande du 2026-12-25) | 12 | ✅ |
 
 ## Profil d'apprenant
 
@@ -195,6 +212,7 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 | PRF-05 | « Adapter pour moi » : l'IA réécrit une leçon selon le profil et la demande du compte, sans toucher l'original ; bascule original / ma version ; score accepté sur l'une ou l'autre | profil | ✅ |
 | PRF-06 | Assistant global : connaît profil, cours, scores et suggestions ; bilan, difficultés, sujets à apprendre ensuite ; conversation gardée ; retient ce qu'il apprend de durable (visible dans le profil) | profil | ✅ |
 | PRF-07 | Page Profil : mémoire, progression par cours, confiance par domaine, historique des suggestions | profil | ✅ |
+| PRF-08 | Suggestion acceptée (même en partie) sur une leçon de son propre cours : l'IA met à jour la seule partie concernée ; suivi visible (en cours, ce qui a changé, échec à relancer), leçon lisible pendant ce temps, place et réponses gardées ; bouton pour les suggestions acceptées avant | profil | ✅ |
 
 ## Coûts des IA
 
@@ -206,6 +224,9 @@ Demande de Timothe (2026-12-17) : discuter avant la création, surtout pour un s
 | CST-04 | Tarifs intégrés des principaux modèles et tarifs saisis par le compte (modèle inconnu, prix changé), pris en compte dans l'historique | coûts | ✅ |
 | CST-05 | Estimation de l'impact carbone (énergie et g CO2e) de chaque appel, sur la page Coûts (total, fournisseur, modèle, cours, niveau, usage) et dans l'estimation avant création, avec la méthode et ses sources affichées | coûts | ✅ |
 | CST-06 | Coûts regroupés par connexion d'IA, pas par nom : renommer une connexion garde ses coûts sur la même ligne, sous son nom actuel (le dernier nom si elle a été supprimée) ; l'historique déjà enregistré est rattaché à sa connexion | coûts | ✅ |
+| CST-07 | Tarifs de Claude, Gemini, OpenAI et Mistral relevés automatiquement (toutes les 6 h, catalogue public de LiteLLM) ; tarif saisi par le compte toujours prioritaire, derniers prix connus gardés en cas de panne, coûts passés inchangés | coûts | ✅ |
+| CST-08 | Modèles proposés à jour : liste lue toute seule chez le fournisseur avec la clé du compte (gardée 6 h), sinon modèles du relevé automatique, sans ceux qui sont retirés | coûts | ✅ |
+| CST-09 | Prix de chaque modèle visible au moment de le choisir : dollars par million de tokens lus et écrits, dans la liste et sous le modèle choisi, au tarif de celui qui paie | coûts | ✅ |
 
 ## Refonte de l'interface (style « Carnet lumineux »)
 
@@ -236,6 +257,7 @@ Maquettes M00 à M17 du canevas « Cursus — directions artistiques », validé
 | UI-21 | Réglages des IA plus lisibles : une case par rôle (principale, économique, revue, génération) en grille 2×2, de même pour les IA des assistants (révision, révision d'examen, assistant) avec l'IA utilisée ou la cause d'erreur, barre « Enregistrer / Annuler » qui suit l'écran quand quelque chose a changé ; connexions en cartes (fournisseur, modèle, rôles qui l'utilisent), ajout par choix du fournisseur en tuiles | ux | ✅ |
 | UI-22 | Réglages qui s'enregistrent tout seuls (IA, IA de secours, objectif du jour et fuseau ; un choix tout de suite, un champ tapé après une courte pause), avec « ✓ Enregistré » ; IA des assistants dans la même grille que les rôles ; une seule IA pour la révision d'un cours et la révision d'examen | ux | ✅ |
 | UI-23 | Liste des IA de secours : chaque ligne montre aussi les assistants qui l'utilisent (🎓 révision, 💬 assistant), en plus des rôles | ux | ✅ |
+| UI-27 | Noms de modèles lisibles partout où l'on choisit une IA (« claude-opus-5-5 » s'affiche « Claude Opus 5.5 », l'identifiant envoyé ne change pas) ; champ « modèle » avec recherche, liste au clavier ou à la souris, et saisie libre d'un modèle absent de la liste | ux | ✅ |
 
 ## Mécaniques d'apprentissage
 
@@ -258,6 +280,7 @@ Demandées par Timothe le 2026-12-17 (oui : retour vivant, série, XP, chemin vi
 | MEC-08 | Carte du savoir `/carte` domaine › discipline › cours › notions (M03) : domaine et discipline choisis par l'IA au découpage du cours, corrigeables par l'auteur ; cours publics de la discipline comptés | mecaniques | ✅ |
 | MEC-09 | Branches du chemin (M05) : l'IA peut finir un niveau par 2 ou 3 spécialisations après le tronc commun ; on en suit une seule, puis l'examen s'ouvre ; une colonne par branche sur la page du niveau | mecaniques | ✅ |
 | MEC-15 | Entrée « Révisions » du menu = `/revisions` : les cours et examens seulement (pas les parcours, demande du 2026-12-21 18:52), chacun avec « n à réviser » (ses erreurs du jour) et « plus tard », « Réviser » par cours, « Tout réviser » (tous cours et examens confondus), lien « Avec l'assistant » pour un cours ; les erreurs d'un cours listées sur sa page (« Mes erreurs dans ce cours », « Revoir les n ») ; demande de Timothe du 2026-12-21 | mecaniques | ✅ |
+| UI-26 | Page d'un cours : les erreurs tiennent en une carte avec un bouton « Réviser mes erreurs (n) » (la liste reste dans le carnet d'erreurs) ; un code ou une formule trop large défile dans son cadre au lieu de faire passer la page sous la colonne de droite (cours, carnet d'erreurs, leçons) ; barre du haut sans débordement sur tablette ; sur écran étroit, la colonne de droite passe au-dessus des sources (2026-12-30) ; menu du compte entièrement accessible sur petit écran (il défile, passe devant le bouton d'assistant, pastilles sur une ligne) ; demande de Timothe du 2026-12-29 | ui | ✅ |
 | UI-25 | Menu : « Parcours » (`/parcours`, les parcours seulement, « 🔁 n à réviser » sur chacun et « Tout réviser » pour leurs erreurs) remplace « Carte » ; l'accueil montre la carte du savoir (domaines, disciplines) et seulement 4 cours : les parcours commencés les plus proches de la fin puis les plus récents (liens « Tous mes parcours » et « Tous mes cours et examens ») ; carte « Documents du cours » repliable (« Afficher / Masquer », choix gardé, repliée d'office au-delà de 3 documents) ; demandes de Timothe du 2026-12-21 | ui | ✅ |
 | UI-24 | Pages plus lisibles et mieux rangées (demande de Timothe du 2026-12-21, « le trou » de l'accueil) : accueil en deux colonnes sans vide (à gauche reprendre, aujourd'hui, mes cours en grille, carte du savoir ; à droite niveau, quêtes et dernier tampon dans une seule carte, raccourcis Culture G / Catalogue / Assistant, collés en haut ; sur téléphone dans l'ordre de lecture), le cours de « Reprendre » n'est pas répété dans « Mes cours », « Aujourd'hui » en trois colonnes aussi sur téléphone ; page d'un cours : colonne de droite du plus utile (niveau en cours, avancée) aux outils, erreurs sans le titre du cours répété ; « Parcours » et catalogue en deux colonnes ; « Révisions » sans gros bouton éteint quand tout est à jour ; profil plus large, badges obtenus d'abord, après la mémoire et la progression | ux | ✅ |
 
@@ -279,6 +302,84 @@ Demandée par Timothe le 2026-12-19 (« un truc pour la culture G », inspiré d
 | CUL-10 | Vérification de la réponse avant d'enregistrer une question : l'IA de revue (sinon celle qui écrit) répond sans voir la réponse enregistrée et lit l'explication ; gardée seulement si tout concorde ; questions déjà en banque vérifiées avant d'être servies, retirées si fausses | culture | ✅ |
 | CUL-11 | Questions variées : surtout des QCM (date, lieu, personne, œuvre…), 3 à 4 vrai ou faux par lot avec au moins un piège faux, pas de vrai ou faux trop précis (écarté aussi à la vérification) ; « Le saviez-vous ? » jamais répété | culture | ✅ |
 | CUL-13 | Noter chaque question « intéressant / moyen / pas intéressant » (par compte) : une question sans intérêt sort de « À revoir », les intéressantes y passent d'abord ; les prochaines parties prennent d'abord les thèmes et sujets qui plaisent, en dernier ceux qui ne plaisent pas ; l'IA qui écrit reçoit ces goûts ; goût par thème affiché (« Tu aimes », « Peu pour toi ») | culture | ✅ |
+| CUL-14 | Partie préparée en arrière-plan quand l'IA doit écrire des questions (plus d'erreur 524 derrière Cloudflare) : la page dit ce qui se prépare, ouvre la partie toute seule, et retrouve la préparation (ou son échec) si on la quitte | culture | ✅ |
+| CUL-15 | Bouton « Ajouter des questions » (tout compte qui a une IA) : remplit la banque commune en général, sur un thème ou sur un sujet précis ; nombre choisi et coût estimé avant de lancer ; pour un sujet précis, l'IA cherche les sujets proches déjà en banque, reprend les questions qui conviennent et n'écrit que ce qui manque ; en arrière-plan, avec arrêt et bilan | culture | ✅ |
+| CUL-16 | Sujets populaires en avant : les plus joués aujourd'hui et ces 30 derniers jours, par au moins 2 comptes, sans dire qui ni combien ; complétés par des idées du jour quand il y a peu de parties ; « Quiz prêts » montre tous les sujets sauf les personnels des autres | culture | ✅ |
+| CUL-17 | Explication sans doute possible : l'IA qui vérifie juge aussi si l'explication est claire, la réécrit si elle peut sembler dire le contraire de la réponse (puis la revérifie), et désigne le passage qui montre la réponse, mis en avant à l'écran, le reste en texte normal ; l'écran dit « l'affirmation est fausse » en toutes lettres ; questions déjà en banque revérifiées une fois | culture | ✅ |
+| CUL-18 | Nom d'un sujet précis corrigé par l'IA (partie, salon, banque) ; un sujet de même sens déjà en banque est réutilisé et complété ; sujets personnels vus seulement de qui les a demandés | culture, rooms | ✅ |
+| CUL-19 | Sous-sujets sur plusieurs niveaux, rangés par l'IA à la création ; une partie prend moins de questions plus le niveau est profond ; jamais dit aux joueurs | culture | ✅ |
+| CUL-20 | Nombre libre de questions à ajouter à la banque (12 à 10 000), prix affiché, confirmation à partir de 1 $ | culture | ✅ |
+| CUL-21 | Chercher parmi les sujets existants, liste complète | culture | ✅ |
+| CUL-22 | Questions neuves de temps en temps même si la banque suffit, réparties selon l'usage de chaque compte ; peut se couper | culture | ✅ |
+| CUL-23 | Défi du jour de plus en plus difficile : 3 faciles, 4 moyennes, 3 difficiles, puis selon la réussite des joueurs à difficulté égale | culture | ✅ |
+| CUL-24 | Difficulté choisie au lancement d'un quiz : à mon niveau (thème), de plus en plus difficile, facile, moyen ou difficile ; l'IA écrit la difficulté qui manque | culture | ✅ |
+| CUL-25 | Préparer le défi du lendemain : tirer, ranger, remplacer, chercher dans la banque, demander des questions à l'IA sur un sujet précis ; figé dès qu'un joueur commence | culture | ✅ |
+| CUL-26 | Questions écrites à la main, vérifiées par l'IA avant d'être jouées, avec la mention « Écrite par un humain » si l'IA n'a pas participé à leur création | culture | ✅ |
+| CUL-27 | Pas de question en double : quasi identiques, une seule gardée ; même chose à deviner sous une autre forme, jamais dans la même partie. Tags donnés par l'IA, comparaison seulement entre questions qui les partagent | culture | ✅ |
+| CUL-28 | Retrouver les questions notées « Intéressant » pour relire leur réponse et leur explication : liste, recherche, filtre par thème | culture | ✅ |
+| CUL-29 | Rédaction : chercher la catégorie d'une question parmi celles qui existent (thèmes et sujets), ou en créer une ; une catégorie déjà présente sous un autre nom est reconnue | culture | ✅ |
+| CUL-30 | Espace admin : liste des questions retirées avec la raison, tags visibles sur chaque question, tags donnés aux anciennes questions par l'IA de l'administrateur | culture | ✅ |
+| CUL-31 | Espace admin : « Chercher les doubles » compare entre elles les questions déjà en banque, coût affiché avant. L'IA donne sa confiance : assez sûre, elle agit d'office (niveau réglable, de toujours à jamais) ; sinon la paire attend dans « À décider ». Une question retirée se remet en jeu ou se supprime définitivement | culture | ✅ |
+| CUL-32 | Tags et recherche des doubles : une IA trop lente est relancée d'office avec un lot plus petit, puis l'IA suivante de la liste prend le relais ; relances limitées et comptées dans le coût affiché | culture | ✅ |
+| CUL-33 | Ajout de questions, parties, rédaction, salons, vérification de l'organisation : une IA trop lente cède la place à la suivante de la liste au lieu d'arrêter le travail | culture | ✅ |
+| CUL-34 | Recherche des doubles : seulement des questions sur le même fait, pas sur le même domaine ; paires à décider réunies par groupes, une question retirée emporte ses paires | culture | ✅ |
+## Salons de quiz entre amis
+Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre potes, et rajouter un username pour se retrouver facilement »). Règles : `docs/CULTURE.md`, partie « Salons ».
+
+| ID | Fonctionnalité | Module | État |
+|---|---|---|---|
+| ACC-07 | Pseudo unique (sans tenir compte des majuscules ni des accents), obligatoire depuis le 2026-12-30 : choisi à l'inscription, modifiable dans Réglages, demandé avant toute page aux comptes qui n'en ont pas ; recherche d'un joueur par le début de son pseudo, sans jamais montrer son e-mail | auth | ✅ |
+| SAL-01 | Créer un salon (mélange, thème ou sujet précis ; 10, 20 ou 30 s par question), le rejoindre par code ou par lien | rooms | ✅ |
+| SAL-02 | Inviter par pseudo ou parmi ceux avec qui on a déjà joué ; l'invitation s'affiche sur l'accueil, la culture G et les salons | rooms | ✅ |
+| SAL-03 | Partie en direct : mêmes 10 questions au même moment, points selon la vitesse, correction et explication après chaque question, classement en direct | rooms | ✅ |
+| SAL-04 | Fin de partie : classement, XP (bonus au premier), questions à relire, erreurs dans « À revoir », rejouer avec d'autres questions | rooms, culture | ✅ |
+| SAL-05 | Salons dans l'app mobile | mobile | ⬜ |
+| SAL-06 | Salon participatif : les IA des joueurs qui l'acceptent écrivent les questions à tour de rôle, chacun avec sa limite, avec son IA ou celle qu'un ami lui prête | rooms, ai (pool) | ✅ |
+| SAL-07 | L'hôte commence la partie une fois les questions écrites, et choisit la durée de la correction (5 à 30 s, ou passage à la main) ; un autre joueur le remplace s'il est absent | rooms | ✅ |
+| SAL-08 | Choisir, changer puis valider sa réponse ; points selon le moment du clic et celui de la validation, validation d'office à la fin du temps | rooms | ✅ |
+| SAL-09 | Bulle sur toutes les pages pour revenir au salon actif en un clic | rooms | ✅ |
+| SAL-10 | L'hôte choisit la difficulté (de plus en plus difficile, facile, moyen, difficile) et le nombre de questions (3 à 30) | rooms, culture | ✅ |
+
+## Cours à plusieurs auteurs
+Demandés par Timothe le 2026-12-29 (« on co-auteur un cours et on utilise les IA des 2 (ou plus) […] pour que ce soit équitable »). Maquette validée le même jour.
+
+| ID | Fonctionnalité | Module | État |
+|---|---|---|---|
+| COA-01 | Inviter jusqu'à 5 co-auteurs par pseudo (à la création ou plus tard) ; chacun accepte, avec ou sans prêter son IA, et fixe sa limite en dollars pour ce cours ; tous font écrire, ajoutent des documents et réorientent, seul le créateur invite, retire, partage, publie ou supprime | courses | ✅ |
+| COA-02 | Une leçon chacun, peu importe qui l'ouvre : l'IA qui a le moins servi écrit la suivante (le plan compte pour un tour) ; relecture et corrections automatiques restent à l'IA qui a écrit ; une IA en panne ou à sa limite passe son tour | courses, ai | ✅ |
+| COA-03 | « Écrire mes 3 prochaines leçons » : son IA prend de l'avance, les autres rattrapent (utile avec un abonnement Claude, qui ne sert que ce que son titulaire lance) | courses | ✅ |
+| COA-04 | Révision d'un cours à plusieurs : le tour change à chaque séance, la même IA la mène jusqu'au bout | coach | ✅ |
+| COA-05 | Co-auteurs dans l'app mobile | mobile | ⬜ |
+
+## Administration du site
+Demandée par Timothe le 2026-12-29 (« est ce que j'ai un espace admin »), maquette validée le même jour. Page `/administration`, dans le menu de l'avatar du seul administrateur.
+
+| ID | Fonctionnalité | Module | État |
+|---|---|---|---|
+| ADM-01 | Comptes : liste, recherche, dernière visite, nombre de cours et de lecteurs ; bloquer le partage (plus de publication, de partage ni d'invitation ; liens coupés, parcours sortis du catalogue) ; suspendre (plus de connexion ni d'IA prêtée ou empruntée, réversible) | admin | ✅ |
+| ADM-02 | Supprimer un compte (nom recopié pour confirmer), en gardant ou non ses parcours du catalogue, qui passent alors à l'administrateur | admin | ✅ |
+| ADM-03 | Lien de nouveau mot de passe à usage unique (24 h), à envoyer soi-même | admin, auth | ✅ |
+| ADM-04 | Cours partagés : retirer du catalogue ou couper le lien avec une raison montrée à l'auteur, qui ne peut plus partager ce cours tant que ce n'est pas levé | admin | ✅ |
+| ADM-05 | Signalements : bouton « Signaler ce cours » dans le catalogue, questions de Culture G signalées à remettre ou à laisser retirées | admin | ✅ |
+| ADM-06 | Inscriptions ouvertes ou fermées depuis le site ; journal des actions d'administration | admin | ✅ |
+| ADM-07 | Autoriser les mots de passe non sécurisés (4 caractères au moins), désactivé par défaut | admin, auth | ✅ |
+| ADM-08 | Configurer les services de connexion depuis le site : adresse de retour à copier, étapes, identifiant et secret (chiffré, jamais réaffiché) vérifiés à l'enregistrement | admin, auth | ✅ |
+| ADM-09 | Onglet « Culture G » : tous les sujets et toutes les questions avec réponses sans jouer, rangement à la main, « Vérifier l'organisation » par l'IA avec propositions à valider, déplacements de l'IA annulables | admin, culture | ✅ |
+| ADM-10 | Rôle « Rédacteur de quiz », donné ou retiré par l'administrateur : prépare le défi et écrit des questions, aucun autre droit | admin, culture | ✅ |
+
+## Amis et classements
+Demandés par Timothe le 2026-12-29 (« un système d'ami, et un petit leaderboard, pour la culture G, les cours, le global, etc. »).
+
+| ID | Fonctionnalité | Module | État |
+|---|---|---|---|
+| AMI-01 | Demande d'ami par pseudo, à accepter ou refuser (sur `/amis` et l'accueil) ; annuler une demande, retirer un ami ; joueurs croisés en salon proposés | friends | ✅ |
+| AMI-02 | Classements entre amis : global (tous les XP), cours, culture G, révisions, sur la semaine, le mois ou depuis toujours ; score au défi du jour | friends | ✅ |
+| AMI-03 | Petit classement de la semaine sur l'accueil, dès qu'on a un ami | friends | ✅ |
+| AMI-04 | Inviter un ami dans un salon en un clic | friends, rooms | ✅ |
+| AMI-06 | Classement de tout le site : consultable par tous, seuls ceux qui l'acceptent y apparaissent (non par défaut, retrait à tout moment) ; 50 premiers, plus soi et celui juste devant | friends | ✅ |
+| AMI-07 | Champ « pseudo » avec une liste : les amis dès le clic, puis les autres comptes ; dit si le pseudo existe (prêter une IA, inviter un co-auteur) | friends | ✅ |
+| AMI-05 | Amis et classements dans l'app mobile | mobile | ⬜ |
+
 ## Cartes de mémorisation (maquette M10)
 
 Demandées par Timothe le 2026-12-19 (Quizlet parmi ses références « par cœur »). Pas de chrono.
@@ -344,6 +445,18 @@ Demandée par Timothe le 2026-12-21 : un assistant pour faire des exercices, qui
 | EXE-07 | Outils sur instance OVH jetable (compiler et lancer du C++, scripts libres) proposés par l'assistant, avec accord de l'élève | après milestone/ovh | ⬜ |
 | EXE-08 | Exercices dans l'app mobile | plus tard | ⬜ |
 | EXE-09 | Création avec le seul nom de l'exercice (énoncé, documents ou discussion ensuite dans sa page) ; chapitre trouvé par l'IA à partir de l'énoncé, des fichiers ou de la discussion, jamais par-dessus un choix fait à la main | — | ✅ |
+
+## CLA : écrire ses cours depuis son app d'IA (Claude, Codex, Gemini…)
+
+Le cours se crée sur le site ; l'élève ajoute Cursus à son Claude (connecteur) et lui demande de l'écrire, avec son propre abonnement. Cursus ne reçoit aucun accès à son compte Claude.
+
+| ID | Fonctionnalité | Jalon | État |
+|---|---|---|---|
+| CLA-01 | Connecteur Cursus pour Claude (serveur MCP `/api/mcp`, OAuth 2.1 avec PKCE) : page d'accord, accès limité aux cours confiés à Claude par ce compte, connexions visibles et coupées dans Réglages | — | 🟡 |
+| CLA-02 | « Qui écrit le cours ? » à la création : Claude dans l'app (proposé d'office à un compte sans IA) ou les IA de Réglages ; page d'attente avec les étapes et le message à coller, avancement en direct, arrêt, changement d'avis dans les deux sens | — | ✅ |
+| CLA-03 | Claude discute des attentes puis écrit le plan et le nombre de leçons choisi (1 à 20 ; tests, résumé express et examen suivent), reprend où il s'était arrêté, commence à un niveau donné ou réécrit une leçon | — | 🟡 |
+| CLA-04 | Mêmes consignes, contrôles et relecture qu'un cours écrit par le serveur : contenu refusé renvoyé avec l'erreur (4 essais), relecture par l'IA de revue du compte si elle existe, sinon par Claude, corrections comprises | — | ✅ |
+| CLA-05 | Connecteur ouvert aux autres apps (demande de Timothe du 2026-12-30) : étapes pour Claude, Codex, Gemini (Antigravity, Gemini CLI) et Mistral, étapes générales pour toute app qui gère les serveurs MCP ; page d'accord qui dit où part l'accès, avec confirmation pour un site inconnu ; longues consignes données en plusieurs parties | — | 🟡 |
 
 ## Plus tard
 

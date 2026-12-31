@@ -175,8 +175,12 @@ def _context(session: Session, suggestion: Suggestion) -> str:
     return "Suggestion générale, sans cours précis."
 
 
-async def review(session: Session, provider: Provider, suggestion: Suggestion) -> Suggestion:
-    """Fait relire la suggestion par l'IA, enregistre le verdict et met à jour la mémoire."""
+async def review(
+    session: Session, provider: Provider, suggestion: Suggestion, will_apply: bool = False
+) -> Suggestion:
+    """Fait relire la suggestion par l'IA, enregistre le verdict et met à jour la mémoire.
+    `will_apply` : acceptée, elle sera aussitôt appliquée à la leçon (l'état passe à « en
+    cours » avec le verdict, pour que l'interface continue de suivre)."""
     user_id = suggestion.user_id
     overall = trust(session, user_id)
     course = session.get(Course, suggestion.course_id) if suggestion.course_id else None
@@ -210,6 +214,8 @@ async def review(session: Session, provider: Provider, suggestion: Suggestion) -
     suggestion.domain = result.domain.strip()
     suggestion.reason = result.reason.strip()
     suggestion.reviewed_at = datetime.now(UTC)
+    if will_apply and result.verdict != "rejected":
+        suggestion.apply_status, suggestion.apply_note = "running", None
     session.commit()
 
     note = result.note.strip()

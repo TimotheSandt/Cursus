@@ -213,7 +213,7 @@ class OpenAICompatibleProvider(_HttpProvider):
 
 
 # Liste de modèles : bornée, pour qu'un service ne puisse pas renvoyer n'importe quoi.
-MAX_MODELS = 300
+MAX_MODELS = 1000
 
 
 def model_names(items: Any, key: str) -> list[str]:

@@ -160,18 +160,89 @@ POOL: list[dict[str, Any]] = [
     ),
 ]
 
+# En plus, pour un lot d'une seule difficulté (CUL-24).
+EXTRA: list[dict[str, Any]] = [
+    _qcm(
+        "sciences",
+        3,
+        "Quel élément chimique a pour symbole W ?",
+        ["Le tungstène", "Le vanadium", "Le zirconium", "L'yttrium"],
+        0,
+        "W vient de « wolfram », son nom allemand. C'est le métal qui fond à la plus haute "
+        "température, d'où son usage dans les filaments d'ampoules.",
+        "Les noms des éléments chimiques",
+    ),
+    _qcm(
+        "histoire",
+        3,
+        "Quel traité a mis fin à la guerre de Trente Ans ?",
+        ["Utrecht", "Westphalie", "Verdun", "Tordesillas"],
+        1,
+        "Les traités de Westphalie ont été signés en 1648 à Münster et à Osnabrück. Ils ont aussi "
+        "reconnu l'indépendance des Provinces-Unies.",
+        "La guerre de Trente Ans",
+    ),
+    _qcm(
+        "geographie",
+        3,
+        "Quelle est la capitale du Kirghizistan ?",
+        ["Douchanbé", "Tachkent", "Astana", "Bichkek"],
+        3,
+        "Bichkek s'est appelée Frounzé de 1926 à 1991, du nom d'un chef de l'Armée rouge né "
+        "dans la ville.",
+        "Les pays d'Asie centrale",
+    ),
+    _qcm(
+        "musique",
+        3,
+        "Qui a composé l'opéra « Didon et Énée » ?",
+        ["Haendel", "Monteverdi", "Purcell", "Rameau"],
+        2,
+        "Henry Purcell l'a écrit vers 1689. L'air final de Didon repose sur une basse qui se "
+        "répète et descend.",
+        "L'opéra baroque",
+    ),
+]
+
+# Questions qu'un rédacteur écrit à la main dans les tests de l'interface (CUL-26).
+HAND: list[dict[str, Any]] = [
+    _qcm(
+        "sciences",
+        2,
+        "Quel métal est liquide à 20 °C ?",
+        ["Le plomb", "Le mercure", "L'étain", "Le zinc"],
+        1,
+        "Le mercure fond à -39 °C : il est donc liquide à température ambiante. C'est pour cela "
+        "qu'il a longtemps servi dans les thermomètres.",
+        "Les états de la matière",
+    ),
+]
+
+
+def culture_help(prompt: str) -> dict[str, Any]:
+    """Question complétée : celle de la liste ci-dessus qui a cet énoncé."""
+    asked = prompt.split("<enonce>")[1].split("</enonce>")[0]
+    return {"questions": [next((q for q in HAND if q["question"] == asked), HAND[0])]}
+
+
 _starts = itertools.count()
 
 
-def culture_batch(subject: bool) -> dict[str, Any]:
+def culture_batch(subject: bool, level: int | None = None) -> dict[str, Any]:
     """Lot de 12 questions : la liste ci-dessus, avec un numéro qui les rend uniques après le
-    premier lot (la banque écarte les doublons)."""
+    premier lot (la banque écarte les doublons). `level` : 12 questions de cette difficulté."""
     n = next(_starts)
     out = []
-    for q in POOL:
-        item = dict(q)
-        if n:
-            item["question"] = f"{q['question']} (série {n + 1})"
+    asked = POOL
+    if level is not None:
+        asked = [q for q in POOL + EXTRA if q["difficulty"] == level and q["kind"] == "qcm"]
+    for i in range(len(POOL)):
+        item = dict(asked[i % len(asked)])
+        series = [str(n + 1)] if n else []
+        if i >= len(asked):
+            series.append(str(i // len(asked) + 1))
+        if series:
+            item["question"] += f" (série {'-'.join(series)})"
         if subject:
             item["theme"] = "nature"
         out.append(item)
@@ -186,9 +257,16 @@ def culture_check(prompt: str) -> dict[str, Any]:
         head, _, text = line.partition(". ")
         if not head.isdigit():
             continue
-        found = next((q for q in POOL if text.startswith(q["question"])), None)
+        found = next((q for q in POOL + EXTRA + HAND if text.startswith(q["question"])), None)
         right = found["correct_index"] if found else -1
         verdicts.append(
-            {"number": int(head), "answer": right, "explained": right, "keep": found is not None}
+            {
+                "number": int(head),
+                "answer": right,
+                "explained": right,
+                "clear": True,
+                "highlight": "",
+                "keep": found is not None,
+            }
         )
     return {"verdicts": verdicts}

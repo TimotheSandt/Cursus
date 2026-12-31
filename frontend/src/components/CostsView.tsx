@@ -61,6 +61,7 @@ export function CostsView() {
       {error && <ErrorBox message={error} onRetry={reload} />}
       {!data && !error && <p className="text-zinc-500">Chargement…</p>}
       {data && <Summary data={data} />}
+      {data && data.shared.length > 0 && <SharedCosts data={data} />}
       {data && <Carbon data={data} />}
       <Prices onChange={reload} />
     </>
@@ -78,13 +79,23 @@ function Summary({ data }: { data: CostSummary }) {
     );
   return (
     <>
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" aria-label="Total">
+      <section
+        className={`grid grid-cols-2 gap-3 sm:grid-cols-3 ${t.offered_usd > 0 ? "" : "lg:grid-cols-5"}`}
+        aria-label="Total"
+      >
         <Tile label="Dépensé (clés API)" value={formatUsd(t.cost_usd)} />
         <Tile
           label="Inclus dans l'abonnement"
           value={formatUsd(t.included_usd)}
           hint="équivalent au tarif de l'API"
         />
+        {t.offered_usd > 0 && (
+          <Tile
+            label="Offert par un ami"
+            value={formatUsd(t.offered_usd)}
+            hint="avec une IA partagée avec toi"
+          />
+        )}
         <Tile label="Appels" value={String(t.calls)} />
         <Tile
           label="Jetons"
@@ -179,6 +190,34 @@ function Summary({ data }: { data: CostSummary }) {
   );
 }
 
+/** Dépenses des autres avec les connexions du compte : les montants, pas ce qu'ils ont demandé. */
+function SharedCosts({ data }: { data: CostSummary }) {
+  return (
+    <section className="sheet" id="partages">
+      <h2 className="sheet-title">Dépensé par d&apos;autres avec tes clés</h2>
+      <p className="text-sm text-zinc-500">
+        En plus de ton total ci-dessus. Pour changer une limite ou arrêter :{" "}
+        <Link href="/settings#partage" className="text-indigo-600 hover:underline">
+          Partager une IA
+        </Link>
+        .
+      </p>
+      <ul className="grid gap-2 text-sm">
+        {data.shared.map((s) => (
+          <li key={`${s.username}/${s.connection}`} className="flex flex-wrap justify-between gap-2">
+            <span>
+              <strong>{s.username}</strong> avec {s.connection}
+            </span>
+            <span className="tabular-nums">
+              {formatUsd(s.cost_usd)} · {s.calls} appel{s.calls > 1 ? "s" : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Méthode de l'estimation carbone : hypothèses et sources, pour juger le chiffre. */
 function Carbon({ data }: { data: CostSummary }) {
   const c = data.carbon;
@@ -256,6 +295,7 @@ function TotalsTable({
             <td>
               {formatUsd(spent(r.totals))}
               {r.totals.included_usd > 0 && <span className="text-xs text-zinc-500"> (abonnement)</span>}
+              {r.totals.offered_usd > 0 && <span className="text-xs text-zinc-500"> (offert)</span>}
               {r.totals.unpriced_calls > 0 && <span className="text-xs text-amber-700"> + ?</span>}
             </td>
             <td>{r.totals.calls}</td>
@@ -307,7 +347,7 @@ function Daily({ data }: { data: CostSummary }) {
   );
 }
 
-/** Tarifs saisis par le compte (prioritaires) et tarifs intégrés. */
+/** Tarifs saisis par le compte (prioritaires) et tarifs connus, relevés automatiquement. */
 function Prices({ onChange }: { onChange: () => void }) {
   const { data, error, reload, setData } = useResource(useCallback(() => api.prices(), []));
   const [model, setModel] = useState("");
@@ -346,8 +386,9 @@ function Prices({ onChange }: { onChange: () => void }) {
     <section id="tarifs" className="sheet">
       <h2 className="sheet-title">Tarifs</h2>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        En dollars par million de jetons. Ton tarif passe avant le tarif intégré : utile pour un modèle
-        inconnu (service compatible OpenAI…) ou un prix qui a changé.
+        En dollars par million de jetons. Les tarifs de Claude, Gemini, OpenAI et Mistral se mettent à jour
+        tout seuls. Le tarif que tu saisis ici passe avant : utile pour un modèle inconnu (service compatible
+        OpenAI…) ou sorti à l&apos;instant.
       </p>
       {(error || actionError) && <ErrorBox message={(actionError ?? error) as string} onRetry={reload} />}
       {data && data.custom.length > 0 && (
@@ -400,7 +441,8 @@ function Prices({ onChange }: { onChange: () => void }) {
       {data && (
         <details className="text-sm">
           <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">
-            Tarifs intégrés (relevés le {data.prices_date})
+            {data.automatic ? "Tarifs connus, mis à jour le" : "Tarifs livrés avec Cursus, relevés le"}{" "}
+            {data.prices_date}
           </summary>
           <table className="mt-2 w-full text-left tabular-nums">
             <thead>

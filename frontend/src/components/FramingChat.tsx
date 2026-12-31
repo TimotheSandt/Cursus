@@ -7,10 +7,11 @@ import { ErrorBox } from "./ErrorBox";
 
 /**
  * Discussion de cadrage : l'IA pose quelques questions (avec des réponses proposées), puis
- * rédige un résumé de ce que le cours doit couvrir. Avant la création, ou pour réorienter un
- * cours existant (`courseId` : l'IA voit son plan actuel). Rien n'est enregistré côté
- * serveur : toute la discussion est renvoyée à chaque tour. L'IA lit les sources fournies
- * (`documentIds` avant la création ; celles du cours pour une réorientation).
+ * rédige un résumé de ce que le cours doit couvrir. Avant la création, ou pour régénérer un
+ * cours existant (`courseId`) : l'élève écrit alors en premier, et l'IA, qui voit le plan
+ * actuel, lui répond. Rien n'est enregistré côté serveur : toute la discussion est renvoyée à
+ * chaque tour. L'IA lit les sources fournies (`documentIds` avant la création ; celles du cours
+ * pour une régénération).
  */
 export function FramingChat({
   topic,
@@ -25,7 +26,8 @@ export function FramingChat({
   documentIds?: number[];
   disabled?: boolean;
   onReady: (turn: FramingTurn) => void;
-  onClose: () => void;
+  /** Absent : pas de bouton « Fermer » (la discussion est dans un panneau qui se ferme). */
+  onClose?: () => void;
 }) {
   const [messages, setMessages] = useState<FramingMessage[]>([]);
   const [choices, setChoices] = useState<string[]>([]);
@@ -79,22 +81,48 @@ export function FramingChat({
         <p className="font-medium">
           {courseId === undefined
             ? "💬 Préciser ce que tu veux apprendre"
-            : "💬 Réorienter le cours avec l'IA"}
+            : "💬 Dis à l'IA ce que tu veux changer"}
         </p>
-        <button type="button" onClick={onClose} className="text-zinc-500 hover:underline">
-          Fermer
-        </button>
+        {onClose && (
+          <button type="button" onClick={onClose} className="text-zinc-500 hover:underline">
+            Fermer
+          </button>
+        )}
       </div>
-      {!started && (
+      {!started && courseId !== undefined && (
+        <div className="grid gap-2">
+          <textarea
+            aria-label="Ce que tu veux changer"
+            placeholder="Ex. : trop de théorie au niveau 2, je voudrais plus de projets, et garder la partie sur les réseaux."
+            value={draft}
+            maxLength={2000}
+            rows={4}
+            disabled={disabled}
+            onChange={(e) => setDraft(e.target.value)}
+            className="input"
+          />
+          <p className="text-zinc-600 dark:text-zinc-400">
+            Ce qui te déplaît, ce qui manque, ce qu&apos;il faut garder. L&apos;IA voit le plan actuel et les
+            sources, te répond, et tu relis son résumé avant de régénérer.
+          </p>
+          <button
+            type="button"
+            className={`${buttonClass} w-fit`}
+            disabled={disabled || !draft.trim()}
+            onClick={() => answer(draft)}
+          >
+            Envoyer à l&apos;IA
+          </button>
+        </div>
+      )}
+      {!started && courseId === undefined && (
         <div className="grid gap-2">
           <p className="text-zinc-600 dark:text-zinc-400">
-            {courseId === undefined
-              ? `Quelques questions rapides (5 au plus) pour que le cours parte dans la bonne direction, surtout si le sujet est large. ${
-                  documentIds.length
-                    ? `L'IA lit d'abord ${documentIds.length > 1 ? `les ${documentIds.length} sources choisies` : "la source choisie"}.`
-                    : "Si le cours doit suivre tes documents ou des pages web, choisis-les d'abord plus bas : l'IA les lira."
-                } Tu pourras modifier le résumé avant de créer le cours.`
-              : "Quelques questions rapides (5 au plus) sur ce qui ne te plaît pas et la direction que tu voulais. L'IA voit le plan actuel et lit les sources du cours. Tu pourras modifier le résumé avant de refaire le cours."}
+            {`Quelques questions rapides (5 au plus) pour que le cours parte dans la bonne direction, surtout si le sujet est large. ${
+              documentIds.length
+                ? `L'IA lit d'abord ${documentIds.length > 1 ? `les ${documentIds.length} sources choisies` : "la source choisie"}.`
+                : "Si le cours doit suivre tes documents ou des pages web, choisis-les d'abord plus bas : l'IA les lira."
+            } Tu pourras modifier le résumé avant de créer le cours.`}
           </p>
           <button
             type="button"
@@ -175,7 +203,7 @@ export function FramingChat({
             <button
               type="button"
               disabled={disabled || !messages.some((m) => m.role === "user")}
-              title="Réponds d'abord à au moins une question"
+              title="Écris d'abord au moins un message"
               onClick={() => void ask(messages, true)}
               className="rounded-lg border border-zinc-300 px-3 py-2 hover:border-indigo-400 dark:border-zinc-700"
             >

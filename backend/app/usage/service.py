@@ -10,9 +10,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.ai.registry import KINDS
-from app.models import AIConnection, AIPrice, AIUsage, Course, CourseLevel, Lesson, Module
+from app.models import AIConnection, AIPrice, AIUsage, Course, CourseLevel, Lesson, Module, User
 from app.usage.carbon import footprint
-from app.usage.pricing import SUBSCRIPTION_KINDS, Price, find_price
+from app.usage.pricing import SUBSCRIPTION_KINDS, Price, custom_price, find_price
 
 # Libellés des usages, pour l'affichage.
 PURPOSES: dict[str, str] = {
@@ -40,6 +40,7 @@ PURPOSES: dict[str, str] = {
     "workshop": "Atelier (préparations approfondies)",
     "coach": "Révisions avec l'assistant",
     "exercise": "Aide aux exercices",
+    "connection_test": "Essais d'une IA prêtée",
     "other": "Autre",
 }
 
@@ -50,10 +51,15 @@ def custom_prices(session: Session, user_id: int) -> dict[str, Price]:
 
 
 def row_cost(row: AIUsage, custom: dict[str, Price]) -> float | None:
-    """Coût d'un appel : celui du fournisseur (ou zéro en local), sinon le tarif actuel du
-    modèle (saisi par le compte ou intégré), sinon inconnu."""
-    if row.cost_source in ("provider", "free"):
+    """Coût d'un appel : celui du fournisseur (ou zéro en local), sinon le tarif saisi par le
+    compte, sinon celui du jour de l'appel (un nouveau relevé ne change pas le passé). Sans
+    tarif ce jour-là : le tarif actuel, sinon inconnu. « share » : figé au tarif de celui qui
+    paie."""
+    if row.cost_source in ("provider", "free", "share"):
         return row.cost_usd
+    if row.cost_source == "price" and row.cost_usd is not None:
+        own = custom_price(row.model, custom)
+        return own.cost(row.input_tokens, row.output_tokens) if own else row.cost_usd
     price = find_price(row.model, custom)
     return price.cost(row.input_tokens, row.output_tokens) if price else None
 
@@ -67,6 +73,8 @@ class Totals:
     cost_usd: float = 0.0
     # Équivalent au tarif de l'API des appels inclus dans un abonnement (déjà payé).
     included_usd: float = 0.0
+    # Payé par un ami qui partage sa connexion avec ce compte.
+    offered_usd: float = 0.0
     # Appels dont le coût est inconnu (modèle sans tarif).
     unpriced_calls: int = 0
     # Estimation de l'énergie et des émissions (voir app/usage/carbon.py).
@@ -82,6 +90,8 @@ class Totals:
         self.co2_g += impact.co2_g
         if cost is None:
             self.unpriced_calls += 1
+        elif row.paid_by_id is not None or row.cost_source == "share":  # payeur perdu à l'import
+            self.offered_usd += cost
         elif row.provider_kind in SUBSCRIPTION_KINDS:
             self.included_usd += cost
         else:
@@ -132,6 +142,16 @@ class Summary:
     # Appels hors cours (tuteur sans cours, assistant, cadrage avant création…).
     outside_courses: Totals
     unpriced_models: list[str]
+    # Dépensé par des amis avec les connexions que ce compte partage.
+    shared: list["SharedLine"]
+
+
+@dataclass
+class SharedLine:
+    username: str
+    connection: str
+    calls: int
+    cost_usd: float
 
 
 _KIND_LABELS = {k.name: k.label for k in KINDS}
@@ -146,6 +166,33 @@ def connection_names(session: Session, user_id: int) -> dict[int, str]:
         )
     ).all()
     return {id_: label or _KIND_LABELS.get(kind, kind) for id_, kind, label in rows}
+
+
+def shared_costs(session: Session, user_id: int, days: int | None) -> list[SharedLine]:
+    """Ce que des amis ont dépensé avec les connexions de ce compte : montants seulement, pas
+    ce qu'ils en ont fait."""
+    stmt = (
+        select(
+            User.username,
+            AIUsage.connection_id,
+            func.count(AIUsage.id),
+            func.coalesce(func.sum(AIUsage.cost_usd), 0.0),
+            func.max(AIUsage.provider_kind),
+        )
+        .join(User, User.id == AIUsage.user_id)
+        .where(AIUsage.paid_by_id == user_id)
+        .group_by(User.id, User.username, AIUsage.connection_id)
+    )
+    if days is not None:
+        stmt = stmt.where(AIUsage.created_at >= datetime.now(UTC) - timedelta(days=days))
+    names = connection_names(session, user_id)
+    lines = [
+        SharedLine(
+            username or "?", names.get(conn_id or 0, _KIND_LABELS.get(kind, kind)), calls, cost
+        )
+        for username, conn_id, calls, cost, kind in session.execute(stmt)
+    ]
+    return sorted(lines, key=lambda line: -line.cost_usd)
 
 
 def summary(session: Session, user_id: int, days: int | None = None) -> Summary:
@@ -217,7 +264,7 @@ def summary(session: Session, user_id: int, days: int | None = None) -> Summary:
         level.totals.add(row, cost)
 
     def spent(t: Totals) -> float:
-        return t.cost_usd + t.included_usd
+        return t.cost_usd + t.included_usd + t.offered_usd
 
     return Summary(
         total=total,
@@ -227,6 +274,7 @@ def summary(session: Session, user_id: int, days: int | None = None) -> Summary:
         days=dict(sorted(per_day.items())),
         outside_courses=outside,
         unpriced_models=sorted(unpriced),
+        shared=shared_costs(session, user_id, days),
     )
 
 

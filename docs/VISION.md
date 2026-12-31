@@ -3,7 +3,7 @@
 Cursus est une application web où l'on apprend n'importe quel sujet avec des cours **ludiques et interactifs**, dans l'esprit de Brilliant.org ou Tinkercad : on manipule, on teste, on voit le résultat, plutôt que de lire.
 
 ## Ce que fait l'app
-- On choisit un sujet (ou on part de ses documents) et une plage de niveaux, du débutant à l'expert.
+- On choisit un sujet (ou on part de ses documents) : le parcours part toujours des bases et va jusqu'au niveau expert, en se séparant en plusieurs chemins si le sujet s'y prête.
 - L'IA construit un parcours en modules et leçons, avec des tests de module et un examen final ; le cours peut être généré en entier d'un coup.
 - Un cours se partage par lien ou avec des comptes ; un cours complet sur un sujet général peut être publié dans un catalogue public (jamais un sujet sur une personne ou avec des infos personnelles). Avant de créer, l'app propose un cours public existant sur le même sujet.
 - Chaque leçon alterne explications courtes et éléments interactifs : graphiques à curseurs, quiz variés, simulations, modèles 3D manipulables, mini-jeux.

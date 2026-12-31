@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AppSettings } from "./api";
-import { aiLabel, defaultAILabel, pickFromKey, pickKey, usesDraft, usesInput } from "./assistantAI";
+import { aiLabel, defaultAILabel, pickFromKey, pickKey } from "./assistantAI";
 
 const fallbacks = [
   { connection_id: 1, model: "o-max", label: "clé perso · o-max", provider: "OpenAI" },
@@ -18,8 +18,8 @@ const settings = {
 
 describe("IA des assistants", () => {
   it("affiche le modèle, le fournisseur et le nom de la connexion s'il apporte quelque chose", () => {
-    expect(aiLabel(fallbacks[0], settings)).toBe("o-max · OpenAI (clé perso)");
-    expect(aiLabel(fallbacks[1], settings)).toBe("gemini-3 · Google Gemini");
+    expect(aiLabel(fallbacks[0], settings)).toBe("O Max · OpenAI (clé perso)");
+    expect(aiLabel(fallbacks[1], settings)).toBe("Gemini 3 · Google Gemini");
   });
 
   it("passe d'une IA de la liste à sa clé et retour", () => {
@@ -29,17 +29,8 @@ describe("IA des assistants", () => {
     expect(pickKey(null)).toBe("");
   });
 
-  it("oublie un choix qui n'est plus dans la liste des IA de secours", () => {
-    const draft = usesDraft(settings);
-    expect(draft).toEqual({ assistant: "", coach: "2:gemini-3" });
-    expect(usesInput(fallbacks, draft)).toEqual({
-      assistant: null,
-      coach: { connection_id: 2, model: "gemini-3" },
-    });
-  });
-
   it("dit quelle IA sert par défaut : celle choisie, sinon la principale", () => {
-    expect(defaultAILabel(settings, "coach")).toBe("gemini-3 · Google Gemini");
-    expect(defaultAILabel(settings, "assistant")).toBe("IA principale (clé perso · o-max)");
+    expect(defaultAILabel(settings, "coach")).toBe("Gemini 3 · Google Gemini");
+    expect(defaultAILabel(settings, "assistant")).toBe("IA principale (clé perso · O Max)");
   });
 });

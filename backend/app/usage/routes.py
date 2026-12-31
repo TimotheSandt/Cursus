@@ -10,18 +10,18 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import Provider
 from app.ai.roles import AISet, LabeledProvider, label_of
-from app.ai.routes import get_ai
+from app.ai.routes import require_ai
 from app.auth.routes import UserDep
 from app.courses.schemas import LEVEL_ORDER, CourseFormatIn, Level
 from app.db import get_session
 from app.models import AIPrice
 from app.usage import carbon, service
-from app.usage.pricing import PRICES, PRICES_DATE, SUBSCRIPTION_KINDS
+from app.usage.pricing import SUBSCRIPTION_KINDS, is_live, known_prices, prices_date
 
 router = APIRouter(prefix="/api/usage")
 
 SessionDep = Annotated[Session, Depends(get_session)]
-AIDep = Annotated[AISet, Depends(get_ai)]
+AIDep = Annotated[AISet, Depends(require_ai)]
 
 
 class TotalsOut(BaseModel):
@@ -30,6 +30,7 @@ class TotalsOut(BaseModel):
     output_tokens: int
     cost_usd: float
     included_usd: float
+    offered_usd: float
     unpriced_calls: int
     energy_wh: float
     co2_g: float
@@ -98,6 +99,13 @@ class DayOut(BaseModel):
     totals: TotalsOut
 
 
+class SharedOut(BaseModel):
+    username: str
+    connection: str
+    calls: int
+    cost_usd: float
+
+
 class SummaryOut(BaseModel):
     currency: Literal["USD"] = "USD"
     prices_date: str
@@ -111,6 +119,8 @@ class SummaryOut(BaseModel):
     purposes: list[PurposeOut]
     daily: list[DayOut]
     unpriced_models: list[str]
+    # Dépensé par des amis avec les connexions que ce compte partage.
+    shared: list[SharedOut]
     carbon: CarbonInfoOut = Field(default_factory=CarbonInfoOut)
 
 
@@ -133,7 +143,7 @@ def read_summary(
     """Coûts du compte : total, par fournisseur et modèle, par cours et niveau, par usage."""
     s = service.summary(session, user.id, days)
     return SummaryOut(
-        prices_date=PRICES_DATE,
+        prices_date=prices_date(),
         days=days,
         today=datetime.now(UTC).date().isoformat(),
         total=_totals(s.total),
@@ -175,6 +185,7 @@ def read_summary(
         purposes=_purposes(s.purposes),
         daily=[DayOut(day=d, totals=_totals(t)) for d, t in s.days.items()],
         unpriced_models=s.unpriced_models,
+        shared=[SharedOut(**vars(line)) for line in s.shared],
     )
 
 
@@ -294,7 +305,7 @@ def estimate(body: EstimateIn, user: UserDep, session: SessionDep, ai: AIDep) ->
         # après séance (coût des séances à part, selon l'usage).
         full = plan
     return EstimateResultOut(
-        prices_date=PRICES_DATE,
+        prices_date=prices_date(),
         plan=plan,
         full=full,
         now=full if body.generate_all else plan,
@@ -312,6 +323,8 @@ class PriceOut(BaseModel):
 
 class PricesOut(BaseModel):
     prices_date: str
+    # Relevé automatique (catalog.py) ; False : tarifs intégrés, aucun relevé n'a encore réussi.
+    automatic: bool
     builtin: list[PriceOut]
     custom: list[PriceOut]
 
@@ -327,10 +340,11 @@ def _prices(session: Session, user_id: int) -> PricesOut:
         select(AIPrice).where(AIPrice.user_id == user_id).order_by(AIPrice.model)
     )
     return PricesOut(
-        prices_date=PRICES_DATE,
+        prices_date=prices_date(),
+        automatic=is_live(),
         builtin=[
             PriceOut(model=m, input_per_mtok=p.input_per_mtok, output_per_mtok=p.output_per_mtok)
-            for m, p in PRICES.items()
+            for m, p in known_prices().items()
         ],
         custom=[
             PriceOut(
@@ -351,7 +365,7 @@ def read_prices(user: UserDep, session: SessionDep) -> PricesOut:
 
 @router.put("/prices", response_model=PricesOut)
 def save_price(body: PriceIn, user: UserDep, session: SessionDep) -> PricesOut:
-    """Tarif d'un modèle pour ce compte (remplace le tarif intégré, ou en donne un)."""
+    """Tarif d'un modèle pour ce compte (remplace le tarif connu, ou en donne un)."""
     row = session.scalar(
         select(AIPrice).where(AIPrice.user_id == user.id, AIPrice.model == body.model)
     )

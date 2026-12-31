@@ -1,4 +1,5 @@
 import type { Course } from "./api";
+import { canWrite } from "./coauthors";
 
 /**
  * Pourquoi l'auteur ne peut pas encore publier son cours (null : il peut demander la
@@ -17,10 +18,12 @@ export function publishBlocker(
   return null;
 }
 
-/** On réoriente un cours seulement avant de le publier, et quand rien ne tourne. */
-export function canReorient(course: Pick<Course, "role" | "visibility" | "status" | "generating">): boolean {
+/** On régénère un cours seulement avant de le publier, et quand rien ne tourne. */
+export function canRegenerate(
+  course: Pick<Course, "role" | "visibility" | "status" | "generating">,
+): boolean {
   return (
-    course.role === "owner" &&
+    canWrite(course.role) &&
     course.visibility === "private" &&
     course.status === "ready" &&
     !course.generating

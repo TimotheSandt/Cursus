@@ -6,10 +6,12 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
@@ -35,9 +37,24 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True)
-    password_hash: Mapped[str] = mapped_column(String(300))
+    # None : compte créé avec un service (Google…), qui n'a pas choisi de mot de passe.
+    password_hash: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # Pseudo montré aux autres comptes ; vide pour un compte d'avant qu'il soit obligatoire ou
+    # tout juste créé avec un service, à qui l'app le demande avant tout (ACC-07).
+    username: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Pseudo sans majuscules ni accents : unique, sert à retrouver quelqu'un.
+    username_key: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
+    # Accepte d'apparaître dans le classement de tout le site (AMI-06) : non par défaut.
+    public_ranking: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # L'administrateur (propriétaire du serveur) peut seul utiliser un abonnement Claude.
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Décidés par l'administrateur (ADM-01) : ne plus partager ni inviter ; ne plus se connecter.
+    sharing_blocked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    suspended: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Rédacteur de quiz (ADM-10) : prépare le défi du lendemain et écrit des questions.
+    quiz_editor: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Dernière visite, à quelques minutes près (voir auth.service.touch).
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -52,6 +69,107 @@ class AuthSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship()
+
+
+class LoginProvider(Base):
+    """Service de connexion (Google, GitHub, Discord) configuré par l'administrateur (ACC-10)."""
+
+    __tablename__ = "login_providers"
+
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(300))
+    # Chiffré avec SECRET_KEY (app/auth/crypto.py), jamais renvoyé.
+    secret: Mapped[str] = mapped_column(Text)
+
+
+class LoginIdentity(Base):
+    """Compte d'un service extérieur relié à un compte Cursus : il suffit pour s'y connecter."""
+
+    __tablename__ = "login_identities"
+    __table_args__ = (
+        UniqueConstraint("kind", "subject"),
+        UniqueConstraint("user_id", "kind"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(20))
+    # Identifiant du compte chez le service : lui seul le désigne, l'e-mail peut changer.
+    subject: Mapped[str] = mapped_column(String(255))
+    # E-mail chez le service, montré dans Réglages.
+    email: Mapped[str] = mapped_column(String(320))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ClaudeGrant(Base):
+    """Accès d'une app d'IA (Claude, Codex, Gemini…) aux cours d'un compte, par
+    le connecteur (voir app/claude_app). Seules les empreintes SHA-256 des jetons sont gardées."""
+
+    __tablename__ = "claude_grants"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # « App Claude », « Codex », adresse d'un site…, montré dans Réglages.
+    client: Mapped[str] = mapped_column(String(80))
+    access_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    access_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    refresh_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    refresh_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Jeton de renouvellement d'avant, encore accepté un court moment (réponse perdue en route).
+    previous_refresh_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    refreshed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class PasswordReset(Base):
+    """Lien de nouveau mot de passe créé par l'administrateur (empreinte du jeton seulement)."""
+
+    __tablename__ = "password_resets"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class InstanceSettings(Base):
+    """Réglages du site faits dans l'espace admin (une seule ligne, id 1)."""
+
+    __tablename__ = "instance_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # None : jamais réglé ici, ALLOW_REGISTRATION (.env) décide.
+    registration_open: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # Accepte les mots de passe courts ou faciles à deviner (ACC-08) : non par défaut.
+    allow_weak_passwords: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
+    # Confiance (0 à 100) à partir de laquelle « Chercher les doubles » agit sans demander
+    # (CUL-31) : 0 toujours, 101 jamais (aucune confiance n'y arrive).
+    doubles_auto: Mapped[int] = mapped_column(Integer, default=90, server_default="90")
+
+
+class AdminAction(Base):
+    """Journal des actions d'administration."""
+
+    __tablename__ = "admin_actions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class CourseReport(Base):
+    """Signalement d'un cours du catalogue par un lecteur ; effacé une fois traité."""
+
+    __tablename__ = "course_reports"
+    __table_args__ = (UniqueConstraint("user_id", "course_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class UserSettings(Base):
@@ -79,6 +197,8 @@ class UserSettings(Base):
     review_iterations: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     # Préparations approfondies d'exercices (atelier) lancées sans demander : non par défaut.
     workshop_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # L'IA du compte écrit de temps en temps des questions de Culture G pour tous (CUL-22).
+    culture_contribute: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Ce que la revue lit d'un coup : lecon, section, niveau (défaut) ou cours ; elle part
     # quand tout ce contenu est écrit.
     review_scope: Mapped[str] = mapped_column(String(10), default="niveau", server_default="niveau")
@@ -108,6 +228,59 @@ class AIConnection(Base):
     model: Mapped[str] = mapped_column(String(200))
     base_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AIShare(Base):
+    """Connexion d'IA partagée avec un autre compte (AIP-19), avec une limite par mois. Le
+    propriétaire est celui de la connexion ; ce qui est dépensé se lit dans ai_usage."""
+
+    __tablename__ = "ai_shares"
+    __table_args__ = (UniqueConstraint("connection_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    connection_id: Mapped[int] = mapped_column(ForeignKey("ai_connections.id", ondelete="CASCADE"))
+    # Compte invité.
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Dollars par mois civil (UTC).
+    limit_usd: Mapped[float] = mapped_column(Float)
+    # Modèles permis (ai/model_rule.py) : « all », « only » (seulement `models`) ou « except ».
+    models_mode: Mapped[str] = mapped_column(String(10), default="all", server_default="all")
+    models: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    paused: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Vide tant que l'invité n'a pas accepté.
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AIGrant(Base):
+    """Accord d'un compte pour prêter ses IA à un contenu écrit à plusieurs (salon, cours),
+    retirable à tout moment (ai/pool.py)."""
+
+    __tablename__ = "ai_grants"
+    __table_args__ = (UniqueConstraint("context_kind", "context_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # « room » ou « course », sans clé étrangère : pool.close efface les accords d'un contenu.
+    context_kind: Mapped[str] = mapped_column(String(10))
+    context_id: Mapped[int] = mapped_column(Integer)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Dollars pour tout ce contenu ; None : sans limite.
+    limit_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AITurn(Base):
+    """Tour d'un contributeur dans un contenu écrit à plusieurs (une leçon, un lot de
+    questions). Créé à la réservation, effacé si l'écriture échoue."""
+
+    __tablename__ = "ai_turns"
+    __table_args__ = (Index("ix_ai_turns_context", "context_kind", "context_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    context_kind: Mapped[str] = mapped_column(String(10))
+    context_id: Mapped[int] = mapped_column(Integer)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -169,7 +342,8 @@ class Course(Base):
     description: Mapped[str] = mapped_column(Text)
     provider: Mapped[str] = mapped_column(String(30))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    # « planning » : plan en cours de génération (en arrière-plan) ; « ready » ; « failed ».
+    # « planning » : plan en cours de génération (en arrière-plan) ; « ready » ; « failed » ;
+    # « waiting » : plan à écrire depuis l'app d'IA de l'auteur (voir app/claude_app).
     status: Mapped[str] = mapped_column(String(20), default="ready", server_default="ready")
     # Dernière erreur de génération (plan ou génération complète), vidée à la relance.
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -183,6 +357,9 @@ class Course(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Lien de partage (jeton aléatoire), None si désactivé.
     share_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    # Retiré du partage par l'administrateur : pourquoi (montré à l'auteur, qui ne peut plus le
+    # partager tant que ce n'est pas levé). None : rien à signaler.
+    removed_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Cours appuyé sur des papiers scientifiques (choisis avant le plan, cités dans les leçons).
     use_papers: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Attentes de l'élève, résumées après la discussion de cadrage (facultative).
@@ -195,6 +372,9 @@ class Course(Base):
     # ou None avant le découpage en niveaux} ; {} : l'IA n'a rien gardé. None : choix à faire
     # (ou tous replacés).
     kept_modules: Mapped[dict[str, int | None] | None] = mapped_column(JSON, nullable=True)
+    # Régénération (CAD-06..08) : ce qu'on garde de l'ancien cours, et ses parties déjà faites par
+    # chacun (voir courses/regenerate.py). None : jamais régénéré.
+    regeneration: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # Carte du savoir : grand domaine (liste fixe, voir courses/classify.py) et discipline
     # (texte libre, choisi par l'IA au découpage ; modifiable par l'auteur). None : non classé.
     domain: Mapped[str | None] = mapped_column(String(30), nullable=True)
@@ -256,6 +436,9 @@ class CourseLevel(Base):
     # Cours en chapitres : mini-niveau du chapitre (« bases », « coeur », « approfondi ») ou
     # « plus_loin » (partie facultative hors du cours). None : niveau d'un parcours.
     part: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    # Parcours qui se sépare : noms des chemins pris à chaque séparation pour arriver à ce
+    # niveau (["Texte", "Agents"]). Vide : tronc commun, ou parcours sans séparation.
+    path: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     # Copie d'un cours partagé : grand chapitre d'origine (un repartage n'ajoute que les
     # chapitres que la copie n'a pas encore).
     copied_from_id: Mapped[int | None] = mapped_column(
@@ -295,6 +478,9 @@ class Module(Base):
     # Cours en chapitres : module « détails » d'un chapitre (facultatif, après l'essentiel ;
     # il ne bloque jamais la suite). False : l'essentiel, ou un module d'un autre format.
     detail: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Cours régénéré : parties de l'ancienne version dont ce module reprend presque tout le
+    # contenu, selon l'IA (numéros dans Course.regeneration).
+    similar_to: Mapped[list[int] | None] = mapped_column(JSON, nullable=True)
     # Copie d'un cours partagé : petit chapitre d'origine.
     copied_from_id: Mapped[int | None] = mapped_column(
         ForeignKey("modules.id", ondelete="SET NULL"), nullable=True
@@ -334,6 +520,11 @@ class Lesson(Base):
     sources: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     # IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »).
     generated_by: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # Compte dont l'IA a écrit la leçon (cours à plusieurs auteurs : pas toujours celui qui l'a
+    # ouverte). None : écrite avant les co-auteurs, ou reçue avec une copie.
+    written_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
     # Relecture par l'IA de revue (voir app/courses/review.py), vidée quand la leçon change.
     review: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
@@ -363,8 +554,27 @@ class CourseReader(Base):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
     )
-    # « account » (ajouté par l'auteur), « link » (lien de partage) ou « public » (catalogue).
+    # « account » (ajouté par l'auteur), « link » (lien de partage), « public » (catalogue) ou
+    # « author » (co-auteur, voir CourseAuthor).
     via: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class CourseAuthor(Base):
+    """Co-auteur d'un cours (COA-01), invité par son créateur (Course.user_id, qui n'a pas de
+    ligne ici). Accepté, il fait écrire et modifie le cours, et y accède par une ligne
+    CourseReader « author ». Son accord pour prêter son IA est à part (AIGrant)."""
+
+    __tablename__ = "course_authors"
+
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    # Vide tant que l'invitation n'est pas acceptée.
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -570,6 +780,11 @@ class Suggestion(Base):
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Mise à jour de la leçon d'après la suggestion acceptée (profile/apply.py) : « running »,
+    # « applied », « unchanged » (rien à changer) ou « failed » ; vide si pas demandée.
+    apply_status: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    # Ce qui a changé dans la leçon, ou l'erreur.
+    apply_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class MemoryNote(Base):
@@ -643,6 +858,7 @@ class AIUsage(Base):
     cours supprimé reste compté (il a bien été payé)."""
 
     __tablename__ = "ai_usage"
+    __table_args__ = (Index("ix_ai_usage_context", "context_kind", "context_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -668,10 +884,19 @@ class AIUsage(Base):
     # l'appel ; None : tarif inconnu (calculé à l'affichage si un tarif est saisi depuis).
     cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
     cost_source: Mapped[str] = mapped_column(String(10), default="none", server_default="none")
+    # Connexion partagée par un ami : son compte, qui paie (sans clé étrangère, comme la
+    # connexion). None : payé par le compte lui-même.
+    paid_by_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    # Contenu écrit à plusieurs (ai/pool.py), sans clé étrangère.
+    context_kind: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    context_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Compte dont c'était le tour d'écrire (son IA, ou celle qu'un ami lui prête), sans clé
+    # étrangère. None : hors d'un contenu à plusieurs, ou appel d'avant ce suivi.
+    contributor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class AIPrice(Base):
-    """Tarif d'un modèle saisi par un compte (prioritaire sur les tarifs intégrés)."""
+    """Tarif d'un modèle saisi par un compte (prioritaire sur tous les autres)."""
 
     __tablename__ = "ai_prices"
     __table_args__ = (UniqueConstraint("user_id", "model"),)
@@ -682,6 +907,17 @@ class AIPrice(Base):
     # Dollars par million de jetons.
     input_per_mtok: Mapped[float] = mapped_column(Float)
     output_per_mtok: Mapped[float] = mapped_column(Float)
+
+
+class PriceCatalog(Base):
+    """Dernier relevé automatique des tarifs (usage/catalog.py) : une seule ligne, id 1."""
+
+    __tablename__ = "price_catalog"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # {modèle: {input_per_mtok, output_per_mtok, provider, current}}
+    models: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
 # --- Mécaniques d'apprentissage (XP, série, badges, carnet d'erreurs) -----------------
@@ -836,14 +1072,28 @@ class TriviaQuestion(Base):
     correct_index: Mapped[int] = mapped_column(Integer)
     # « Le saviez-vous ? » montré après la réponse.
     explanation: Mapped[str] = mapped_column(Text)
+    # Passage de l'explication qui montre la réponse, choisi à la vérification (CUL-17).
+    highlight: Mapped[str] = mapped_column(Text, default="", server_default="")
     # Sujet de cours proposé par « En faire un cours ».
     topic: Mapped[str] = mapped_column(String(120), default="", server_default="")
     # Autres cours proposés, à une autre échelle (plus précis ou plus large).
     more_topics: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    # De quoi elle parle, d'après la vérification : la compare à celles qui lui ressemblent
+    # (CUL-27). Vide pour une question d'avant les tags.
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    # Le même pour les questions qui font deviner la même chose sous une autre forme : jamais
+    # ensemble dans une partie. Vide : aucune autre connue.
+    fact: Mapped[str] = mapped_column(String(32), default="", server_default="", index=True)
+    # Comparée par l'IA au reste de la banque (CUL-31). Faux pour une question d'avant.
+    compared: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Texte normalisé de la question : écarte les doublons.
     fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
-    # active ou hidden (retirée après signalements, ou écartée à la vérification).
+    # active, hidden (retirée après signalements, ou écartée à la vérification) ou double
+    # (mise de côté, une autre dit la même chose presque mot pour mot).
     status: Mapped[str] = mapped_column(String(10), default="active", server_default="active")
+    # Supprimée par l'administrateur, mais déjà jouée : gardée pour les anciennes parties des
+    # joueurs, plus montrée ailleurs (une question jamais jouée est vraiment effacée).
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Réponse confirmée par une vérification de l'IA (CUL-10). Les questions d'avant la
     # vérification sont vérifiées au moment d'être servies.
     checked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
@@ -852,19 +1102,98 @@ class TriviaQuestion(Base):
     created_by: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
-    # IA qui l'a écrite (« Gemini · gemini-3.5-flash »).
+    # IA qui l'a écrite (« Gemini · gemini-3.5-flash ») ; vide : écrite à la main.
     ai: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # Écrite par un humain, l'IA n'a fait que la vérifier ou corriger des détails (CUL-26).
+    human: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TriviaTwin(Base):
+    """Paire de questions rapprochée par « Chercher les doubles » (CUL-31), avec la confiance de
+    l'IA. Gardée une fois décidée : la paire n'est pas redemandée."""
+
+    __tablename__ = "trivia_twins"
+    __table_args__ = (UniqueConstraint("question_id", "kept_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Celle à retirer (ou retirée), et celle qui reste.
+    question_id: Mapped[int] = mapped_column(
+        ForeignKey("trivia_questions.id", ondelete="CASCADE"), index=True
+    )
+    kept_id: Mapped[int] = mapped_column(
+        ForeignKey("trivia_questions.id", ondelete="CASCADE"), index=True
+    )
+    # Quasi identiques : l'une est de trop. Sinon : même chose sous une autre forme.
+    identical: Mapped[bool] = mapped_column(Boolean)
+    # De 0 à 100.
+    confidence: Mapped[int] = mapped_column(Integer)
+    # waiting (à décider), retired, linked (gardées, jamais dans la même partie) ou apart
+    # (gardées, sans lien).
+    status: Mapped[str] = mapped_column(String(10), index=True)
+
+
+class TriviaQuestionSubject(Base):
+    """Question reprise pour un autre sujet précis que le sien (CUL-15) : elle sert aux deux,
+    sans être copiée."""
+
+    __tablename__ = "trivia_question_subjects"
+
+    question_id: Mapped[int] = mapped_column(
+        ForeignKey("trivia_questions.id", ondelete="CASCADE"), primary_key=True
+    )
+    subject_key: Mapped[str] = mapped_column(String(120), primary_key=True, index=True)
+    subject: Mapped[str] = mapped_column(String(120))
+    # Compte qui a rempli ce sujet : le voit dans « Quiz prêts » avant les autres.
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+
+class TriviaSubject(Base):
+    """Nom d'un sujet précis et sa place dans les thèmes (CUL-18). Les questions gardent le nom
+    sous lequel elles ont été écrites : réunir ou séparer deux sujets n'y touche pas."""
+
+    __tablename__ = "trivia_subjects"
+
+    # Nom normalisé (voir culture/rules.py).
+    key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    # Nom montré ; pour un autre nom d'un sujet, tel qu'il a été tapé.
+    name: Mapped[str] = mapped_column(String(120))
+    # Autre nom (ou faute de frappe) de ce sujet-là : le reste de la ligne ne sert pas.
+    alias_of: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    # Thème général où il est rangé, et sujet plus large qui le contient (« Star Wars »).
+    theme: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    parent_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # Jugé personnel par l'IA (ou l'administrateur) : vu seulement par qui l'a joué ou rempli.
+    personal: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Rangé par l'administrateur : l'IA ne le déplace plus.
+    locked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TriviaSubjectMove(Base):
+    """Sujet déplacé par l'IA en rangeant un nouveau sujet : l'administrateur peut l'annuler."""
+
+    __tablename__ = "trivia_subject_moves"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(120), index=True)
+    from_theme: Mapped[str] = mapped_column(String(20))
+    from_parent: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    to_theme: Mapped[str] = mapped_column(String(20))
+    to_parent: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class TriviaQuiz(Base):
-    """Partie de 10 questions d'un compte."""
+    """Partie d'un compte (10 questions, ou le nombre choisi dans un salon)."""
 
     __tablename__ = "trivia_quizzes"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    # theme, mix, subject, daily ou review.
+    # theme, mix, subject, daily, review ou room (partie jouée dans un salon).
     kind: Mapped[str] = mapped_column(String(10))
     theme: Mapped[str | None] = mapped_column(String(20), nullable=True)
     subject: Mapped[str] = mapped_column(String(120), default="", server_default="")
@@ -872,7 +1201,13 @@ class TriviaQuiz(Base):
     day: Mapped[str] = mapped_column(String(10), index=True)
     # Niveau du thème au début de la partie (parties de thème).
     level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Difficulté choisie au lancement (niveau, croissante, facile, moyen, difficile) ; vide
+    # pour le défi du jour, les révisions et les parties d'avant ce choix.
+    difficulty: Mapped[str] = mapped_column(String(10), default="", server_default="")
     question_ids: Mapped[list[int]] = mapped_column(JSON)
+    # Difficulté de chaque question dans cette partie, dans le même ordre (une question facile
+    # d'un sous-sujet est moyenne dans un thème) ; vide : celle de la question.
+    levels: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")
     correct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -958,12 +1293,129 @@ class TriviaReport(Base):
 
 
 class TriviaDaily(Base):
-    """Défi du jour : les mêmes questions pour tous les comptes ce jour-là."""
+    """Défi du jour : les mêmes questions pour tous les comptes ce jour-là. Préparé la veille
+    par un rédacteur (CUL-25), il peut être incomplet : le premier joueur le fait compléter."""
 
     __tablename__ = "trivia_daily"
 
     day: Mapped[str] = mapped_column(String(10), primary_key=True)
     question_ids: Mapped[list[int]] = mapped_column(JSON)
+    # Rédacteurs qui ont vu les réponses d'avance : hors du classement de ce défi.
+    seen_by: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")
+
+
+class QuizRoom(Base):
+    """Salon de quiz entre amis (SAL-*) : une partie en direct, les mêmes questions au même
+    moment pour tous. Le temps qui passe fait avancer la partie à la lecture de l'état
+    (`rooms/service.sync`) : rien ne tourne en arrière-plan entre deux requêtes."""
+
+    __tablename__ = "quiz_rooms"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Code à donner aux amis (voir rooms/rules.py).
+    code: Mapped[str] = mapped_column(String(6), unique=True)
+    host_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Questions de la partie : theme, mix ou subject.
+    kind: Mapped[str] = mapped_column(String(10))
+    theme: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    subject: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # croissante, facile, moyen ou difficile (voir culture/rules.py).
+    difficulty: Mapped[str] = mapped_column(
+        String(10), default="croissante", server_default="croissante"
+    )
+    # Nombre de questions de la prochaine partie.
+    question_count: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
+    # Secondes pour répondre à une question.
+    seconds: Mapped[int] = mapped_column(Integer)
+    # Secondes de correction avant la question suivante ; 0 : l'hôte passe à la main.
+    reveal_seconds: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
+    # Participatif : les IA des joueurs d'accord écrivent à tour de rôle (rooms/writing.py),
+    # au lieu de celle de l'hôte.
+    shared_ai: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Joueur dont l'IA écrit (ou a écrit) les questions, en participatif.
+    writer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # lobby, writing (un joueur écrit sa part), preparing, prepared (questions prêtes, l'hôte
+    # commence quand il veut), running ou finished.
+    status: Mapped[str] = mapped_column(String(10), default="lobby", server_default="lobby")
+    # Pourquoi la dernière préparation a échoué (montré dans le salon).
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    question_ids: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")
+    # Difficulté de chaque question, dans le même ordre (voir TriviaQuiz.levels).
+    levels: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # ready (compte à rebours), question ou reveal (bonne réponse montrée).
+    phase: Mapped[str] = mapped_column(String(10), default="ready", server_default="ready")
+    phase_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    phase_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # Dernière activité : un vieux salon est effacé.
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class QuizRoomPlayer(Base):
+    """Compte présent dans un salon, avec son score de la partie en cours (ou finie)."""
+
+    __tablename__ = "quiz_room_players"
+
+    room_id: Mapped[int] = mapped_column(
+        ForeignKey("quiz_rooms.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    # Sa partie de culture G (réponses, « À revoir ») ; vide : il attend la prochaine partie.
+    quiz_id: Mapped[int | None] = mapped_column(
+        ForeignKey("trivia_quizzes.id", ondelete="SET NULL"), nullable=True
+    )
+    score: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Choix pas encore validé à la question affichée, et depuis quand (horloge du serveur).
+    pick: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    picked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Points de la question en cours (déjà dans `score`).
+    last_points: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # XP gagnés à la fin de la partie.
+    xp: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class QuizRoomInvite(Base):
+    """Invitation d'un compte (par son pseudo) dans un salon, effacée quand il répond."""
+
+    __tablename__ = "quiz_room_invites"
+
+    room_id: Mapped[int] = mapped_column(
+        ForeignKey("quiz_rooms.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    from_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Friendship(Base):
+    """Lien entre deux comptes (AMI-*) : une seule ligne par paire, `low_id` < `high_id`, quel
+    que soit celui qui a demandé."""
+
+    __tablename__ = "friendships"
+    __table_args__ = (CheckConstraint("low_id < high_id", name="friendships_order"),)
+
+    low_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    high_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    requester_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # pending, accepted ou declined (gardé pour ne pas être redemandé tout de suite).
+    status: Mapped[str] = mapped_column(String(10), default="pending", server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class Workshop(Base):
@@ -1060,6 +1512,10 @@ class CoachSession(Base):
         ForeignKey("ai_connections.id", ondelete="SET NULL"), nullable=True
     )
     ai_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Cours à plusieurs auteurs : auteur dont c'est le tour de prêter son IA à cette séance.
+    ai_payer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     # Leçons déjà passées en revue pendant la séance (ids).
     covered: Mapped[list[int]] = mapped_column(JSON, default=list)
     correct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

@@ -2,17 +2,31 @@
 
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { useLayoutEffect, useMemo, useRef } from "react";
-import { DoubleSide, FrontSide, type Group, Vector3 } from "three";
-import type { SceneObject } from "@/lib/blocks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  BackSide,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  DynamicDrawUsage,
+  FrontSide,
+  type Group,
+  Vector3,
+} from "three";
+import type { SceneObject, SceneSurface } from "@/lib/blocks";
 import { evalNumber } from "@/lib/expr";
+import { frameSurfaces, type LabelBox, surfaceMesh, usesTime, visibleLabels } from "@/lib/scene";
 
 type Props = {
   objects: SceneObject[];
+  surfaces: SceneSurface[];
   values: Record<string, number>;
   animate: boolean;
   playing: boolean;
   camera: number[];
+  /** Étiquettes affichées sur la scène. */
+  labelled: boolean;
 };
 
 type Vec = [number, number, number];
@@ -120,9 +134,88 @@ function Item({
   );
 }
 
+/** Vraie surface en relief y = f(x, z) : maille colorée selon la hauteur, avec son quadrillage. */
+function Surface({
+  surface,
+  values,
+  timeRef,
+}: {
+  surface: SceneSurface;
+  values: Record<string, number>;
+  timeRef: React.RefObject<number>;
+}) {
+  const { mesh, grid } = useMemo(() => ({ mesh: new BufferGeometry(), grid: new BufferGeometry() }), []);
+  useEffect(
+    () => () => {
+      mesh.dispose();
+      grid.dispose();
+    },
+    [mesh, grid],
+  );
+  const animated = useMemo(() => usesTime(surface.expr), [surface.expr]);
+  const drawnAt = useRef<number | null>(null);
+
+  const draw = (t: number) => {
+    const built = surfaceMesh(surface, { ...values, t });
+    const low = new Color(surface.color_low);
+    const high = new Color(surface.color_high);
+    const colors = new Float32Array(built.levels.length * 3);
+    const mixed = new Color();
+    built.levels.forEach((level, i) => mixed.lerpColors(low, high, level).toArray(colors, i * 3));
+    const position = new BufferAttribute(built.positions, 3).setUsage(DynamicDrawUsage);
+    mesh.setAttribute("position", position);
+    mesh.setAttribute("color", new BufferAttribute(colors, 3).setUsage(DynamicDrawUsage));
+    mesh.setIndex(built.triangles);
+    mesh.computeVertexNormals();
+    mesh.computeBoundingSphere();
+    grid.setAttribute("position", position);
+    grid.setIndex(built.lines);
+    grid.computeBoundingSphere();
+    drawnAt.current = t;
+  };
+
+  useLayoutEffect(() => {
+    draw(timeRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- redessinée quand la surface ou un curseur change
+  }, [surface, values]);
+  useFrame(() => {
+    if (animated && drawnAt.current !== timeRef.current) draw(timeRef.current);
+  });
+
+  return (
+    <>
+      {/* Dessus plein ; dessous translucide, pour voir dans une cuvette à travers sa paroi. */}
+      {[FrontSide, BackSide].map((side) => {
+        const through = side === BackSide;
+        const opacity = through ? surface.opacity * 0.3 : surface.opacity;
+        return (
+          <mesh key={side} geometry={mesh} renderOrder={through ? 1 : 0}>
+            {/* Reculée d'un rien : le quadrillage reste net par-dessus. */}
+            <meshStandardMaterial
+              vertexColors
+              side={side}
+              transparent={opacity < 1}
+              opacity={opacity}
+              depthWrite={!through}
+              roughness={0.75}
+              polygonOffset
+              polygonOffsetFactor={1}
+              polygonOffsetUnits={1}
+            />
+          </mesh>
+        );
+      })}
+      <lineSegments geometry={grid}>
+        <lineBasicMaterial color="#18181b" transparent opacity={0.28} />
+      </lineSegments>
+    </>
+  );
+}
+
 /**
  * Étiquettes HTML posées par-dessus le canvas : à chaque image, on projette la position
- * de chaque objet (un peu au-dessus de lui) en coordonnées écran.
+ * de chaque objet (un peu au-dessus de lui) en coordonnées écran. Deux étiquettes ne se
+ * recouvrent jamais : la plus proche de la caméra l'emporte (la légende les donne toutes).
  */
 function LabelProjector({
   objects,
@@ -135,17 +228,26 @@ function LabelProjector({
 }) {
   const point = new Vector3();
   useFrame(({ camera, size }) => {
-    objects.forEach((object, i) => {
+    const boxes = objects.map((object, i): LabelBox | null => {
       const group = groups.current[i];
       const el = labels.current[i];
-      if (!object.label || !group || !el) return;
+      if (!object.label || !group || !el) return null;
       const inner = group.children[0];
       group.getWorldPosition(point);
       point.y += Math.abs(inner?.scale.y ?? 1) * 0.6 + 0.15;
+      const depth = point.distanceTo(camera.position);
       point.project(camera);
-      const visible = point.z < 1 && Math.abs(point.x) <= 1.1 && Math.abs(point.y) <= 1.1;
-      el.style.display = visible ? "block" : "none";
-      el.style.transform = `translate(-50%, -100%) translate(${((point.x + 1) / 2) * size.width}px, ${((1 - point.y) / 2) * size.height}px)`;
+      if (point.z >= 1 || Math.abs(point.x) > 1.1 || Math.abs(point.y) > 1.1) return null;
+      const x = ((point.x + 1) / 2) * size.width;
+      const y = ((1 - point.y) / 2) * size.height;
+      return { x, y, width: el.offsetWidth, height: el.offsetHeight, depth };
+    });
+    visibleLabels(boxes).forEach((visible, i) => {
+      const el = labels.current[i];
+      const box = boxes[i];
+      if (!el) return;
+      el.style.visibility = visible ? "visible" : "hidden";
+      if (box) el.style.transform = `translate(-50%, -100%) translate(${box.x}px, ${box.y}px)`;
     });
   });
   return null;
@@ -158,7 +260,15 @@ function Clock({ running, timeRef }: { running: boolean; timeRef: React.RefObjec
   return null;
 }
 
-export default function Scene3DCanvas({ objects, values, animate, playing, camera }: Props) {
+export default function Scene3DCanvas({
+  objects,
+  surfaces,
+  values,
+  animate,
+  playing,
+  camera,
+  labelled,
+}: Props) {
   const timeRef = useRef(0);
   const valuesRef = useRef(values);
   // Avant la prochaine image (pas d'image de retard après un mouvement de curseur).
@@ -166,16 +276,21 @@ export default function Scene3DCanvas({ objects, values, animate, playing, camer
     valuesRef.current = values;
   }, [values]);
 
+  // Cadrage de départ seulement : un curseur ne fait pas sauter la vue choisie par l'élève.
+  const [frame] = useState(() => frameSurfaces(surfaces, { ...values, t: 0 }, camera));
   const groups = useRef<(Group | null)[]>([]);
   const labels = useRef<(HTMLSpanElement | null)[]>([]);
 
   return (
     <div className="relative h-full w-full">
-      <Canvas camera={{ position: [camera[0], camera[1], camera[2]], fov: 50 }} dpr={[1, 2]}>
+      <Canvas camera={{ position: frame.position, fov: 50 }} dpr={[1, 2]}>
         <ambientLight intensity={0.6} />
         <directionalLight position={[5, 10, 7]} intensity={1.2} />
         <gridHelper args={[20, 20, "#a1a1aa", "#e4e4e7"]} />
         <Clock running={animate && playing} timeRef={timeRef} />
+        {surfaces.map((s, i) => (
+          <Surface key={i} surface={s} values={values} timeRef={timeRef} />
+        ))}
         {objects.map((o, i) => (
           <Item
             key={i}
@@ -188,19 +303,19 @@ export default function Scene3DCanvas({ objects, values, animate, playing, camer
             }}
           />
         ))}
-        <LabelProjector objects={objects} groups={groups} labels={labels} />
-        <OrbitControls makeDefault enableDamping />
+        {labelled && <LabelProjector objects={objects} groups={groups} labels={labels} />}
+        <OrbitControls target={frame.target} makeDefault enableDamping />
       </Canvas>
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
         {objects.map((o, i) =>
-          o.label ? (
+          labelled && o.label ? (
             <span
               key={i}
               ref={(el) => {
                 labels.current[i] = el;
               }}
-              className="absolute left-0 top-0 whitespace-nowrap rounded bg-white/85 px-1.5 py-0.5 text-xs text-zinc-900 shadow"
-              style={{ display: "none" }}
+              className="absolute left-0 top-0 max-w-36 truncate rounded bg-white/75 px-1 text-[11px] leading-4 text-zinc-900"
+              style={{ visibility: "hidden" }}
             >
               {o.label}
             </span>

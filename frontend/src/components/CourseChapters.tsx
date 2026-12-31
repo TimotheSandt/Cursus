@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { api, type Course } from "@/lib/api";
+import { canWrite } from "@/lib/coauthors";
 import { partHeading } from "@/lib/courseFormat";
+import { isFurther } from "@/lib/levels";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 
@@ -82,20 +84,29 @@ export function CourseChapters({ course, onChange }: { course: Course; onChange:
                       🎓 Réviser
                     </Link>
                   )}
+                  {level.status === "todo" && course.claude_app && (
+                    <span className="text-sm text-zinc-500">à préparer par ton app</span>
+                  )}
                   {level.status === "planning" && (
                     <span className="text-sm text-zinc-500" role="status">
                       ✨ l&apos;IA prépare ce chapitre…
                     </span>
                   )}
-                  {(level.status === "todo" || level.status === "failed") && course.role === "owner" && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => void prepare(level.id)}
-                    >
-                      {level.status === "failed" ? "⚠️ Relancer la préparation" : "Préparer (facultatif)"}
-                    </button>
-                  )}
+                  {(level.status === "todo" || level.status === "failed") &&
+                    canWrite(course.role) &&
+                    !course.claude_app && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => void prepare(level.id)}
+                      >
+                        {level.status === "failed"
+                          ? "⚠️ Relancer la préparation"
+                          : isFurther(level)
+                            ? "Préparer (facultatif)"
+                            : "Préparer"}
+                      </button>
+                    )}
                 </div>
                 {small.length > 0 && (
                   <ul className="grid gap-1.5 border-l-2 border-zinc-200 pl-3 dark:border-zinc-800">

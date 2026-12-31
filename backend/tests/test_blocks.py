@@ -2,10 +2,12 @@ import json
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from app.ai.base import to_json_schema
-from app.courses.blocks import LessonContent, exercise_count
+from app.coach.extras import MiniBlock
+from app.coach.service import CoachBlock
+from app.courses.blocks import LessonContent, Scene3DBlock, exercise_count
 from tests.conftest import LESSON
 
 
@@ -95,6 +97,37 @@ SCENE = {
     "camera": [0, 6, 10],
     "caption": "Change le rayon de l'orbite.",
 }
+
+SURFACE = {
+    "expr": "a*(x^2+z^2)",
+    "x_min": -3,
+    "x_max": 3,
+    "z_min": -3,
+    "z_max": 3,
+    "color_low": "#22c55e",
+    "color_high": "#ef4444",
+    "label": "Perte",
+    "opacity": 1,
+}
+
+
+def test_scene_with_a_real_surface() -> None:
+    a = {"name": "a", "label": "Creux", "min": 0.1, "max": 1, "step": 0.1, "default": 0.3}
+    only = {**SCENE, "objects": [], "surfaces": [SURFACE], "params": [a]}
+    assert Scene3DBlock.model_validate(only).surfaces[0].label == "Perte"
+    rich = {**SURFACE, "expr": "a*sin(2x) + 1e-1*exp (-z^2)*pi/SQRT2 + LN2*sqrt(abs(t))"}
+    Scene3DBlock.model_validate({**only, "surfaces": [rich]})
+    assert Scene3DBlock.model_validate(SCENE).surfaces == []  # scènes d'avant : inchangées
+    for bad in (
+        {**only, "surfaces": []},
+        {**only, "surfaces": [{**SURFACE, "x_max": -3}]},
+        {**only, "surfaces": [SURFACE] * 5},
+        {**only, "params": [{**a, "name": "z"}]},
+        {**only, "surfaces": [{**SURFACE, "expr": "k*x^2"}]},  # k n'est pas un curseur
+    ):
+        with pytest.raises(ValidationError):
+            Scene3DBlock.model_validate(bad)
+
 
 SIMULATION = {
     "type": "simulation",
@@ -259,3 +292,24 @@ def test_notions_drop_source_markers() -> None:
     assert level.notions == ["Installer avec install.sh", "Une scène : start et update", "Vulkan"]
     plan = LessonPlan(title="t", summary="s", notions=["Vulkan [S1]"])
     assert plan.notions == ["Vulkan"]
+
+
+def test_type_named_after_its_field_is_corrected() -> None:
+    """Vu avec Gemini : {"type": "markdown", "markdown": …} faisait refaire toute la leçon."""
+    blocks = [
+        {"type": "markdown", "markdown": "Intro"},
+        {"type": "mermaid", "mermaid": "flowchart LR; A-->B"},
+        {"type": "latex", "latex": "E = mc^2"},
+    ]
+    content = LessonContent.model_validate({"blocks": [*blocks, *LESSON["blocks"]]})
+    assert [b.type for b in content.blocks[:3]] == ["text", "diagram", "math"]
+    assert content.model_dump()["blocks"][0] == {"type": "text", "markdown": "Intro"}
+    # Sans le champ du même nom, on ne devine pas.
+    with pytest.raises(ValidationError, match="does not match"):
+        LessonContent.model_validate(_lesson_with({"type": "markdown", "text": "Intro"}))
+
+
+@pytest.mark.parametrize("union", [MiniBlock, CoachBlock])
+def test_coach_blocks_correct_the_type_too(union: Any) -> None:
+    block: Any = TypeAdapter(union).validate_python({"type": "markdown", "markdown": "a"})
+    assert block.type == "text"

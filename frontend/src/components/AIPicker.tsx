@@ -6,7 +6,7 @@ import { aiLabel, defaultAILabel, pickFromKey, pickKey } from "@/lib/assistantAI
 import { useResource } from "@/lib/useResource";
 
 /**
- * Choix de l'IA dans une discussion : celle des réglages, ou une des IA de secours du compte
+ * Choix de l'IA dans une discussion : celle des réglages, ou une autre IA de la liste du compte
  * (dans leur ordre, avec le fournisseur). Rien n'est affiché tant que la liste n'est pas lue.
  */
 export function AIPicker({

@@ -1,5 +1,6 @@
 import type { NodeState } from "./path";
 import type { LessonSummary, Role } from "./api";
+import { canWrite } from "./coauthors";
 
 const STEP_ICONS: Record<LessonSummary["kind"], string> = {
   lesson: "⚪",
@@ -21,11 +22,12 @@ export function stepStatus(l: LessonSummary, role: Role = "owner"): { icon: stri
       : { icon: "🔁", note: `à retenter (${score}, 70 % requis)` };
   }
   if (l.completed) return { icon: "✅", note: null };
-  if (l.generation_error && role === "owner")
+  if (l.stopped && canWrite(role)) return { icon: "⏹", note: "écriture arrêtée, ouvre-la pour l'écrire" };
+  if (l.generation_error && canWrite(role))
     return { icon: "⚠️", note: "échec de l'écriture, ouvre-la pour réessayer" };
   const icon = STEP_ICONS[l.kind];
   if (l.generated) return { icon, note: null };
-  return { icon, note: role === "owner" ? "pas encore écrite" : "pas encore écrite par l'auteur" };
+  return { icon, note: canWrite(role) ? "pas encore écrite" : "pas encore écrite par l'auteur" };
 }
 
 /** Signe affiché dans le nœud d'une étape sur le chemin (M05). */

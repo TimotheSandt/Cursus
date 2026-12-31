@@ -1,5 +1,42 @@
 import type { Block, OpenAnswerBlock } from "./blocks";
-import type { AnswerOut, CultureOverview, Quiz, QuizRequest, Rating } from "./culture";
+import type {
+  AdminAccount,
+  AdminBankPage,
+  AdminDoubles,
+  AdminPairGroup,
+  AdminReports,
+  AdminReview,
+  AdminSharedCourse,
+  AdminSite,
+  AdminSubjects,
+  AdminTagging,
+  PairDecision,
+  AccountChange,
+} from "./admin";
+import type {
+  AnswerOut,
+  Bank,
+  BankJob,
+  BankOption,
+  BankRequest,
+  CultureOverview,
+  CultureSubject,
+  InterestingList,
+  Preparation,
+  Quiz,
+  QuizRequest,
+  Rating,
+} from "./culture";
+import type { Draft, Editor, EditorQuestion, KnownCategory, SaveRequest } from "./editor";
+import type { Board, Friends, Leaderboard, Period, Scope } from "./friends";
+import type {
+  AdminLoginService,
+  LinkedService,
+  LoginService,
+  PendingLink,
+  ServiceKind,
+} from "./loginServices";
+import type { Room, RoomSettings, RoomsOverview } from "./rooms";
 
 export type Health = { status: string; database: boolean };
 export type Level = "debutant" | "intermediaire" | "avance" | "expert";
@@ -18,9 +55,10 @@ export function levelRange(start: Level, end: Level): string {
 
 /** recap : résumé express d'un niveau (fiche + petit test) ; exam : examen du niveau. */
 export type LessonKind = "lesson" | "test" | "exam" | "recap";
-export type CourseStatus = "planning" | "ready" | "failed";
-/** owner : auteur ; reader : suit le cours ; visitor : cours public ouvert sans le suivre. */
-export type Role = "owner" | "reader" | "visitor";
+/** waiting : le plan attend l'app d'IA de l'auteur (voir lib/claudeApp.ts). */
+export type CourseStatus = "planning" | "ready" | "failed" | "waiting";
+/** owner : créateur ; author : co-auteur (COA-*), qui fait aussi écrire le cours ; reader : suit le cours ; visitor : cours public ouvert sans le suivre. */
+export type Role = "owner" | "author" | "reader" | "visitor";
 export type Visibility = "private" | "public";
 
 /** state : cours partagé par copie, où en est le dernier partage avec ce compte. */
@@ -36,6 +74,39 @@ export type Sharing = {
   visibility: Visibility;
   readers: Reader[];
   by_copy: boolean;
+};
+
+/** Auteur d'un cours à plusieurs (COA-*). `lessons` : leçons écrites par son IA. */
+export type CourseAuthor = {
+  id: number;
+  username: string;
+  is_creator: boolean;
+  /** Faux : invitation pas encore acceptée. */
+  accepted: boolean;
+  lends: boolean;
+  limit_usd: number | null;
+  spent_usd: number;
+  limit_reached: boolean;
+  lessons: number;
+  /** Son IA peut écrire ce que le compte connecté lance (un abonnement ne sert que son titulaire). */
+  ready: boolean;
+};
+export type Authors = {
+  authors: CourseAuthor[];
+  me: number;
+  /** Tours passés (ids des auteurs), les plus récents à la fin. */
+  turns: number[];
+  next_author_id: number | null;
+  /** Leçons que le compte peut faire écrire d'avance. */
+  ahead: number;
+};
+export type AuthorInvitation = {
+  course_id: number;
+  title: string;
+  description: string;
+  format: CourseFormat;
+  levels: number;
+  creator: string;
 };
 
 /** Fiche de révision en cases : texte avec **gras** et formules $...$ ; `formulas` en LaTeX. */
@@ -98,6 +169,8 @@ export type CourseSummary = {
   /** planning : l'IA prépare le plan ; failed : voir error. */
   status: CourseStatus;
   error: string | null;
+  /** Cours écrit depuis l'app d'IA de l'auteur (Claude, Codex…), pas par les IA de Réglages. */
+  claude_app?: boolean;
   full_generation: boolean;
   /** Cours appuyé sur de vrais papiers scientifiques. */
   use_papers: boolean;
@@ -111,6 +184,18 @@ export type CourseSummary = {
   /** Niveaux (étapes) du parcours, et combien sont validés (examen ou résumé express réussi). */
   levels_total: number;
   levels_validated: number;
+  /** Étapes à suivre, et faites : sans les chemins pas commencés d'un parcours qui se sépare. */
+  steps_total: number;
+  steps_completed: number;
+  /**
+   * Parcours qui se sépare : ses routes complètes, chacune par les noms des chemins pris à chaque
+   * séparation (vide : un seul tenant).
+   */
+  paths?: string[][];
+  /** Chemin où tu en es (vide : aucun commencé). */
+  chosen_path?: string[];
+  /** Tout est validé jusqu'à une séparation : c'est le moment de choisir. */
+  path_choice?: boolean;
   /** Prochaine étape à faire, en sautant les niveaux validés et les résumés express. */
   next_lesson_id: number | null;
   /** Cours en chapitres : ordre imposé levé par ce compte (toutes les étapes ouvertes). */
@@ -125,6 +210,8 @@ export type LessonSummary = {
   generated: boolean;
   generating: boolean;
   generation_error: string | null;
+  /** Pas écrite parce qu'un auteur a arrêté la génération (pas une panne). */
+  stopped?: boolean;
   completed: boolean;
   /**
    * Étape fermée tant qu'on n'y est pas arrivé : leçon d'après, section d'après, niveau d'après
@@ -179,6 +266,8 @@ export type CourseLevel = {
   level: Level;
   /** Cours en chapitres : mini-niveau ou « plus_loin » ; null pour un parcours. */
   part?: LevelPart | null;
+  /** Chemin du niveau dans un parcours qui se sépare : noms pris à chaque séparation (vide : tronc). */
+  path?: string[];
   title: string;
   description: string;
   /** Notions clés couvertes par ce niveau. */
@@ -199,20 +288,59 @@ export type CourseLevel = {
   next_lesson_id: number | null;
   /** Maîtrise de chaque notion du niveau, pour toi. */
   mastery: NotionState[];
+  /**
+   * Cours régénéré : tu avais déjà fait presque la même chose dans l'ancienne version ; le résumé
+   * express puis l'examen suffisent (simple indication, rien n'est validé).
+   */
+  already_seen?: boolean;
   /** Branche que tu as commencée (null : aucune, ou niveau sans branche). */
   chosen_branch?: string | null;
   /** Dans l'ordre : le résumé express, les modules de leçons, l'examen. */
   modules: CourseModule[];
 };
 
+/** Connecteur Cursus des apps d'IA : son adresse, et les apps connectées à ce compte. */
+export type ClaudeConnector = {
+  url: string;
+  connections: { client: string; created_at: string; last_used_at: string }[];
+};
+/** Où en est l'écriture d'un cours par l'app de l'élève. */
+export type ClaudeWriting = ClaudeConnector & {
+  running: boolean;
+  /** App qui écrit (« Claude », « Codex »…) ; null si rien ne tourne. */
+  app: string | null;
+  /** « écriture de « Le courant » » ; null si rien ne tourne. */
+  activity: string | null;
+  /** Étapes écrites cette fois. */
+  written: string[];
+  /** Leçons demandées cette fois. */
+  wanted: number;
+};
+/**
+ * App qui demande l'accès : connue de Cursus, programme de l'ordinateur, ou autre site (`name` est
+ * alors son adresse). `claims` : nom qu'elle se donne, sans garantie.
+ */
+export type AskingApp = { kind: "known" | "computer" | "site"; name: string; claims: string | null };
+/** Demande d'accès d'une app (paramètres OAuth de /connexion-app). */
+export type ClaudeAccessRequest = {
+  response_type: string;
+  client_id: string;
+  redirect_uri: string;
+  code_challenge: string;
+  code_challenge_method: string;
+  state?: string;
+  resource?: string;
+};
+
 export type CourseInput = {
+  /** Écrit depuis l'app d'IA de l'élève, avec son abonnement : rien n'est lancé à la création. */
+  claudeApp?: boolean;
   topic: string;
-  /** « parcours » par défaut. Un cours en chapitres a un seul niveau (levelEnd = level). */
+  /**
+   * « parcours » par défaut. Pas de niveau à choisir : un parcours va des bases à l'expert, et
+   * l'IA choisit celui d'un cours en chapitres.
+   */
   format?: CourseFormat;
-  level: Level;
-  levelEnd: Level;
-  /** Cours en chapitres : l'IA choisit le niveau (`level` est alors ignoré). */
-  levelAuto?: boolean;
   documentIds?: number[];
   generateAll?: boolean;
   usePapers?: boolean;
@@ -252,8 +380,6 @@ export type FramingTurn = {
   choices: string[];
   ready: boolean;
   brief: string | null;
-  level: Level | null;
-  level_end: Level | null;
 };
 
 /** Papier scientifique réel (Semantic Scholar ou arXiv), jamais inventé par l'IA. */
@@ -320,6 +446,24 @@ export type DocumentInfo = {
   created_at: string;
   /** Nombre de cours qui s'appuient déjà sur ce document. */
   course_count: number;
+};
+/** Page web d'un cours, comparée à sa version importée. */
+export type SourceCheck = {
+  document_id: number;
+  filename: string;
+  url: string;
+  state: "same" | "changed" | "very_different" | "unreachable";
+};
+/** Ce qu'on garde de l'ancien cours : des parties entières, seulement des idées, ou rien. */
+export type KeepChoice = "parts" | "ideas" | "none";
+export type RegenerateBody = {
+  /** Attentes après la discussion ; vide : celles du cours ne changent pas. */
+  brief: string;
+  keep: KeepChoice;
+  modernize: boolean;
+  /** Nouvelle liste des documents du cours (absente : ne change pas). */
+  document_ids?: number[];
+  generate_all: boolean;
 };
 /** Révision menée par l'assistant (ASR-*). */
 export type CoachPace = "rapide" | "normal" | "approfondi";
@@ -400,6 +544,8 @@ export type CoachSession = CoachSummary & {
   mini: CoachMini | null;
   /** IA choisie dans la discussion ; null : celle des réglages. */
   ai: AIRoleChoice | null;
+  /** Cours à plusieurs auteurs : pseudo de celui dont l'IA mène la séance (null : la tienne). */
+  ai_by?: string | null;
   turns: CoachTurn[];
 };
 export type CoachReply = { session: CoachSession; remembered: MemoryNote[] };
@@ -426,6 +572,10 @@ export type Course = CourseSummary & {
   levels: CourseLevel[];
   /** Auteur seulement : étapes qu'il doit encore faire avant de pouvoir publier (null sinon). */
   author_steps_left?: number | null;
+  /** Auteur seulement : pourquoi l'administrateur a retiré le cours du partage. */
+  removed_reason: string | null;
+  /** Auteurs : la dernière génération a été arrêtée ; ce qui a été abandonné ou gardé. */
+  stopped?: string | null;
 };
 
 export type Lesson = {
@@ -443,7 +593,13 @@ export type Lesson = {
   /** null tant que la leçon n'est pas générée, ou tant que l'examen est fermé. */
   blocks: Block[] | null;
   generating: boolean;
+  /** Écrite depuis l'app d'IA de l'auteur : l'ouvrir ne lance pas son écriture. */
+  claude_app?: boolean;
+  /** Une suggestion acceptée modifie la leçon en ce moment (elle reste lisible). */
+  updating: boolean;
   generation_error: string | null;
+  /** Pas écrite parce qu'un auteur a arrêté la génération (pas une panne). */
+  stopped?: boolean;
   locked: boolean;
   lock_reason: string | null;
   /** Test de section : sa première leçon, pour refaire la section après un échec. */
@@ -451,6 +607,8 @@ export type Lesson = {
   sources: Source[];
   /** IA qui a écrit la leçon (« Gemini · gemini-3.5-flash »). */
   generated_by: string | null;
+  /** Cours à plusieurs auteurs : pseudo de celui dont l'IA l'a écrite. */
+  written_by?: string | null;
   /** Relecture par l'IA de revue : visible par l'auteur seulement. */
   review: LessonReview | null;
   reviewed_by: string | null;
@@ -468,6 +626,8 @@ export type Lesson = {
   /** Pour un résumé express : null, et la suivante est la première leçon du niveau suivant. */
   previous_lesson_id: number | null;
   next_lesson_id: number | null;
+  /** Dernière étape avant une séparation : la suite est un chemin à choisir, sur la page du cours. */
+  choose_path?: boolean;
   /** Version réécrite pour ce compte (« Adapter pour moi »), null s'il n'en a pas. */
   adaptation: Adaptation | null;
   notions: string[];
@@ -713,6 +873,12 @@ export type Suggestion = {
   status: SuggestionStatus;
   reason: string | null;
   created_at: string;
+  /** Mise à jour de la leçon d'après la suggestion acceptée ; null si pas demandée. */
+  apply_status: "running" | "applied" | "unchanged" | "failed" | null;
+  /** Ce qui a changé dans la leçon, ou l'erreur. */
+  apply_note: string | null;
+  /** Acceptée, sur une leçon que ce compte peut modifier. */
+  can_apply: boolean;
 };
 export type Trust = { domain: string | null; score: number; reviewed: number; accepted: number };
 export type CourseStats = {
@@ -781,6 +947,8 @@ export type ProviderKind = {
   hint: string;
   /** Modèles connus, proposés à la saisie. */
   models: string[];
+  /** Peut se partager avec un ami (clés API seulement). */
+  shareable: boolean;
 };
 export type AIConnection = {
   id: number;
@@ -793,7 +961,28 @@ export type AIConnection = {
   /** 4 derniers caractères du secret enregistré. */
   secret_hint: string | null;
   complete: boolean;
+  /** Modèles à proposer (seulement ceux que l'ami permet, s'il la prête). */
+  models: string[];
+  /** Pseudo de l'ami qui partage cette connexion ; null : connexion du compte. */
+  shared_by: string | null;
 };
+/** Modèles permis sur une IA prêtée : tous, seulement `models`, ou tous sauf `models`. */
+export type ModelRule = { models_mode: "all" | "only" | "except"; models: string[] };
+/** Partage d'une connexion : `username` est l'autre compte (invité ou propriétaire). */
+export type AIShare = ModelRule & {
+  id: number;
+  connection_id: number;
+  username: string;
+  connection: string;
+  /** Dollars par mois. */
+  limit_usd: number;
+  /** Dépensé depuis le 1er du mois. */
+  spent_usd: number;
+  accepted: boolean;
+  paused: boolean;
+  created_at: string;
+};
+export type AIShares = { given: AIShare[]; received: AIShare[] };
 /** Secret absent : inchangé ; chaîne vide : supprimé. */
 export type ConnectionInput = {
   label?: string;
@@ -844,13 +1033,15 @@ export type AppSettings = {
  */
 /** IA par défaut des assistants ; « coach » sert aussi aux cours « Révision d'examen ». */
 export type AssistantUse = "assistant" | "coach";
-export type UsesInput = Record<AssistantUse, { connection_id: number; model: string } | null>;
 /** Une IA de la liste de secours ; `label` : « Connexion · modèle » ; `provider` : fournisseur. */
 export type AIFallback = { connection_id: number; model: string; label: string; provider: string };
-/** IA choisie dans une discussion (une des IA de secours). */
+/** IA choisie dans une discussion (une de la liste du compte). */
 export type AIPick = { connection_id: number; model: string };
+/** Ce qu'une IA de la liste peut tenir : un rôle ou un assistant. */
+export type AIHolder = AIRoleName | AssistantUse;
 export type FallbacksInput = {
-  entries: { connection_id: number; model: string }[];
+  /** `roles` : rôles et assistants tenus par cette IA. */
+  entries: { connection_id: number; model: string; roles: AIHolder[] }[];
   enabled: boolean;
   allow_up: boolean;
 };
@@ -858,7 +1049,8 @@ export type FallbacksInput = {
 export type ReviewScope = "lecon" | "section" | "niveau" | "cours";
 /** Ce qu'une demande d'écriture génère : la leçon, sa section ou son niveau. */
 export type GenerationUnit = "lecon" | "section" | "niveau";
-export type RolesInput = Partial<Record<AIRoleName, AIRoleChoice | null>> & {
+/** Réglages de l'écriture et de la relecture, sans le choix des IA. */
+export type AIOptionsInput = {
   light_min_level: Level;
   light_max_level: Level;
   light_auto: boolean;
@@ -883,8 +1075,34 @@ export type CourseAIOptions = Partial<Record<AIRoleName, AIRoleChoice>> & {
 };
 export type ConnectionTest = { ok: boolean; message: string };
 /** Modèles donnés par le fournisseur ; `error` : pourquoi la liste manque. */
-export type ProviderModels = { models: string[]; error: string | null };
-export type User = { id: number; email: string; is_admin: boolean };
+export type ProviderModels = {
+  models: string[];
+  error: string | null;
+  /** Tarif de celui qui paie, par nom de modèle ; absent : inconnu. */
+  prices: Record<string, TokenPrice>;
+};
+/** Dollars pour un million de tokens lus et écrits. */
+export type TokenPrice = { input_per_mtok: number; output_per_mtok: number };
+/** Règles du site, connues avant d'avoir un compte. */
+export type AuthOptions = {
+  password_min_length: number;
+  weak_passwords_allowed: boolean;
+  providers: LoginService[];
+};
+
+/** `username` : pseudo montré aux autres comptes ; null : AuthProvider le demande avant tout. */
+export type User = {
+  id: number;
+  email: string;
+  username: string | null;
+  is_admin: boolean;
+  /** L'administrateur a bloqué le partage de ce compte. */
+  sharing_blocked: boolean;
+  /** Peut préparer le défi et écrire des questions (l'administrateur, ou qui il a choisi). */
+  quiz_editor: boolean;
+  /** Faux : compte créé avec un service (Google…), sans mot de passe. */
+  has_password: boolean;
+};
 
 /** Coûts des IA (montants en dollars, comme les fournisseurs les facturent). */
 export type CostTotals = {
@@ -895,6 +1113,8 @@ export type CostTotals = {
   cost_usd: number;
   /** Inclus dans un abonnement (équivalent au tarif de l'API, déjà payé). */
   included_usd: number;
+  /** Payé par quelqu'un d'autre (IA partagée). */
+  offered_usd: number;
   /** Appels d'un modèle sans tarif connu (jetons comptés, pas le prix). */
   unpriced_calls: number;
   /** Estimation (ordre de grandeur) de l'énergie et des émissions, voir CarbonInfo. */
@@ -940,6 +1160,8 @@ export type CostSummary = {
   }[];
   purposes: CostPurpose[];
   daily: { day: string; totals: CostTotals }[];
+  /** Dépensé par d'autres avec les connexions du compte. */
+  shared: { username: string; connection: string; calls: number; cost_usd: number }[];
   unpriced_models: string[];
   carbon: CarbonInfo;
 };
@@ -981,7 +1203,13 @@ export type CostEstimate = {
   carbon: CarbonInfo;
 };
 export type ModelPrice = { model: string; input_per_mtok: number; output_per_mtok: number };
-export type ModelPrices = { prices_date: string; builtin: ModelPrice[]; custom: ModelPrice[] };
+export type ModelPrices = {
+  prices_date: string;
+  /** Tarifs relevés automatiquement ; false : ceux livrés avec Cursus. */
+  automatic: boolean;
+  builtin: ModelPrice[];
+  custom: ModelPrice[];
+};
 
 /** Événement émis quand l'API répond 401 : la session a expiré ou n'existe pas. */
 export const UNAUTHORIZED_EVENT = "cursus:unauthorized";
@@ -1151,6 +1379,20 @@ async function request<T>(
   return (await response.json()) as T;
 }
 
+function roomBody(s: RoomSettings): string {
+  const { kind, theme, subject, difficulty, question_count, seconds, reveal_seconds, shared_ai } = s;
+  return JSON.stringify({
+    kind,
+    theme,
+    subject,
+    difficulty,
+    question_count,
+    seconds,
+    reveal_seconds,
+    shared_ai,
+  });
+}
+
 export const api = {
   listCourses: () => request<CourseSummary[]>("/api/courses"),
   listCoach: (courseId: number) => request<CoachSummary[]>(`/api/courses/${courseId}/coach`),
@@ -1183,32 +1425,28 @@ export const api = {
       body: JSON.stringify({ request: ask }),
     }),
   newMini: (id: number) => request<CoachSession>(`/api/coach/${id}/mini`, { method: "POST" }),
-  miniResult: (id: number, correct: number, total: number) =>
-    request<{ best: boolean; session: CoachSession }>(`/api/coach/${id}/mini/result`, {
-      method: "POST",
-      body: JSON.stringify({ correct, total }),
-    }),
+  /** Réponses données au test du mini cours, dans l'ordre : le serveur les corrige. */
+  miniResult: (id: number, answers: string[]) =>
+    request<{ correct: number; total: number; best: boolean; session: CoachSession }>(
+      `/api/coach/${id}/mini/result`,
+      { method: "POST", body: JSON.stringify({ answers }) },
+    ),
   /** Crée le cours ; le plan est écrit en arrière-plan (suivre `status`). */
   createCourse: ({
     topic,
     format = "parcours",
-    level,
-    levelEnd,
-    levelAuto = false,
     documentIds = [],
     generateAll = false,
     usePapers = false,
     brief,
     aiOptions = null,
+    claudeApp = false,
   }: CourseInput) =>
-    request<Course>("/api/courses", {
+    request<Course>(claudeApp ? "/api/claude/courses" : "/api/courses", {
       method: "POST",
       body: JSON.stringify({
         topic,
         format,
-        level,
-        level_end: levelEnd,
-        level_auto: levelAuto,
         document_ids: documentIds,
         generate_all: generateAll,
         use_papers: usePapers,
@@ -1223,20 +1461,49 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ topic, messages, finish, document_ids: documentIds }),
     }),
-  /** Un tour de la discussion pour réorienter un cours existant (rien n'est enregistré). */
+  /** Un tour de la discussion pour régénérer un cours : tu écris en premier (rien n'est enregistré). */
   reframeCourse: (id: number, messages: FramingMessage[], finish = false) =>
     request<FramingTurn>(`/api/courses/${id}/reframe`, {
       method: "POST",
       body: JSON.stringify({ messages, finish }),
     }),
-  /** Refait le plan selon les nouvelles attentes : leçons et progressions sont remplacées. */
-  reorientCourse: (
-    id: number,
-    body: { brief: string; level: Level; level_end: Level; level_auto?: boolean; generate_all: boolean },
-  ) => request<Course>(`/api/courses/${id}/reorient`, { method: "POST", body: JSON.stringify(body) }),
+  /** Relit les pages web du cours et dit lesquelles ont changé depuis leur import. */
+  checkSources: (id: number) =>
+    request<SourceCheck[]>(`/api/courses/${id}/sources/check`, { method: "POST" }),
+  /** Régénère le cours : leçons et progressions sont remplacées, sauf ce que l'IA garde. */
+  regenerateCourse: (id: number, body: RegenerateBody, claudeApp = false) =>
+    request<Course>(`/api/courses/${id}/${claudeApp ? "claude/reorient" : "reorient"}`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  claudeConnector: () => request<ClaudeConnector>("/api/claude"),
+  /** Coupe l'accès de toutes les apps à ce compte. */
+  disconnectClaude: () => request<ClaudeConnector>("/api/claude", { method: "DELETE" }),
+  claudeWriting: (courseId: number) => request<ClaudeWriting>(`/api/courses/${courseId}/claude`),
+  /** Qui écrit la suite du cours : l'app de l'élève, ou les IA de Réglages. */
+  setClaudeWriter: (courseId: number, claudeApp: boolean) =>
+    request<Course>(`/api/courses/${courseId}/claude`, {
+      method: "PUT",
+      body: JSON.stringify({ claude_app: claudeApp }),
+    }),
+  stopClaude: (courseId: number) =>
+    request<Course>(`/api/courses/${courseId}/claude/stop`, { method: "POST" }),
+  /** Qui demande l'accès, avant l'accord (erreur : app inconnue de Cursus). */
+  askingApp: (clientId: string, redirectUri: string) =>
+    request<AskingApp>(
+      `/api/oauth/app?${new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri })}`,
+    ),
+  /** Accord ou refus donné à l'app ; renvoie l'adresse où retourner. */
+  authorizeClaude: (body: ClaudeAccessRequest, approve: boolean) =>
+    request<{ redirect_to: string }>("/api/oauth/authorize", {
+      method: "POST",
+      body: JSON.stringify({ ...body, approve }),
+    }),
   /** Génère tout ce qui manque (ou relance un plan raté), en arrière-plan. */
   generateCourse: (id: number) => request<Course>(`/api/courses/${id}/generate`, { method: "POST" }),
   /** Génère tout ce qui manque dans un niveau (ou relance son plan raté), en arrière-plan. */
+  /** Arrête tout ce que l'IA écrit ou relit sur le cours ; ce qui est écrit reste. */
+  stopGeneration: (id: number) => request<Course>(`/api/courses/${id}/stop`, { method: "POST" }),
   generateLevel: (courseId: number, levelId: number) =>
     request<Course>(`/api/courses/${courseId}/levels/${levelId}/generate`, { method: "POST" }),
   getCourse: (id: number) => request<Course>(`/api/courses/${id}`),
@@ -1318,7 +1585,46 @@ export const api = {
   getCulture: () => request<CultureOverview>("/api/culture"),
   /** Nouvelle partie de culture G (l'IA écrit des questions s'il en manque : quelques secondes). */
   createQuiz: (body: QuizRequest) =>
-    request<Quiz>("/api/culture/quizzes", { method: "POST", body: JSON.stringify(body) }),
+    request<Quiz | Preparation>("/api/culture/quizzes", { method: "POST", body: JSON.stringify(body) }),
+  getPreparation: (id: string) => request<Preparation>(`/api/culture/preparations/${id}`),
+  getBank: () => request<Bank>("/api/culture/bank"),
+  /** Ajoute des questions à la banque commune, en arrière-plan (CUL-15). */
+  fillBank: (body: BankRequest) =>
+    request<BankJob>("/api/culture/bank", { method: "POST", body: JSON.stringify(body) }),
+  /** Coût estimé d'un nombre de questions choisi librement (CUL-20). */
+  bankCost: (count: number) => request<BankOption>(`/api/culture/bank/cost?count=${count}`),
+  setContribution: (on: boolean) =>
+    request<void>("/api/culture/bank/contribution", { method: "PUT", body: JSON.stringify({ on }) }),
+  /** Sujets précis existants dont un nom contient ces mots (CUL-21). */
+  searchSubjects: (q: string) =>
+    request<{ total: number; subjects: CultureSubject[] }>(
+      `/api/culture/subjects?q=${encodeURIComponent(q)}`,
+    ),
+  stopBank: () => request<BankJob>("/api/culture/bank/stop", { method: "POST" }),
+  dismissBankReport: () => request<void>("/api/culture/bank/report", { method: "DELETE" }),
+  /** Atelier des rédacteurs (CUL-25, CUL-26). */
+  getEditor: () => request<Editor>("/api/culture/editor"),
+  arrangeDaily: (body: { day: string; before: number[]; question_ids: number[] }) =>
+    request<Editor>("/api/culture/editor/daily", { method: "PUT", body: JSON.stringify(body) }),
+  addToDaily: (body: { day: string; question_ids: number[]; replace?: number }) =>
+    request<Editor>("/api/culture/editor/daily/questions", { method: "POST", body: JSON.stringify(body) }),
+  drawDaily: (day: string) =>
+    request<Editor>("/api/culture/editor/daily/draw", { method: "POST", body: JSON.stringify({ day }) }),
+  askEditorQuestions: (body: { subject?: string; theme?: string; difficulty?: number }) =>
+    request<Editor>("/api/culture/editor/write", { method: "POST", body: JSON.stringify(body) }),
+  assistQuestion: (body: { kind: "complete" | "fix"; draft: Draft; edits?: number }) =>
+    request<Editor>("/api/culture/editor/assist", { method: "POST", body: JSON.stringify(body) }),
+  saveQuestion: (body: SaveRequest) =>
+    request<Editor>("/api/culture/editor/save", { method: "POST", body: JSON.stringify(body) }),
+  forgetEditorJob: () => request<void>("/api/culture/editor/job", { method: "DELETE" }),
+  editorCategories: (q: string) =>
+    request<{ exact: boolean; categories: KnownCategory[] }>(
+      `/api/culture/editor/categories?q=${encodeURIComponent(q)}`,
+    ),
+  editorQuestions: (where: { mine: boolean; theme: string; q: string; offset: number }) => {
+    const params = new URLSearchParams({ ...where, mine: String(where.mine), offset: String(where.offset) });
+    return request<{ total: number; questions: EditorQuestion[] }>(`/api/culture/editor/questions?${params}`);
+  },
   getQuiz: (id: number) => request<Quiz>(`/api/culture/quizzes/${id}`),
   answerQuiz: (id: number, questionId: number, choice: number) =>
     request<AnswerOut>(`/api/culture/quizzes/${id}/answers`, {
@@ -1330,11 +1636,64 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ rating }),
     }),
+  /** Questions notées « intéressant », avec leurs réponses (CUL-28). */
+  getInteresting: (where: { q: string; theme: string; limit: number }) =>
+    request<InterestingList>(
+      `/api/culture/questions/interesting?${new URLSearchParams({ ...where, limit: String(where.limit) })}`,
+    ),
   reportQuestion: (id: number, reason: string) =>
     request<{ hidden: boolean }>(`/api/culture/questions/${id}/report`, {
       method: "POST",
       body: JSON.stringify({ reason }),
     }),
+  /** Pseudos qui commencent par `q` (2 caractères au moins). */
+  searchPlayers: (q: string) => request<string[]>(`/api/players?q=${encodeURIComponent(q)}`),
+  getFriends: () => request<Friends>("/api/friends"),
+  /** Demande d'ami par pseudo (accepte celle déjà reçue de cette personne). */
+  askFriend: (username: string) =>
+    request<Friends>("/api/friends", { method: "POST", body: JSON.stringify({ username }) }),
+  acceptFriend: (id: number) => request<Friends>(`/api/friends/${id}/accept`, { method: "POST" }),
+  declineFriend: (id: number) => request<Friends>(`/api/friends/${id}/decline`, { method: "POST" }),
+  /** Retire un ami, ou annule une demande envoyée. */
+  removeFriend: (id: number) => request<Friends>(`/api/friends/${id}`, { method: "DELETE" }),
+  getLeaderboard: (board: Board, period: Period, scope: Scope = "friends") =>
+    request<Leaderboard>(`/api/leaderboard?board=${board}&period=${period}&scope=${scope}`),
+  /** Apparaître (ou non) dans le classement de tout le site. */
+  joinSiteRanking: (joined: boolean) =>
+    request<void>("/api/leaderboard/site", { method: "PUT", body: JSON.stringify({ joined }) }),
+  getRooms: () => request<RoomsOverview>("/api/rooms"),
+  createRoom: (settings: RoomSettings) =>
+    request<Room>("/api/rooms", { method: "POST", body: roomBody(settings) }),
+  /** État d'un salon ; à relire en continu (voir useRoom), c'est ce qui fait avancer la partie. */
+  getRoom: (code: string) => request<Room>(`/api/rooms/${code}`),
+  configureRoom: (code: string, settings: RoomSettings) =>
+    request<Room>(`/api/rooms/${code}`, { method: "PUT", body: roomBody(settings) }),
+  joinRoom: (code: string) => request<Room>(`/api/rooms/${code}/join`, { method: "POST" }),
+  leaveRoom: (code: string) => request<void>(`/api/rooms/${code}/leave`, { method: "POST" }),
+  inviteToRoom: (code: string, username: string) =>
+    request<void>(`/api/rooms/${code}/invites`, { method: "POST", body: JSON.stringify({ username }) }),
+  declineRoom: (code: string) => request<void>(`/api/rooms/${code}/decline`, { method: "POST" }),
+  startRoom: (code: string) => request<Room>(`/api/rooms/${code}/start`, { method: "POST" }),
+  /** « Mon IA participe » (salon participatif) ; `limit` en dollars, null : sans limite. */
+  shareAIInRoom: (code: string, on: boolean, limit: number | null) =>
+    request<Room>(`/api/rooms/${code}/ai`, {
+      method: "PUT",
+      body: JSON.stringify({ on, limit_usd: limit }),
+    }),
+  /** Fait écrire des questions par mon IA avant la partie. */
+  writeInRoom: (code: string) => request<Room>(`/api/rooms/${code}/write`, { method: "POST" }),
+  /** L'hôte commence la partie, une fois les questions prêtes. */
+  beginRoom: (code: string) => request<Room>(`/api/rooms/${code}/begin`, { method: "POST" }),
+  /** Prend la place de l'hôte absent. */
+  hostRoom: (code: string) => request<Room>(`/api/rooms/${code}/host`, { method: "POST" }),
+  /** Choisit une réponse, ou la valide définitivement. */
+  answerRoom: (code: string, questionId: number, choice: number, validate: boolean) =>
+    request<Room>(`/api/rooms/${code}/answers`, {
+      method: "POST",
+      body: JSON.stringify({ question_id: questionId, choice, validate_choice: validate }),
+    }),
+  nextInRoom: (code: string, number: number) =>
+    request<Room>(`/api/rooms/${code}/next`, { method: "POST", body: JSON.stringify({ number }) }),
   listDecks: () => request<{ decks: DeckSummary[]; due: number }>("/api/cards"),
   getDeck: (courseId: number) => request<Deck>(`/api/courses/${courseId}/cards`),
   getCardSession: (courseId: number) =>
@@ -1416,10 +1775,8 @@ export const api = {
       body: JSON.stringify({ messages, lesson_id: context.lessonId, course_id: context.courseId, ai }),
     }),
   getSettings: () => request<AppSettings>("/api/settings"),
-  updateRoles: (roles: RolesInput) =>
-    request<AppSettings>("/api/settings/roles", { method: "PUT", body: JSON.stringify(roles) }),
-  updateUses: (input: UsesInput) =>
-    request<AppSettings>("/api/settings/uses", { method: "PUT", body: JSON.stringify(input) }),
+  updateAIOptions: (input: AIOptionsInput) =>
+    request<AppSettings>("/api/settings/options", { method: "PUT", body: JSON.stringify(input) }),
   updateFallbacks: (input: FallbacksInput) =>
     request<AppSettings>("/api/settings/fallbacks", { method: "PUT", body: JSON.stringify(input) }),
   createConnection: (kind: string, input: ConnectionInput) =>
@@ -1435,12 +1792,48 @@ export const api = {
   deleteConnection: (id: number) =>
     request<AppSettings>(`/api/settings/connections/${id}`, { method: "DELETE" }),
   /** `model` : tester un autre modèle avec la même clé. */
-  connectionModels: (id: number) => request<ProviderModels>(`/api/settings/connections/${id}/models`),
+  connectionModels: (id: number, refresh = false) =>
+    request<ProviderModels>(`/api/settings/connections/${id}/models${refresh ? "?refresh=true" : ""}`),
   testConnection: (id: number, model?: string) =>
     request<ConnectionTest>(
       `/api/settings/connections/${id}/test${model ? `?model=${encodeURIComponent(model)}` : ""}`,
       { method: "POST" },
     ),
+  getShares: () => request<AIShares>("/api/settings/shares"),
+  createShare: (input: { connection_id: number; username: string; limit_usd: number } & ModelRule) =>
+    request<AIShares>("/api/settings/shares", { method: "POST", body: JSON.stringify(input) }),
+  /** Sans règle : modèles permis inchangés. */
+  changeShare: (id: number, input: { limit_usd: number; paused: boolean } & Partial<ModelRule>) =>
+    request<AIShares>(`/api/settings/shares/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+  acceptShare: (id: number) => request<AIShares>(`/api/settings/shares/${id}/accept`, { method: "POST" }),
+  /** Arrêter (propriétaire), refuser ou ne plus utiliser (invité). */
+  stopShare: (id: number) => request<AIShares>(`/api/settings/shares/${id}`, { method: "DELETE" }),
+  /** Auteurs d'un cours à plusieurs : à qui le tour, ce que chacun a écrit et dépensé. */
+  getAuthors: (id: number) => request<Authors>(`/api/courses/${id}/authors`),
+  /** `limitUsd` : limite de l'IA du créateur, prise à la première invitation. */
+  inviteAuthor: (id: number, username: string, limitUsd: number | null = null) =>
+    request<Authors>(`/api/courses/${id}/authors`, {
+      method: "POST",
+      body: JSON.stringify({ username, limit_usd: limitUsd }),
+    }),
+  lendMyAI: (id: number, lends: boolean, limitUsd: number | null) =>
+    request<Authors>(`/api/courses/${id}/authors/me`, {
+      method: "PUT",
+      body: JSON.stringify({ lends, limit_usd: limitUsd }),
+    }),
+  removeAuthor: (id: number, authorId: number) =>
+    request<void>(`/api/courses/${id}/authors/${authorId}`, { method: "DELETE" }),
+  /** Fait écrire mes prochaines leçons par mon IA, en arrière-plan. */
+  writeAhead: (id: number, count: number) =>
+    request<Course>(`/api/courses/${id}/authors/ahead`, { method: "POST", body: JSON.stringify({ count }) }),
+  getAuthorInvitations: () => request<AuthorInvitation[]>("/api/author-invitations"),
+  acceptAuthorInvitation: (courseId: number, lends: boolean, limitUsd: number | null) =>
+    request<Course>(`/api/author-invitations/${courseId}/accept`, {
+      method: "POST",
+      body: JSON.stringify({ lends, limit_usd: limitUsd }),
+    }),
+  declineAuthorInvitation: (courseId: number) =>
+    request<void>(`/api/author-invitations/${courseId}/decline`, { method: "POST" }),
   getSharing: (id: number) => request<Sharing>(`/api/courses/${id}/sharing`),
   enableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "POST" }),
   disableLink: (id: number) => request<Sharing>(`/api/courses/${id}/sharing/link`, { method: "DELETE" }),
@@ -1476,6 +1869,89 @@ export const api = {
     if (level) params.set("level", level);
     return request<CourseSummary[]>(`/api/catalog?${params}`);
   },
+  reportCourse: (id: number, reason: string) =>
+    request<void>(`/api/courses/${id}/report`, { method: "POST", body: JSON.stringify({ reason }) }),
+  adminAccounts: () => request<AdminAccount[]>("/api/admin/accounts"),
+  adminUpdateAccount: (id: number, change: AccountChange) =>
+    request<AdminAccount[]>(`/api/admin/accounts/${id}`, { method: "PUT", body: JSON.stringify(change) }),
+  adminPasswordLink: (id: number) =>
+    request<{ token: string; hours: number }>(`/api/admin/accounts/${id}/password-link`, { method: "POST" }),
+  adminDeleteAccount: (id: number, confirm: string, keepPublic: boolean) =>
+    request<void>(`/api/admin/accounts/${id}/delete`, {
+      method: "POST",
+      body: JSON.stringify({ confirm, keep_public: keepPublic }),
+    }),
+  adminCourses: () => request<AdminSharedCourse[]>("/api/admin/courses"),
+  adminRemoveCourse: (id: number, reason: string) =>
+    request<void>(`/api/admin/courses/${id}/remove`, { method: "POST", body: JSON.stringify({ reason }) }),
+  adminAllowCourse: (id: number) => request<void>(`/api/admin/courses/${id}/allow`, { method: "POST" }),
+  adminDismissCourse: (id: number) => request<void>(`/api/admin/courses/${id}/dismiss`, { method: "POST" }),
+  adminReports: () => request<AdminReports>("/api/admin/reports"),
+  adminSettleQuestion: (id: number, keep: boolean) =>
+    request<void>(`/api/admin/questions/${id}`, { method: "POST", body: JSON.stringify({ keep }) }),
+  adminSubjects: () => request<AdminSubjects>("/api/admin/subjects"),
+  adminUpdateSubject: (body: {
+    key: string;
+    name?: string;
+    theme?: string;
+    parent_key?: string;
+    personal?: boolean;
+  }) => request<AdminSubjects>("/api/admin/subjects", { method: "PUT", body: JSON.stringify(body) }),
+  adminDetachSubject: (key: string) =>
+    request<AdminSubjects>("/api/admin/subjects/detach", { method: "POST", body: JSON.stringify({ key }) }),
+  adminUndoMove: (id: number) =>
+    request<AdminSubjects>(`/api/admin/subjects/moves/${id}/undo`, { method: "POST" }),
+  adminStartReview: () => request<AdminReview>("/api/admin/subjects/review", { method: "POST" }),
+  adminAcceptReview: (numbers: number[]) =>
+    request<AdminSubjects>("/api/admin/subjects/review/accept", {
+      method: "POST",
+      body: JSON.stringify({ numbers }),
+    }),
+  adminStartDoubles: () => request<AdminDoubles>("/api/admin/question-doubles", { method: "POST" }),
+  adminPairs: (offset: number) =>
+    request<{ total: number; groups: AdminPairGroup[] }>(`/api/admin/question-pairs?offset=${offset}`),
+  /** `ids` null : toutes les paires qui attendent. `questionId` : seulement celles de cette question. */
+  adminSettlePairs: (ids: number[] | null, decision: PairDecision, questionId?: number) =>
+    request<void>("/api/admin/question-pairs", {
+      method: "POST",
+      body: JSON.stringify({ ids, decision, question_id: questionId ?? null }),
+    }),
+  adminSetDoublesAuto: (confidence: number | null) =>
+    request<AdminSubjects>("/api/admin/question-pairs/auto", {
+      method: "PUT",
+      body: JSON.stringify({ confidence }),
+    }),
+  adminDeleteQuestions: (ids: number[]) =>
+    request<void>("/api/admin/question-deletions", { method: "POST", body: JSON.stringify({ ids }) }),
+  adminStartTagging: () => request<AdminTagging>("/api/admin/question-tags", { method: "POST" }),
+  adminQuestions: (where: {
+    theme?: string;
+    subject?: string;
+    q: string;
+    offset: number;
+    hidden: boolean;
+  }) => {
+    const params = new URLSearchParams({
+      q: where.q,
+      offset: String(where.offset),
+      hidden: String(where.hidden),
+    });
+    if (where.theme) params.set("theme", where.theme);
+    if (where.subject) params.set("subject", where.subject);
+    return request<AdminBankPage>(`/api/admin/questions?${params}`);
+  },
+  adminSite: () => request<AdminSite>("/api/admin/site"),
+  adminLoginServices: () => request<AdminLoginService[]>("/api/admin/login-providers"),
+  /** `secret` absent : garde celui déjà enregistré. */
+  adminSaveLoginService: (kind: ServiceKind, access: { client_id: string; secret?: string }) =>
+    request<AdminLoginService[]>(`/api/admin/login-providers/${kind}`, {
+      method: "PUT",
+      body: JSON.stringify(access),
+    }),
+  adminRemoveLoginService: (kind: ServiceKind) =>
+    request<AdminLoginService[]>(`/api/admin/login-providers/${kind}`, { method: "DELETE" }),
+  adminSetSite: (changes: Partial<Pick<AdminSite, "registration_open" | "allow_weak_passwords">>) =>
+    request<AdminSite>("/api/admin/site", { method: "PUT", body: JSON.stringify(changes) }),
   similar: (topic: string) =>
     request<{ course: CourseSummary; score: number }[]>(
       `/api/catalog/similar?${new URLSearchParams({ topic })}`,
@@ -1499,6 +1975,8 @@ export const api = {
   listSuggestions: (lessonId?: number) =>
     request<Suggestion[]>(`/api/suggestions${lessonId ? `?lesson_id=${lessonId}` : ""}`),
   retrySuggestion: (id: number) => request<Suggestion>(`/api/suggestions/${id}/review`, { method: "POST" }),
+  /** Met à jour la leçon d'après une suggestion déjà acceptée, en arrière-plan. */
+  applySuggestion: (id: number) => request<Suggestion>(`/api/suggestions/${id}/apply`, { method: "POST" }),
   deleteSuggestion: (id: number) => request<void>(`/api/suggestions/${id}`, { method: "DELETE" }),
   /** Lance la réécriture de la leçon pour ce compte, en arrière-plan. */
   adaptLesson: (id: number, wish = "") =>
@@ -1523,7 +2001,7 @@ export const api = {
     levelEnd,
     generateAll = false,
     usePapers = false,
-  }: Pick<CourseInput, "format" | "level" | "levelEnd" | "generateAll" | "usePapers">) =>
+  }: Pick<CourseInput, "format" | "generateAll" | "usePapers"> & { level: Level; levelEnd: Level }) =>
     request<CostEstimate>("/api/usage/estimate", {
       method: "POST",
       body: JSON.stringify({
@@ -1540,10 +2018,36 @@ export const api = {
   deletePrice: (model: string) =>
     request<ModelPrices>(`/api/usage/prices?${new URLSearchParams({ model })}`, { method: "DELETE" }),
   me: () => request<User>("/api/auth/me"),
+  authOptions: () => request<AuthOptions>("/api/auth/options"),
   login: (email: string, password: string) =>
     request<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
-  register: (email: string, password: string) =>
-    request<User>("/api/auth/register", { method: "POST", body: JSON.stringify({ email, password }) }),
+  register: (email: string, password: string, username: string) =>
+    request<User>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ email, password, username }),
+    }),
+  setUsername: (username: string) =>
+    request<User>("/api/auth/username", { method: "PUT", body: JSON.stringify({ username }) }),
+  /** Nouveau mot de passe avec le lien donné par l'administrateur. */
+  resetPassword: (token: string, password: string) =>
+    request<void>("/api/auth/reset", { method: "POST", body: JSON.stringify({ token, password }) }),
+  /** Adresse du service (Google…) où envoyer le navigateur. `link` : relier au compte connecté. */
+  startService: (kind: ServiceKind, next: string, link = false) =>
+    request<{ url: string }>(`/api/auth/external/${kind}/start`, {
+      method: "POST",
+      body: JSON.stringify({ next, link }),
+    }),
+  linkedServices: () => request<LinkedService[]>("/api/auth/external"),
+  unlinkService: (kind: ServiceKind) => request<void>(`/api/auth/external/${kind}`, { method: "DELETE" }),
+  /** Service reconnu, en attente d'être relié au compte qui a le même e-mail. */
+  pendingLink: () => request<PendingLink>("/api/auth/external/pending"),
+  attachService: () => request<void>("/api/auth/external/attach", { method: "POST" }),
+  /** Ferme aussi les autres sessions du compte et l'accès des apps d'IA. */
+  changePassword: (current: string, password: string) =>
+    request<void>("/api/auth/password", {
+      method: "PUT",
+      body: JSON.stringify({ current_password: current, password }),
+    }),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
 };
 
