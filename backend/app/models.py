@@ -1081,6 +1081,8 @@ class TriviaQuestion(Base):
     # Le même pour les questions qui font deviner la même chose sous une autre forme : jamais
     # ensemble dans une partie. Vide : aucune autre connue.
     fact: Mapped[str] = mapped_column(String(32), default="", server_default="", index=True)
+    # Comparée par l'IA au reste de la banque (CUL-31). Faux pour une question d'avant.
+    compared: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Texte normalisé de la question : écarte les doublons.
     fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
     # active, hidden (retirée après signalements, ou écartée à la vérification) ou double

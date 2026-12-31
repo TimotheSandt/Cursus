@@ -75,6 +75,21 @@ export type AdminSubjects = {
   tags_cost_usd: number | null;
   tags_included_usd: number | null;
   tagging: AdminTagging | null;
+  /** Questions en service jamais comparées aux autres, et coût au plus pour le faire. */
+  uncompared: number;
+  doubles_cost_usd: number | null;
+  doubles_included_usd: number | null;
+  doubles: AdminDoubles | null;
+};
+
+export type AdminDoubles = {
+  status: "running" | "done" | "failed";
+  step: "tags" | "compare";
+  done: number;
+  total: number;
+  retired: number;
+  linked: number;
+  error: string | null;
 };
 
 export type AdminTagging = {

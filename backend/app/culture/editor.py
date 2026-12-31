@@ -330,7 +330,7 @@ def _record(
         old.question, old.choices, old.correct_index = q.question, q.choices, q.correct_index
         old.explanation, old.highlight = q.explanation, q.highlight
         old.topic, old.fingerprint, old.human = q.topic, print_, human
-        old.tags, old.fact = q.tags, q.fact
+        old.tags, old.fact, old.compared = q.tags, q.fact, q.compared
         old.checked = True
         try:
             session.commit()
@@ -383,6 +383,7 @@ async def _save(
     ):
         # Même question qu'avant : rien à comparer, elle garde ses liens avec les autres.
         verified.tags, verified.fact = verified.tags or list(before.tags), before.fact
+        verified.compared = before.compared
     else:
         for other in (
             await twins.compare(session, verifier, [verified], ignore=job.edits)

@@ -22,6 +22,7 @@ from app.auth.service import create_reset
 from app.claude_app import oauth
 from app.config import Settings
 from app.courses.copies import PENDING
+from app.culture import twins
 from app.models import (
     AdminAction,
     AIConnection,
@@ -321,6 +322,8 @@ def dismiss_course(session: Session, course: Course) -> None:
 
 
 def settle_question(session: Session, question: TriviaQuestion, keep: bool) -> None:
+    if keep and question.status == twins.SET_ASIDE:
+        question.compared = True  # déjà jugée : « Chercher les doubles » n'y revient pas
     question.status = "active" if keep else "hidden"
     session.execute(delete(TriviaReport).where(TriviaReport.question_id == question.id))
     log(session, f"Question « {question.question} » {'gardée' if keep else 'retirée'}")

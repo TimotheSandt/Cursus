@@ -19,7 +19,10 @@ export function AdminQuestions() {
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  usePolling(data?.review?.status === "running" || data?.tagging?.status === "running", reload);
+  usePolling(
+    [data?.review, data?.tagging, data?.doubles].some((job) => job?.status === "running"),
+    reload,
+  );
 
   const act = async (action: () => Promise<AdminSubjects | void>) => {
     setBusy(true);
@@ -47,6 +50,7 @@ export function AdminQuestions() {
         ✍️ Préparer le prochain défi, écrire des questions
       </Link>
       <Review data={data} busy={busy} act={act} />
+      <Doubles data={data} busy={busy} act={act} />
       <Tagging data={data} busy={busy} act={act} />
       <div className="grid items-start gap-6 md:grid-cols-[340px_minmax(0,1fr)]">
         <section className="grid min-w-0 gap-3" aria-label="Thèmes et sujets">
@@ -121,7 +125,7 @@ export function AdminQuestions() {
           <Questions
             key={`${place.theme}/${place.subject}`}
             place={place}
-            untagged={data.untagged}
+            version={`${data.untagged}/${data.doubles?.retired ?? 0}`}
             onChange={reload}
           />
         </div>
@@ -260,6 +264,64 @@ function Review({ data, busy, act }: { data: AdminSubjects; busy: boolean; act: 
   );
 }
 
+/** « Chercher les doubles » entre les questions déjà en banque (CUL-31). */
+function Doubles({ data, busy, act }: { data: AdminSubjects; busy: boolean; act: Act }) {
+  const { doubles, uncompared } = data;
+  const running = doubles?.status === "running";
+  const cost = { count: 0, cost_usd: data.doubles_cost_usd, included_usd: data.doubles_included_usd };
+
+  return (
+    <section className="card grid gap-3" aria-labelledby="doubles">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid min-w-0 flex-1 basis-72 gap-1">
+          <h2 id="doubles" className="text-xl font-bold">
+            Questions en double
+          </h2>
+          <p className="text-sm text-zinc-500">
+            {uncompared > 0
+              ? `${count(uncompared, "question")} pas encore comparée${uncompared > 1 ? "s" : ""} aux autres.`
+              : "Toutes les questions ont été comparées."}{" "}
+            Presque identiques : la plus jouée reste, l&apos;autre va dans « Retirées des parties ». Même
+            réponse à deviner sous une autre forme : les deux restent, jamais dans la même partie.
+          </p>
+        </div>
+        {!running && uncompared > 0 && (
+          <div className="grid justify-items-end gap-1">
+            <button
+              type="button"
+              className="btn"
+              disabled={busy || !data.has_ai || data.tagging?.status === "running"}
+              onClick={() => void act(async () => void (await api.adminStartDoubles()))}
+            >
+              Chercher les doubles
+            </button>
+            <span className="text-sm text-zinc-500">
+              {data.has_ai ? `Avec ton IA, au plus : ${bankCost(cost)}` : "Il faut une IA (Réglages)."}
+            </span>
+          </div>
+        )}
+      </div>
+      {running && (
+        <p className="panel-ok" role="status">
+          {doubles.step === "tags" ? "L'IA donne d'abord des tags" : "L'IA compare les questions"} :{" "}
+          {doubles.done} sur {doubles.total}. Tu peux quitter la page.
+        </p>
+      )}
+      {doubles?.status === "failed" && (
+        <ErrorBox
+          message={`${doubles.error ?? "La recherche a échoué."} Ce qui est déjà comparé est gardé.`}
+        />
+      )}
+      {doubles && !(running && doubles.step === "tags") && (
+        <p className="text-sm">
+          {running ? "Pour l'instant" : "Dernière recherche"} : {count(doubles.retired, "question")} retirée
+          {doubles.retired > 1 && "s"}, {count(doubles.linked, "paire")} à ne plus jouer ensemble.
+        </p>
+      )}
+    </section>
+  );
+}
+
 /** Tags des questions d'avant les tags (CUL-30) : l'IA de l'administrateur les donne à sa demande. */
 function Tagging({ data, busy, act }: { data: AdminSubjects; busy: boolean; act: Act }) {
   const { tagging, untagged } = data;
@@ -284,7 +346,7 @@ function Tagging({ data, busy, act }: { data: AdminSubjects; busy: boolean; act:
             <button
               type="button"
               className="btn"
-              disabled={busy || !data.has_ai}
+              disabled={busy || !data.has_ai || data.doubles?.status === "running"}
               onClick={() => void act(async () => void (await api.adminStartTagging()))}
             >
               Leur donner des tags
@@ -415,7 +477,15 @@ function SubjectCard({
   );
 }
 
-function Questions({ place, untagged, onChange }: { place: Place; untagged: number; onChange: () => void }) {
+function Questions({
+  place,
+  version,
+  onChange,
+}: {
+  place: Place; /** Change quand un travail de l'IA a modifié des questions. */
+  version: string;
+  onChange: () => void;
+}) {
   const [hidden, setHidden] = useState(false);
   const [typed, setTyped] = useState("");
   const [query, setQuery] = useState("");
@@ -435,13 +505,13 @@ function Questions({ place, untagged, onChange }: { place: Place; untagged: numb
       [theme, subject, query, offset, hidden],
     ),
   );
-  // Des tags viennent d'être donnés : les montrer.
-  const shownUntagged = useRef(untagged);
+  // Des tags viennent d'être donnés, ou des doubles retirés : les montrer.
+  const shown = useRef(version);
   useEffect(() => {
-    if (shownUntagged.current === untagged) return;
-    shownUntagged.current = untagged;
+    if (shown.current === version) return;
+    shown.current = version;
     reload();
-  }, [untagged, reload]);
+  }, [version, reload]);
   const settle = async (q: AdminBankQuestion) => {
     setActionError(null);
     try {

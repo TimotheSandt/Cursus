@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.admin.service import log
 from app.ai.routes import AccountAIDep, FactoryDep
 from app.auth.routes import AdminDep
-from app.culture import review, rules, search, subjects, tagging, twins
+from app.culture import doubles, review, rules, search, subjects, tagging, twins
 from app.culture.bank import estimate
 from app.culture.generate import ThemeCode, clean_explanation
 from app.culture.themes import THEMES
@@ -77,6 +77,16 @@ class TaggingOut(BaseModel):
     error: str | None
 
 
+class DoublesOut(BaseModel):
+    status: Literal["running", "done", "failed"]
+    step: Literal["tags", "compare"]
+    done: int
+    total: int
+    retired: int
+    linked: int
+    error: str | None
+
+
 class SubjectTreeOut(BaseModel):
     themes: list[ThemeCountOut]
     subjects: list[AdminSubjectOut]
@@ -92,6 +102,11 @@ class SubjectTreeOut(BaseModel):
     tags_cost_usd: float | None
     tags_included_usd: float | None
     tagging: TaggingOut | None
+    # Questions en service jamais comparées aux autres (CUL-31), coût au plus, et travail.
+    uncompared: int
+    doubles_cost_usd: float | None
+    doubles_included_usd: float | None
+    doubles: DoublesOut | None
 
 
 class SubjectIn(BaseModel):
@@ -160,6 +175,21 @@ def _tagging_out() -> TaggingOut | None:
     return TaggingOut(status=job.status, done=job.done, total=job.total, error=job.error)
 
 
+def _doubles_out() -> DoublesOut | None:
+    job = doubles.current.job
+    if job is None:
+        return None
+    return DoublesOut(
+        status=job.status,
+        step=job.step,
+        done=job.done,
+        total=job.total,
+        retired=job.retired,
+        linked=job.linked,
+        error=job.error,
+    )
+
+
 def _tree(session: Session, admin_id: int, ai: AccountAIDep) -> SubjectTreeOut:
     bank = subjects.Bank(session)
     general: dict[tuple[str, str], int] = {}
@@ -210,10 +240,15 @@ def _tree(session: Session, admin_id: int, ai: AccountAIDep) -> SubjectTreeOut:
         cost, included = estimate(session, admin_id, [(ai.main, 1, size)])
     untagged = tagging.untagged(session)
     tags_cost, tags_included = None, None
+    uncompared = doubles.waiting(session)
+    doubles_cost, doubles_included = None, None
     if ai is not None:
         lots = tagging.batches(untagged)
         writer = ai.light or ai.main
-        tags_cost, tags_included = estimate(session, admin_id, [(writer, lots, tagging.TOKENS)])
+        tags = (writer, lots, tagging.TOKENS)
+        tags_cost, tags_included = estimate(session, admin_id, [tags])
+        compared = (ai.review or ai.main, doubles.batches(uncompared), doubles.TOKENS)
+        doubles_cost, doubles_included = estimate(session, admin_id, [tags, compared])
     return SubjectTreeOut(
         themes=[
             ThemeCountOut(
@@ -242,6 +277,10 @@ def _tree(session: Session, admin_id: int, ai: AccountAIDep) -> SubjectTreeOut:
         tags_cost_usd=tags_cost,
         tags_included_usd=tags_included,
         tagging=_tagging_out(),
+        uncompared=uncompared,
+        doubles_cost_usd=doubles_cost,
+        doubles_included_usd=doubles_included,
+        doubles=_doubles_out(),
     )
 
 
@@ -342,22 +381,39 @@ async def start_tagging(admin: AdminDep, factory: FactoryDep, ai: AccountAIDep) 
     """Donne des tags aux questions qui n'en ont pas, en arrière-plan (CUL-30)."""
     if ai is None:
         raise HTTPException(status_code=503, detail="Ajoute une IA dans Réglages.")
+    if doubles.running():
+        raise HTTPException(status_code=409, detail="La recherche des doubles donne déjà des tags.")
     job = tagging.start(factory, admin.id, ai.light or ai.main)
     return TaggingOut(status=job.status, done=job.done, total=job.total, error=job.error)
 
 
+@router.post("/question-doubles", response_model=DoublesOut, status_code=202)
+async def start_doubles(admin: AdminDep, factory: FactoryDep, ai: AccountAIDep) -> DoublesOut:
+    """Compare les questions en banque entre elles, en arrière-plan (CUL-31)."""
+    if ai is None:
+        raise HTTPException(status_code=503, detail="Ajoute une IA dans Réglages.")
+    if tagging.running():
+        raise HTTPException(status_code=409, detail="Attends que les tags soient donnés.")
+    doubles.start(factory, admin.id, ai.light or ai.main, ai.review or ai.main)
+    out = _doubles_out()
+    assert out is not None
+    return out
+
+
 def _twins_of(session: Session, page: list[TriviaQuestion]) -> dict[int, str]:
     """Pour chaque double de la page, la question gardée. Un même `fact` réunit aussi des questions
-    d'une autre forme : seule une quasi identique explique le retrait."""
-    doubles = [r for r in page if r.status == twins.SET_ASIDE and r.fact]
+    d'une autre forme : seule une question de même forme explique le retrait, la plus proche."""
+    doubles_ = [r for r in page if r.status == twins.SET_ASIDE and r.fact]
     q = TriviaQuestion
-    stmt = select(q).where(q.fact.in_({d.fact for d in doubles}), q.status == "active")
+    stmt = select(q).where(q.fact.in_({d.fact for d in doubles_}), q.status == "active")
     kept = session.scalars(stmt.order_by(q.served.desc(), q.id)).all()
-    return {
-        d.id: same.question
-        for d in doubles
-        if (same := next((k for k in kept if k.fact == d.fact and twins.identical(d, k)), None))
-    }
+    found: dict[int, str] = {}
+    for d in doubles_:
+        same = [k for k in kept if k.fact == d.fact and k.kind == d.kind]
+        # Quasi identique d'après les mots, sinon d'après l'IA.
+        if best := next((k for k in same if twins.identical(d, k)), next(iter(same), None)):
+            found[d.id] = best.question
+    return found
 
 
 @router.get("/questions", response_model=BankPageOut)

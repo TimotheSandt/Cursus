@@ -2,6 +2,7 @@ import type { Block, OpenAnswerBlock } from "./blocks";
 import type {
   AdminAccount,
   AdminBankPage,
+  AdminDoubles,
   AdminReports,
   AdminReview,
   AdminSharedCourse,
@@ -1894,6 +1895,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ numbers }),
     }),
+  adminStartDoubles: () => request<AdminDoubles>("/api/admin/question-doubles", { method: "POST" }),
   adminStartTagging: () => request<AdminTagging>("/api/admin/question-tags", { method: "POST" }),
   adminQuestions: (where: {
     theme?: string;

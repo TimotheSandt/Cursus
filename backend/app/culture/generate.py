@@ -193,6 +193,8 @@ class VerifiedQuestion(AIQuestion):
     tags: list[str] = Field(default_factory=list)
     # Commun aux questions qui font deviner la même chose (voir twins.py).
     fact: str = ""
+    # L'IA l'a comparée à la banque (ou rien ne lui ressemble).
+    compared: bool = False
 
 
 class AIBatch(BaseModel):
