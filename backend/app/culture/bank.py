@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.ai.base import AIError, Provider
 from app.ai.roles import LabeledProvider, label_of
 from app.ai.routes import log_ai_failure
-from app.culture import rules, service, subjects
+from app.culture import lots, rules, service, subjects
 from app.culture.generate import BATCH_SIZE, Refused
 from app.culture.schemas import BankOptionOut
 from app.culture.service import CultureError
@@ -37,7 +37,7 @@ FRUITLESS = 2
 # Il en manque si peu qu'un lot de plus n'en vaut pas le prix.
 CLOSE_ENOUGH = 3
 # Une étape (recherche, ou un lot écrit et vérifié) plus longue est arrêtée.
-STEP_LIMIT = 15 * 60.0
+STEP_LIMIT = 20 * 60.0
 # Secondes laissées à la tâche pour s'arrêter quand on le demande.
 STOP_WAIT = 5.0
 
@@ -198,7 +198,8 @@ async def _run(
         with factory() as session:
             if job.kind == "subject":
                 async with asyncio.timeout(STEP_LIMIT):
-                    found = await subjects.adopt(session, job.user_id, job.subject, writer)
+                    with lots.relayed():
+                        found = await subjects.adopt(session, job.user_id, job.subject, writer)
                 job.subject, job.reused, job.sources = found.name, found.reused, found.sources
                 job.step = "write"
             fruitless = 0
@@ -206,9 +207,10 @@ async def _run(
                 if job.count - job.reused - job.added <= CLOSE_ENOUGH:
                     break
                 async with asyncio.timeout(STEP_LIMIT):
-                    added = await service.fill_bank(
-                        session, job.user_id, writer, reviewer, job.theme, job.subject
-                    )
+                    with lots.relayed():
+                        added = await service.fill_bank(
+                            session, job.user_id, writer, reviewer, job.theme, job.subject
+                        )
                 job.added += added
                 fruitless = 0 if added else fruitless + 1
                 if fruitless == FRUITLESS:

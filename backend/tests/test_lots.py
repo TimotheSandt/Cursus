@@ -1,20 +1,26 @@
 """Travaux d'IA par lots (CUL-32) : relance d'une IA trop lente, puis IA de secours."""
 
 import asyncio
+import time
 from collections.abc import Sequence
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.ai.base import AIError, AITooSlow, Provider
+from app.ai.base import AIError, AITooSlow, AIUnavailable, Provider, generate, patience
 from app.ai.fallback import FallbackProvider
 from app.ai.roles import AISet, LabeledProvider
 from app.ai.routes import _account_ai
 from app.culture import lots
+from app.culture.routes import CultureAI, culture_ai
 from app.main import app
-from tests.test_doubles import ROTATION, SLOW, Fake, _pair, _rows, _run
+from tests.test_culture import CultureFake, batch
+from tests.test_doubles import ROTATION, SLOW, Fake, NewClient, _pair, _rows, _run
+from tests.test_question_bank import _fill
+from tests.test_rooms import _named, _room, _state
 from tests.test_tagging import _add
 
 
@@ -85,6 +91,13 @@ def test_other_failure_goes_straight_to_the_backup() -> None:
     assert (first.sizes, second.sizes) == ([8], [8])
 
 
+def test_withdrawn_loan_is_not_retried() -> None:
+    only = Reader(0, AIUnavailable("Le prêt est arrêté."))
+    with pytest.raises(AIUnavailable):
+        _do(LabeledProvider(only, "A"), 8, 8, Job())
+    assert only.sizes == [8]
+
+
 def test_retries_are_limited_and_counted_in_the_cost() -> None:
     first, second, job = Reader(most=0), Reader(most=0), Job()
     with pytest.raises(AITooSlow):
@@ -113,3 +126,61 @@ def test_pairs_of_a_slow_lot_are_asked_again(
     assert (state["doubles"]["status"], state["doubles"]["retired"]) == ("done", 1)
     assert state["doubles"]["note"] == lots.SMALLER and len(ai.prompts) == 2
     assert _rows(session_factory)[SLOW].status == "double"
+
+
+# --- Travaux qui ne se coupent pas : l'IA suivante prend le relais ------------------------
+
+
+class Silent(CultureFake):
+    async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
+        await asyncio.sleep(30)
+
+
+def _relayed(backup: CultureFake) -> CultureAI:
+    """IA principale qui ne répond jamais, puis une IA de secours."""
+    silent = LabeledProvider(Silent(), "A")
+    return CultureAI(FallbackProvider(silent, [("B", lambda: LabeledProvider(backup, "B"))]), None)
+
+
+class Asked(BaseModel):
+    pass
+
+
+@pytest.mark.parametrize("again", [True, False])
+def test_question_is_asked_again_once(again: bool) -> None:
+    ai = Reader(most=0)
+
+    async def ask() -> None:
+        with patience(0.01, again=again):
+            await generate(LabeledProvider(ai, "A"), "", "1", Asked)
+
+    with pytest.raises(AITooSlow):
+        asyncio.run(ask())
+    assert len(ai.sizes) == (2 if again else 1)
+
+
+def test_backup_fills_the_bank(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lots, "WRITE_LIMIT", 0.1)
+    backup = CultureFake([batch("histoire")])
+    app.dependency_overrides[culture_ai] = lambda: _relayed(backup)
+    with client:
+        job = _fill(client, kind="general", count=12)
+    assert (job["status"], job["added"]) == ("done", 12)
+
+
+def test_backup_writes_the_questions_of_a_room(
+    client: TestClient, new_client: NewClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(lots, "WRITE_LIMIT", 0.1)
+    backup = CultureFake([batch("histoire")])
+    app.dependency_overrides[culture_ai] = lambda: _relayed(backup)
+    with client:
+        host = _named(client, "Ana")
+        code = _room(host, _named(new_client("bob@example.com"), "Bob"))
+        assert host.post(f"/api/rooms/{code}/start").status_code < 300
+        for _ in range(400):
+            state = _state(host, code)
+            if state["status"] != "preparing":
+                break
+            time.sleep(0.01)
+    assert state["status"] == "running" and state["error"] is None

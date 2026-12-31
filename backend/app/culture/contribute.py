@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.ai.base import AIError, Provider
 from app.ai.roles import LabeledProvider
 from app.ai.routes import log_ai_failure
-from app.culture import service
+from app.culture import lots, service
 from app.culture.generate import Refused
 from app.culture.themes import THEME_CODES
 from app.models import TriviaQuestion, TriviaQuiz, User, UserSettings
@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 MIN_EVERY, MAX_EVERY = 5, 50
 # Une partie de plus entre deux lots pour ce nombre de questions générales en banque.
 QUESTIONS_PER_STEP = 40
-LIMIT = 15 * 60.0
+LIMIT = 20 * 60.0
 # Après un essai (réussi ou non), secondes avant le suivant : une IA en panne n'est pas
 # redemandée à chaque partie.
 PAUSE = 6 * 3600.0
@@ -131,9 +131,11 @@ async def _write(
     try:
         with factory() as session:
             async with asyncio.timeout(LIMIT):
-                await service.fill_bank(
-                    session, user_id, writer, reviewer, _poorest_theme(session), ""
-                )
+                # Travail discret, sans relance : elle serait payée sans être demandée.
+                with lots.relayed(again=False):
+                    await service.fill_bank(
+                        session, user_id, writer, reviewer, _poorest_theme(session), ""
+                    )
     except AIError as exc:
         log_ai_failure(exc, writer, user_id, "contribution à la banque de questions")
     except (Refused, TimeoutError) as exc:

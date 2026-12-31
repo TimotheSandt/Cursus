@@ -31,6 +31,7 @@ class AITooSlow(AIError):
 class Patience:
     limit: float
     backups: bool
+    again: bool
 
 
 _patience: ContextVar[Patience | None] = ContextVar("ai_patience", default=None)
@@ -41,11 +42,12 @@ def current_patience() -> Patience | None:
 
 
 @contextmanager
-def patience(limit: float, *, backups: bool = True) -> Iterator[None]:
+def patience(limit: float, *, backups: bool = True, again: bool = False) -> Iterator[None]:
     """Laisse `limit` secondes à chaque IA pour répondre ; au-delà, AITooSlow, et les IA de
     secours prennent la suite. Une limite posée autour de tout l'appel les arrêterait aussi.
-    `backups=False` : une IA trop lente n'est pas remplacée (l'appelant veut lui demander moins)."""
-    token = _patience.set(Patience(limit, backups))
+    `backups=False` : une IA trop lente n'est pas remplacée (l'appelant veut lui demander moins).
+    `again` : si aucune n'a répondu à temps, `generate` repose la question une fois."""
+    token = _patience.set(Patience(limit, backups, again))
     try:
         yield
     finally:
@@ -160,14 +162,26 @@ async def generate[T: BaseModel](
     last_error = ""
     kept: T | None = None
     seeing = cast(VisionProvider, provider) if images and sees_images(provider) else None
+    given = current_patience()
+    again = given is not None and given.again
+
+    async def ask() -> Any:
+        if chat is not None and last_error:
+            return await chat.correct_json(last_error)
+        if seeing is not None:
+            return await seeing.complete_json_images(system, current, schema, images)
+        return await provider.complete_json(system, current, schema)
+
     for attempt in range(1, attempts + 1):
         try:
-            if chat is not None and last_error:
-                data = await chat.correct_json(last_error)
-            elif seeing is not None:
-                data = await seeing.complete_json_images(system, current, schema, images)
-            else:
-                data = await provider.complete_json(system, current, schema)
+            try:
+                data = await ask()
+            except AITooSlow as exc:
+                if not again or kept is not None:
+                    raise
+                again = False
+                logger.warning("Aucune réponse à temps, nouvel essai : %s", exc)
+                data = await ask()
         except AIError:
             if kept is not None:
                 return kept

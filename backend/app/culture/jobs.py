@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
 from app.ai.routes import ai_failure
-from app.culture import contribute, service
+from app.culture import contribute, lots, service
 from app.culture.generate import Refused
 from app.models import User
 
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 # Secondes pendant lesquelles la requête attend la partie : assez quand la banque suffit.
 WAIT = 5.0
 # Au-delà, la préparation est arrêtée : une IA qui ne répond plus ne bloque pas le compte.
-LIMIT = 15 * 60.0
+LIMIT = 20 * 60.0
 
 
 @dataclass
@@ -123,9 +123,17 @@ async def _run(
                 return
             try:
                 async with asyncio.timeout(LIMIT):
-                    quiz = await service.create_quiz(
-                        session, user, p.kind, p.theme, p.subject, writer, reviewer, p.difficulty
-                    )
+                    with lots.relayed():
+                        quiz = await service.create_quiz(
+                            session,
+                            user,
+                            p.kind,
+                            p.theme,
+                            p.subject,
+                            writer,
+                            reviewer,
+                            p.difficulty,
+                        )
             except AIError as exc:
                 if writer is None:  # sans IA, service lève CultureError : ne devrait pas arriver
                     p.error = (503, str(exc))

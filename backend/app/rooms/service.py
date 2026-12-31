@@ -20,9 +20,9 @@ from app.ai.base import AIError, Provider
 from app.ai.routes import ai_failure
 from app.ai.sharing import find_grant
 from app.auth.service import SHARING_BLOCKED, username_key
+from app.culture import lots, subjects
 from app.culture import rules as culture_rules
 from app.culture import service as culture
-from app.culture import subjects
 from app.culture.generate import Refused
 from app.culture.themes import THEME_BY_CODE
 from app.learning import service as learning
@@ -52,7 +52,7 @@ logger = logging.getLogger(__name__)
 ROOM_LIFE = timedelta(hours=24)
 INVITE_LIFE = timedelta(hours=2)
 # Au-delà, la préparation des questions est arrêtée.
-PREPARE_LIMIT = 15 * 60.0
+PREPARE_LIMIT = 20 * 60.0
 
 # Préparations en cours, par salon (un seul processus d'API) : un salon « en préparation »
 # absent d'ici a été coupé par un redémarrage.
@@ -484,9 +484,10 @@ async def _write_share(
             others = {c.user_id for c in pool.contributors(session, writing.context(room_id))}
             async with asyncio.timeout(PREPARE_LIMIT):
                 players = [p.user_id for p, _ in _members(session, room)]
-                error = await writing.write(
-                    session, access, room, user_id, players, others - {user_id}
-                )
+                with lots.relayed():
+                    error = await writing.write(
+                        session, access, room, user_id, players, others - {user_id}
+                    )
     except Refused as exc:
         error = f"Sujet refusé : {exc}"
     except TimeoutError:
@@ -541,20 +542,24 @@ async def _prepare(
             players = [p.user_id for p in _ready(session, room)]
             try:
                 async with asyncio.timeout(PREPARE_LIMIT):
-                    if room.shared_ai:
-                        questions = await writing.questions(session, access, room, host_id, players)
-                    else:
-                        questions = await culture.group_questions(
-                            session,
-                            host_id,
-                            players,
-                            room.kind,
-                            room.theme,
-                            room.subject,
-                            writer,
-                            reviewer,
-                            writing.mix(room),
-                        )
+                    # À plusieurs IA, pas de relance : le contributeur suivant prend la suite.
+                    with lots.relayed(again=not room.shared_ai):
+                        if room.shared_ai:
+                            questions = await writing.questions(
+                                session, access, room, host_id, players
+                            )
+                        else:
+                            questions = await culture.group_questions(
+                                session,
+                                host_id,
+                                players,
+                                room.kind,
+                                room.theme,
+                                room.subject,
+                                writer,
+                                reviewer,
+                                writing.mix(room),
+                            )
             except AIError as exc:
                 error = str(exc)
                 if writer is not None:
