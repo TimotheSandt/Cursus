@@ -1011,6 +1011,61 @@ def test_rating_a_question(
     assert arts["interest"] is None
 
 
+def test_interesting_questions_are_found_again(
+    client: TestClient,
+    writer: CultureFake,
+    new_client: Callable[[str], TestClient],
+    session_factory: Any,
+) -> None:
+    writer.responses = [batch("arts"), batch("sport")]
+    arts = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "arts"}).json()
+    sport = client.post("/api/culture/quizzes", json={"kind": "theme", "theme": "sport"}).json()
+    url = "/api/culture/questions/interesting"
+
+    def rate(q: dict[str, Any], rating: str | None) -> None:
+        put = client.put(f"/api/culture/questions/{q['id']}/rating", json={"rating": rating})
+        assert put.status_code == 200
+
+    def ids(**params: Any) -> list[int]:
+        return [q["id"] for q in client.get(url, params=params).json()["questions"]]
+
+    first, second, third = arts["questions"][0], arts["questions"][1], sport["questions"][0]
+    # Notée avant d'y répondre : la liste ne donne pas la réponse d'avance.
+    rate(first, "interessant")
+    assert ids() == [] and client.get("/api/culture").json()["interesting"] == 0
+    _play(client, arts)
+    _play(client, sport)
+    rate(second, "moyen")
+    rate(third, "interessant")
+    # Les dernières notées d'abord, avec la réponse et l'explication.
+    out = client.get(url).json()
+    assert [q["id"] for q in out["questions"]] == [third["id"], first["id"]]
+    assert (out["total"], out["themes"]) == (2, {"arts": 1, "sport": 1})
+    shown = out["questions"][1]
+    assert shown["correct_index"] == _right(first) and shown["explanation"]
+    assert shown["withdrawn"] is False
+    assert client.get("/api/culture").json()["interesting"] == 2
+    # Thème, recherche sans majuscules, et début de liste.
+    assert ids(theme="arts") == [first["id"]]
+    assert ids(q=first["question"].upper()) == [first["id"]]
+    assert ids(q="introuvable") == []
+    page = client.get(url, params={"limit": 1}).json()
+    assert page["total"] == 2 and len(page["questions"]) == 1
+    # Mise de côté comme double : toujours là. Retirée de la banque : là aussi, mais signalé.
+    with session_factory() as session:
+        session.get(TriviaQuestion, first["id"]).status = "double"
+        session.get(TriviaQuestion, third["id"]).status = "hidden"
+        session.commit()
+    marks = {q["id"]: q["withdrawn"] for q in client.get(url).json()["questions"]}
+    assert marks == {first["id"]: False, third["id"]: True}
+    # Chacun les siennes.
+    other = new_client("autre@example.com")
+    assert other.get(url).json() == {"total": 0, "themes": {}, "questions": []}
+    # Note retirée : elle sort de la liste.
+    rate(first, None)
+    assert ids() == [third["id"]]
+
+
 def test_boring_questions_leave_review_and_interesting_ones_come_first(
     client: TestClient, writer: CultureFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
