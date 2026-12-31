@@ -22,7 +22,7 @@ import type {
   QuizRequest,
   Rating,
 } from "./culture";
-import type { Draft, Editor, EditorQuestion, SaveRequest } from "./editor";
+import type { Draft, Editor, EditorQuestion, KnownCategory, SaveRequest } from "./editor";
 import type { Board, Friends, Leaderboard, Period, Scope } from "./friends";
 import type {
   AdminLoginService,
@@ -1612,6 +1612,10 @@ export const api = {
   saveQuestion: (body: SaveRequest) =>
     request<Editor>("/api/culture/editor/save", { method: "POST", body: JSON.stringify(body) }),
   forgetEditorJob: () => request<void>("/api/culture/editor/job", { method: "DELETE" }),
+  editorCategories: (q: string) =>
+    request<{ exact: boolean; categories: KnownCategory[] }>(
+      `/api/culture/editor/categories?q=${encodeURIComponent(q)}`,
+    ),
   editorQuestions: (where: { mine: boolean; theme: string; q: string; offset: number }) => {
     const params = new URLSearchParams({ ...where, mine: String(where.mine), offset: String(where.offset) });
     return request<{ total: number; questions: EditorQuestion[] }>(`/api/culture/editor/questions?${params}`);

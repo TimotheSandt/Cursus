@@ -379,6 +379,7 @@ function JobStatus({
     <div className="panel-ok flex flex-wrap items-center justify-between gap-3" role="status">
       <span className="min-w-0">
         <strong>Vérifiée et enregistrée{forDaily ? " dans le défi" : " dans la banque"}.</strong>{" "}
+        {q?.subject && `Catégorie : ${q.subject}. `}
         {q?.human && "Les joueurs verront qu'elle est écrite par un humain."}
       </span>
       <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
