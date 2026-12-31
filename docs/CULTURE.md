@@ -192,7 +192,7 @@ L'administrateur renomme, range, marque personnel, sépare deux noms réunis, re
 annule un déplacement de l'IA. **Vérifier l'organisation** (`review.py`) : son IA relit le
 rangement (400 sujets au plus, coût affiché avant) et propose ; rien ne change sans son accord.
 
-**Questions retirées et tags** (CUL-28) : au-dessus des questions, « En service » et « Retirées des
+**Questions retirées et tags** (CUL-30) : au-dessus des questions, « En service » et « Retirées des
 parties », avec leur nombre, même à zéro. Une question retirée comme double montre celle qui a été
 gardée ; « La remettre » la remet en jeu. Chaque question montre ses tags ; la recherche les lit
 aussi. **Leur donner des tags** (`tagging.py`) : l'IA de l'administrateur en donne aux questions

@@ -260,7 +260,7 @@ function Review({ data, busy, act }: { data: AdminSubjects; busy: boolean; act: 
   );
 }
 
-/** Tags des questions d'avant les tags (CUL-28) : l'IA de l'administrateur les donne à sa demande. */
+/** Tags des questions d'avant les tags (CUL-30) : l'IA de l'administrateur les donne à sa demande. */
 function Tagging({ data, busy, act }: { data: AdminSubjects; busy: boolean; act: Act }) {
   const { tagging, untagged } = data;
   if (untagged === 0 && !tagging) return null;

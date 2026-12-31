@@ -942,7 +942,7 @@ class ScriptedProvider:
             return culture_batch("<sujet>" in prompt, int(level[1]) if level else None)
         if "verdicts" in properties:  # vérification des questions (CUL-10)
             return culture_check(prompt)
-        if "tagged" in properties:  # tags des anciennes questions (CUL-28) : mots de l'énoncé
+        if "tagged" in properties:  # tags des anciennes questions (CUL-30) : mots de l'énoncé
             lines = [line for line in prompt.splitlines() if line[:1].isdigit()]
             return {
                 "tagged": [

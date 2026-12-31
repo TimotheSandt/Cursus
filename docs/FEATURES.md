@@ -316,7 +316,7 @@ Demandée par Timothe le 2026-12-19 (« un truc pour la culture G », inspiré d
 | CUL-25 | Préparer le défi du lendemain : tirer, ranger, remplacer, chercher dans la banque, demander des questions à l'IA sur un sujet précis ; figé dès qu'un joueur commence | culture | ✅ |
 | CUL-26 | Questions écrites à la main, vérifiées par l'IA avant d'être jouées, avec la mention « Écrite par un humain » si l'IA n'a pas participé à leur création | culture | ✅ |
 | CUL-27 | Pas de question en double : quasi identiques, une seule gardée ; même chose à deviner sous une autre forme, jamais dans la même partie. Tags donnés par l'IA, comparaison seulement entre questions qui les partagent | culture | ✅ |
-| CUL-28 | Espace admin : liste des questions retirées avec la raison, tags visibles sur chaque question, tags donnés aux anciennes questions par l'IA de l'administrateur | culture | ✅ |
+| CUL-30 | Espace admin : liste des questions retirées avec la raison, tags visibles sur chaque question, tags donnés aux anciennes questions par l'IA de l'administrateur | culture | ✅ |
 ## Salons de quiz entre amis
 Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre potes, et rajouter un username pour se retrouver facilement »). Règles : `docs/CULTURE.md`, partie « Salons ».
 

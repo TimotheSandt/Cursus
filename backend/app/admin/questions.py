@@ -87,7 +87,7 @@ class SubjectTreeOut(BaseModel):
     has_ai: bool
     cost_usd: float | None
     included_usd: float | None
-    # Questions en service sans tags, coût pour leur en donner, et travail en cours (CUL-28).
+    # Questions en service sans tags, coût pour leur en donner, et travail en cours (CUL-30).
     untagged: int
     tags_cost_usd: float | None
     tags_included_usd: float | None
@@ -339,7 +339,7 @@ def accept_review(
 
 @router.post("/question-tags", response_model=TaggingOut, status_code=202)
 async def start_tagging(admin: AdminDep, factory: FactoryDep, ai: AccountAIDep) -> TaggingOut:
-    """Donne des tags aux questions qui n'en ont pas, en arrière-plan (CUL-28)."""
+    """Donne des tags aux questions qui n'en ont pas, en arrière-plan (CUL-30)."""
     if ai is None:
         raise HTTPException(status_code=503, detail="Ajoute une IA dans Réglages.")
     job = tagging.start(factory, admin.id, ai.light or ai.main)

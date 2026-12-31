@@ -1,4 +1,4 @@
-"""Questions retirées et tags dans l'espace admin (CUL-28)."""
+"""Questions retirées et tags dans l'espace admin (CUL-30)."""
 
 import time
 from collections.abc import Callable, Iterator

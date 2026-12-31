@@ -1,4 +1,4 @@
-"""Tags des questions d'avant les tags (CUL-28) : l'IA de l'administrateur les donne par lots, à sa
+"""Tags des questions d'avant les tags (CUL-30) : l'IA de l'administrateur les donne par lots, à sa
 demande. Ils servent à comparer une question nouvelle à celles qui lui ressemblent (`twins.py`).
 
 Tourne en arrière-plan, un travail à la fois, gardé en mémoire (un seul processus d'API). Chaque
