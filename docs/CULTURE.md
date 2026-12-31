@@ -192,6 +192,14 @@ L'administrateur renomme, range, marque personnel, sépare deux noms réunis, re
 annule un déplacement de l'IA. **Vérifier l'organisation** (`review.py`) : son IA relit le
 rangement (400 sujets au plus, coût affiché avant) et propose ; rien ne change sans son accord.
 
+**Questions retirées et tags** (CUL-28) : au-dessus des questions, « En service » et « Retirées des
+parties », avec leur nombre, même à zéro. Une question retirée comme double montre celle qui a été
+gardée ; « La remettre » la remet en jeu. Chaque question montre ses tags ; la recherche les lit
+aussi. **Leur donner des tags** (`tagging.py`) : l'IA de l'administrateur en donne aux questions
+en service qui n'en ont pas, par lots de 40, coût affiché avant. Chaque lot est gardé : après une
+panne, le bouton reprend le reste. Il ne retire rien : les comparaisons viennent ensuite, quand une
+question nouvelle partage un de ces tags.
+
 ## Défi du jour
 Choisi à la première demande du jour (jour local du compte qui le demande) : 10 questions
 actives de thèmes variés, surtout de niveau moyen, celles qui ont le moins servi en premier.

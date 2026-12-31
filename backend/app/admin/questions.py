@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.admin.service import log
 from app.ai.routes import AccountAIDep, FactoryDep
 from app.auth.routes import AdminDep
-from app.culture import review, rules, search, subjects
+from app.culture import review, rules, search, subjects, tagging, twins
 from app.culture.bank import estimate
 from app.culture.generate import ThemeCode, clean_explanation
 from app.culture.themes import THEMES
@@ -70,6 +70,13 @@ class ReviewOut(BaseModel):
     error: str | None
 
 
+class TaggingOut(BaseModel):
+    status: Literal["running", "failed"]
+    done: int
+    total: int
+    error: str | None
+
+
 class SubjectTreeOut(BaseModel):
     themes: list[ThemeCountOut]
     subjects: list[AdminSubjectOut]
@@ -80,6 +87,11 @@ class SubjectTreeOut(BaseModel):
     has_ai: bool
     cost_usd: float | None
     included_usd: float | None
+    # Questions en service sans tags, coût pour leur en donner, et travail en cours (CUL-28).
+    untagged: int
+    tags_cost_usd: float | None
+    tags_included_usd: float | None
+    tagging: TaggingOut | None
 
 
 class SubjectIn(BaseModel):
@@ -115,10 +127,16 @@ class BankQuestionOut(BaseModel):
     reports: int
     ai: str
     human: bool
+    tags: list[str]
+    # Retirée comme double : la question en service qui dit la même chose.
+    twin: str | None
 
 
 class BankPageOut(BaseModel):
     total: int
+    # Au même endroit, avec la même recherche : en service, et retirées.
+    active: int
+    hidden: int
     questions: list[BankQuestionOut]
 
 
@@ -133,6 +151,13 @@ def _review_out() -> ReviewOut | None:
         ],
         error=job.error,
     )
+
+
+def _tagging_out() -> TaggingOut | None:
+    job = tagging.current.job
+    if job is None:
+        return None
+    return TaggingOut(status=job.status, done=job.done, total=job.total, error=job.error)
 
 
 def _tree(session: Session, admin_id: int, ai: AccountAIDep) -> SubjectTreeOut:
@@ -183,6 +208,12 @@ def _tree(session: Session, admin_id: int, ai: AccountAIDep) -> SubjectTreeOut:
     if ai is not None:
         size = review.tokens(len(review.shown_keys(bank)))
         cost, included = estimate(session, admin_id, [(ai.main, 1, size)])
+    untagged = tagging.untagged(session)
+    tags_cost, tags_included = None, None
+    if ai is not None:
+        lots = tagging.batches(untagged)
+        writer = ai.light or ai.main
+        tags_cost, tags_included = estimate(session, admin_id, [(writer, lots, tagging.TOKENS)])
     return SubjectTreeOut(
         themes=[
             ThemeCountOut(
@@ -207,6 +238,10 @@ def _tree(session: Session, admin_id: int, ai: AccountAIDep) -> SubjectTreeOut:
         has_ai=ai is not None,
         cost_usd=cost,
         included_usd=included,
+        untagged=untagged,
+        tags_cost_usd=tags_cost,
+        tags_included_usd=tags_included,
+        tagging=_tagging_out(),
     )
 
 
@@ -302,6 +337,23 @@ def accept_review(
     return _tree(session, admin.id, ai)
 
 
+@router.post("/question-tags", response_model=TaggingOut, status_code=202)
+async def start_tagging(admin: AdminDep, factory: FactoryDep, ai: AccountAIDep) -> TaggingOut:
+    """Donne des tags aux questions qui n'en ont pas, en arrière-plan (CUL-28)."""
+    if ai is None:
+        raise HTTPException(status_code=503, detail="Ajoute une IA dans Réglages.")
+    job = tagging.start(factory, admin.id, ai.light or ai.main)
+    return TaggingOut(status=job.status, done=job.done, total=job.total, error=job.error)
+
+
+def _twins_of(session: Session, page: list[TriviaQuestion]) -> dict[str, str]:
+    """Question en service pour chaque `fact` des doubles de la page."""
+    facts = {r.fact for r in page if r.status == twins.SET_ASIDE and r.fact}
+    q = TriviaQuestion
+    stmt = select(q.fact, q.question).where(q.fact.in_(facts), q.status == "active")
+    return {fact: text for fact, text in session.execute(stmt.order_by(q.id.desc()))}
+
+
 @router.get("/questions", response_model=BankPageOut)
 def list_questions(
     _: AdminDep,
@@ -310,10 +362,16 @@ def list_questions(
     subject: str = "",
     q: Annotated[str, Query(max_length=200)] = "",
     offset: Annotated[int, Query(ge=0)] = 0,
+    hidden: bool = False,
 ) -> BankPageOut:
     """Questions d'un sujet (`subject`), générales d'un thème (`theme`), ou de toute la banque ;
-    `q` : cherche dans la question, les choix et l'explication."""
-    total, page = search.questions(session, theme, subject, q, offset, PAGE)
+    `q` : cherche dans la question, les choix, l'explication et les tags. `hidden` : les retirées
+    des parties au lieu de celles en service."""
+    active = TriviaQuestion.status == "active"
+    mine, other = (~active, active) if hidden else (active, ~active)
+    total, page = search.questions(session, theme, subject, q, offset, PAGE, [mine])
+    others, _ignored = search.questions(session, theme, subject, q, 0, 1, [other])
+    twin = _twins_of(session, page)
     reports = {
         qid: n
         for qid, n in session.execute(
@@ -324,6 +382,8 @@ def list_questions(
     }
     return BankPageOut(
         total=total,
+        active=others if hidden else total,
+        hidden=total if hidden else others,
         questions=[
             BankQuestionOut(
                 id=r.id,
@@ -339,6 +399,8 @@ def list_questions(
                 reports=reports.get(r.id, 0),
                 ai=r.ai,
                 human=r.human,
+                tags=list(r.tags),
+                twin=twin.get(r.fact) if r.status == twins.SET_ASIDE else None,
             )
             for r in page
         ],

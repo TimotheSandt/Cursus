@@ -1,12 +1,13 @@
 import type { Block, OpenAnswerBlock } from "./blocks";
 import type {
   AdminAccount,
-  AdminBankQuestion,
+  AdminBankPage,
   AdminReports,
   AdminReview,
   AdminSharedCourse,
   AdminSite,
   AdminSubjects,
+  AdminTagging,
   AccountChange,
 } from "./admin";
 import type {
@@ -1893,11 +1894,22 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ numbers }),
     }),
-  adminQuestions: (where: { theme?: string; subject?: string; q: string; offset: number }) => {
-    const params = new URLSearchParams({ q: where.q, offset: String(where.offset) });
+  adminStartTagging: () => request<AdminTagging>("/api/admin/question-tags", { method: "POST" }),
+  adminQuestions: (where: {
+    theme?: string;
+    subject?: string;
+    q: string;
+    offset: number;
+    hidden: boolean;
+  }) => {
+    const params = new URLSearchParams({
+      q: where.q,
+      offset: String(where.offset),
+      hidden: String(where.hidden),
+    });
     if (where.theme) params.set("theme", where.theme);
     if (where.subject) params.set("subject", where.subject);
-    return request<{ total: number; questions: AdminBankQuestion[] }>(`/api/admin/questions?${params}`);
+    return request<AdminBankPage>(`/api/admin/questions?${params}`);
   },
   adminSite: () => request<AdminSite>("/api/admin/site"),
   adminLoginServices: () => request<AdminLoginService[]>("/api/admin/login-providers"),

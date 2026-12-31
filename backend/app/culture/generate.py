@@ -87,7 +87,13 @@ Règles :
     + MCQ_RULES
 )
 
-CHECK_SYSTEM = """Tu vérifies des questions de culture générale avant qu'elles soient montrées à
+# Aussi pour les questions d'avant les tags (tagging.py).
+TAG_RULES = """2 à 5 tags qui servent à retrouver les questions semblables : les choses précises
+  dont parle la question (noms propres, objet, notion), puis ce qu'elle demande. En minuscules, au
+  singulier, le mot le plus courant (« vénus », « rotation », « durée du jour »). Jamais un tag
+  qui irait à presque tout le sujet (« astronomie », « histoire »)."""
+
+CHECK_SYSTEM = f"""Tu vérifies des questions de culture générale avant qu'elles soient montrées à
 des élèves. On ne te donne pas la bonne réponse : pour chaque question,
 - answer : réponds-y toi-même d'après les faits établis (numéro du choix juste) ;
 - explained : lis l'explication et donne le numéro du choix qu'elle démontre (-1 si elle n'en
@@ -111,10 +117,7 @@ des élèves. On ne te donne pas la bonne réponse : pour chaque question,
   (seule à reprendre un mot de l'énoncé, seule nuancée, distracteurs absurdes). Être la plus
   longue ou la seule avec des parenthèses ne suffit pas : c'est permis de temps en temps,
   le lot entier est vérifié à part ;
-- tags : 2 à 5 tags qui servent à retrouver les questions semblables : les choses précises dont
-  parle la question (noms propres, objet, notion), puis ce qu'elle demande. En minuscules, au
-  singulier, le mot le plus courant (« vénus », « rotation », « durée du jour »). Jamais un tag
-  qui irait à presque tout le sujet (« astronomie », « histoire »).
+- tags : {TAG_RULES}
 Tu es exigeant sur l'exactitude."""
 
 
