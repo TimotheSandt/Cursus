@@ -86,10 +86,11 @@ def delete_questions(session: Session, ids: Sequence[int]) -> int:
         return 0
     used = {r.id for r in found if r.served}
     unknown = wanted - used
-    for listed in (TriviaQuiz.question_ids, TriviaDaily.question_ids, QuizRoom.question_ids):
+    lists = (TriviaQuiz.question_ids, TriviaDaily.question_ids, QuizRoom.question_ids)
+    for listed in lists if unknown else ():
         # Premier tri en base (« 12 » trouve aussi « 112 »), puis comparaison exacte ici.
         near = or_(*(cast(listed, String).contains(str(i)) for i in unknown))
-        for played in session.scalars(select(listed).where(near)) if unknown else ():
+        for played in session.scalars(select(listed).where(near)):
             used.update(unknown.intersection(played))
     for asked in (
         TriviaAnswer.question_id,

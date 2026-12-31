@@ -333,6 +333,16 @@ def test_question_in_a_past_quiz_is_kept_readable(
     assert all(r.deleted for r in rows.values())
 
 
+@pytest.mark.filterwarnings("error::sqlalchemy.exc.SADeprecationWarning")
+def test_only_served_questions_are_deleted(client: TestClient, session_factory: Factory) -> None:
+    served = _add(session_factory, "Déjà servie ?", status="double")
+    with session_factory() as s:
+        s.get_one(TriviaQuestion, served).served = 1
+        s.commit()
+    gone = client.post("/api/admin/question-deletions", json={"ids": [served]})
+    assert gone.status_code == 204 and _rows(session_factory)["Déjà servie ?"].deleted
+
+
 def test_only_an_admin_decides(client: TestClient, new_client: NewClient) -> None:
     other = new_client("autre@example.com")
     assert other.get("/api/admin/question-pairs").status_code == 403
