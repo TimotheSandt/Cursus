@@ -102,15 +102,15 @@ class LoginIdentity(Base):
 
 
 class ClaudeGrant(Base):
-    """Accès d'une app Claude (web, bureau, téléphone ou Claude Code) aux cours d'un compte, par
+    """Accès d'une app d'IA (Claude, Codex, Gemini…) aux cours d'un compte, par
     le connecteur (voir app/claude_app). Seules les empreintes SHA-256 des jetons sont gardées."""
 
     __tablename__ = "claude_grants"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    # « App Claude » ou « Claude Code », montré dans Réglages.
-    client: Mapped[str] = mapped_column(String(20))
+    # « App Claude », « Codex », adresse d'un site…, montré dans Réglages.
+    client: Mapped[str] = mapped_column(String(80))
     access_hash: Mapped[str] = mapped_column(String(64), unique=True)
     access_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     refresh_hash: Mapped[str] = mapped_column(String(64), unique=True)
@@ -340,7 +340,7 @@ class Course(Base):
     provider: Mapped[str] = mapped_column(String(30))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     # « planning » : plan en cours de génération (en arrière-plan) ; « ready » ; « failed » ;
-    # « waiting » : plan à écrire depuis l'app Claude (voir app/claude_app).
+    # « waiting » : plan à écrire depuis l'app d'IA de l'auteur (voir app/claude_app).
     status: Mapped[str] = mapped_column(String(20), default="ready", server_default="ready")
     # Dernière erreur de génération (plan ou génération complète), vidée à la relance.
     error: Mapped[str | None] = mapped_column(Text, nullable=True)

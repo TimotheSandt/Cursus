@@ -74,7 +74,7 @@ export function ReviewPanel({ lesson, onChange }: { lesson: Lesson; onChange: (l
       {!review && !lesson.reviewing && !lesson.review_error && (
         <p className="text-zinc-500">
           {lesson.claude_app
-            ? "Pas encore relue. Claude relit chaque leçon juste après l'avoir écrite, ou ton IA de revue le fait si tu en as choisi une dans Réglages."
+            ? "Pas encore relue. Ton app relit chaque leçon juste après l'avoir écrite, ou ton IA de revue le fait si tu en as choisi une dans Réglages."
             : "Pas encore relue. L'IA de revue (à choisir dans Réglages) signale les erreurs, propose des améliorations et des idées d'exercices."}
         </p>
       )}
@@ -136,7 +136,7 @@ export function ReviewPanel({ lesson, onChange }: { lesson: Lesson; onChange: (l
           {lesson.claude_app ? (
             <CopyButton
               text={`${rewriteMessage(lesson)}tiens compte de la relecture : ${review.summary}`}
-              label="Copier la demande de réécriture pour Claude"
+              label="Copier la demande de réécriture pour ton app"
               className="btn btn-ghost btn-sm w-fit"
             />
           ) : (

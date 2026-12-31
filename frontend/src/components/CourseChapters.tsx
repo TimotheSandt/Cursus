@@ -85,7 +85,7 @@ export function CourseChapters({ course, onChange }: { course: Course; onChange:
                     </Link>
                   )}
                   {level.status === "todo" && course.claude_app && (
-                    <span className="text-sm text-zinc-500">à préparer par Claude</span>
+                    <span className="text-sm text-zinc-500">à préparer par ton app</span>
                   )}
                   {level.status === "planning" && (
                     <span className="text-sm text-zinc-500" role="status">

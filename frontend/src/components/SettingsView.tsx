@@ -49,9 +49,9 @@ export function SettingsView() {
       {welcome && (
         <p className="rounded-lg border border-indigo-200 bg-indigo-50 p-4 text-sm dark:border-indigo-900 dark:bg-indigo-950">
           👋 Compte créé ! Pour que l&apos;IA écrive tes cours, configure ci-dessous au moins un fournisseur
-          d&apos;IA (clé API, Ollama sur ton ordinateur…). Tu as Claude ? Connecte ton app plus bas : pas
-          besoin de clé. Tes clés sont chiffrées sur le serveur et ne servent qu&apos;à ton compte, sauf si tu
-          en partages une.
+          d&apos;IA (clé API, Ollama sur ton ordinateur…). Tu as déjà Claude, Codex ou Gemini ? Connecte ton
+          app plus bas : pas besoin de clé. Tes clés sont chiffrées sur le serveur et ne servent qu&apos;à ton
+          compte, sauf si tu en partages une.
         </p>
       )}
       {error && <ErrorBox message={error} onRetry={load} />}
@@ -128,8 +128,8 @@ export function SettingsView() {
         <h2 className="sheet-title">Ton mot de passe</h2>
         <p className="text-sm text-zinc-500">
           {user?.has_password === false
-            ? "Tu n'en as pas : tu te connectes avec un service. En choisir un te donne un autre moyen d'entrer, et déconnecte tes autres appareils et l'app Claude."
-            : "Le changer déconnecte tes autres appareils et l'app Claude."}
+            ? "Tu n'en as pas : tu te connectes avec un service. En choisir un te donne un autre moyen d'entrer, et déconnecte tes autres appareils et tes apps d'IA."
+            : "Le changer déconnecte tes autres appareils et tes apps d'IA."}
         </p>
         <PasswordForm />
       </section>

@@ -82,7 +82,8 @@ export function assistantContext(pathname: string): { courseId: number } | "glob
     pathname.startsWith("/lessons/")
   )
     return null;
-  if (pathname.startsWith("/partage/") || pathname === "/connexion-claude") return null;
+  if (pathname.startsWith("/partage/") || pathname === "/connexion-app" || pathname === "/connexion-claude")
+    return null;
   const course = /^\/courses\/(\d+)(?:\/|$)/.exec(pathname);
   if (course) return { courseId: Number(course[1]) };
   return "global";

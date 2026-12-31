@@ -201,7 +201,7 @@ export function CourseView() {
             </button>
             {owner && (
               <button type="button" className="btn btn-ghost" onClick={giveToClaude}>
-                Écrire avec mon app Claude
+                Écrire avec mon app d&apos;IA
               </button>
             )}
           </div>
@@ -213,7 +213,7 @@ export function CourseView() {
   }
 
   const missing = course.lessons_total - course.lessons_generated;
-  // Niveaux que Claude n'a pas encore planifiés (« pour aller plus loin » : facultatif).
+  // Niveaux que l'app n'a pas encore planifiés (« pour aller plus loin » : facultatif).
   const unplanned = course.levels.some((l) => l.status !== "ready" && !isFurther(l));
   const toWrite = course.generating || unplanned || (missing > 0 && !chapters);
   // Plan d'un niveau du parcours raté, ou jamais fait (génération arrêtée avant).
@@ -242,10 +242,10 @@ export function CourseView() {
       label: level.title,
       detail:
         level.status === "planning"
-          ? `✨ ${claude ? "Claude" : "l'IA"} prépare ${unit.this}…`
+          ? `✨ ${claude ? "ton app" : "l'IA"} prépare ${unit.this}…`
           : level.status === "todo"
             ? claude && !isFurther(level)
-              ? "à écrire par Claude"
+              ? "à écrire par ton app"
               : !isFurther(level)
                 ? "plan pas encore écrit"
                 : "Facultatif · préparé quand tu l'ouvres"
@@ -324,7 +324,7 @@ export function CourseView() {
                     onClick={giveToClaude}
                     className="text-sm text-indigo-600 hover:underline dark:text-indigo-300"
                   >
-                    Écrire la suite avec mon app Claude
+                    Écrire la suite avec mon app d&apos;IA
                   </button>
                 )}
               </>

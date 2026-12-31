@@ -299,7 +299,7 @@ function RegenerateForm({
         <p className="text-zinc-500">
           {canStart
             ? course.claude_app
-              ? "Claude écrira le nouveau plan ; l'ancien cours reste en place jusque-là."
+              ? "Ton app écrira le nouveau plan ; l'ancien cours reste en place jusque-là."
               : "Si le nouveau plan échoue, l'ancien cours reste en place."
             : "Dis à l'IA ce que tu veux changer, coche les nouveautés ou change une source."}
         </p>

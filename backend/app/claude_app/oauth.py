@@ -1,8 +1,9 @@
-"""Autorisation OAuth 2.1 (code + PKCE) : l'app Claude obtient un accès à un compte Cursus.
+"""Autorisation OAuth 2.1 (code + PKCE) : l'app d'IA de l'élève (Claude, Codex, Gemini, Mistral ou
+une autre) obtient un accès à un compte Cursus.
 
-Un seul type de client est admis, l'app Claude (web, bureau, téléphone) et Claude Code. Il n'y a
-donc pas de registre de clients : ce qui protège l'élève, c'est la liste fermée des adresses de
-retour (`redirect_ok`), le PKCE et son accord sur la page /connexion-claude.
+Toute app compatible peut demander (`apps.py`) ; ce qui protège l'élève, c'est que le code ne part
+qu'à une adresse annoncée à l'enregistrement, le PKCE, et son accord sur la page /connexion-app, qui
+montre où part l'accès.
 
 L'accès ne vaut que pour les outils du connecteur (`/api/mcp`), jamais pour le reste de l'API,
 qui ne lit que le cookie de session. Seules les empreintes des jetons sont en base.
@@ -15,25 +16,19 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.auth.security import new_token, token_hash
+from app.claude_app import apps
 from app.claude_app.desk import desk
 from app.config import Settings
 from app.models import ClaudeGrant, User
 
 SCOPE = "cours"
-# Client donné à l'enregistrement dynamique (RFC 7591). Claude peut aussi se présenter avec
-# l'adresse de sa fiche publique (CIMD), toujours sur claude.ai.
-CLIENT_ID = "claude"
-CIMD_PREFIX = "https://claude.ai/"
-HOSTED_CALLBACKS = frozenset(
-    {"https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"}
-)
 ACCESS_TTL = timedelta(hours=1)
 # Prolongé à chaque renouvellement : l'accès tombe après 90 jours sans s'en servir.
 REFRESH_TTL = timedelta(days=90)
@@ -42,6 +37,7 @@ REFRESH_GRACE = timedelta(minutes=2)
 CODE_TTL = 300.0
 # Connexions gardées par compte (une par appareil ou app) : la plus ancienne est retirée.
 MAX_GRANTS = 10
+AUTH_METHODS = ("none", "client_secret_basic", "client_secret_post")
 
 
 class OAuthError(Exception):
@@ -74,14 +70,15 @@ def server_metadata(settings: Settings) -> dict[str, object]:
     root = issuer(settings)
     return {
         "issuer": root,
-        "authorization_endpoint": f"{web_url(settings)}/connexion-claude",
+        "authorization_endpoint": f"{web_url(settings)}/connexion-app",
         "token_endpoint": f"{root}/token",
         "registration_endpoint": f"{root}/register",
         "response_types_supported": ["code"],
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
-        "token_endpoint_auth_methods_supported": ["none"],
-        "client_id_metadata_document_supported": True,
+        "token_endpoint_auth_methods_supported": list(AUTH_METHODS),
+        # Exigé par Gemini CLI, vérifié par Codex et ChatGPT (RFC 9207).
+        "authorization_response_iss_parameter_supported": True,
         "scopes_supported": [SCOPE],
     }
 
@@ -96,37 +93,18 @@ def resource_metadata(settings: Settings) -> dict[str, object]:
     }
 
 
-def is_loopback(redirect_uri: str) -> bool:
-    """Retour de Claude Code : une adresse de la machine de l'élève, port libre (RFC 8252)."""
-    try:
-        url = urlsplit(redirect_uri)
-        _ = url.port
-    except ValueError:
-        return False
-    return (
-        url.scheme == "http"
-        and url.hostname in ("localhost", "127.0.0.1")
-        and "@" not in url.netloc
-        and url.path == "/callback"
-        and not url.query
-        and not url.fragment
-    )
-
-
-def redirect_ok(redirect_uri: str) -> bool:
-    return redirect_uri in HOSTED_CALLBACKS or is_loopback(redirect_uri)
-
-
-def client_ok(client_id: str) -> bool:
-    return client_id == CLIENT_ID or client_id.startswith(CIMD_PREFIX)
+UNKNOWN_APP = (
+    "Cette demande ne correspond à aucune app enregistrée : rien n'a été autorisé. Reprends la "
+    "connexion depuis ton app."
+)
 
 
 class AuthorizeIn(BaseModel):
-    """Demande de l'app Claude, transmise par la page d'accord."""
+    """Demande de l'app, transmise par la page d'accord."""
 
     response_type: Literal["code"]
-    client_id: str = Field(max_length=500)
-    redirect_uri: str = Field(max_length=500)
+    client_id: str = Field(max_length=1000)
+    redirect_uri: str = Field(max_length=apps.MAX_URI)
     code_challenge: str = Field(min_length=43, max_length=128)
     code_challenge_method: Literal["S256"]
     state: str | None = Field(default=None, max_length=2000)
@@ -142,6 +120,8 @@ class _Code:
     redirect_uri: str
     challenge: str
     expires: float
+    # Nom de l'app, montré dans Réglages.
+    app: str
 
 
 # Codes en attente d'échange, par empreinte (en mémoire : un seul processus, 5 minutes).
@@ -150,10 +130,9 @@ _codes: dict[str, _Code] = {}
 
 def authorize(settings: Settings, user: User, body: AuthorizeIn) -> str:
     """Adresse où renvoyer le navigateur, avec un code à usage unique (ou le refus)."""
-    if not client_ok(body.client_id) or not redirect_ok(body.redirect_uri):
-        raise OAuthError(
-            "invalid_request", "Cette demande ne vient pas de l'app Claude : rien n'a été autorisé."
-        )
+    app = apps.identify(settings, body.client_id, body.redirect_uri)
+    if app is None:
+        raise OAuthError("invalid_request", UNKNOWN_APP)
     if body.resource is not None and body.resource.rstrip("/") != mcp_url(settings):
         raise OAuthError("invalid_target", "Cette demande vise un autre site que celui-ci.")
     if not body.approve:
@@ -164,12 +143,30 @@ def authorize(settings: Settings, user: User, body: AuthorizeIn) -> str:
             del _codes[key]
         code = new_token()
         _codes[token_hash(code)] = _Code(
-            user.id, body.client_id, body.redirect_uri, body.code_challenge, now + CODE_TTL
+            user.id,
+            body.client_id,
+            body.redirect_uri,
+            body.code_challenge,
+            now + CODE_TTL,
+            app.name,
         )
         params = {"code": code}
     if body.state is not None:
         params["state"] = body.state
-    return f"{body.redirect_uri}?{urlencode(params)}"
+    params["iss"] = issuer(settings)
+    return f"{body.redirect_uri}{'&' if '?' in body.redirect_uri else '?'}{urlencode(params)}"
+
+
+def check_client(settings: Settings, client_id: str, secret: str | None) -> None:
+    """Une app enregistrée avec un secret doit le redonner avec chaque demande de jeton."""
+    client = apps.client_of(settings, client_id)
+    if client is None or (
+        client.has_secret
+        and not secrets.compare_digest(
+            (secret or "").encode(), apps.client_secret(settings, client_id).encode()
+        )
+    ):
+        raise OAuthError("invalid_client", "App inconnue : reconnecte Cursus dans ton app.")
 
 
 def _challenge(verifier: str) -> str:
@@ -221,7 +218,7 @@ def exchange_code(
         session.delete(extra)
     grant = ClaudeGrant(
         user_id=found.user_id,
-        client="Claude Code" if is_loopback(redirect_uri) else "App Claude",
+        client=found.app[:80],
         last_used_at=now,
     )
     tokens = _issue(grant)
@@ -257,7 +254,7 @@ def refresh(session: Session, token: str) -> dict[str, object]:
         or user is None
         or user.suspended
     ):
-        raise OAuthError("invalid_grant", "Connexion expirée : reconnecte Cursus dans Claude.")
+        raise OAuthError("invalid_grant", "Connexion expirée : reconnecte Cursus dans ton app.")
     # Le jeton remplacé en premier garde son délai : le délai ne se prolonge pas tout seul.
     if sent == grant.refresh_hash:
         grant.previous_refresh_hash, grant.refreshed_at = sent, now
@@ -266,7 +263,8 @@ def refresh(session: Session, token: str) -> dict[str, object]:
     return tokens
 
 
-def user_for_access(session: Session, token: str) -> User | None:
+def user_for_access(session: Session, token: str) -> tuple[User, str] | None:
+    """Compte de ce jeton, et nom de l'app qui s'en sert."""
     now = datetime.now(UTC)
     grant = session.scalar(
         select(ClaudeGrant).where(
@@ -276,9 +274,10 @@ def user_for_access(session: Session, token: str) -> User | None:
     user = session.get(User, grant.user_id) if grant is not None else None
     if grant is None or user is None or user.suspended:
         return None
+    client = grant.client
     session.execute(update(ClaudeGrant).where(ClaudeGrant.id == grant.id).values(last_used_at=now))
     session.commit()
-    return user
+    return user, client
 
 
 def grants(session: Session, user_id: int) -> list[ClaudeGrant]:
@@ -292,7 +291,7 @@ def grants(session: Session, user_id: int) -> list[ClaudeGrant]:
 
 
 def disconnect(session: Session, user_id: int) -> None:
-    """Coupe l'accès de toutes les apps Claude à ce compte, et arrête ce qu'elles écrivaient."""
+    """Coupe l'accès de toutes les apps d'IA à ce compte, et arrête ce qu'elles écrivaient."""
     for key in [k for k, c in list(_codes.items()) if c.user_id == user_id]:
         _codes.pop(key, None)
     session.execute(delete(ClaudeGrant).where(ClaudeGrant.user_id == user_id))

@@ -43,7 +43,7 @@ export function LessonView() {
   const fetcher = useCallback(async () => {
     const lesson = await api.getLesson(Number(id));
     // Seuls les auteurs font écrire les leçons.
-    // Un cours confié à l'app Claude attend que l'élève le lui demande.
+    // Un cours confié à l'app d'IA attend que l'élève le lui demande.
     const waiting = lesson.locked || lesson.generating || lesson.generation_error || lesson.claude_app;
     if (!canWrite(lesson.role) || lesson.blocks !== null || waiting) return lesson;
     return api.generateLesson(lesson.id);
@@ -295,7 +295,7 @@ export function LessonView() {
             {lesson.role === "owner" && lesson.claude_app ? (
               <CopyButton
                 text={rewriteMessage(lesson)}
-                label="Copier une demande de réécriture pour Claude"
+                label="Copier une demande de réécriture pour ton app"
                 className="ml-auto text-zinc-500 hover:underline"
               />
             ) : canWrite(lesson.role) ? (

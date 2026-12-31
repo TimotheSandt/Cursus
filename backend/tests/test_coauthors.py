@@ -498,7 +498,7 @@ def test_course_given_to_the_claude_app_stays_solo(world: World) -> None:
     # Un cours confié à l'app Claude ne prend pas de co-auteur.
     assert owner.put(f"{path}/claude", json={"claude_app": True}).status_code == 200
     r = owner.post(f"{path}/authors", json={"username": "lea"})
-    assert (r.status_code, "app Claude" in r.json()["detail"]) == (409, True)
+    assert (r.status_code, "app d'IA" in r.json()["detail"]) == (409, True)
     assert owner.post(f"{path}/authors/ahead", json={"count": 1}).status_code == 409
     # Un cours qui a déjà une invitation ne passe pas à l'app Claude.
     assert owner.put(f"{path}/claude", json={"claude_app": False}).status_code == 200
