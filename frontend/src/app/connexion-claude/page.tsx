@@ -1,10 +1,2 @@
-import { Suspense } from "react";
-import { ClaudeAccessView } from "@/components/ClaudeAccessView";
-
-export default function Page() {
-  return (
-    <Suspense fallback={<p className="text-zinc-500">Chargement…</p>}>
-      <ClaudeAccessView />
-    </Suspense>
-  );
-}
+/** Ancienne adresse de /connexion-app, qu'une app Claude déjà réglée peut encore ouvrir. */
+export { default } from "../connexion-app/page";

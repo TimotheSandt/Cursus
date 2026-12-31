@@ -403,7 +403,7 @@ def is_chapters(course: Course) -> bool:
 
 
 def is_claude(course: Course) -> bool:
-    """Cours dont l'écriture est confiée à l'app Claude de son auteur (voir app/claude_app)."""
+    """Cours dont l'écriture est confiée à l'app d'IA de son auteur (voir app/claude_app)."""
     return bool((course.ai_options or {}).get("claude_app"))
 
 

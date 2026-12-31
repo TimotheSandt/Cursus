@@ -1,8 +1,9 @@
-"""Bureau d'écriture : les consignes que Cursus prépare, posées là pour l'app Claude de l'élève.
+"""Bureau d'écriture : les consignes que Cursus prépare, posées là pour l'app d'IA de l'élève
+(Claude, Codex, Gemini…).
 
 Toute l'écriture d'un cours passe par `Provider.complete_json` (plan, leçons, tests, relecture,
 corrections). `DeskProvider` est un fournisseur comme un autre, sauf qu'il n'appelle aucune IA : il
-pose la consigne sur le bureau et attend que Claude, dans la discussion de l'élève, la prenne et
+pose la consigne sur le bureau et attend que l'app, dans la discussion de l'élève, la prenne et
 rende le résultat par le connecteur. Consignes, contrôles et relecture sont donc exactement ceux
 d'un cours écrit par le serveur.
 
@@ -22,13 +23,14 @@ from app.ai.base import AIError
 from app.usage import meter
 
 NAME = "claude_app"
-LABEL = "Claude (ton app)"
-# Sans nouvelle de Claude pendant ce temps, l'écriture s'arrête (ce qui est écrit reste).
+# Fin du nom d'auteur d'une leçon écrite par une app : « Claude (ton app) ».
+LABEL_END = " (ton app)"
+# Sans nouvelle de l'app pendant ce temps, l'écriture s'arrête (ce qui est écrit reste).
 IDLE_TIMEOUT = 45 * 60.0
-# Erreurs renvoyées à Claude : le début suffit (une erreur Pydantic sur un bloc est très longue).
+# Erreurs renvoyées à l'app : le début suffit (une erreur Pydantic sur un bloc est très longue).
 MAX_ERROR_CHARS = 3000
 
-LEFT = "Claude n'a plus répondu : relance l'écriture depuis ta discussion avec lui."
+LEFT = "Ton app n'a plus répondu : relance l'écriture depuis ta discussion avec elle."
 STOPPED = "Écriture arrêtée."
 
 KINDS = {
@@ -45,7 +47,7 @@ KINDS = {
 
 @dataclass
 class Brief:
-    """Une consigne à remplir par Claude."""
+    """Une consigne à remplir par l'app."""
 
     id: str
     kind: str
@@ -65,11 +67,13 @@ class Brief:
 
 @dataclass
 class Seat:
-    """Écriture en cours d'un cours par l'app Claude."""
+    """Écriture en cours d'un cours par l'app de l'élève."""
 
     user_id: int
     course_id: int
-    # Ce que fait Cursus ou Claude en ce moment, pour la page du cours et pour Claude.
+    # App qui écrit : « Claude », « Codex »…
+    app: str = "Claude"
+    # Ce que fait Cursus ou l'app en ce moment, pour la page du cours et pour l'app.
     activity: str = "préparation"
     # Titres des étapes écrites depuis le début de cette écriture.
     written: list[str] = field(default_factory=list)
@@ -79,12 +83,15 @@ class Seat:
     error: str | None = None
     # Règles déjà données dans cette discussion.
     rules_sent: set[str] = field(default_factory=set)
+    # Dernière consigne donnée, en morceaux si elle est longue.
+    parts: list[str] = field(default_factory=list)
+    parts_of: str | None = None
     task: "asyncio.Task[None] | None" = None
     _changed: asyncio.Event = field(default_factory=asyncio.Event)
 
     @property
     def doing(self) -> str:
-        """`activity`, en disant quand Claude relit ce qu'il vient d'écrire."""
+        """`activity`, en disant quand l'app relit ce qu'elle vient d'écrire."""
         if self.current is not None and self.current.kind == "review":
             return self.activity.replace("écriture de", "relecture de", 1)
         return self.activity
@@ -98,7 +105,7 @@ class Seat:
         self._changed = asyncio.Event()
 
     async def ask(self, brief: Brief) -> Any:
-        """Pose la consigne et attend le travail de Claude."""
+        """Pose la consigne et attend le travail de l'app."""
         if self.stopped:
             raise AIError(self.error or STOPPED)
         self.current = brief
@@ -112,7 +119,7 @@ class Seat:
             self.current = None
 
     def submit(self, brief_id: str, content: Any) -> bool:
-        """Travail rendu par Claude ; False si cette consigne n'est plus attendue."""
+        """Travail rendu par l'app ; False si cette consigne n'est plus attendue."""
         brief = self.current
         if brief is None or brief.id != brief_id or brief.answer.done():
             return False
@@ -146,18 +153,21 @@ class Seat:
 
 
 class DeskProvider:
-    """Fournisseur d'IA dont les réponses viennent de l'app Claude de l'élève."""
+    """Fournisseur d'IA dont les réponses viennent de l'app d'IA de l'élève."""
 
     name = NAME
-    label = LABEL
     vision = False
     attempts = 4
 
     def __init__(self, seat: Seat, on_wait: Callable[[], None]) -> None:
         self.seat = seat
-        # Rend la connexion à la base avant d'attendre (Claude peut mettre des minutes).
+        # Rend la connexion à la base avant d'attendre (l'app peut mettre des minutes).
         self.on_wait = on_wait
         self._last: Brief | None = None
+
+    @property
+    def label(self) -> str:
+        return self.seat.app + LABEL_END
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         return await self._ask(system, prompt, schema, meter.current().purpose, None)

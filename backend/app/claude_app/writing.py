@@ -1,4 +1,4 @@
-"""Écriture d'un cours par l'app Claude : ce que l'élève a demandé, dans l'ordre du cours.
+"""Écriture d'un cours par l'app de l'élève : ce que l'élève a demandé, dans l'ordre du cours.
 
 Mêmes services qu'une génération par le serveur (plan, leçons, contrôles, relecture, corrections) ;
 seul le fournisseur change (`desk.DeskProvider`).
@@ -13,21 +13,21 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import AIError
 from app.ai.roles import AISet
-from app.claude_app.desk import LABEL, STOPPED, DeskProvider, Seat, desk
+from app.claude_app.desk import LABEL_END, STOPPED, DeskProvider, Seat, desk
 from app.courses import jobs, service, sources
 from app.models import Course, CourseLevel, Lesson, User, UserSettings
 
 logger = logging.getLogger("cursus.ai")
 
 SessionFactory = Callable[[], Session]
-# État d'un cours dont le plan attend l'app Claude.
+# État d'un cours dont le plan attend l'app de l'élève.
 WAITING = "waiting"
-# Leçons écrites au plus par demande (une discussion Claude a une fin).
+# Leçons écrites au plus par demande (une discussion a une fin).
 MAX_LESSONS = 20
 
 
 class Refused(Exception):
-    """Demande impossible ; le message dit pourquoi (montré à Claude et à l'élève)."""
+    """Demande impossible ; le message dit pourquoi (montré à l'app et à l'élève)."""
 
 
 def set_claude(course: Course, enabled: bool) -> None:
@@ -39,7 +39,7 @@ def set_claude(course: Course, enabled: bool) -> None:
 
 @dataclass(frozen=True)
 class Order:
-    """Ce que l'élève demande à Claude d'écrire."""
+    """Ce que l'élève demande à son app d'écrire."""
 
     # Leçons à écrire (0 : seulement le plan) ; tests, résumé express et examen suivent.
     lessons: int = 0
@@ -50,13 +50,13 @@ class Order:
 
 
 def start(
-    factory: SessionFactory, user: User, course: Course, order: Order, ai: AISet | None
+    factory: SessionFactory, user: User, course: Course, order: Order, ai: AISet | None, app: str
 ) -> Seat:
-    """Lance l'écriture en arrière-plan ; la première consigne arrive sur le bureau.
+    """Lance l'écriture par `app` en arrière-plan ; la première consigne arrive sur le bureau.
     `ai` : IA du compte pour ce cours, dont seule la relecture sert (None : aucune IA)."""
     if desk.running(course.id) or course.id in jobs.jobs.courses:
         raise Refused("Une écriture est déjà en cours sur ce cours.")
-    seat = Seat(user_id=user.id, course_id=course.id, wanted=order.lessons)
+    seat = Seat(user_id=user.id, course_id=course.id, app=app, wanted=order.lessons)
     desk.seats[course.id] = seat
     jobs.jobs.courses.add(course.id)
     seat.task = asyncio.create_task(_run(factory, seat, order, ai))
@@ -64,21 +64,21 @@ def start(
 
 
 def _writers(session: Session, seat: Seat, ai: AISet | None) -> AISet:
-    """Claude écrit tout. La relecture suit les réglages : l'IA de revue si le compte en a une
-    (sur ce qu'elle lit d'habitude), sinon Claude relit chaque leçon juste après l'avoir écrite."""
-    claude = DeskProvider(seat, session.commit)
+    """L'app écrit tout. La relecture suit les réglages : l'IA de revue si le compte en a une
+    (sur ce qu'elle lit d'habitude), sinon l'app relit chaque leçon juste après l'avoir écrite."""
+    app = DeskProvider(seat, session.commit)
     if ai is None:
         stored = session.get(UserSettings, seat.user_id)
         ai = AISet(
-            main=claude,
+            main=app,
             review_auto=stored.review_auto if stored else True,
             review_iterations=stored.review_iterations if stored else 1,
         )
     course = session.get(Course, seat.course_id)
     refused = course is not None and (course.ai_options or {}).get("use_review") is False
     if ai.review is None and not refused:
-        ai = replace(ai, review=claude, review_scope="lecon")
-    return replace(ai, main=claude, light=None)
+        ai = replace(ai, review=app, review_scope="lecon")
+    return replace(ai, main=app, light=None)
 
 
 async def _run(factory: SessionFactory, seat: Seat, order: Order, ai: AISet | None) -> None:
@@ -90,7 +90,7 @@ async def _run(factory: SessionFactory, seat: Seat, order: Order, ai: AISet | No
             try:
                 await _write(session, seat, _writers(session, seat, ai), course, order)
             except Exception:
-                logger.exception("Écriture du cours %s par l'app Claude", seat.course_id)
+                logger.exception("Écriture du cours %s par l'app de l'élève", seat.course_id)
                 session.rollback()
                 seat.error = seat.error or jobs.INTERNAL_ERROR
             _settle(session, seat)
@@ -104,7 +104,7 @@ async def _run(factory: SessionFactory, seat: Seat, order: Order, ai: AISet | No
 
 
 def _settle(session: Session, seat: Seat) -> None:
-    """Remet le cours dans un état d'attente clair : ce qui n'est pas écrit attend Claude. Un
+    """Remet le cours dans un état d'attente clair : ce qui n'est pas écrit attend l'app. Un
     simple arrêt n'est pas un échec : il ne laisse pas de message d'erreur sur le cours."""
     session.expire_all()
     course = session.get(Course, seat.course_id)
@@ -188,13 +188,13 @@ def _levels(
 
 
 def _to_review(ai: AISet, lesson: Lesson) -> bool:
-    """Leçon écrite par Claude mais pas relue : l'écriture s'est arrêtée juste avant."""
+    """Leçon écrite par l'app mais pas relue : l'écriture s'est arrêtée juste avant."""
     return (
         ai.review_auto
         and ai.review_scope == "lecon"
         and lesson.blocks is not None
         and lesson.review is None
-        and lesson.generated_by == LABEL
+        and (lesson.generated_by or "").endswith(LABEL_END)
     )
 
 

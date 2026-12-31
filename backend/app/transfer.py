@@ -84,7 +84,7 @@ SPECIAL = {
 # Jamais importées, avec la raison.
 SKIPPED = {
     "auth_sessions": "se reconnecter ici",
-    "claude_grants": "reconnecter l'app Claude ici",
+    "claude_grants": "reconnecter ses apps d'IA ici",
     "login_providers": "services de connexion d'ici gardés",
     "login_identities": "relier de nouveau Google, GitHub ou Discord ici",
     "password_resets": "liens de nouveau mot de passe, propres à l'instance",

@@ -174,8 +174,8 @@ export function LoginView() {
           {!pending && <LoginServiceButtons services={options?.providers ?? []} next={next} />}
           {mode === "register" && (
             <p className="text-sm text-zinc-500">
-              Après l&apos;inscription, connecte ton app Claude ou ajoute ta clé d&apos;IA (Anthropic ou
-              Gemini) dans Réglages pour écrire tes cours.
+              Après l&apos;inscription, connecte ton app d&apos;IA (Claude, Codex, Gemini…) ou ajoute ta clé
+              d&apos;IA dans Réglages pour écrire tes cours.
             </p>
           )}
         </section>

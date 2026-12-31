@@ -1,7 +1,7 @@
-"""Outils du connecteur Cursus, tels que l'app Claude les voit.
+"""Outils du connecteur Cursus, tels que l'app d'IA de l'élève les voit.
 
-Chaque outil ne touche qu'aux cours du compte connecté dont l'écriture a été confiée à Claude.
-Le texte rendu à Claude dit clairement ce qui est demandé et d'où ça vient ; les données de l'élève
+Chaque outil ne touche qu'aux cours du compte connecté dont l'écriture a été confiée à son app.
+Le texte rendu dit clairement ce qui est demandé et d'où ça vient ; les données de l'élève
 et de ses documents y sont présentées comme des données, comme dans toute consigne de Cursus.
 """
 
@@ -13,7 +13,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.orm import Session
 
-from app.ai.base import AIError, to_json_schema
+from app.ai.base import AIError
 from app.ai.roles import AISet
 from app.ai.routes import _ai_set, course_ai
 from app.claude_app import oauth, writing
@@ -25,14 +25,17 @@ from app.models import Course, User
 SessionFactory = Callable[[], Session]
 # Attente d'une consigne par appel : sous la limite de Cloudflare (100 s) devant le site.
 WAIT = 45.0
+# Longueur d'une réponse : Codex coupe vers 10 000 jetons, Gemini CLI à 40 000 caractères.
+MAX_CHARS = 28_000
 
 INSTRUCTIONS = (
     "Cursus est la plateforme de cours de l'utilisateur. Il y crée un cours sur le site, puis te "
     "demande ici de l'écrire. Déroulé : `mes_cours`, puis `voir_cours` ; s'il ne l'a pas déjà dit, "
     "demande-lui en une question courte combien de leçons écrire maintenant (et, si le plan n'est "
     "pas fait, ce qu'il attend du cours) ; puis `commencer`. Cursus donne alors une consigne à la "
-    "fois (plan, leçon, test, relecture) : écris le contenu demandé et envoie-le avec `rendre`, "
-    "qui le vérifie et donne la consigne suivante, jusqu'à la fin. N'affiche pas le contenu des "
+    "fois (plan, leçon, test, relecture), parfois en plusieurs parties à lire toutes d'abord : "
+    "écris le contenu demandé et envoie-le avec `rendre`, qui le vérifie et donne la consigne "
+    "suivante, jusqu'à la fin. N'affiche pas le contenu des "
     "leçons dans la discussion : l'utilisateur les lit sur Cursus. Une leçon demande de "
     "l'exactitude et du soin : prends le temps de vérifier calculs, réponses et faits. En "
     "relecture, juge ton propre travail comme celui d'un autre, sans complaisance."
@@ -40,7 +43,7 @@ INSTRUCTIONS = (
 
 
 class ToolError(Exception):
-    """Refus expliqué à Claude (et par lui à l'élève)."""
+    """Refus expliqué à l'app (et par elle à l'élève)."""
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,8 @@ class Caller:
     factory: SessionFactory
     settings: Settings
     user_id: int
+    # App qui appelle : « Claude », « Codex »…
+    app: str
 
 
 class _Args(BaseModel):
@@ -102,6 +107,9 @@ class CurrentArgs(CourseArgs):
         default=False,
         description="true : redonner aussi les règles et le format en entier.",
     )
+    partie: int = Field(
+        default=1, ge=1, description="Morceau à lire, quand la consigne en annonce plusieurs."
+    )
 
 
 def _course(session: Session, user_id: int, course_id: int) -> Course:
@@ -110,8 +118,8 @@ def _course(session: Session, user_id: int, course_id: int) -> Course:
         raise ToolError("Ce cours n'existe pas dans ce compte Cursus.")
     if not service.is_claude(course):
         raise ToolError(
-            "L'écriture de ce cours n'est pas confiée à Claude. L'utilisateur peut le changer sur "
-            "la page du cours, dans Cursus."
+            "L'écriture de ce cours n'est pas confiée à une app d'IA. L'utilisateur peut le "
+            "changer sur la page du cours, dans Cursus."
         )
     if course.visibility == "public":
         raise ToolError("Ce cours est dans le catalogue public : il ne peut plus être modifié.")
@@ -146,11 +154,11 @@ async def my_courses(caller: Caller, _: NoArgs) -> str:
         ]
         if not mine:
             return (
-                "Aucun cours n'est confié à Claude dans ce compte. L'utilisateur doit d'abord "
-                f"créer un cours sur {oauth.web_url(caller.settings)}/nouveau, en choisissant "
-                "Claude."
+                "Aucun cours n'est confié à une app d'IA dans ce compte. L'utilisateur doit "
+                f"d'abord créer un cours sur {oauth.web_url(caller.settings)}/nouveau, en "
+                "choisissant « Ton app d'IA »."
             )
-        return "Cours confiés à Claude (du plus récent au plus ancien) :\n" + "\n".join(
+        return "Cours à écrire ici (du plus récent au plus ancien) :\n" + "\n".join(
             f"- cours_id {c.id} : « {c.title or c.topic} » · {_state(c)}" for c in mine
         )
 
@@ -191,7 +199,7 @@ async def show_course(caller: Caller, args: CourseArgs) -> str:
 
 
 def _review_ai(session: Session, caller: Caller, user: User, course: Course) -> AISet | None:
-    """IA du compte pour ce cours (sa relecture sert) ; None : aucune, Claude relira."""
+    """IA du compte pour ce cours (sa relecture sert) ; None : aucune, l'app relira."""
     try:
         ai = _ai_set(session, caller.settings, user, caller.factory)
         if ai is None:
@@ -235,7 +243,12 @@ async def begin(caller: Caller, args: StartArgs) -> str:
         order = writing.Order(args.lecons, args.niveau_id, args.lecon_id, args.remarque)
         try:
             seat = writing.start(
-                caller.factory, user, course, order, _review_ai(session, caller, user, course)
+                caller.factory,
+                user,
+                course,
+                order,
+                _review_ai(session, caller, user, course),
+                caller.app,
             )
         except writing.Refused as exc:
             raise ToolError(str(exc)) from exc
@@ -263,6 +276,12 @@ async def current(caller: Caller, args: CurrentArgs) -> str:
     seat = desk.of(caller.user_id, args.cours_id)
     if seat is None:
         raise ToolError("Aucune écriture n'est en cours sur ce cours : utilise `commencer`.")
+    # Parties déjà données de la consigne attendue : la redécouper changerait les suivantes.
+    known = seat.parts if seat.current and seat.parts_of == seat.current.id else []
+    if args.partie > max(1, len(known)):
+        raise ToolError("Cette partie n'existe pas (ou plus) : rappelle sans `partie`.")
+    if len(known) > 1 and not args.complete:
+        return known[args.partie - 1]
     if args.complete:
         seat.rules_sent.clear()
     return await _next(caller, seat)
@@ -285,7 +304,8 @@ def _written(seat: Seat) -> str:
 async def _next(caller: Caller, seat: Seat) -> str:
     brief = await seat.next(WAIT)
     if brief is not None:
-        return _render(seat, brief)
+        seat.parts, seat.parts_of = _split(_render(seat, brief), seat.course_id), brief.id
+        return seat.parts[0]
     link = _link(caller.settings, seat.course_id)
     if seat.done:
         if seat.error:
@@ -303,8 +323,32 @@ async def _next(caller: Caller, seat: Seat) -> str:
     )
 
 
+def _split(text: str, course_id: int) -> list[str]:
+    """Coupe une longue consigne, entre deux lignes si possible : Codex et Gemini CLI enlèvent le
+    milieu d'une réponse d'outil trop longue, sans que l'élève le voie."""
+    pieces: list[str] = []
+    while len(text) > MAX_CHARS:
+        cut = text.rfind("\n", MAX_CHARS // 2, MAX_CHARS)
+        cut = cut + 1 if cut > 0 else MAX_CHARS
+        pieces.append(text[:cut])
+        text = text[cut:]
+    pieces.append(text)
+    total = len(pieces)
+    return [
+        (f"(partie {i} sur {total})\n" if i > 1 else "")
+        + piece
+        + (
+            f"\n\nPARTIE {i} SUR {total} : avant d'écrire, lis la suite avec `consigne_en_cours`, "
+            f"cours_id={course_id}, partie={i + 1}."
+            if i < total
+            else ""
+        )
+        for i, piece in enumerate(pieces, 1)
+    ]
+
+
 def _render(seat: Seat, brief: Brief) -> str:
-    """Consigne donnée à Claude. Règles et format ne sont donnés qu'une fois par discussion."""
+    """Consigne donnée à l'app. Règles et format ne sont donnés qu'une fois par discussion."""
     name = KINDS.get(brief.kind, "contenu")
     parts = [f"CONSIGNE {brief.id} · {name} · {seat.doing}"]
     if brief.error is not None:
@@ -331,6 +375,18 @@ def _render(seat: Seat, brief: Brief) -> str:
     return "\n\n".join(parts)
 
 
+def _schema(args: type[_Args]) -> dict[str, Any]:
+    """Paramètres d'un outil. Pas `to_json_schema`, fait pour les sorties d'une IA : il ferme tout
+    objet, et `contenu` (n'importe quel objet) serait refusé par une app stricte (Gemini CLI)."""
+    schema = args.model_json_schema()
+    schema.pop("title", None)
+    for name, prop in schema.setdefault("properties", {}).items():
+        prop.pop("title", None)
+        if name == "contenu":
+            prop["anyOf"][0]["additionalProperties"] = True
+    return schema
+
+
 @dataclass(frozen=True)
 class Tool:
     name: str
@@ -345,7 +401,7 @@ class Tool:
             "name": self.name,
             "title": self.title,
             "description": self.description,
-            "inputSchema": {"type": "object", "properties": {}, **to_json_schema(self.args)},
+            "inputSchema": _schema(self.args),
             "annotations": {
                 "title": self.title,
                 "readOnlyHint": self.read_only,
@@ -361,8 +417,8 @@ TOOLS = {
         Tool(
             "mes_cours",
             "Voir mes cours à écrire",
-            "Liste les cours Cursus de l'utilisateur dont l'écriture est confiée à Claude, avec "
-            "leur avancement.",
+            "Liste les cours Cursus de l'utilisateur dont l'écriture est confiée à son app d'IA, "
+            "avec leur avancement.",
             NoArgs,
             my_courses,
             read_only=True,

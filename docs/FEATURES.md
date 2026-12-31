@@ -435,7 +435,7 @@ Demandée par Timothe le 2026-12-21 : un assistant pour faire des exercices, qui
 | EXE-08 | Exercices dans l'app mobile | plus tard | ⬜ |
 | EXE-09 | Création avec le seul nom de l'exercice (énoncé, documents ou discussion ensuite dans sa page) ; chapitre trouvé par l'IA à partir de l'énoncé, des fichiers ou de la discussion, jamais par-dessus un choix fait à la main | — | ✅ |
 
-## CLA : écrire ses cours depuis l'app Claude
+## CLA : écrire ses cours depuis son app d'IA (Claude, Codex, Gemini…)
 
 Le cours se crée sur le site ; l'élève ajoute Cursus à son Claude (connecteur) et lui demande de l'écrire, avec son propre abonnement. Cursus ne reçoit aucun accès à son compte Claude.
 
@@ -445,6 +445,7 @@ Le cours se crée sur le site ; l'élève ajoute Cursus à son Claude (connecteu
 | CLA-02 | « Qui écrit le cours ? » à la création : Claude dans l'app (proposé d'office à un compte sans IA) ou les IA de Réglages ; page d'attente avec les étapes et le message à coller, avancement en direct, arrêt, changement d'avis dans les deux sens | — | ✅ |
 | CLA-03 | Claude discute des attentes puis écrit le plan et le nombre de leçons choisi (1 à 20 ; tests, résumé express et examen suivent), reprend où il s'était arrêté, commence à un niveau donné ou réécrit une leçon | — | 🟡 |
 | CLA-04 | Mêmes consignes, contrôles et relecture qu'un cours écrit par le serveur : contenu refusé renvoyé avec l'erreur (4 essais), relecture par l'IA de revue du compte si elle existe, sinon par Claude, corrections comprises | — | ✅ |
+| CLA-05 | Connecteur ouvert aux autres apps (demande de Timothe du 2026-12-30) : étapes pour Claude, Codex, Gemini (Antigravity, Gemini CLI) et Mistral, étapes générales pour toute app qui gère les serveurs MCP ; page d'accord qui dit où part l'accès, avec confirmation pour un site inconnu ; longues consignes données en plusieurs parties | — | 🟡 |
 
 ## Plus tard
 
