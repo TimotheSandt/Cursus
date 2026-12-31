@@ -112,6 +112,7 @@ def test_only_the_admin_and_chosen_accounts_get_in(
         ("POST", "/save", {"draft": DRAFT}),
         ("DELETE", "/job", None),
         ("GET", "/questions", None),
+        ("GET", "/categories", None),
     ]
     for method, path, body in calls:
         assert other.request(method, URL + path, json=body).status_code == 403, path
@@ -413,6 +414,62 @@ def test_personal_subjects_stay_out(
     job = _run(client, "/save", draft=draft, day=data["day"])["job"]
     assert "personnel" in job["error"] and job["draft"]["question"] == DRAFT["question"]
     assert len(ai.check_prompts) == paid and _get(client)["questions"] == []
+    assert _categories(client, "village") == []
+
+
+def _categories(client: TestClient, query: str = "") -> list[str]:
+    found = client.get(f"{URL}/categories", params={"q": query}).json()["categories"]
+    return [c["subject"] for c in found]
+
+
+def test_existing_categories_are_found_even_misspelled(client: TestClient, ai: CultureFake) -> None:
+    ai.responses = [batch("nature"), batch("nature")]
+    _run(client, "/write", subject="Les volcans")
+    _run(client, "/write", subject="Les volcans d'Italie")
+    assert set(_categories(client)) == {"Les volcans", "Les volcans d'Italie"}
+    assert _categories(client, "volcans italie") == ["Les volcans d'Italie"]
+    # Le nom exact d'abord ; une faute de frappe retrouve aussi ce qui existe.
+    found = client.get(f"{URL}/categories", params={"q": "LES VOLCANS"}).json()
+    assert found["exact"] and found["categories"][0]["subject"] == "Les volcans"
+    assert found["categories"][0]["theme"] == "nature" and found["categories"][0]["questions"]
+    found = client.get(f"{URL}/categories", params={"q": "volquans"}).json()
+    assert not found["exact"] and len(found["categories"]) == 2
+    assert _categories(client, "échecs") == []
+
+
+def test_new_category_is_sorted_and_gives_its_theme(client: TestClient, ai: CultureFake) -> None:
+    ai.related = {"name": "Les métaux", "theme": "sciences"}
+    draft = {**DRAFT, "theme": "", "subject": "les metaus"}
+    [q] = _run(client, "/save", draft=draft)["job"]["questions"]
+    assert (q["subject"], q["theme"], q["human"]) == ("Les métaux", "sciences", True)
+    # Le même nom, bien ou mal écrit, retombe ensuite sur cette catégorie.
+    for typed in ("Les métaux", "les metaus"):
+        found = client.get(f"{URL}/categories", params={"q": typed}).json()
+        assert found["exact"] and found["categories"][0]["subject"] == "Les métaux"
+
+
+def test_same_category_said_otherwise_is_not_created_twice(
+    client: TestClient, ai: CultureFake
+) -> None:
+    ai.responses = [batch("nature")]
+    _run(client, "/write", subject="Les volcans")
+    ai.related = {"same": 1}
+    day = _get(client)["day"]
+    draft = {**DRAFT, "theme": "", "subject": "Volcanologie"}
+    data = _run(client, "/save", draft=draft, day=day)
+    assert data["job"]["questions"][0]["subject"] == "Les volcans"
+    assert [q["theme"] for q in data["questions"]] == ["nature"]
+    assert _categories(client) == ["Les volcans"]
+
+
+def test_a_category_is_needed(client: TestClient, ai: CultureFake) -> None:
+    response = client.post(f"{URL}/save", json={"draft": {**DRAFT, "theme": ""}})
+    assert response.status_code == 422 and "catégorie" in response.json()["detail"]
+    # L'IA qui remplit la question choisit le thème s'il manque.
+    ai.responses = [{"questions": [{**DRAFT, "topic": "Les métaux"}]}]
+    sketch = {**DRAFT, "theme": "", "explanation": ""}
+    draft = _run(client, "/assist", kind="complete", draft=sketch)["job"]["draft"]
+    assert draft["theme"] == "sciences"
 
 
 def test_chosen_questions_are_not_shown_before_the_day(
