@@ -26,10 +26,12 @@ class Fake(CultureFake):
         super().__init__()
         self.batches: list[Any] = []
         self.prompts: list[str] = []
+        self.meanwhile: Callable[[], None] = lambda: None
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         assert system == tagging.TAGS_SYSTEM
         self.prompts.append(prompt)
+        self.meanwhile()
         out = self.batches.pop(0)
         if isinstance(out, Exception):
             raise out
@@ -140,6 +142,25 @@ def test_old_questions_get_tags_in_batches(
         assert [r.tags for r in rows[: tagging.BATCH]] == [["vénus"]] * tagging.BATCH
         assert [r.tags for r in rows[tagging.BATCH : -2]] == [["mars"]] * 2
         assert {r.id: r.tags for r in rows}[kept] == ["lune"] and rows[-1].tags == []
+
+
+def test_tags_given_while_the_ai_answers_are_kept(
+    client: TestClient, ai: Fake, session_factory: Factory
+) -> None:
+    first, second = _add(session_factory, "Une ?"), _add(session_factory, "Deux ?")
+
+    def meanwhile() -> None:
+        with session_factory() as s:
+            s.get_one(TriviaQuestion, first).tags = ["lune"]
+            s.commit()
+
+    ai.meanwhile = meanwhile
+    ai.batches = [_tagged(range(1, 3), "mars")]
+    client.post("/api/admin/question-tags")
+    _wait(client)
+    with session_factory() as s:
+        tags = [s.get_one(TriviaQuestion, n).tags for n in (first, second)]
+    assert tags == [["lune"], ["mars"]]
 
 
 def test_failed_tagging_keeps_what_was_done_and_resumes(
