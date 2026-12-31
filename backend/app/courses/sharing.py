@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.ai.base import Provider, generate
-from app.courses import copies, prompts
+from app.courses import coauthors, copies, prompts
 from app.courses.schemas import LEVEL_ORDER
 from app.courses.service import (
     COURSE_LOAD,
@@ -24,7 +24,7 @@ from app.courses.service import (
     outline_text,
     progress_of,
 )
-from app.models import Course, CourseLevel, CourseReader, User
+from app.models import Course, CourseAuthor, CourseLevel, CourseReader, User
 from app.usage import meter
 
 
@@ -67,7 +67,10 @@ def add_account(session: Session, course: Course, email: str) -> User:
 
 def remove_reader(session: Session, course: Course, user_id: int) -> None:
     """Retire l'accès du compte ; pour un cours partagé par copie, plus d'offre ni de repartage
-    (sa copie reste à lui)."""
+    (sa copie reste à lui). Un co-auteur cesse aussi de l'être : son IA n'écrit plus."""
+    author = session.get(CourseAuthor, (course.id, user_id))
+    if author is not None and author.accepted_at is not None:
+        coauthors.remove(session, course, user_id)
     copies.withdraw(session, course, user_id)
     session.execute(
         delete(CourseReader).where(
@@ -81,7 +84,7 @@ def readers(session: Session, course: Course) -> list[tuple[User, str]]:
     stmt = (
         select(User, CourseReader.via)
         .join(CourseReader, CourseReader.user_id == User.id)
-        .where(CourseReader.course_id == course.id)
+        .where(CourseReader.course_id == course.id, CourseReader.via != "author")
         .order_by(CourseReader.created_at)
     )
     return [(user, via) for user, via in session.execute(stmt)]
@@ -162,6 +165,11 @@ async def publish(session: Session, provider: Provider, course: Course) -> None:
         )
     if not verdict.allowed:
         raise PublishRefused(verdict.reason or "Sujet trop personnel pour être public.")
+    # L'administrateur a pu intervenir pendant la vérification.
+    session.refresh(course, ["removed_reason"])
+    blocked = session.scalar(select(User.sharing_blocked).where(User.id == course.user_id))
+    if blocked or course.removed_reason is not None:
+        raise PublishRefused("L'administrateur a bloqué le partage de ce cours.")
     course.visibility = "public"
     course.published_at = datetime.now(UTC)
     session.commit()

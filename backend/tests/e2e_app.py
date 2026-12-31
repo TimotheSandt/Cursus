@@ -6,18 +6,24 @@ Ne sert qu'aux tests manuels ou automatisés de l'interface, sans clé d'IA.
 
 import asyncio
 import copy
+import itertools
 import json
 import os
 import re
 from collections.abc import Callable
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 import httpx2
-from fastapi import Depends
+from fastapi import Depends, Request
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
+from app.ai import pool
+from app.ai.base import AIError
 from app.ai.roles import AISet, LabeledProvider
-from app.ai.routes import get_ai, get_provider
+from app.ai.routes import _account_ai, get_ai, get_provider
+from app.auth import external
 from app.auth.routes import UserDep
 from app.cards.routes import cards_provider
 from app.courses.routes import ideas_provider
@@ -28,10 +34,12 @@ from app.documents import web
 from app.exercises.routes import detect_provider
 from app.images.commons import Commons
 from app.main import app
+from app.models import User
 from app.papers import client as papers_client
 from app.usage import meter
 from tests.conftest import EXAM, LESSON, LEVEL_PLAN, RECAP, TEST
-from tests.e2e_culture import culture_batch, culture_check
+from tests.e2e_culture import culture_batch, culture_check, culture_help
+from tests.fake_login import FakeServices
 
 # Délai simulé de chaque réponse (s), pour voir le suivi de génération dans l'interface.
 DELAY = float(os.environ.get("E2E_DELAY", "0"))
@@ -580,6 +588,127 @@ def _exercise_reply(prompt: str) -> dict[str, Any]:
     }
 
 
+def _split_level(level: str, title: str, path: list[str], *notions: str) -> dict[str, Any]:
+    return {
+        "level": level,
+        "title": title,
+        "description": f"{title} : comprendre et pratiquer.",
+        "notions": list(notions),
+        "path": path,
+    }
+
+
+# Parcours qui se sépare après un tronc commun (NIV-07) : en deux chemins ; en deux, dont un se
+# sépare encore plus loin ; puis pareil avec trop de chemins pour tout montrer.
+_IMAGES = [
+    _split_level("avance", "Diffusion", ["Images"], "bruit", "débruitage"),
+    _split_level("expert", "Guidage et ControlNet", ["Images"], "CFG", "LoRA"),
+]
+_ATTENTION = _split_level("avance", "Attention", ["Texte"], "jeton", "attention")
+_TUNING = _split_level("avance", "Affiner un modèle", ["Texte"], "réglage", "jeu de données")
+SPLIT_LEVELS = {
+    "chemins": [
+        *_IMAGES,
+        _ATTENTION,
+        _split_level("expert", "Alignement et RLHF", ["Texte"], "RLHF", "DPO"),
+    ],
+    "fourches": [
+        *_IMAGES,
+        _ATTENTION,
+        _TUNING,
+        *(
+            _split_level("expert", f"{name} en pratique", ["Texte", name], f"{name} 1", f"{name} 2")
+            for name in ("Agents", "Documents")
+        ),
+    ],
+    "arbre": [
+        *_IMAGES,
+        _ATTENTION,
+        _TUNING,
+        *(
+            _split_level("expert", f"{name} en pratique", ["Texte", name], f"{name} 1", f"{name} 2")
+            for name in ("Agents", "Documents", "Code", "Traduction")
+        ),
+        *(
+            _split_level(level, f"{name} : {title}", [name], f"{name} {title}", f"{name} {level}")
+            for name in ("Voix", "Vidéo", "Robots")
+            for level, title in (("avance", "les modèles"), ("expert", "aller au bout"))
+        ),
+    ],
+}
+
+
+def split_outline(kind: str) -> dict[str, Any]:
+    return {
+        "title": "L'IA générative, des bases aux modèles",
+        "description": "Un socle commun, puis la direction de ton choix.",
+        "domain": "programmation",
+        "discipline": "Intelligence artificielle",
+        "levels": [
+            _split_level("debutant", "Comment une machine apprend", [], "données", "erreur"),
+            _split_level("intermediaire", "Réseaux de neurones", [], "couche", "gradient"),
+            *SPLIT_LEVELS[kind],
+        ],
+    }
+
+
+# Vraie cuvette en relief : remplace la scène 3D de la leçon, s'il y en a une.
+BOWL = {
+    "type": "scene3d",
+    "title": "La cuvette de la perte vue d'en haut du brouillard",
+    "objects": [
+        {
+            "shape": "sphere",
+            "position": [x, f"0.3*(({x})^2+({z})^2)+0.12", z],
+            "rotation": ["0", "0", "0"],
+            "scale": ["0.3", "0.3", "0.3"],
+            "color": color,
+            "label": label,
+            "opacity": 1,
+        }
+        for x, z, color, label in (
+            ("0", "0", "#16a34a", "Fond de la vallée"),
+            ("p", "q", "#dc2626", "Toi (a, b)"),
+            ("p*(1-0.6*s)", "q*(1-0.6*s)", "#f97316", "Après un pas"),
+        )
+    ],
+    "surfaces": [
+        {
+            "expr": "0.3*(x^2+z^2)",
+            "x_min": -3,
+            "x_max": 3,
+            "z_min": -3,
+            "z_max": 3,
+            "color_low": "#22c55e",
+            "color_high": "#ef4444",
+            "label": "Perte (hauteur)",
+            "opacity": 1,
+        }
+    ],
+    "params": [
+        {"name": "p", "label": "Bouton a", "min": -2.5, "max": 2.5, "step": 0.1, "default": 1.8},
+        {"name": "q", "label": "Bouton b", "min": -2.5, "max": 2.5, "step": 0.1, "default": -1.2},
+        {"name": "s", "label": "Longueur du pas", "min": 0, "max": 1, "step": 0.1, "default": 0.3},
+    ],
+    "animate": False,
+    "camera": [4, 5, 6],
+    "caption": "La hauteur de la surface, c'est la perte : change a et b pour te déplacer.",
+}
+
+
+def _lesson_edit(prompt: str) -> dict[str, Any]:
+    scene = re.search(r'^\[(\d+)\] {"type": "scene3d"', prompt, re.M)
+    if scene:
+        change = {"action": "replace", "block": int(scene[1]), "content": BOWL}
+        summary = "la cuvette de la perte est maintenant une vraie surface en relief, sans texte "
+        return {"changes": [change], "summary": summary + "qui la cache."}
+    text = {"type": "text", "markdown": "Le symbole de l'ohm est **Ω**."}
+    return {
+        "changes": [{"action": "insert_after", "block": 2, "content": text}],
+        "summary": "le symbole Ω est précisé juste après le graphique de la loi d'Ohm.",
+    }
+
+
 class ScriptedProvider:
     name = "e2e"
     vision = True
@@ -598,6 +727,14 @@ class ScriptedProvider:
     async def _answer(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         await asyncio.sleep(DELAY)
         properties = schema.get("properties", {})
+        if "ready" in properties and "<cours_actuel>" in prompt:  # régénération : l'élève commence
+            return {
+                "reply": "D'accord : je mets plus de projets dès le premier niveau, et je garde "
+                "la partie qui te plaît.",
+                "choices": [],
+                "ready": True,
+                "brief": "- Un projet par niveau\n- Moins de théorie\n- Garder les bases",
+            }
         if "ready" in properties:  # discussion de cadrage : deux questions puis le résumé
             asked = prompt.count("\nToi : ")
             if asked >= 2 or "Termine maintenant" in prompt:
@@ -606,8 +743,6 @@ class ScriptedProvider:
                     "choices": [],
                     "ready": True,
                     "brief": "- Objectif : réparer ses montages\n- Privilégier la pratique",
-                    "level": "intermediaire",
-                    "level_end": "avance",
                 }
             question = ["Pourquoi veux-tu apprendre ce sujet ?", "Que sais-tu déjà ?"][asked]
             choices = [["Un projet", "Un examen"], ["Rien", "Les bases"]][asked]
@@ -768,10 +903,62 @@ class ScriptedProvider:
                 "notions": [f"{wish} : base", f"{wish} : usage"],
                 "part": "approfondi",
             }
+        if "related" in properties:  # nom et place d'un sujet (CUL-15, CUL-18)
+            typed = prompt.split("<sujet_demande>")[1].split("</sujet_demande>")[0]
+            listed = [line for line in prompt.splitlines() if line[:1].isdigit()]
+            name = {"les volcant": "Les volcans", "starwars": "Star Wars"}.get(typed, typed)
+            film = any(w in typed.lower() for w in ("star", "espoir", "empire", "alien"))
+            saga = [n for n, line in enumerate(listed, 1) if "Star Wars" in line]
+            inside = "espoir" in typed.lower() or "empire" in typed.lower()
+            return {
+                "name": name[:1].upper() + name[1:],
+                "theme": "ecrans" if film else "nature",
+                "parent": saga[0] if saga and inside else 0,
+                "moves": [
+                    {"number": n, "theme": "nature"}
+                    for n, line in enumerate(listed, 1)
+                    if "à ranger" in line
+                ],
+                "related": [],
+                "keywords": [],
+            }
+        if "merges" in properties:  # « Vérifier l'organisation » (ADM-09)
+            listed = [line for line in prompt.splitlines() if line[:1].isdigit()]
+            aliens = [n for n, line in enumerate(listed, 1) if "Alien" in line]
+            volcanoes = [n for n, line in enumerate(listed, 1) if "olcan" in line]
+            return {
+                "groups": [{"name": "La science-fiction", "theme": "ecrans"}],
+                "moves": [{"number": n, "theme": "ecrans", "parent": -1} for n in aliens],
+                "renames": [{"number": n, "name": "Les volcans du monde"} for n in volcanoes[:1]],
+            }
+        if "fitting" in properties:  # questions reprises : les 5 premières
+            return {"fitting": [1, 2, 3, 4, 5]}
+        if "texts" in properties:  # fautes d'une question écrite à la main (CUL-26)
+            return {"texts": re.findall(r"<texte>(.*?)</texte>", prompt)}
+        if "<enonce>" in prompt:  # question à compléter (CUL-26)
+            return culture_help(prompt)
         if "refused" in properties:  # questions de culture générale (CUL-01)
-            return culture_batch("<sujet>" in prompt)
+            level = re.search(r"toutes de difficulté (\d)", prompt)
+            return culture_batch("<sujet>" in prompt, int(level[1]) if level else None)
         if "verdicts" in properties:  # vérification des questions (CUL-10)
             return culture_check(prompt)
+        if "tagged" in properties:  # tags des anciennes questions (CUL-30) : mots de l'énoncé
+            lines = [line for line in prompt.splitlines() if line[:1].isdigit()]
+            return {
+                "tagged": [
+                    {"number": n, "tags": re.findall(r"[^\W\d]{6,}", line)[:3]}
+                    for n, line in enumerate(lines, 1)
+                ]
+            }
+        if "pairs" in properties:  # questions en double (CUL-27, CUL-31) : « lent » en commun
+            slow = [int(x.split(".")[0]) for x in prompt.splitlines() if re.match(r"\d.*\blent", x)]
+            return {
+                "pairs": [
+                    # La première paire est sûre, les autres à décider.
+                    {"number": n, "same_as": slow[0], "identical": True, "confidence": c}
+                    for n, c in zip(slow[1:], [96, 72, 55, 40, 30], strict=False)
+                ]
+            }
         if "domain_ideas" in properties:  # idées d'un domaine de la carte (CRS-13)
             return {
                 "domain_ideas": [
@@ -806,6 +993,9 @@ class ScriptedProvider:
             found = re.search(r"de « (\w+) » à « (\w+) »", prompt)
             start, end = found.groups() if found else ("debutant", "debutant")
             levels = LEVEL_ORDER[LEVEL_ORDER.index(start) : LEVEL_ORDER.index(end) + 1]
+            # Sujet qui contient « chemins », « fourches » ou « arbre » : NIV-07.
+            if split := re.search(r"Sujet : [^\n]*(chemins|fourches|arbre)", prompt):
+                return split_outline(split[1])
             return {
                 "title": "Les circuits électriques",
                 "description": "Comprendre tension, courant et résistance.",
@@ -825,7 +1015,21 @@ class ScriptedProvider:
             # Sujet qui contient « branche » : tronc commun puis deux spécialisations.
             if re.search(r"Sujet : [^\n]*branche", prompt):
                 return BRANCHED_PLAN
-            return LEVEL_PLAN
+            # Parcours régénéré : modules du même nom que des parties déjà faites (CAD-08).
+            done = dict(
+                re.findall(r"^(\d+)\. « ([^»]+) » : ", prompt.split("<deja_fait>")[-1], re.M)
+            )
+            numbers = (
+                {title: int(n) for n, title in done.items()} if "<deja_fait>" in prompt else {}
+            )
+            return {
+                "modules": [
+                    {**m, "like_old": [numbers[m["title"]]] if m["title"] in numbers else []}
+                    for m in LEVEL_PLAN["modules"]
+                ]
+            }
+        if "changes" in properties:  # suggestion acceptée appliquée à la leçon (PRF-08)
+            return _lesson_edit(prompt)
         if "verdict" in properties:  # relecture d'une suggestion
             wrong = "ampère" in prompt.lower()
             return {
@@ -931,11 +1135,23 @@ async def _resolve(url: str) -> str:
 
 
 web.resolve_public = _resolve
-web.Fetcher.transport = httpx2.MockTransport(
-    lambda _: httpx2.Response(
-        200, content=_WEB_PAGE.encode(), headers={"content-type": "text/html; charset=utf-8"}
-    )
-)
+_visits = itertools.count()
+
+
+def _page(request: httpx2.Request) -> httpx2.Response:
+    """La page d'exemple ; une adresse qui contient « changeante » est réécrite à chaque visite."""
+    html = _WEB_PAGE
+    if "changeante" in request.url.path:
+        visit = next(_visits)
+        words = " ".join(f"mot{visit}n{i}" for i in range(80))
+        html = (
+            f"<html><head><title>Page changeante</title></head><body><p>{words}</p></body></html>"
+        )
+    headers = {"content-type": "text/html; charset=utf-8"}
+    return httpx2.Response(200, stream=httpx2.ByteStream(html.encode()), headers=headers)
+
+
+web.Fetcher.transport = httpx2.MockTransport(_page)
 
 
 FactoryDep = Annotated[Callable[[], Session], Depends(get_session_factory)]
@@ -964,6 +1180,7 @@ def _ai(user: UserDep, factory: FactoryDep) -> AISet:
 
 app.dependency_overrides[get_provider] = _provider
 app.dependency_overrides[get_ai] = _ai
+app.dependency_overrides[_account_ai] = _ai
 app.dependency_overrides[ideas_provider] = _provider
 app.dependency_overrides[detect_provider] = _provider
 
@@ -973,7 +1190,37 @@ def _culture(user: UserDep, factory: FactoryDep) -> CultureAI:
 
 
 app.dependency_overrides[culture_ai] = _culture
+
+
+def _pool_ai(
+    _session: Session,
+    user: User,
+    connections: dict[int, Any],
+    _labels: dict[int, str],
+    factory: Callable[[], Session],
+) -> AISet:
+    """IA scriptée d'un joueur de salon participatif, s'il a une connexion utilisable."""
+    if not connections:
+        raise AIError("Aucune IA")
+    return AISet(_scripted(user, factory, "gemini-3.5-flash", "IA de test"))
+
+
+setattr(pool, "build_set", _pool_ai)  # noqa: B010
 app.dependency_overrides[cards_provider] = _provider
 # E2E_REAL_COMMONS=1 : vraie recherche sur Wikimedia Commons (réseau requis).
 if not os.environ.get("E2E_REAL_COMMONS"):
     Commons.transport = httpx2.MockTransport(_fake_commons)
+
+# Faux Google, GitHub et Discord (identifiants dans tests/fake_login.py). La page du service,
+# elle, est hors du site : le navigateur de test y remplace l'adresse par /e2e/accord.
+services = FakeServices()
+external.transport = services.transport()
+
+
+@app.get("/e2e/accord/{kind}")
+def accept_login(kind: external.Kind, request: Request, e2e_email: str) -> RedirectResponse:
+    """La personne accepte chez le service."""
+    services.person = {"id": str(abs(hash(e2e_email))), "email": e2e_email, "verified": True}
+    code, state = services.accept(str(request.url))
+    back = f"{request.query_params['redirect_uri']}?{urlencode({'code': code, 'state': state})}"
+    return RedirectResponse(back)

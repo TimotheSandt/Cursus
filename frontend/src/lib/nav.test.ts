@@ -25,6 +25,7 @@ describe("navigation", () => {
       "/couts",
       "/settings",
       "/profil",
+      "/amis",
     ]) {
       expect(all).toContain(page);
     }
@@ -41,6 +42,8 @@ describe("navigation", () => {
     // Les cartes de mémorisation sont rangées sous « Révisions ».
     expect(isActive("/revisions", "/cartes")).toBe(true);
     expect(isActive("/revisions", "/erreurs")).toBe(true);
+    // Les salons de quiz sont rangés sous « Culture G ».
+    expect(isActive("/culture", "/salons/AB3DEF")).toBe(true);
     expect(isActive("/parcours", "/parcoursX")).toBe(false);
     expect(isActive("/couts", "/coutsX")).toBe(false);
   });
@@ -63,6 +66,8 @@ describe("navigation", () => {
   it("repère les pages du menu du compte", () => {
     expect(inAccountMenu("/settings")).toBe(true);
     expect(inAccountMenu("/profil")).toBe(true);
+    expect(inAccountMenu("/administration")).toBe(true);
+    expect(inAccountMenu("/amis")).toBe(true);
     expect(inAccountMenu("/carte")).toBe(false);
   });
 
@@ -74,6 +79,8 @@ describe("navigation", () => {
     expect(pageWidth("/revisions")).toBe("max-w-5xl");
     expect(pageWidth("/settings")).toBe("max-w-5xl");
     expect(pageWidth("/profil")).toBe("max-w-5xl");
+    expect(pageWidth("/amis")).toBe("max-w-5xl");
+    expect(pageWidth("/culture/redaction")).toBe("max-w-5xl");
   });
 });
 
@@ -89,7 +96,7 @@ describe("assistantContext", () => {
   });
 
   it("n'affiche pas de bouton sur l'assistant, la connexion, un partage et les leçons", () => {
-    for (const path of ["/assistant", "/login", "/lessons/4", "/partage/abc"]) {
+    for (const path of ["/assistant", "/login", "/mot-de-passe", "/lessons/4", "/partage/abc"]) {
       expect(assistantContext(path)).toBeNull();
     }
   });

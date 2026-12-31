@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { api, ApiError, UNAUTHORIZED_EVENT, type User } from "@/lib/api";
 import {
   ACCOUNT_NAV,
+  ADMIN_NAV,
   assistantContext,
   inAccountMenu,
   isActive,
@@ -17,6 +18,8 @@ import { useCourseNavEntry } from "@/lib/navCourse";
 import { AssistantDock } from "./AssistantDock";
 import { CloudProposalsBanner } from "./CloudProposalsBanner";
 import { LearningChips } from "./LearningChips";
+import { RoomBubble } from "./RoomBubble";
+import { UsernameStep } from "./UsernameForm";
 
 type AuthState = { user: User | null; setUser: (user: User | null) => void; logout: () => Promise<void> };
 
@@ -29,7 +32,7 @@ export function useAuth(): AuthState {
 }
 
 /** Pages accessibles sans compte. */
-const PUBLIC_PATHS = ["/login"];
+const PUBLIC_PATHS = ["/login", "/mot-de-passe"];
 
 /**
  * Charge le compte connecté et protège les pages : sans compte, on est envoyé sur /login
@@ -69,7 +72,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const mustLogin = checked && !user && !isPublic && !unreachable;
   useEffect(() => {
-    if (mustLogin) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+    // La requête compte aussi (demande d'une app d'IA, sujet d'un nouveau cours).
+    if (mustLogin) router.replace(`/login?next=${encodeURIComponent(pathname + window.location.search)}`);
   }, [mustLogin, pathname, router]);
 
   const logout = useCallback(async () => {
@@ -85,14 +89,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   if (unreachable && !isPublic) content = <p className="text-red-600">{unreachable}</p>;
   else if (!isPublic && !user) content = <p className="text-zinc-500">Chargement…</p>;
 
+  // Compte sans pseudo (créé avant qu'il soit obligatoire, ou par un autre service) : on le
+  // demande d'abord, puis la page voulue s'affiche.
+  const unnamed = user !== null && !user.username && !isPublic;
+  if (unnamed) content = <UsernameStep />;
+
   // La page de connexion et les leçons ont leur propre mise en page (M01, M07).
-  const bare = isPublic || pathname.startsWith("/lessons/");
+  const bare = isPublic || unnamed || pathname.startsWith("/lessons/");
   return (
     <AuthContext.Provider value={{ user, setUser, logout }}>
       {!bare && (
         <header className="topbar">
           <Link href="/" className="brand">
-            Cursus <i>· carnet</i>
+            Cursus <i className="md:hidden lg:inline">· carnet</i>
           </Link>
           {user && (
             <>
@@ -102,13 +111,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 ))}
               </nav>
               <span className="ml-auto flex items-center gap-3">
-                <span className="hidden lg:flex">
+                <span className="hidden xl:flex">
                   <LearningChips />
                 </span>
                 <Link href="/nouveau" className="btn btn-rust btn-sm hidden sm:inline-flex">
                   + Nouveau cours
                 </Link>
-                <AccountMenu email={user.email} pathname={pathname} onLogout={logout} />
+                <AccountMenu
+                  email={user.email}
+                  username={user.username}
+                  isAdmin={user.is_admin}
+                  pathname={pathname}
+                  onLogout={logout}
+                />
               </span>
             </>
           )}
@@ -124,7 +139,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           {content}
         </main>
       )}
-      {user && <Assistant pathname={pathname} />}
+      {user && !unnamed && <Assistant pathname={pathname} />}
+      {user?.username && !isPublic && <RoomBubble key={user.email} pathname={pathname} />}
       {!bare && user && (
         <nav aria-label="Navigation principale (mobile)" className="tabbar md:hidden">
           {PRIMARY_NAV.map((item) => (
@@ -157,7 +173,7 @@ function NavLink({ item, current }: { item: NavItem; current: string }) {
   return (
     <Link
       href={item.href}
-      className="navlink"
+      className="navlink px-2 lg:px-3.5"
       aria-current={isActive(item.href, current, course) ? "page" : undefined}
     >
       {item.label}
@@ -171,10 +187,14 @@ function NavLink({ item, current }: { item: NavItem; current: string }) {
  */
 function AccountMenu({
   email,
+  username,
+  isAdmin,
   pathname,
   onLogout,
 }: {
   email: string;
+  username: string | null;
+  isAdmin: boolean;
   pathname: string;
   onLogout: () => void;
 }) {
@@ -208,17 +228,18 @@ function AccountMenu({
         title={email}
         onClick={() => setOpen((o) => !o)}
       >
-        {email.charAt(0).toUpperCase()}
+        {(username ?? email).charAt(0).toUpperCase()}
       </button>
       {open && (
         <div role="menu" className="menu pop">
+          {username && <p className="truncate px-3 pt-1 font-bold">{username}</p>}
           <p className="truncate px-3 pt-1 pb-2 text-sm text-zinc-500">{email}</p>
-          <div className="lg:hidden">
+          <div className="xl:hidden">
             <div className="px-3 pb-3">
               <LearningChips />
             </div>
           </div>
-          {ACCOUNT_NAV.map((item) => (
+          {[...ACCOUNT_NAV, ...(isAdmin ? [ADMIN_NAV] : [])].map((item) => (
             <Link
               key={item.href}
               href={item.href}

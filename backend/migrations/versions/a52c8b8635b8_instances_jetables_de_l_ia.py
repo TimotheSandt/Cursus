@@ -19,7 +19,10 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    """Upgrade schema."""
+    """Upgrade schema. Sans effet si la table existe déjà : une base d'essai (staging) a pu la
+    garder après un retour en arrière de alembic_version."""
+    if sa.inspect(op.get_bind()).has_table("cloud_jobs"):
+        return
     op.create_table(
         'cloud_jobs',
         sa.Column('id', sa.Integer(), nullable=False),

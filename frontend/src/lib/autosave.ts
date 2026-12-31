@@ -5,6 +5,11 @@ import { useEffect, useState } from "react";
 /** Où en est l'enregistrement automatique d'un réglage. */
 export type SaveStatus = "idle" | "pending" | "saving" | "saved" | "error";
 
+/** Rien n'attend ni ne part : le formulaire peut reprendre les réglages enregistrés. */
+export function isSettled(status: SaveStatus): boolean {
+  return status !== "pending" && status !== "saving";
+}
+
 /** Délai avant d'enregistrer un champ tapé au clavier (ms) ; un choix s'enregistre tout de suite. */
 export const TYPING_DELAY = 700;
 

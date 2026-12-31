@@ -3,13 +3,17 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { api, type Lesson } from "@/lib/api";
+import { api, type Lesson, type Suggestion } from "@/lib/api";
+import { canWrite } from "@/lib/coauthors";
 
 import { KIND_LABELS } from "@/lib/levels";
-import { displayedLesson } from "@/lib/profile";
+import { APPLY_LABELS, displayedLesson } from "@/lib/profile";
 import { moduleProgress, nextStepLabel } from "@/lib/steps";
 import { usePolling, useResource } from "@/lib/useResource";
 import { buttonClass } from "./blocks/Feedback";
+import { ClaudePanel } from "./ClaudePanel";
+import { CopyButton } from "./CopyButton";
+import { rewriteMessage } from "@/lib/claudeApp";
 import { AssistantDock } from "./AssistantDock";
 import { ErrorBox } from "./ErrorBox";
 import { LessonPlayer } from "./LessonPlayer";
@@ -17,6 +21,7 @@ import { ReviewPanel } from "./ReviewPanel";
 import { WorkshopPanel } from "./WorkshopPanel";
 import { LessonReading } from "./LessonReading";
 import { SourcesList } from "./SourcesList";
+import { StopButton, StoppedNote } from "./StopGeneration";
 import { SuggestPanel } from "./SuggestPanel";
 
 const NOUNS = {
@@ -30,14 +35,17 @@ export function LessonView() {
   const { id } = useParams<{ id: string }>();
   const [attempt, setAttempt] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
+  // Bilan d'un arrêt demandé ici.
+  const [stopped, setStopped] = useState<string | null>(null);
 
   // Charge la leçon et, si elle n'a pas encore de contenu, lance son écriture par l'IA (en
   // arrière-plan : la page suit l'avancement). Pas de relance automatique après une erreur.
   const fetcher = useCallback(async () => {
     const lesson = await api.getLesson(Number(id));
-    // Seul l'auteur fait écrire ses leçons (avec ses clés d'IA).
-    const waiting = lesson.locked || lesson.generating || lesson.generation_error;
-    if (lesson.role !== "owner" || lesson.blocks !== null || waiting) return lesson;
+    // Seuls les auteurs font écrire les leçons.
+    // Un cours confié à l'app d'IA attend que l'élève le lui demande.
+    const waiting = lesson.locked || lesson.generating || lesson.generation_error || lesson.claude_app;
+    if (!canWrite(lesson.role) || lesson.blocks !== null || waiting) return lesson;
     return api.generateLesson(lesson.id);
   }, [id]);
   const { data: lesson, error: loadError, reload, setData } = useResource(fetcher);
@@ -59,12 +67,22 @@ export function LessonView() {
   const [showAdapted, setShowAdapted] = useState(true);
   // Emplacement, dans la barre flottante du haut, de l'avancement dans la leçon (UI-19).
   const [progressSlot, setProgressSlot] = useState<HTMLDivElement | null>(null);
+  // Mise à jour d'après une suggestion : le SuggestPanel la suit et prévient ici.
+  const [applied, setApplied] = useState<Suggestion | null>(null);
+  const onApply = useCallback(
+    (s: Suggestion) => {
+      setApplied(s.apply_status === "running" ? null : s);
+      reload();
+    },
+    [reload],
+  );
   const error = loadError ?? actionError;
 
   const start = async (force: boolean) => {
     if (!lesson) return;
     if (force && !window.confirm("Régénérer avec l'IA ? Le contenu actuel sera remplacé.")) return;
     setActionError(null);
+    setStopped(null);
     try {
       setData(await api.generateLesson(lesson.id, force));
       setAttempt((a) => a + 1);
@@ -116,7 +134,16 @@ export function LessonView() {
           <ModuleSteps lesson={lesson} />
         </>
       }
-      progress={<div ref={setProgressSlot} />}
+      progress={
+        <>
+          <div ref={setProgressSlot} />
+          <UpdateNotice
+            running={lesson.updating}
+            done={applied?.lesson_id === lesson.id ? applied : null}
+            onClose={() => setApplied(null)}
+          />
+        </>
+      }
     >
       <header className="grid gap-1">
         <p className="eyebrow">{kindLabel ?? lesson.module_title}</p>
@@ -160,7 +187,16 @@ export function LessonView() {
         </div>
       )}
 
-      {lesson.generating && (
+      {lesson.role === "owner" && lesson.claude_app && !lesson.blocks && !lesson.locked && (
+        <ClaudePanel
+          course={{ id: lesson.course_id, title: lesson.course_title, topic: "", status: "ready" }}
+          onChange={reload}
+          onProgress={reload}
+          ask={`écris l'étape « ${lesson.title} » (lecon_id ${lesson.id}).`}
+        />
+      )}
+
+      {lesson.generating && !(lesson.claude_app && !lesson.blocks) && (
         <div
           role="status"
           className="grid gap-2 rounded-xl border border-dashed border-indigo-300 p-6 text-center dark:border-indigo-800"
@@ -169,31 +205,57 @@ export function LessonView() {
           <p className="text-sm text-zinc-500">
             Ça peut prendre une à deux minutes. Tu peux quitter la page, ça continue sans toi.
           </p>
+          {canWrite(lesson.role) && !lesson.claude_app && (
+            <StopButton
+              courseId={lesson.course_id}
+              onStopped={(course) => {
+                setStopped(course.stopped ?? null);
+                reload();
+              }}
+              label="Arrêter l'écriture"
+              hint="Arrête tout ce qui s'écrit dans ce cours ; ce qui est déjà écrit reste."
+              className="justify-center"
+            />
+          )}
         </div>
       )}
 
-      {lesson.role !== "owner" && !lesson.blocks && !lesson.locked && (
+      {!canWrite(lesson.role) && !lesson.blocks && !lesson.locked && (
         <p className="rounded-xl border border-zinc-200 p-6 text-center dark:border-zinc-800">
           L&apos;auteur du cours n&apos;a pas encore fait écrire cette étape.
         </p>
       )}
 
-      {lesson.role === "owner" && !lesson.generating && lesson.generation_error && (
+      {canWrite(lesson.role) && !lesson.generating && lesson.generation_error && (
         <div className="grid gap-3">
-          <ErrorBox message={`L'écriture a échoué : ${lesson.generation_error}`} />
-          <button
-            type="button"
-            className={`${buttonClass} w-fit`}
-            onClick={() => start(lesson.blocks !== null)}
-          >
-            Réessayer
-          </button>
+          {lesson.stopped ? (
+            <StoppedNote
+              title="Écriture arrêtée."
+              text="Rien n'est gardé de cette étape : elle sera écrite depuis le début."
+            />
+          ) : (
+            <ErrorBox message={`L'écriture a échoué : ${lesson.generation_error}`} />
+          )}
+          {!lesson.claude_app && (
+            <button
+              type="button"
+              className={`${buttonClass} w-fit`}
+              onClick={() => start(lesson.blocks !== null)}
+            >
+              {lesson.stopped ? "Écrire cette étape" : "Réessayer"}
+            </button>
+          )}
         </div>
+      )}
+
+      {/* Réécriture arrêtée : la version d'avant est de nouveau affichée. */}
+      {stopped && lesson.blocks && !lesson.generating && (
+        <StoppedNote title="Écriture arrêtée." text={stopped} />
       )}
 
       {error && <ErrorBox message={error} />}
 
-      {lesson.blocks && !lesson.generating && lesson.role === "owner" && (
+      {lesson.blocks && !lesson.generating && canWrite(lesson.role) && (
         <WorkshopPanel lessonId={lesson.id} onUpdated={reload} />
       )}
 
@@ -230,7 +292,13 @@ export function LessonView() {
                 ← Précédent
               </Link>
             )}
-            {lesson.role === "owner" ? (
+            {lesson.role === "owner" && lesson.claude_app ? (
+              <CopyButton
+                text={rewriteMessage(lesson)}
+                label="Copier une demande de réécriture pour ton app"
+                className="ml-auto text-zinc-500 hover:underline"
+              />
+            ) : canWrite(lesson.role) ? (
               <button
                 type="button"
                 className="ml-auto text-zinc-500 hover:underline"
@@ -270,10 +338,23 @@ export function LessonView() {
                 </div>
               </details>
             )}
-            {lesson.generated_by && <p className="text-xs text-zinc-500">Écrit par {lesson.generated_by}</p>}
+            {lesson.written_by ? (
+              <p className="text-xs text-zinc-500">
+                ✍️ Écrit par l&apos;IA de {lesson.written_by}
+                {lesson.generated_by && ` (${lesson.generated_by})`}
+              </p>
+            ) : (
+              lesson.generated_by && <p className="text-xs text-zinc-500">Écrit par {lesson.generated_by}</p>
+            )}
             {lesson.kind === "lesson" && <LessonReading lesson={lesson} onChange={setData} />}
-            {lesson.role === "owner" && <ReviewPanel lesson={lesson} onChange={afterReviewAction} />}
-            <SuggestPanel key={lesson.id} lessonId={lesson.id} compact />
+            {canWrite(lesson.role) && <ReviewPanel lesson={lesson} onChange={afterReviewAction} />}
+            <SuggestPanel
+              key={lesson.id}
+              lessonId={lesson.id}
+              compact
+              editable={canWrite(lesson.role)}
+              onApply={onApply}
+            />
           </section>
           <AssistantDock courseId={lesson.course_id} lessonId={lesson.id} />
         </>
@@ -301,8 +382,55 @@ function LessonFrame({
         <div className="flex items-center gap-4">{bar}</div>
         {progress}
       </header>
-      <div className="mx-auto grid w-full max-w-3xl gap-8 px-6 py-8">{children}</div>
+      <div className="mx-auto grid w-full max-w-3xl grid-cols-1 gap-8 px-6 py-8">{children}</div>
     </>
+  );
+}
+
+/**
+ * Mise à jour de la leçon d'après une suggestion, dans la barre du haut : visible où qu'on en
+ * soit dans la page. La leçon reste lisible pendant ce temps.
+ */
+function UpdateNotice({
+  running,
+  done,
+  onClose,
+}: {
+  running: boolean;
+  done: Suggestion | null;
+  onClose: () => void;
+}) {
+  if (running)
+    return (
+      <p role="status" className="flex items-center gap-2 text-sm">
+        <span
+          aria-hidden
+          className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent"
+        />
+        <span>
+          L&apos;IA met à jour la leçon d&apos;après ta suggestion…{" "}
+          <span className="text-zinc-500">Tu peux continuer à lire.</span>
+        </span>
+      </p>
+    );
+  if (!done?.apply_status) return null;
+  const see = () =>
+    document.querySelector("[data-fresh]")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  return (
+    <p role="status" className="flex items-start gap-3 text-sm">
+      <span className="min-w-0 flex-1">
+        <strong>{APPLY_LABELS[done.apply_status]}</strong>
+        {done.apply_note && ` : ${done.apply_note}`}
+      </span>
+      {done.apply_status === "applied" && (
+        <button type="button" className="font-semibold text-indigo-600 hover:underline" onClick={see}>
+          Voir
+        </button>
+      )}
+      <button type="button" aria-label="Fermer" className="text-zinc-500" onClick={onClose}>
+        ×
+      </button>
+    </p>
   );
 }
 

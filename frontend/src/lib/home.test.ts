@@ -28,6 +28,9 @@ function course(id: number, extra: Partial<CourseSummary> = {}): CourseSummary {
     levels_total: 4,
     levels_validated: 0,
     next_lesson_id: 100 + id,
+    // Sans chemins séparés, les étapes à suivre sont celles de tout le cours.
+    steps_total: extra.lessons_total ?? 10,
+    steps_completed: extra.lessons_completed ?? 0,
     ...extra,
   };
 }

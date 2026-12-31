@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useState } from "react";
 import { api, type SavedIdea, type SavedIdeaInput } from "@/lib/api";
+import { courseLink } from "@/lib/culture";
 import { findSaved, SOURCE_LABELS, withIdea } from "@/lib/ideas";
 import { useResource } from "@/lib/useResource";
 
@@ -56,11 +58,14 @@ export function IdeaStar({
   saved,
   disabled,
   onToggle,
+  className = "px-1",
 }: {
   topic: string;
   saved: boolean;
   disabled?: boolean;
   onToggle: () => void;
+  /** Marge autour de l'étoile (zone à toucher). */
+  className?: string;
 }) {
   return (
     <button
@@ -72,7 +77,7 @@ export function IdeaStar({
         saved ? `Retirer « ${topic} » des idées intéressantes` : `Garder « ${topic} » pour plus tard`
       }
       title={saved ? "Gardée pour plus tard (clic : retirer)" : "Intéressant : garder pour plus tard"}
-      className={`rounded-full px-1 text-base leading-none ${saved ? "text-amber-500" : "text-zinc-400 hover:text-amber-500"}`}
+      className={`rounded-full text-base leading-none ${className} ${saved ? "text-amber-500" : "text-zinc-400 hover:text-amber-500"}`}
     >
       {saved ? "★" : "☆"}
     </button>
@@ -134,50 +139,51 @@ export function SavedIdeasList({
   );
 }
 
-/** Boutons « Intéressant » (Culture G…) : gardent un ou plusieurs sujets pour un futur cours. */
-export function KeepIdeaButtons({
-  topics,
-  reason,
-  source,
-}: {
+/** Cours proposés après une question (Culture G) : liens discrets, une étoile garde le sujet. */
+export function CourseSuggestions(props: {
   topics: string[];
   reason: string;
   source: SavedIdeaInput["source"];
 }) {
-  const saved = useSavedIdeas();
-  const [busy, setBusy] = useState<string | null>(null);
+  return <CourseTopics {...props} saved={useSavedIdeas()} />;
+}
+
+/** Pareil dans une liste : les idées gardées (`saved`) ne sont chargées qu'une fois pour toutes. */
+export function CourseTopics({
+  topics,
+  reason,
+  source,
+  saved,
+}: {
+  topics: string[];
+  reason: string;
+  source: SavedIdeaInput["source"];
+  saved: SavedIdeas;
+}) {
+  const [busy, setBusy] = useState(false);
   if (topics.length === 0) return null;
-  const click = (topic: string) => {
-    setBusy(topic);
-    saved.toggle({ topic, reason, source }).finally(() => setBusy(null));
+  const toggle = (topic: string) => {
+    setBusy(true);
+    saved.toggle({ topic, reason, source }).finally(() => setBusy(false));
   };
-  const several = topics.length > 1;
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {several && <span className="text-sm text-zinc-500">Pour plus tard :</span>}
-      {topics.map((topic) => {
-        const isSaved = saved.isSaved(topic);
-        const label = several ? topic : isSaved ? "Cours gardé pour plus tard" : "Cours pour plus tard";
-        return (
-          <button
-            key={topic}
-            type="button"
-            className="btn btn-ghost btn-sm"
-            disabled={busy !== null || (saved.ideas === null && !saved.error)}
-            onClick={() => click(topic)}
-            aria-pressed={isSaved}
-            aria-label={several ? undefined : `${label} : ${topic}`}
-            title={
-              isSaved
-                ? "Clic : retirer des idées gardées"
-                : "Garder ce sujet pour un cours plus tard, sans le générer"
-            }
-          >
-            {isSaved ? "★" : "☆"} {label}
-          </button>
-        );
-      })}
-      {saved.error && <span className="text-sm text-red-600">{saved.error}</span>}
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400">
+      <span>📚 En faire un cours :</span>
+      {topics.map((topic) => (
+        <span key={topic} className="inline-flex items-center gap-1">
+          <Link href={courseLink(topic)} className="underline-offset-2 hover:underline">
+            {topic}
+          </Link>
+          <IdeaStar
+            topic={topic}
+            saved={saved.isSaved(topic)}
+            disabled={busy || (saved.ideas === null && !saved.error)}
+            onToggle={() => toggle(topic)}
+            className="p-2"
+          />
+        </span>
+      ))}
+      {saved.error && <span className="text-red-600">{saved.error}</span>}
     </div>
   );
 }

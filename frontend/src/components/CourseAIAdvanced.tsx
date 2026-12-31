@@ -21,6 +21,7 @@ import {
 } from "@/lib/aiRoles";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
+import { readableAI } from "@/lib/models";
 import { ModelPicker } from "./ModelPicker";
 
 const field = "rounded-lg border-2 border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700";
@@ -85,7 +86,7 @@ function AdvancedFields({ draft, onChange, disabled }: Props) {
               onChange={(e) => setRole(name, { connection: e.target.value })}
               className={field}
             >
-              <option value="">{fromSettings(settings.active[name] ?? "aucune")}</option>
+              <option value="">{fromSettings(readableAI(settings.active[name] ?? "aucune"))}</option>
               {name !== "main" && <option value="off">aucune pour ce cours</option>}
               {settings.connections
                 .filter((c) => c.complete)
@@ -97,8 +98,8 @@ function AdvancedFields({ draft, onChange, disabled }: Props) {
             </select>
           </label>
           {draft[name].connection !== "" && draft[name].connection !== "off" && (
-            <label className="grid gap-1" htmlFor={`course-ai-${name}-model`}>
-              Modèle (vide : celui de la connexion)
+            <div className="grid gap-1">
+              <label htmlFor={`course-ai-${name}-model`}>Modèle (vide : celui de la connexion)</label>
               <ModelPicker
                 key={draft[name].connection}
                 id={`course-ai-${name}-model`}
@@ -108,9 +109,9 @@ function AdvancedFields({ draft, onChange, disabled }: Props) {
                 placeholder={modelOf(settings, draft[name].connection)}
                 value={draft[name].model}
                 onChange={(model) => setRole(name, { model })}
-                className={`${field} font-mono`}
+                className={field}
               />
-            </label>
+            </div>
           )}
         </div>
       ))}
@@ -264,8 +265,7 @@ function AdvancedFields({ draft, onChange, disabled }: Props) {
 }
 
 function knownModels(settings: AppSettings, connection: string): string[] {
-  const kind = settings.connections.find((c) => String(c.id) === connection)?.kind;
-  return settings.kinds.find((k) => k.name === kind)?.models ?? [];
+  return settings.connections.find((c) => String(c.id) === connection)?.models ?? [];
 }
 
 function modelOf(settings: AppSettings, connection: string): string {

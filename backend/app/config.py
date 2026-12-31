@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://cursus:cursus@localhost:5433/cursus"
     cors_origins: list[str] = ["http://localhost:3000"]
 
+    # Adresse publique de l'API pour les apps d'IA (connecteur, voir app/claude_app). Vide : celle
+    # du site (1re origine de CORS_ORIGINS), juste en production ; à donner en développement, où
+    # l'API a son propre port (http://localhost:8000).
+    public_api_url: str | None = None
+
     # Comptes. SECRET_KEY chiffre les clés d'IA des utilisateurs (clé Fernet : 32 octets en
     # base64 url ; deploy/install.sh la génère). Sans elle, impossible d'enregistrer une clé.
     secret_key: str | None = None
@@ -27,6 +32,10 @@ class Settings(BaseSettings):
     # Images de Wikimedia Commons : contact (adresse ou page) ajouté au User-Agent, comme le
     # demande Wikimedia ; sans lui, les requêtes sont plus vite limitées (erreurs 429).
     commons_contact: str | None = None
+
+    # Tarifs des IA relevés automatiquement (app/usage/catalog.py). Vide : pas de relevé, les
+    # tarifs intégrés servent.
+    ai_prices_url: str = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
 
     # Fournisseurs d'IA : configurés par chaque compte dans Réglages (table ai_connections),
     # jamais ici.

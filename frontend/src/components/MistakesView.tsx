@@ -3,12 +3,12 @@
 import { useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api, type Mistake, type MistakeBook } from "@/lib/api";
+import { firstTab, type MistakeTab as Tab } from "@/lib/revisions";
 import { useResource } from "@/lib/useResource";
 import { ErrorBox } from "./ErrorBox";
 import { RevisionTabs } from "./RevisionTabs";
 import { MistakeCard, ReviewSession } from "./MistakeReview";
 
-type Tab = "due" | "later" | "fixed";
 const TABS: { id: Tab; label: string }[] = [
   { id: "due", label: "À revoir aujourd'hui" },
   { id: "later", label: "Plus tard" },
@@ -24,7 +24,7 @@ export function MistakesView() {
 
 function Notebook({ wanted }: { wanted: number }) {
   const { data, error, reload } = useResource(useCallback(() => api.getMistakes(), []));
-  const [tab, setTab] = useState<Tab>("due");
+  const [picked, setTab] = useState<Tab | null>(null);
   const [course, setCourse] = useState<number | "all">(wanted > 0 ? wanted : "all");
   const [session, setSession] = useState<Mistake[] | null>(null);
 
@@ -42,6 +42,8 @@ function Notebook({ wanted }: { wanted: number }) {
       />
     );
 
+  // Venu d'un cours qui n'a rien à revoir aujourd'hui : ses erreurs à venir, pas une liste vide.
+  const tab = picked ?? firstTab(data, wanted);
   const counts = { due: data.due.length, later: data.later.length, fixed: data.fixed_total };
   const courses = uniqueCourses(data);
   const shown = data[tab].filter((m) => course === "all" || m.course_id === course);
@@ -78,7 +80,7 @@ function Notebook({ wanted }: { wanted: number }) {
         ))}
         {courses.length > 1 && (
           <select
-            className="input ml-auto w-auto"
+            className="input ml-auto w-auto max-w-full"
             aria-label="Cours"
             value={course}
             onChange={(e) => setCourse(e.target.value === "all" ? "all" : Number(e.target.value))}
@@ -93,8 +95,8 @@ function Notebook({ wanted }: { wanted: number }) {
         )}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <section className="grid content-start gap-3" aria-label="Erreurs">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <section className="grid grid-cols-1 content-start gap-3" aria-label="Erreurs">
           {shown.length === 0 && (
             <p className="card text-zinc-500">
               {tab === "due"

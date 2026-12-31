@@ -1,4 +1,4 @@
-import type { Lesson, MemoryNote, NoteKind, SuggestionStatus, Trust } from "./api";
+import type { Lesson, MemoryNote, NoteKind, Suggestion, SuggestionStatus, Trust } from "./api";
 
 export const NOTE_LABELS: Record<NoteKind, string> = {
   preference: "Comment j'aime apprendre",
@@ -20,6 +20,14 @@ export const STATUS_LABELS: Record<SuggestionStatus, string> = {
   partial: "🟡 acceptée en partie",
   rejected: "❌ non retenue",
   failed: "⚠️ relecture échouée",
+};
+
+/** Mise à jour de la leçon d'après une suggestion acceptée. */
+export const APPLY_LABELS: Record<NonNullable<Suggestion["apply_status"]>, string> = {
+  running: "✏️ L'IA met à jour la partie concernée…",
+  applied: "✏️ Leçon mise à jour",
+  unchanged: "👌 Rien à changer dans la leçon",
+  failed: "⚠️ La mise à jour de la leçon a échoué",
 };
 
 /** Confiance lisible : « 80 % (4/5 acceptées) », ou « pas encore évaluée ». */

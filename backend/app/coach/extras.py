@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.ai.base import Provider, generate
 from app.chat.service import blocks_text
 from app.coach.service import CoachError, _turn_text, ordered, scope_lessons, valid_only
+from app.courses.answers import answer_is_right
 from app.courses.blocks import (
     DiagramBlock,
     FillBlankBlock,
@@ -31,10 +32,12 @@ from app.courses.blocks import (
     MathBlock,
     NumericBlock,
     QuizBlock,
+    RealType,
     TextBlock,
     _check_asides,
 )
 from app.learning import service as learning
+from app.mcq import rank_prompt
 from app.models import CoachSession, Course, CourseLevel
 from app.usage import meter
 
@@ -132,7 +135,9 @@ _TEST_QUESTION: TypeAdapter[Any] = TypeAdapter(RaceBlock)
 
 
 MiniBlock = Annotated[
-    TextBlock | MathBlock | FunctionPlotBlock | DiagramBlock, Field(discriminator="type")
+    TextBlock | MathBlock | FunctionPlotBlock | DiagramBlock,
+    Field(discriminator="type"),
+    RealType,
 ]
 
 
@@ -236,7 +241,7 @@ async def new_mini(session: Session, provider: Provider, coach: CoachSession) ->
     course, level, context = _context(session, coach)
     with meter.context(purpose="coach", **meter.of(course, level)):
         result = await generate(
-            provider, MINI_SYSTEM, context, MiniAnswer, lenient=LenientMiniAnswer
+            provider, MINI_SYSTEM, context + rank_prompt(), MiniAnswer, lenient=LenientMiniAnswer
         )
     # Relu sous verrou après l'appel à l'IA (un score enregistré pendant l'attente reste).
     session.execute(select(CoachSession.id).where(CoachSession.id == coach.id).with_for_update())
@@ -254,18 +259,22 @@ async def new_mini(session: Session, provider: Provider, coach: CoachSession) ->
     return coach
 
 
-def mini_result(session: Session, coach: CoachSession, correct: int, total: int) -> bool:
-    """Enregistre le score du test du mini cours ; vrai si c'est le meilleur (part de bonnes
-    réponses). 1 XP par bonne réponse, une fois par séance."""
+def mini_result(session: Session, coach: CoachSession, answers: list[str]) -> tuple[int, int, bool]:
+    """Corrige le test du mini cours à partir des réponses choisies (une par question, dans
+    l'ordre) et enregistre le score : (bonnes réponses, questions, meilleur score ?). Le score
+    n'est jamais pris au client. 1 XP par bonne réponse, une fois par séance."""
     session.execute(select(CoachSession.id).where(CoachSession.id == coach.id).with_for_update())
     session.refresh(coach)
     mini = coach.mini
     if not mini:
         raise CoachError("Aucun mini cours préparé")
-    if total != len(mini["test"]):  # score d'un test réécrit entre-temps
+    total = len(mini["test"])
+    if len(answers) != total:  # réponses d'un test réécrit entre-temps
         raise CoachError("Le mini cours a été réécrit : refais le test")
-    if correct > total:
-        raise CoachError("Plus de bonnes réponses que de questions")
+    correct = sum(
+        answer_is_right(_TEST_QUESTION.validate_python(q), given)
+        for q, given in zip(mini["test"], answers, strict=True)
+    )
     best: dict[str, Any] | None = mini.get("best")
     better = best is None or correct / total > best["correct"] / (best.get("total") or total)
     new = dict(mini)
@@ -282,4 +291,4 @@ def mini_result(session: Session, coach: CoachSession, correct: int, total: int)
         new["awarded"] = True
     coach.mini = new
     session.commit()
-    return better
+    return correct, total, better

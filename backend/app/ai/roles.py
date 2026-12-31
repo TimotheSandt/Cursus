@@ -9,11 +9,12 @@ IA (ou des modèles) différentes.
   fois qu'il est tout écrit) : problèmes, suggestions, idées d'exercices.
 """
 
+import asyncio
 from collections.abc import Coroutine, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from app.ai.base import Image, Provider, sees_images
+from app.ai.base import AITooSlow, Image, Provider, current_patience, sees_images
 from app.usage import meter
 
 ROLES: tuple[str, ...] = ("main", "light", "review")
@@ -49,13 +50,28 @@ class LabeledProvider:
 
     async def _metered(self, call: Coroutine[Any, Any, Any]) -> Any:
         if self.usage is None:
-            return await call
+            return await self._in_time(call)
         with meter.collect() as reports:
             try:
-                return await call
+                return await self._in_time(call)
             finally:
                 # Même en cas d'échec : les jetons d'une réponse invalide sont payés.
                 self.usage.save(reports)
+
+    async def _in_time(self, call: Coroutine[Any, Any, Any]) -> Any:
+        """L'appel, dans le temps donné par `patience` s'il y en a un."""
+        given = current_patience()
+        if given is None:
+            return await call
+        limit = asyncio.timeout(given.limit)
+        try:
+            async with limit:
+                return await call
+        except TimeoutError as exc:
+            if not limit.expired():
+                raise
+            minutes = given.limit / 60
+            raise AITooSlow(f"{self.label} : pas de réponse en {minutes:.0f} min.") from exc
 
 
 def label_of(provider: Provider) -> str:

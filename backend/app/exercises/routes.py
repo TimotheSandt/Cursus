@@ -18,10 +18,10 @@ from app.ai.routes import (
     SettingsDep,
     ai_failure,
     check_use_choice,
-    get_provider,
+    require_provider,
     use_provider,
 )
-from app.auth.routes import UserDep
+from app.auth.routes import SharerDep, UserDep
 from app.courses.routes import get_course_or_404
 from app.db import get_session
 from app.exercises import assistant, detect, service
@@ -381,7 +381,7 @@ async def chat(
     session: SessionDep,
     settings: SettingsDep,
     factory: FactoryDep,
-    main: Annotated[Provider, Depends(get_provider)],
+    main: Annotated[Provider, Depends(require_provider)],
     background: BackgroundTasks,
     detector: DetectDep,
 ) -> ChatOut:
@@ -433,7 +433,7 @@ def clear_chat(exercise_id: int, user: UserDep, session: SessionDep) -> Response
 
 
 @router.post("/exercises/{exercise_id}/shares", response_model=ExerciseOut)
-def share(exercise_id: int, body: ShareIn, user: UserDep, session: SessionDep) -> ExerciseOut:
+def share(exercise_id: int, body: ShareIn, user: SharerDep, session: SessionDep) -> ExerciseOut:
     """Montre sa discussion, son travail et son avancement sur cet exercice à une personne
     qui a déjà le cours (le partage du cours ne les montre jamais)."""
     exercise, course = _exercise_or_404(session, user, exercise_id)

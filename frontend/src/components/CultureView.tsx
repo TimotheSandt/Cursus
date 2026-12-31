@@ -4,40 +4,32 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
-import { type CultureTheme, type QuizRequest, successRate, tasteLabel } from "@/lib/culture";
+import { type CultureTheme, preparationText, type QuizRequest, successRate, tasteLabel } from "@/lib/culture";
 import { useResetOnHide, useResource } from "@/lib/useResource";
+import { useQuizStart } from "@/lib/useQuizStart";
+import { useAuth } from "./AuthProvider";
+import { DifficultyDialog } from "./DifficultyDialog";
 import { ErrorBox } from "./ErrorBox";
+import { PopularSubjects } from "./PopularSubjects";
+import { QuestionBank } from "./QuestionBank";
+import { PendingInvites } from "./RoomInvites";
+import { SubjectFinder } from "./SubjectFinder";
 
 const LEVEL_TAG: Record<number, string> = { 1: "tag-moss", 2: "tag-sun", 3: "tag-rust" };
 
 /** Espace culture générale (CUL-*) : défi du jour, thèmes, sujet précis, à revoir. */
 export function CultureView() {
   const router = useRouter();
+  const { user } = useAuth();
   const { data, error, reload } = useResource(useCallback(() => api.getCulture(), []));
-  // Partie en préparation (l'IA peut écrire des questions : quelques secondes).
-  const [busy, setBusy] = useState<string | null>(null);
-  const [startError, setStartError] = useState<string | null>(null);
-  const [subject, setSubject] = useState("");
-  // Au retour sur la page (gardée par Next), la partie lancée n'est plus « en préparation ».
-  useResetOnHide(() => {
-    setBusy(null);
-    setStartError(null);
-  });
+  const { start, preparing, busy, error: startError } = useQuizStart(data?.preparing ?? null);
+  // Partie dont on demande la difficulté.
+  const [asking, setAsking] = useState<QuizRequest | null>(null);
+  useResetOnHide(() => setAsking(null));
 
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   if (!data) return <p className="text-zinc-500">Chargement…</p>;
 
-  const start = (key: string, body: QuizRequest) => {
-    setBusy(key);
-    setStartError(null);
-    api.createQuiz(body).then(
-      (quiz) => router.push(`/culture/partie/${quiz.id}`),
-      (e: unknown) => {
-        setBusy(null);
-        setStartError(e instanceof Error ? e.message : String(e));
-      },
-    );
-  };
   const rate = successRate(data.correct, data.answered);
   const daily = data.daily;
 
@@ -48,6 +40,11 @@ export function CultureView() {
           <p className="eyebrow">10 questions · une explication après chaque réponse · sans chrono</p>
           <h1 className="text-4xl font-bold">Culture G</h1>
         </div>
+        {user?.quiz_editor && (
+          <Link href="/culture/redaction" className="btn btn-ghost btn-sm">
+            ✍️ Rédaction
+          </Link>
+        )}
         {data.answered > 0 && (
           <p className="text-sm text-zinc-500">
             {data.correct} bonne{data.correct > 1 ? "s" : ""} réponse{data.correct > 1 ? "s" : ""} sur{" "}
@@ -56,10 +53,20 @@ export function CultureView() {
         )}
       </header>
 
+      <PendingInvites />
+      {asking && <DifficultyDialog request={asking} onClose={() => setAsking(null)} onStart={start} />}
+
       {busy && (
         <p className="panel-ok" role="status">
-          Préparation de la partie… S&apos;il manque des questions nouvelles, l&apos;IA en écrit (quelques
-          secondes).
+          {preparing ? (
+            <>
+              <strong>{preparationText(preparing)}</strong> L&apos;IA écrit et vérifie des questions nouvelles
+              : cela peut prendre quelques minutes. La partie s&apos;ouvrira toute seule ; tu peux aussi
+              quitter cette page et revenir plus tard.
+            </>
+          ) : (
+            "Préparation de la partie…"
+          )}
         </p>
       )}
       {startError && <ErrorBox message={startError} />}
@@ -73,8 +80,8 @@ export function CultureView() {
             🏆 Défi du jour
           </h2>
           <p className="text-zinc-600 dark:text-zinc-300">
-            10 questions de tous les thèmes, les mêmes pour tout le monde aujourd&apos;hui. Une seule partie
-            compte.
+            10 questions de tous les thèmes, de plus en plus difficiles, les mêmes pour tout le monde
+            aujourd&apos;hui. Une seule partie compte.
           </p>
           <p className="text-sm text-zinc-500">
             {daily.players === 0
@@ -96,7 +103,7 @@ export function CultureView() {
               onClick={() =>
                 daily.quiz_id !== null
                   ? router.push(`/culture/partie/${daily.quiz_id}`)
-                  : start("daily", { kind: "daily" })
+                  : start({ kind: "daily" })
               }
             >
               {busy === "daily"
@@ -108,76 +115,84 @@ export function CultureView() {
           )}
         </section>
 
-        <section className="card grid content-start gap-3" aria-labelledby="revoir">
-          <h2 id="revoir" className="text-2xl font-bold">
-            🔁 À revoir
-          </h2>
-          <p className="text-sm text-zinc-500">
-            Une question ratée revient le lendemain, puis 3 jours plus tard. Juste deux fois de suite :
-            acquise.
-          </p>
-          {data.reviews_due > 0 ? (
-            <button
-              type="button"
-              className="btn w-fit"
-              disabled={busy !== null}
-              onClick={() => start("review", { kind: "review" })}
-            >
-              {busy === "review"
-                ? "Préparation…"
-                : `Revoir ${Math.min(data.reviews_due, 10)} question${data.reviews_due > 1 ? "s" : ""}`}
-            </button>
-          ) : (
-            <p>
-              {data.reviews_open > 0
-                ? `Rien aujourd'hui · ${data.reviews_open} question${data.reviews_open > 1 ? "s" : ""} prévue${data.reviews_open > 1 ? "s" : ""} plus tard.`
-                : "Rien à revoir pour l'instant."}
+        <div className="grid content-start gap-4">
+          <section className="card grid content-start gap-3" aria-labelledby="revoir">
+            <h2 id="revoir" className="text-2xl font-bold">
+              🔁 À revoir
+            </h2>
+            <p className="text-sm text-zinc-500">
+              Une question ratée revient le lendemain, puis 3 jours plus tard. Juste deux fois de suite :
+              acquise.
             </p>
-          )}
-        </section>
+            {data.reviews_due > 0 ? (
+              <button
+                type="button"
+                className="btn w-fit"
+                disabled={busy !== null}
+                onClick={() => start({ kind: "review" })}
+              >
+                {busy === "review"
+                  ? "Préparation…"
+                  : `Revoir ${Math.min(data.reviews_due, 10)} question${data.reviews_due > 1 ? "s" : ""}`}
+              </button>
+            ) : (
+              <p>
+                {data.reviews_open > 0
+                  ? `Rien aujourd'hui · ${data.reviews_open} question${data.reviews_open > 1 ? "s" : ""} prévue${data.reviews_open > 1 ? "s" : ""} plus tard.`
+                  : "Rien à revoir pour l'instant."}
+              </p>
+            )}
+          </section>
+
+          <section className="card grid content-start gap-3" aria-labelledby="interessantes">
+            <h2 id="interessantes" className="text-2xl font-bold">
+              🤩 Questions intéressantes
+            </h2>
+            {data.interesting > 0 ? (
+              <Link href="/culture/interessantes" className="btn btn-ghost w-fit">
+                {data.interesting > 1 ? `Relire mes ${data.interesting} questions` : "Relire ma question"}
+              </Link>
+            ) : (
+              <p className="text-sm text-zinc-500">
+                Note une question « Intéressant » après ta réponse : tu la retrouveras ici, avec son
+                explication.
+              </p>
+            )}
+          </section>
+        </div>
       </div>
+
+      <PopularSubjects
+        popular={data.popular}
+        disabled={busy !== null}
+        onPlay={(s) => setAsking({ kind: "subject", subject: s })}
+      />
+
+      <section className="card flex flex-wrap items-center justify-between gap-4" aria-labelledby="salons">
+        <div className="grid gap-1">
+          <h2 id="salons" className="text-2xl font-bold">
+            ⚔️ Salons entre amis
+          </h2>
+          <p className="text-zinc-600 dark:text-zinc-300">
+            Les mêmes questions au même moment, contre la montre et contre tes amis.
+          </p>
+        </div>
+        <Link href="/salons" className="btn">
+          Défier mes amis
+        </Link>
+      </section>
 
       <section className="grid gap-3" aria-labelledby="sujet">
         <h2 id="sujet" className="text-2xl font-bold">
           Un sujet précis
         </h2>
-        <form
-          className="flex flex-wrap gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (subject.trim().length >= 2) start("subject", { kind: "subject", subject: subject.trim() });
-          }}
-        >
-          <input
-            className="input min-w-0 flex-1"
-            value={subject}
-            maxLength={120}
-            onChange={(e) => setSubject(e.target.value)}
-            placeholder="Les volcans, la Rome antique, les échecs…"
-            aria-label="Sujet du quiz"
-          />
-          <button type="submit" className="btn" disabled={busy !== null || subject.trim().length < 2}>
-            {busy === "subject" ? "Préparation…" : "Jouer"}
-          </button>
-        </form>
-        {data.subjects.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-zinc-500">Quiz prêts :</span>
-            {data.subjects.map((s) => (
-              <button
-                key={s.subject}
-                type="button"
-                className="chip"
-                disabled={busy !== null}
-                title={`${s.questions} questions, ${s.unseen} jamais vues`}
-                onClick={() => start(`subject:${s.subject}`, { kind: "subject", subject: s.subject })}
-              >
-                {s.subject}
-                {s.unseen === 0 && " ✓"}
-              </button>
-            ))}
-          </div>
-        )}
+        <SubjectFinder
+          ready={data.subjects}
+          hasAi={data.has_ai}
+          disabled={busy !== null}
+          preparing={busy === "subject"}
+          onPlay={(s) => setAsking({ kind: "subject", subject: s })}
+        />
         {!data.has_ai && (
           <p className="text-sm text-zinc-500">
             Sans IA, seuls les quiz déjà écrits sont jouables.{" "}
@@ -199,7 +214,7 @@ export function CultureView() {
               theme={t}
               busy={busy === `theme:${t.code}`}
               disabled={busy !== null}
-              onPlay={() => start(`theme:${t.code}`, { kind: "theme", theme: t.code })}
+              onPlay={() => setAsking({ kind: "theme", theme: t.code })}
             />
           ))}
           <li className="card grid content-start gap-2">
@@ -209,18 +224,26 @@ export function CultureView() {
               </span>
               Mélange
             </p>
-            <p className="text-sm text-zinc-500">Un peu de tout, de facile à difficile.</p>
+            <p className="text-sm text-zinc-500">Un peu de tous les thèmes.</p>
             <button
               type="button"
               className="btn btn-ghost btn-sm w-fit"
               disabled={busy !== null}
-              onClick={() => start("mix", { kind: "mix" })}
+              onClick={() => setAsking({ kind: "mix" })}
             >
               {busy === "mix" ? "Préparation…" : "Jouer"}
             </button>
           </li>
         </ul>
       </section>
+
+      <QuestionBank
+        themes={data.themes}
+        hasAi={data.has_ai}
+        disabled={busy !== null}
+        onChange={reload}
+        onPlay={setAsking}
+      />
 
       {data.recent.length > 0 && (
         <section className="grid gap-3" aria-labelledby="parties">

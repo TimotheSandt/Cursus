@@ -3,23 +3,17 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import {
-  api,
-  type CourseFormat,
-  type CourseSummary,
-  type FramingTurn,
-  type Level,
-  LEVEL_LABELS,
-  levelRange,
-} from "@/lib/api";
+import { api, type CourseFormat, type CourseSummary, type FramingTurn, levelRange } from "@/lib/api";
 import { FORMAT_LABELS, isChapters } from "@/lib/courseFormat";
 import { uploadAll } from "@/lib/fileDrop";
+import { parseOptionalLimit } from "@/lib/coauthors";
 import { courseAIOptions, EMPTY_COURSE_AI, type CourseAIDraft } from "@/lib/aiRoles";
 import { placeFromParams } from "@/lib/ideas";
 import { papersByDefault } from "@/lib/papers";
 import { useResetOnHide, useResource } from "@/lib/useResource";
 import { CostEstimateBox } from "./CostEstimateBox";
 import { CourseAIAdvanced } from "./CourseAIAdvanced";
+import { CoauthorsSection, NO_COAUTHORS } from "./CoauthorsField";
 import { ErrorBox } from "./ErrorBox";
 import { FileDropZone, useDropTarget, useFileDrag } from "./FileDropZone";
 import { IdeaStar, SavedIdeasList, useSavedIdeas } from "./SavedIdeas";
@@ -48,6 +42,41 @@ function useSimilar(topic: string): CourseSummary[] {
   return found.topic === wanted && wanted.length >= 3 ? found.courses.filter((c) => c.role !== "owner") : [];
 }
 
+function WriterChoice({
+  title,
+  help,
+  checked,
+  disabled,
+  onChoose,
+}: {
+  title: string;
+  help: string;
+  checked: boolean;
+  disabled: boolean;
+  onChoose: () => void;
+}) {
+  return (
+    <label
+      className={`flex cursor-pointer items-start gap-3 rounded-2xl border-[1.5px] p-4 ${
+        checked ? "border-indigo-500" : "border-zinc-200 dark:border-zinc-800"
+      }`}
+    >
+      <input
+        type="radio"
+        name="writer"
+        checked={checked}
+        disabled={disabled}
+        onChange={onChoose}
+        className="mt-1 accent-indigo-600"
+      />
+      <span className="grid gap-0.5">
+        <span className="font-bold">{title}</span>
+        <span className="text-zinc-500">{help}</span>
+      </span>
+    </label>
+  );
+}
+
 /** Création d'un cours (maquette M04). */
 export function NewCourseView() {
   const router = useRouter();
@@ -61,30 +90,41 @@ export function NewCourseView() {
   // Depuis la carte du savoir : /nouveau?domaine=…&discipline=… (idées de ce domaine).
   const place = placeFromParams(searchParams);
   const [format, setFormat] = useState<CourseFormat>("parcours");
-  const [level, setLevel] = useState<Level>("debutant");
-  const [chosenEnd, setLevelEnd] = useState<Level>("expert");
-  // Un cours n'a pas de niveau à choisir : l'assistant voit le niveau en révisant.
-  const levelAuto = isChapters(format);
-  const levelEnd = isChapters(format) ? level : chosenEnd;
+  // Aucun niveau à choisir : un parcours va des bases à l'expert ; dans un cours, l'assistant voit
+  // le niveau en révisant.
+  const chapters = isChapters(format);
   const [chosenAll, setGenerateAll] = useState(false);
   // Rien ne s'écrit à l'avance dans un cours (il se révise avec l'assistant).
-  const generateAll = chosenAll && !isChapters(format);
+  const wantsAll = chosenAll && !chapters;
   const [aiDraft, setAIDraft] = useState<CourseAIDraft>(EMPTY_COURSE_AI);
-  // null : choix par défaut selon le niveau d'arrivée, tant que l'élève n'a pas coché/décoché.
+  // null : choix par défaut selon la forme, tant que l'élève n'a pas coché/décoché.
   const [papersChoice, setPapersChoice] = useState<boolean | null>(null);
-  const usePapers = papersChoice ?? papersByDefault(levelEnd);
-  const levels = Object.keys(LEVEL_LABELS) as Level[];
+  const usePapers = papersChoice ?? papersByDefault(chapters ? "debutant" : "expert");
   const similar = useSimilar(topic);
   // Idées gardées pour plus tard (« Intéressant ») : rien n'est généré avant la création.
   const saved = useSavedIdeas();
   const typed = topic.trim();
   const [creating, setCreating] = useState(false);
+  // Cours créé, mais une invitation n'est pas partie : on le dit avant d'y aller.
+  const [created, setCreated] = useState<number | null>(null);
   // Au retour sur la page (gardée par Next), le cours créé n'est plus « en création ».
-  useResetOnHide(() => setCreating(false));
+  useResetOnHide(() => {
+    setCreating(false);
+    setCreated(null);
+  });
   // Discussion de cadrage (facultative) et son résumé, modifiable avant la création.
   const [framing, setFraming] = useState(false);
   const [brief, setBrief] = useState("");
-  const [suggested, setSuggested] = useState<{ level: Level; levelEnd: Level } | null>(null);
+  // Qui écrit : les IA de Réglages, ou l'app d'IA de l'élève (tant qu'il n'a pas choisi : l'app
+  // s'il n'a aucune IA, sinon ses IA).
+  const { data: settings } = useResource(useCallback(() => api.getSettings(), []));
+  const [writer, setWriter] = useState<"ia" | "app" | null>(null);
+  const claudeApp = (writer ?? (settings?.connections.length === 0 ? "app" : "ia")) === "app";
+  const generateAll = wantsAll && !claudeApp;
+  const [coauthors, setCoauthors] = useState(NO_COAUTHORS);
+  // Un cours écrit depuis une app l'est par une seule personne.
+  const invited = claudeApp ? [] : coauthors.names;
+  const wrongLimit = invited.length > 0 && parseOptionalLimit(coauthors.limit) === undefined;
   const [createError, setCreateError] = useState<string | null>(null);
   // Documents déjà pris par un autre cours : cachés, sauf sur demande ou s'ils sont cochés.
   const [showUsed, setShowUsed] = useState(false);
@@ -112,7 +152,7 @@ export function NewCourseView() {
   const optionsSummary = [
     selected.length ? `${selected.length} source${selected.length > 1 ? "s" : ""}` : "sans document",
     usePapers ? "papiers scientifiques" : null,
-    generateAll ? "tout générer" : "écrit au fil de l'eau",
+    claudeApp ? "écrit par ton app" : generateAll ? "tout générer" : "écrit au fil de l'eau",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -125,15 +165,27 @@ export function NewCourseView() {
       const course = await api.createCourse({
         topic: topic.trim(),
         format,
-        level,
-        levelEnd,
-        levelAuto,
         documentIds: selected,
         generateAll,
         usePapers,
         brief,
-        aiOptions: courseAIOptions(aiDraft),
+        aiOptions: claudeApp ? null : courseAIOptions(aiDraft),
+        claudeApp,
       });
+      const limit = parseOptionalLimit(coauthors.limit) ?? null;
+      const failed: string[] = [];
+      for (const name of invited) {
+        try {
+          await api.inviteAuthor(course.id, name, limit);
+        } catch (err) {
+          failed.push(`${name} (${err instanceof Error ? err.message : String(err)})`);
+        }
+      }
+      if (failed.length > 0) {
+        setCreated(course.id);
+        setCreateError(`Le cours est créé, mais l'invitation n'est pas partie pour ${failed.join(", ")}`);
+        return;
+      }
       router.push(`/courses/${course.id}`);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : String(err));
@@ -213,18 +265,13 @@ export function NewCourseView() {
               </p>
             </div>
           )}
-          {framing ? (
+          {claudeApp ? null : framing ? (
             <FramingChat
               topic={topic}
               documentIds={selected}
               disabled={creating}
               onClose={() => setFraming(false)}
-              onReady={(turn: FramingTurn) => {
-                setBrief(turn.brief ?? "");
-                const start = turn.level ?? level;
-                const end = turn.level_end ?? levelEnd;
-                setSuggested(turn.level || turn.level_end ? { level: start, levelEnd: end } : null);
-              }}
+              onReady={(turn: FramingTurn) => setBrief(turn.brief ?? "")}
             />
           ) : (
             <button
@@ -236,7 +283,7 @@ export function NewCourseView() {
               💬 Préciser avec l&apos;IA avant de créer (facultatif)
             </button>
           )}
-          {brief && (
+          {brief && !claudeApp && (
             <label className="grid gap-1 text-sm">
               <span className="text-zinc-600 dark:text-zinc-400">
                 Ce que le cours doit couvrir (résumé de la discussion, modifiable) :
@@ -251,22 +298,6 @@ export function NewCourseView() {
                 className="input"
               />
             </label>
-          )}
-          {suggested && !levelAuto && (suggested.level !== level || suggested.levelEnd !== levelEnd) && (
-            <p className="text-sm">
-              Niveaux conseillés : {levelRange(suggested.level, suggested.levelEnd)}.{" "}
-              <button
-                type="button"
-                disabled={creating}
-                className="text-indigo-600 hover:underline"
-                onClick={() => {
-                  setLevel(suggested.level);
-                  setLevelEnd(suggested.levelEnd);
-                }}
-              >
-                Appliquer
-              </button>
-            </p>
           )}
           <fieldset className="grid gap-1 text-sm">
             <legend className="mb-1 font-bold text-zinc-600 dark:text-zinc-400">Forme</legend>
@@ -292,57 +323,43 @@ export function NewCourseView() {
             </div>
             <p className="text-zinc-500">{FORMAT_LABELS[format].help}</p>
           </fieldset>
-          {levelAuto ? (
+          {chapters ? (
             <p className="text-sm text-zinc-500">
               Pas de niveau à choisir : l&apos;assistant voit où tu en es au point de départ et pendant les
               révisions. Rien n&apos;est écrit à l&apos;avance : les chapitres servent à choisir ce que tu
               révises.
             </p>
           ) : (
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="text-sm font-bold text-zinc-600 dark:text-zinc-400">Niveaux</span>
-              <label className="flex items-center gap-2 text-sm">
-                De
-                <select
-                  aria-label="Niveau de départ"
-                  value={level}
-                  onChange={(e) => {
-                    const start = e.target.value as Level;
-                    setLevel(start);
-                    if (levels.indexOf(chosenEnd) < levels.indexOf(start)) setLevelEnd(start);
-                  }}
-                  disabled={creating}
-                  className="input"
-                >
-                  {levels.map((value) => (
-                    <option key={value} value={value}>
-                      {LEVEL_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                à
-                <select
-                  aria-label="Niveau d'arrivée"
-                  value={levelEnd}
-                  onChange={(e) => setLevelEnd(e.target.value as Level)}
-                  disabled={creating}
-                  className="input"
-                >
-                  {levels.map((value) => (
-                    <option
-                      key={value}
-                      value={value}
-                      disabled={levels.indexOf(value) < levels.indexOf(level)}
-                    >
-                      {LEVEL_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
+            <p className="text-sm text-zinc-500">
+              Pas de niveau à choisir : tu pars des bases. Un niveau que tu connais déjà se passe vite avec
+              son résumé express puis son examen, et tu t&apos;arrêtes quand tu veux. Tu veux plusieurs
+              directions ? Cite-les dans le sujet (ex. : « l&apos;IA : images et texte »).
+            </p>
           )}
+          <fieldset className="grid gap-2 text-sm">
+            <legend className="mb-1 font-bold text-zinc-600 dark:text-zinc-400">Qui écrit le cours ?</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <WriterChoice
+                title="Ton app d'IA"
+                help="Claude, Codex, Gemini, Mistral… avec ton abonnement, sans clé. Vous en parlez ensemble, et tu choisis combien de leçons écrire."
+                checked={claudeApp}
+                disabled={creating}
+                onChoose={() => setWriter("app")}
+              />
+              <WriterChoice
+                title="Les IA de tes Réglages"
+                help={
+                  settings?.connections.length === 0
+                    ? "Aucune pour l'instant : ajoute d'abord une clé dans Réglages."
+                    : "Tout se passe ici, sur le site, avec tes clés."
+                }
+                checked={!claudeApp}
+                disabled={creating}
+                onChoose={() => setWriter("ia")}
+              />
+            </div>
+          </fieldset>
+          {!claudeApp && <CoauthorsSection draft={coauthors} onChange={setCoauthors} disabled={creating} />}
           <details
             open={optionsOpen}
             onToggle={(e) => setOptionsOpen(e.currentTarget.open)}
@@ -406,7 +423,7 @@ export function NewCourseView() {
               )}
               <fieldset className="grid gap-3 text-sm">
                 <legend className="mb-2 font-bold text-zinc-600 dark:text-zinc-400">Écriture du cours</legend>
-                {!levelAuto && (
+                {!chapters && !claudeApp && (
                   <label className="flex items-start gap-2">
                     <input
                       type="checkbox"
@@ -440,26 +457,37 @@ export function NewCourseView() {
                   </span>
                 </label>
               </fieldset>
-              <CourseAIAdvanced draft={aiDraft} onChange={setAIDraft} disabled={creating} />
+              {!claudeApp && <CourseAIAdvanced draft={aiDraft} onChange={setAIDraft} disabled={creating} />}
             </div>
           </details>
           <div className="grid gap-3">
             <button
               type="submit"
               className="btn btn-rust w-fit px-8 py-3 text-base"
-              disabled={creating || topic.trim().length < 2}
+              disabled={creating || topic.trim().length < 2 || wrongLimit}
             >
-              {creating ? "Création…" : "Tracer le chemin"}
+              {creating && created === null
+                ? "Création…"
+                : claudeApp
+                  ? "Créer et continuer dans ton app"
+                  : "Tracer le chemin"}
             </button>
-            <CostEstimateBox
-              format={format}
-              level={levelAuto ? "intermediaire" : level}
-              levelEnd={levelAuto ? "intermediaire" : levelEnd}
-              generateAll={generateAll}
-              usePapers={usePapers}
-            />
+            {!claudeApp && (
+              <CostEstimateBox
+                format={format}
+                level={chapters ? "intermediaire" : "debutant"}
+                levelEnd={chapters ? "intermediaire" : "expert"}
+                generateAll={generateAll}
+                usePapers={usePapers}
+              />
+            )}
           </div>
           {createError && <ErrorBox message={createError} />}
+          {created !== null && (
+            <Link href={`/courses/${created}`} className="btn w-fit">
+              Ouvrir le cours
+            </Link>
+          )}
         </form>
       </section>
     </>

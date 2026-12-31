@@ -44,11 +44,16 @@ def test_reframe_discussion_sees_the_current_plan(
 ) -> None:
     course = _course(client, fake_provider)
     url = f"/api/courses/{course['id']}/reframe"
+    # L'élève commence : sans son message, l'IA n'est pas sollicitée.
+    calls = len(fake_provider.prompts)
+    assert client.post(url, json={}).status_code == 422
+    assert len(fake_provider.prompts) == calls
     fake_provider.responses.append(
-        {"reply": "Qu'est-ce qui ne te plaît pas ?", "choices": ["Trop théorique"], "ready": False}
+        {"reply": "Je peux tout axer sur des montages.", "choices": ["Arduino"], "ready": False}
     )
-    first = client.post(url, json={}).json()
-    assert first["reply"] == "Qu'est-ce qui ne te plaît pas ?" and not first["ready"]
+    opening = {"role": "user", "content": "Trop théorique"}
+    first = client.post(url, json={"messages": [opening]}).json()
+    assert first["reply"] == "Je peux tout axer sur des montages." and not first["ready"]
     prompt = fake_provider.prompts[-1]
     # Le plan actuel est donné à l'IA, comme une donnée délimitée.
     assert "<cours_actuel>" in prompt and "- Les bases : Le courant ; La tension" in prompt
@@ -58,6 +63,7 @@ def test_reframe_discussion_sees_the_current_plan(
         {"reply": "Voici la nouvelle direction.", "ready": True, "brief": NEW_BRIEF}
     )
     messages = [
+        opening,
         {"role": "assistant", "content": first["reply"]},
         {"role": "user", "content": "Trop théorique, je veux faire de l'Arduino"},
     ]
@@ -337,8 +343,9 @@ def test_reframe_discussion_reads_the_course_sources(
         "/api/courses", json={"topic": "électricité", "document_ids": [upload.json()["id"]]}
     )
     assert created.status_code == 201, created.text
-    fake_provider.responses.append({"reply": "Qu'est-ce qui ne va pas ?", "ready": False})
-    assert client.post(f"/api/courses/{created.json()['id']}/reframe", json={}).status_code == 200
+    fake_provider.responses.append({"reply": "Je peux aller plus loin.", "ready": False})
+    body = {"messages": [{"role": "user", "content": "Trop court"}]}
+    assert client.post(f"/api/courses/{created.json()['id']}/reframe", json=body).status_code == 200
     prompt = fake_provider.prompts[-1]
     assert "<cours_actuel>" in prompt
     assert "<extraits>" in prompt and "ponts de Wheatstone" in prompt

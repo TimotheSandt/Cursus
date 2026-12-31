@@ -78,8 +78,10 @@ export function CatalogView() {
             </Link>
             <p className="text-sm text-zinc-500">
               {levelRange(c.level, c.level_end)} · {c.levels_total} niveau{c.levels_total > 1 ? "x" : ""} ·{" "}
-              {c.lessons_total} étapes
+              {c.steps_total} étapes
+              {!!c.paths?.length && ` · ${c.paths.length} chemins au choix`}
               {c.role === "owner" && " · ton cours"}
+              {c.role === "author" && " · co-auteur"}
               {c.role === "reader" && " · dans tes cours"}
             </p>
             <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{c.description}</p>

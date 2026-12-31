@@ -58,7 +58,8 @@ export function CostEstimateBox({ format = "parcours", level, levelEnd, generate
             Estimation {basisLabel(data.basis)}, pour {countUnits(format, data.levels)} d&apos;environ{" "}
             {Math.round(data.steps_per_level.lesson ?? 0)} leçons,{" "}
             {Math.round(data.steps_per_level.test ?? 0)} tests, un résumé express et un examen chacun. Le vrai
-            coût dépend de la longueur des réponses de l&apos;IA.
+            coût dépend de la longueur des réponses de l&apos;IA, et monte si le parcours se sépare en
+            plusieurs chemins (plus de niveaux à écrire).
           </p>
         )}
         <table className="w-full text-left">

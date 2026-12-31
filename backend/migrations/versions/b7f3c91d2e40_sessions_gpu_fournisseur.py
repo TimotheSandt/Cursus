@@ -17,24 +17,32 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+def _add(table: str, column: sa.Column[object]) -> None:
+    """Ajoute la colonne si elle manque : une base d'essai (staging) a pu la garder après un
+    retour en arrière de alembic_version."""
+    names = {c["name"] for c in sa.inspect(op.get_bind()).get_columns(table)}
+    if column.name not in names:
+        op.add_column(table, column)
+
+
 def upgrade() -> None:
-    op.add_column("ai_connections", sa.Column("options", sa.JSON(), nullable=True))
-    op.add_column("user_settings", sa.Column("gpu_flavors", sa.JSON(), nullable=True))
-    op.add_column(
+    _add("ai_connections", sa.Column("options", sa.JSON(), nullable=True))
+    _add("user_settings", sa.Column("gpu_flavors", sa.JSON(), nullable=True))
+    _add(
         "user_settings",
         sa.Column("cloud_auto_approve", sa.Boolean(), server_default=sa.false(), nullable=False),
     )
-    op.add_column(
+    _add(
         "user_settings",
         sa.Column("cloud_auto_max_eur", sa.Float(), server_default="1.0", nullable=False),
     )
-    op.add_column("cloud_jobs", sa.Column("flavor", sa.String(length=40), nullable=True))
-    op.add_column(
+    _add("cloud_jobs", sa.Column("flavor", sa.String(length=40), nullable=True))
+    _add(
         "cloud_jobs",
         sa.Column("origin", sa.String(length=20), server_default="admin", nullable=False),
     )
-    op.add_column("cloud_jobs", sa.Column("reason", sa.Text(), nullable=True))
-    op.add_column(
+    _add("cloud_jobs", sa.Column("reason", sa.Text(), nullable=True))
+    _add(
         "cloud_jobs",
         sa.Column("start_minutes", sa.Integer(), server_default="45", nullable=False),
     )

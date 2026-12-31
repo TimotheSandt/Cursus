@@ -48,7 +48,8 @@ def test_register_login_logout(anonymous_client: TestClient) -> None:
 
 def test_session_cookie_is_http_only_and_lax(anonymous_client: TestClient) -> None:
     response = anonymous_client.post(
-        "/api/auth/register", json={"email": "a@example.com", "password": PASSWORD}
+        "/api/auth/register",
+        json={"email": "a@example.com", "password": PASSWORD, "username": "alice"},
     )
     header = response.headers["set-cookie"].lower()
     assert "httponly" in header and "samesite=lax" in header
@@ -57,16 +58,21 @@ def test_session_cookie_is_http_only_and_lax(anonymous_client: TestClient) -> No
 def test_registration_rules(anonymous_client: TestClient, settings: Settings) -> None:
     c = anonymous_client
     register(c, "a@example.com")
-    dup = c.post("/api/auth/register", json={"email": "A@example.com", "password": PASSWORD})
-    assert dup.status_code == 409
-    short = c.post("/api/auth/register", json={"email": "b@example.com", "password": "court"})
-    assert short.status_code == 422
-    not_email = c.post("/api/auth/register", json={"email": "pas-un-mail", "password": PASSWORD})
-    assert not_email.status_code == 422
+
+    def attempt(email: str, password: str = PASSWORD, **more: str) -> int:
+        body = {"email": email, "password": password, "username": "bob", **more}
+        return c.post("/api/auth/register", json=body).status_code
+
+    assert attempt("A@example.com") == 409
+    assert attempt("b@example.com", "court") == 422
+    assert attempt("pas-un-mail") == 422
+    # Pseudo obligatoire.
+    assert attempt("b@example.com", username=" ") == 422
+    unnamed = c.post("/api/auth/register", json={"email": "b@example.com", "password": PASSWORD})
+    assert unnamed.status_code == 422
 
     settings.allow_registration = False
-    closed = c.post("/api/auth/register", json={"email": "c@example.com", "password": PASSWORD})
-    assert closed.status_code == 403
+    assert attempt("c@example.com") == 403
 
 
 def test_only_first_account_or_admin_email_is_admin(
@@ -160,4 +166,4 @@ def test_users_are_stored_without_plain_password(
 ) -> None:
     with session_factory() as s:
         user = s.query(User).one()
-        assert PASSWORD not in user.password_hash
+        assert user.password_hash and PASSWORD not in user.password_hash

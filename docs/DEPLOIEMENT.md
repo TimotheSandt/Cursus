@@ -67,6 +67,7 @@ CLOUDFLARE_ONLY=oui ADMIN_EMAIL=toi@exemple.fr ALLOW_REGISTRATION=oui SITE_PASSW
 ```
 
 Ajouter `NGINX_MODE=hote BACKEND_PORT=8000 FRONTEND_PORT=3000` pour le nginx du serveur.
+`ALLOW_REGISTRATION` ne compte plus dès que les inscriptions ont été ouvertes ou fermées dans l'espace admin du site.
 `--no-start` écrit seulement la configuration. `HTTP_PORT` et `HTTPS_PORT` changent les ports du serveur (80 et 443 par défaut).
 
 ## Avec le nginx déjà installé sur le serveur
@@ -128,10 +129,16 @@ restent, pour pouvoir revenir en arrière avec `./deploy/update.sh <version>`.
 ./deploy/versions.sh data            # taille des données : volume de la base, base, plus grosses tables
 ```
 
-Jamais supprimées : la version actuelle, une image utilisée par un conteneur (même arrêté) et
-les versions qu'une autre instance du serveur garde (la prod protège les siennes du nettoyage
-de la staging, et inversement). Les images d'avant l'historique sont rangées par date de
-création. Seules les images du dépôt `REGISTRY_IMAGES` sont touchées : les autres projets du
+Chaque instance (prod, staging) a sa propre liste et son propre nombre de versions gardées :
+`list` dans `/opt/cursus-staging` ne montre que les versions mises en service par la staging,
+et celles de la prod ne sont ni listées ni touchées (une ligne dit combien il y en a). Une
+version mise en service par les deux reste tant que l'une la garde. Les autres instances sont
+trouvées par leurs conteneurs (même arrêtés) : après un `docker compose down`, leurs versions
+semblent n'appartenir à personne. Ces images qu'aucune instance trouvée n'a mises en service
+(téléchargées à la main, antérieures à l'historique, instance arrêtée) sont listées à part et
+supprimées seulement par `./deploy/versions.sh clean --orphans` ou `remove`, jamais par le
+nettoyage automatique. Jamais supprimées : la version actuelle et une image utilisée par un
+conteneur (même arrêté). Seules les images du dépôt `REGISTRY_IMAGES` sont touchées : les autres projets du
 serveur, et les données (volumes), jamais. Le cache de construction (`docker builder prune`)
 ne concerne que les images construites sur le serveur. Les messages du script sont en anglais.
 
@@ -297,6 +304,40 @@ $DC exec -T db psql -U cursus -d postgres -1 -c "ALTER DATABASE cursus RENAME TO
 
 (La `SECRET_KEY` reprise de la prod reste dans `backend/.env` : remettre l'ancienne si les clés
 d'IA de la staging doivent redevenir lisibles.)
+
+### Reprendre sur la prod ce qu'on a fait sur la staging
+
+```bash
+cd /opt/cursus && ./deploy/importer-instance.sh /opt/cursus-staging
+```
+
+Le script demande le compte à importer, montre ce qui serait ajouté, puis demande l'accord avant
+d'écrire (`--essai` : montre seulement). Il ajoute au compte du même nom sur la prod ses cours,
+sa progression, son XP, ses documents, cartes, séances, exercices et coûts d'IA. Si l'adresse
+n'est pas la même des deux côtés : `--compte adresse-staging --vers adresse-prod`.
+
+- **Rien n'est perdu** : aucune suppression, et les données des autres comptes ne changent pas.
+- **Même cours des deux côtés** : il est complété, et la version la plus récente de chaque leçon
+  gagne (écriture, suggestion appliquée, atelier). Le meilleur score est gardé, comme dans l'app.
+  Une carte, une erreur ou une séance de révision suit le dernier côté où elle a servi.
+- **Cours régénéré ou réorganisé d'un côté** : les deux versions sont gardées, chacune avec sa
+  progression ; la plus ancienne prend le titre « … (version d'avant) » et se supprime à la main.
+- **Pas importés** : mot de passe, sessions, clés et réglages d'IA, partages, et ce qui concerne
+  le cours d'un autre compte. Le compte doit déjà exister sur la prod.
+- La prod doit être en marche et au moins aussi récente que la staging (sinon le script s'arrête
+  sans rien modifier) : `./deploy/update.sh <version>` d'abord.
+- Relancer le script n'ajoute rien en double. La staging n'est que lue.
+
+La base de la prod est sauvegardée juste avant dans `deploy/sauvegardes/` (à supprimer à la main
+quand tout va bien). Pour revenir à cet état (ce qui a été fait depuis sur la prod est perdu) :
+
+```bash
+DC="docker compose --env-file deploy/.env -f compose.prod.yaml"
+$DC stop backend
+$DC exec -T db pg_restore -U cursus -d cursus --clean --if-exists < deploy/sauvegardes/avant-import-….dump
+$DC start backend
+```
+
 Supprimer la staging : `docker compose --env-file deploy/.env -f compose.prod.yaml down -v`
 dans son dossier, puis retirer `cursus-staging.conf` de `sites-enabled` et
 `sites-available`, et `sudo systemctl reload nginx`.
@@ -376,6 +417,28 @@ $DC down               # arrêt (les données restent dans le volume db-data)
   la création de son compte.
 - Connexion : cookie de session `HttpOnly`, `Secure`, `SameSite=Lax` (30 jours) ; 10 échecs
   de connexion par adresse IP bloquent les essais pendant 15 minutes.
+
+## Connexion avec Google, GitHub ou Discord
+
+Rien à faire sur le serveur : tout se règle sur le site, dans Administration > Connexion et
+journal > Connexion avec un service. Chaque service y donne son adresse de retour à copier et ses
+étapes. Le bouton apparaît sur la page de connexion dès que l'identifiant et le secret sont
+enregistrés, et disparaît quand on les retire. Le secret est chiffré avec `SECRET_KEY`.
+
+- Adresse de retour : `https://<site>/api/auth/external/<google|github|discord>/callback`.
+- Production et staging : ajouter les deux adresses à la même application, puis saisir
+  l'identifiant et le secret sur chaque site. Après `copie-prod.sh`, la staging a déjà ceux de la
+  production (avec `--sans-cles`, le secret est à ressaisir).
+- Google : tant que l'application est « en test », seuls les comptes de test ajoutés dans
+  « Audience » peuvent se connecter. La publier suffit : l'e-mail n'est pas une donnée sensible.
+  Un changement d'adresse peut prendre de cinq minutes à quelques heures.
+- Le serveur doit pouvoir joindre `googleapis.com`, `github.com` et `discord.com`.
+
+## Connecteur pour les apps d'IA
+
+Rien à régler : l'adresse à donner à Claude, Codex, Gemini ou une autre app est `https://<site>/api/mcp` (affichée dans l'app). Claude appelle le site depuis ses serveurs (`160.79.104.0/21`), à travers Cloudflare : si la connexion échoue, regarder Cloudflare > Sécurité > Événements et laisser passer ces adresses (ChatGPT, Mistral et l'app Gemini appellent aussi depuis leurs serveurs ; Codex et Gemini CLI depuis l'ordinateur de l'élève) pour `/api/mcp`, `/api/oauth/` et `/.well-known/oauth-`. Le mot de passe nginx du site, s'il y en a un, ne s'applique pas aux adresses que Claude appelle (la page où l'on donne son accord, elle, reste derrière). Pas de blocage par adresse IP sur ces chemins : tous les élèves y arrivent depuis les mêmes adresses d'Anthropic. Les accords en attente et les écritures en cours sont en mémoire, comme les générations : garder un seul processus uvicorn.
+
+Vérifier : `curl -i -X POST https://<site>/api/mcp` doit répondre `401` avec un en-tête `www-authenticate: Bearer resource_metadata=…`.
 
 ## Mot de passe du site (optionnel)
 
