@@ -21,6 +21,8 @@ from app.auth.routes import router as auth_router
 from app.cards.routes import router as cards_router
 from app.chat.routes import router as chat_router
 from app.claude_app.routes import router as claude_router
+from app.cloud import service as cloud
+from app.cloud.routes import router as cloud_router
 from app.coach.routes import router as coach_router
 from app.config import get_settings
 from app.courses.coauthor_routes import router as coauthor_router
@@ -30,7 +32,7 @@ from app.courses.sharing_routes import router as sharing_router
 from app.culture import pairs, twins
 from app.culture.editor_routes import router as culture_editor_router
 from app.culture.routes import router as culture_router
-from app.db import database_is_up, get_sessionmaker
+from app.db import database_is_up, get_session_factory, get_sessionmaker
 from app.documents.routes import router as documents_router
 from app.exercises.routes import router as exercises_router
 from app.friends.routes import router as friends_router
@@ -53,14 +55,32 @@ def _set_twins_aside() -> None:
         logger.warning("Questions en double pas cherchées au démarrage : %s", exc)
 
 
+async def _reaper() -> None:
+    """Toutes les minutes : supprime les instances OVH jetables oubliées (INS-04). L'API
+    tourne avec un seul worker (tâches de fond en mémoire) : un seul ramasse-miettes."""
+    while True:
+        be = cloud.backend(get_settings())
+        if be is not None:
+            try:
+                await cloud.reap(get_session_factory(), be)
+            except Exception:  # noqa: BLE001 : le ramasse-miettes ne doit jamais s'arrêter
+                logging.getLogger("cursus.cloud").exception("Ramasse-miettes")
+        await asyncio.sleep(60)
+
+
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """Questions en double mises de côté au démarrage ; tâche de fond : tarifs des IA à jour."""
+    """Questions en double mises de côté au démarrage ; tâches de fond : tarifs des IA à jour,
+    ramasse-miettes des instances OVH (si elles sont activées)."""
     await asyncio.to_thread(_set_twins_aside)
     url = get_settings().ai_prices_url
-    task = asyncio.create_task(catalog.keep_fresh(get_sessionmaker(), url)) if url else None
+    tasks: list[asyncio.Task[None]] = []
+    if url:
+        tasks.append(asyncio.create_task(catalog.keep_fresh(get_sessionmaker(), url)))
+    if get_settings().cloud_provider != "off":
+        tasks.append(asyncio.create_task(_reaper()))
     yield
-    if task is not None:
+    for task in tasks:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
@@ -125,6 +145,7 @@ app.include_router(culture_router)
 app.include_router(rooms_router)
 app.include_router(friends_router)
 app.include_router(cards_router)
+app.include_router(cloud_router)
 app.include_router(workshop_router)
 app.include_router(exercises_router)
 app.include_router(saved_ideas_router)

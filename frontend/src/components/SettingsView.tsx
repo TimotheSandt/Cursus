@@ -6,6 +6,7 @@ import { api, type AppSettings } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import { ApiStatus } from "./ApiStatus";
 import { useAuth } from "./AuthProvider";
+import { CloudSettingsSection } from "./CloudSettingsSection";
 import { ClaudeSettingsSection } from "./ClaudeSettingsSection";
 import { ConnectionsSection } from "./ConnectionsSection";
 import { LearnerSettingsSection } from "./LearnerSettingsForm";
@@ -112,6 +113,8 @@ export function SettingsView() {
       )}
 
       <LearnerSettingsSection />
+
+      {user?.is_admin && <CloudSettingsSection />}
 
       <WorkshopSettingsSection />
 

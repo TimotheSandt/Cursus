@@ -99,6 +99,7 @@ SKIPPED = {
     "ai_shares": "partages avec d'autres comptes",
     "ai_grants": "partages avec d'autres comptes",
     "ai_turns": "partages avec d'autres comptes",
+    "cloud_jobs": "instances OVH jetables de là-bas, propres à l'instance",
     "trivia_question_subjects": "rangement de la banque commune, propre à l'instance",
     "trivia_twins": "doubles de la banque commune, propres à l'instance",
     "trivia_subjects": "rangement de la banque commune, propre à l'instance",

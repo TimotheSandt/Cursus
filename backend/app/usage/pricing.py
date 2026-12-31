@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
-PRICES_DATE = "2026-12-17"
+PRICES_DATE = "2026-12-20"
 
 
 @dataclass(frozen=True)
@@ -60,6 +60,15 @@ PRICES: dict[str, Price] = {
     "mistral-medium-latest": Price(1.50, 7.50),
     "mistral-small-latest": Price(0.15, 0.60),
     "codestral-latest": Price(0.30, 0.90),
+    # OVH AI Endpoints (ovhcloud.com/…/ai-endpoints/catalog, relevé le 2026-12-20). Un même
+    # modèle servi ailleurs (« compatible OpenAI ») prend ce tarif, approximatif : un tarif
+    # saisi par le compte passe avant.
+    "gpt-oss-120b": Price(0.09, 0.47),
+    "gpt-oss-20b": Price(0.05, 0.18),
+    "qwen3.5-397b-a17b": Price(0.71, 4.25),
+    "deepseek-v4.1-flash-1017": Price(0.31, 1.25),
+    "qwen3.6-35b-a3b": Price(0.20, 1.33),
+    "mistral-small-3.2-24b-instruct-2506": Price(0.10, 0.31),
 }
 
 

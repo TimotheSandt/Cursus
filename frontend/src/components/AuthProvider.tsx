@@ -16,6 +16,7 @@ import {
 } from "@/lib/nav";
 import { useCourseNavEntry } from "@/lib/navCourse";
 import { AssistantDock } from "./AssistantDock";
+import { CloudProposalsBanner } from "./CloudProposalsBanner";
 import { LearningChips } from "./LearningChips";
 import { RoomBubble } from "./RoomBubble";
 import { UsernameStep } from "./UsernameForm";
@@ -134,6 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         <main
           className={`mx-auto flex w-full flex-1 flex-col gap-10 px-5 pt-10 pb-28 sm:px-8 md:pb-12 ${pageWidth(pathname)}`}
         >
+          {user?.is_admin && <CloudProposalsBanner />}
           {content}
         </main>
       )}
