@@ -61,6 +61,8 @@ export type CultureOverview = {
   answered: number;
   correct: number;
   has_ai: boolean;
+  /** Questions notées « intéressant », à relire (CUL-28). */
+  interesting: number;
   /** Partie en cours de préparation en arrière-plan. */
   preparing?: Preparation | null;
 };
@@ -100,6 +102,35 @@ export const RATINGS: { value: Rating; label: string; icon: string }[] = [
   { value: "moyen", label: "Moyen", icon: "😐" },
   { value: "pas_interessant", label: "Pas intéressant", icon: "🥱" },
 ];
+
+/** Question notée « intéressant », avec sa réponse (CUL-28). */
+export type InterestingQuestion = Pick<
+  TriviaQuestion,
+  "id" | "theme" | "difficulty" | "kind" | "question" | "choices"
+> & {
+  correct_index: number;
+  explanation: string;
+  highlight: string | null;
+  topics: string[];
+  human: boolean;
+  /** Retirée de la banque : l'info est peut-être fausse. */
+  withdrawn: boolean;
+  rated_at: string;
+};
+
+export type InterestingList = {
+  /** Trouvées avec la recherche et le thème ; `questions` n'en est que le début. */
+  total: number;
+  /** Toutes les questions intéressantes, par thème. */
+  themes: Record<string, number>;
+  questions: InterestingQuestion[];
+};
+
+/** Thèmes à proposer comme filtres, le plus fourni d'abord ; aucun s'il n'y en a qu'un. */
+export function interestingThemes(themes: Record<string, number>): { code: string; count: number }[] {
+  const found = Object.entries(themes).map(([code, count]) => ({ code, count }));
+  return found.length > 1 ? found.sort((a, b) => b.count - a.count || a.code.localeCompare(b.code)) : [];
+}
 
 /**
  * La bonne réponse en toutes lettres (« l'affirmation est fausse », « c'était « Mercure » ») :

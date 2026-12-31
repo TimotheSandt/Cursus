@@ -17,6 +17,7 @@ import type {
   BankRequest,
   CultureOverview,
   CultureSubject,
+  InterestingList,
   Preparation,
   Quiz,
   QuizRequest,
@@ -1627,6 +1628,11 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ rating }),
     }),
+  /** Questions notées « intéressant », avec leurs réponses (CUL-28). */
+  getInteresting: (where: { q: string; theme: string; limit: number }) =>
+    request<InterestingList>(
+      `/api/culture/questions/interesting?${new URLSearchParams({ ...where, limit: String(where.limit) })}`,
+    ),
   reportQuestion: (id: number, reason: string) =>
     request<{ hidden: boolean }>(`/api/culture/questions/${id}/report`, {
       method: "POST",

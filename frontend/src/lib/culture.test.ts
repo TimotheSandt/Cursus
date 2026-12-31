@@ -11,6 +11,7 @@ import {
   difficultyChoices,
   explanationParts,
   firstUnanswered,
+  interestingThemes,
   isPreparation,
   levelChange,
   type Preparation,
@@ -266,5 +267,19 @@ describe("difficulté au lancement (CUL-24)", () => {
     expect(requestTitle({ kind: "theme", theme: "histoire" })).toBe("Histoire");
     expect(requestTitle({ kind: "subject", subject: "Les volcans" })).toBe("Les volcans");
     expect(requestTitle({ kind: "mix" })).toBe("Mélange");
+  });
+});
+
+describe("questions intéressantes (CUL-28)", () => {
+  it("range les thèmes du plus fourni au moins fourni", () => {
+    expect(interestingThemes({ sport: 1, arts: 3, histoire: 1 })).toEqual([
+      { code: "arts", count: 3 },
+      { code: "histoire", count: 1 },
+      { code: "sport", count: 1 },
+    ]);
+  });
+  it("ne propose pas de filtre pour un seul thème", () => {
+    expect(interestingThemes({ arts: 3 })).toEqual([]);
+    expect(interestingThemes({})).toEqual([]);
   });
 });
