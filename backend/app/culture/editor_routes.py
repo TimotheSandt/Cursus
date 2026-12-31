@@ -45,7 +45,8 @@ class EditorQuestionOut(BaseModel):
 
 
 class DraftIn(BaseModel):
-    theme: ThemeCode
+    # Vide : pas encore choisi, ou celui que l'IA donnera au sujet nouveau.
+    theme: ThemeCode | Literal[""]
     difficulty: int = Field(ge=1, le=3)
     kind: Literal["vrai_faux", "qcm"]
     question: str = Field(max_length=300)
@@ -113,6 +114,18 @@ class SaveIn(BaseModel):
     # Défi où la mettre, à la place de `replace` ; absent : seulement dans la banque.
     day: Day | None = None
     replace: int | None = None
+
+
+class CategoryOut(BaseModel):
+    subject: str
+    theme: str
+    questions: int
+
+
+class CategoriesOut(BaseModel):
+    # Un sujet porte déjà ce nom.
+    exact: bool
+    categories: list[CategoryOut]
 
 
 class EditorPageOut(BaseModel):
@@ -332,6 +345,15 @@ def forget_job(user: EditorDep) -> Response:
     """Le résultat du dernier travail a été lu."""
     editor.editor_jobs.forget(user.id)
     return Response(status_code=204)
+
+
+@router.get("/categories", response_model=CategoriesOut)
+def find_categories(
+    user: EditorDep, session: SessionDep, q: Annotated[str, Query(max_length=120)] = ""
+) -> CategoriesOut:
+    """Sujets existants où ranger une question, pour ne pas en créer un presque identique."""
+    exact, found = editor.categories(session, user.id, q)
+    return CategoriesOut(exact=exact, categories=[CategoryOut(**asdict(c)) for c in found])
 
 
 @router.get("/questions", response_model=EditorPageOut)

@@ -3,6 +3,8 @@ import {
   deadlineText,
   type EditorQuestion,
   emptyDraft,
+  isTheme,
+  matchingThemes,
   moved,
   progressText,
   toFill,
@@ -16,6 +18,15 @@ describe("rédaction de la Culture G", () => {
     expect(moved([1, 2, 3], 2, -1)).toEqual([1, 3, 2]);
     expect(moved([1, 2, 3], 0, -1)).toEqual([1, 2, 3]);
     expect(moved([1, 2, 3], 2, 1)).toEqual([1, 2, 3]);
+  });
+
+  it("trouve les thèmes sans accents ni majuscules, et n'en refait pas une catégorie", () => {
+    expect(matchingThemes("geo")).toEqual(["geographie"]);
+    expect(matchingThemes("Séries cinema")).toEqual(["ecrans"]);
+    expect(matchingThemes("")).toHaveLength(10);
+    expect(matchingThemes("volcans")).toEqual([]);
+    expect(isTheme(" géographie ")).toBe(true);
+    expect(isTheme("géo")).toBe(false);
   });
 
   it("dit ce qui sera tiré tout seul", () => {

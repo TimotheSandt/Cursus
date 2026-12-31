@@ -1,5 +1,7 @@
 /** Rédaction de la Culture G : défi du lendemain et questions écrites à la main (CUL-25, CUL-26). */
 
+import { THEME_INFO } from "./culture";
+
 export const DAILY_SIZE = 10;
 
 export type EditorQuestion = {
@@ -21,6 +23,7 @@ export type EditorQuestion = {
 };
 
 export type Draft = {
+  /** Vide : pas encore choisi, ou celui que l'IA donnera à une catégorie nouvelle. */
   theme: string;
   difficulty: number;
   kind: "vrai_faux" | "qcm";
@@ -55,9 +58,33 @@ export type Editor = {
 
 export type SaveRequest = { draft: Draft; edits?: number; day?: string; replace?: number };
 
+/** Où ranger une question : un thème général, ou un sujet précis (`theme` vide s'il est nouveau). */
+export type Category = { theme: string; subject: string };
+
+export type KnownCategory = Category & { questions: number };
+
+const plain = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+/** Thèmes généraux dont le nom contient tous les mots tapés. */
+export function matchingThemes(typed: string): string[] {
+  const words = plain(typed).split(/\s+/).filter(Boolean);
+  return Object.entries(THEME_INFO)
+    .filter(([, t]) => words.every((w) => plain(t.label).includes(w)))
+    .map(([code]) => code);
+}
+
+/** Le nom tapé est exactement celui d'un thème : inutile d'en faire une catégorie. */
+export function isTheme(typed: string): boolean {
+  return Object.values(THEME_INFO).some((t) => plain(t.label) === plain(typed.trim()));
+}
+
 export function emptyDraft(): Draft {
   return {
-    theme: "histoire",
+    theme: "",
     difficulty: 2,
     kind: "qcm",
     question: "",

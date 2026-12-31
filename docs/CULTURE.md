@@ -218,6 +218,14 @@ du rédacteur, qui paie. Refusée, une question n'est pas enregistrée : la rais
 brouillon reste. Personne ne peut passer outre. Sans IA, on peut seulement choisir dans la banque.
 Modifier une question déjà jouée en crée une nouvelle, pour garder les réponses passées justes.
 
+**Catégorie** (CUL-29). Un seul champ cherche dans les thèmes généraux et dans les sujets précis de
+la banque (`GET /editor/categories`), sous tous leurs noms et même mal tapés ; les sujets personnels
+n'y sont jamais. Rien ne convient : « Créer ». La nouvelle catégorie est un sujet précis comme les
+autres : à l'enregistrement, l'IA corrige son nom, la reconnaît si elle existe déjà autrement dit,
+la range, et la question prend le thème où elle est rangée. Les 10 thèmes généraux restent fixes.
+La catégorie se choisit à la création ; ensuite, seul le thème général se modifie (le sujet d'une
+question n'est jamais réécrit).
+
 **« Écrite par un humain »** (`trivia_questions.human`), montrée aux joueurs, aussi en salon :
 - gardée si l'IA a seulement vérifié, corrigé les fautes ou rendu l'explication plus claire ;
   « Corriger les fautes » est refusé si le texte change trop (`fix_typos`) ;

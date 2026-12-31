@@ -568,6 +568,7 @@ class AIHelp(BaseModel):
 class Sketch:
     """Question en cours d'écriture : tout peut manquer, sauf l'énoncé."""
 
+    # Vide : pas encore choisi, ou celui du sujet, que l'IA n'a pas encore rangé.
     theme: str
     difficulty: int
     kind: str
@@ -576,6 +577,7 @@ class Sketch:
     correct_index: int
     explanation: str
     topic: str
+    subject: str = ""
 
 
 async def complete(writer: Provider, sketch: Sketch) -> AIQuestion:
@@ -592,7 +594,9 @@ async def complete(writer: Provider, sketch: Sketch) -> AIQuestion:
         f"<enonce>{data_line(s.question, 300)}</enonce>\n{choices}\n"
         f"<bonne_reponse>{data_line(right)}</bonne_reponse>\n"
         f"<explication>{data_line(s.explanation, 600)}</explication>\n"
-        f"Thème : {s.theme} ; difficulté : {s.difficulty} ; forme : {s.kind}.\n\n"
+        f"<sujet>{data_line(s.subject)}</sujet>\n"
+        f"Thème : {s.theme or 'à toi de choisir'} ; difficulté : {s.difficulty} ; "
+        f"forme : {s.kind}.\n\n"
         "Renvoie dans questions une seule question : garde mot pour mot l'énoncé, les choix et "
         "l'explication déjà donnés, garde sa bonne réponse si elle est donnée, et écris le "
         "reste. Si l'énoncé vise une personne privée ou n'est pas de la culture générale, "
@@ -622,7 +626,7 @@ async def complete(writer: Provider, sketch: Sketch) -> AIQuestion:
         raise AIError("L'IA a changé ce que tu avais écrit : rien n'est repris, réessaie.")
     q = out.questions[0]
     changes: dict[str, object] = {
-        "theme": s.theme,
+        "theme": s.theme or q.theme,
         "difficulty": s.difficulty,
         "question": s.question,
         "explanation": s.explanation or q.explanation,
