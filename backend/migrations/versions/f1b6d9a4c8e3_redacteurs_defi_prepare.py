@@ -1,7 +1,7 @@
 """rédacteurs de quiz, défi du jour préparé la veille, questions écrites par un humain
 
 Revision ID: f1b6d9a4c8e3
-Revises: d5a8c3f1e7b2
+Revises: e3a7c5d9b1f2
 Create Date: 2026-12-30 07:00:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'f1b6d9a4c8e3'
-down_revision: Union[str, Sequence[str], None] = 'd5a8c3f1e7b2'
+down_revision: Union[str, Sequence[str], None] = 'e3a7c5d9b1f2'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
