@@ -51,6 +51,8 @@ class User(Base):
     # Décidés par l'administrateur (ADM-01) : ne plus partager ni inviter ; ne plus se connecter.
     sharing_blocked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     suspended: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Rédacteur de quiz (ADM-10) : prépare le défi du lendemain et écrit des questions.
+    quiz_editor: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Dernière visite, à quelques minutes près (voir auth.service.touch).
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -1085,8 +1087,10 @@ class TriviaQuestion(Base):
     created_by: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
-    # IA qui l'a écrite (« Gemini · gemini-3.5-flash »).
+    # IA qui l'a écrite (« Gemini · gemini-3.5-flash ») ; vide : écrite à la main.
     ai: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # Écrite par un humain, l'IA n'a fait que la vérifier ou corriger des détails (CUL-26).
+    human: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -1250,12 +1254,15 @@ class TriviaReport(Base):
 
 
 class TriviaDaily(Base):
-    """Défi du jour : les mêmes questions pour tous les comptes ce jour-là."""
+    """Défi du jour : les mêmes questions pour tous les comptes ce jour-là. Préparé la veille
+    par un rédacteur (CUL-25), il peut être incomplet : le premier joueur le fait compléter."""
 
     __tablename__ = "trivia_daily"
 
     day: Mapped[str] = mapped_column(String(10), primary_key=True)
     question_ids: Mapped[list[int]] = mapped_column(JSON)
+    # Rédacteurs qui ont vu les réponses d'avance : hors du classement de ce défi.
+    seen_by: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")
 
 
 class QuizRoom(Base):

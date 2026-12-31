@@ -80,6 +80,7 @@ describe("navigation", () => {
     expect(pageWidth("/settings")).toBe("max-w-5xl");
     expect(pageWidth("/profil")).toBe("max-w-5xl");
     expect(pageWidth("/amis")).toBe("max-w-5xl");
+    expect(pageWidth("/culture/redaction")).toBe("max-w-5xl");
   });
 });
 

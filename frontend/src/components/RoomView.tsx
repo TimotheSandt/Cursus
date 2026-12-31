@@ -16,6 +16,7 @@ import { byRank, medal, type Room, roomTitle, winnerText, writingText } from "@/
 import { playCorrect, playFanfare, playFinish } from "@/lib/sounds";
 import { useRoom } from "@/lib/useRoom";
 import { ErrorBox } from "./ErrorBox";
+import { HumanTag } from "./HumanTag";
 import { InvitePanel } from "./InvitePanel";
 import { RoomAI } from "./RoomAI";
 import { RoomSettingsForm } from "./RoomSettingsForm";
@@ -396,6 +397,7 @@ function Question({
             </span>
           )}
           <span className="tag">{DIFFICULTY_LABELS[q.difficulty] ?? ""}</span>
+          {q.human && <HumanTag />}
         </div>
         {!reveal && <Countdown key={room.number} deadline={deadline} total={room.phase_ms} />}
         <p className="font-display text-2xl leading-snug font-bold sm:text-3xl">{q.question}</p>

@@ -15,6 +15,7 @@ class AccountOut(BaseModel):
     is_admin: bool
     sharing_blocked: bool
     suspended: bool
+    quiz_editor: bool
     created_at: datetime
     last_seen_at: datetime | None
     courses: int
@@ -30,6 +31,7 @@ class AccountIn(BaseModel):
 
     sharing_blocked: bool | None = None
     suspended: bool | None = None
+    quiz_editor: bool | None = None
 
 
 class DeleteIn(BaseModel):

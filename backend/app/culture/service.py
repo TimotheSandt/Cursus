@@ -9,7 +9,7 @@ import random
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import Select, case, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -247,6 +247,7 @@ def question_out(
         choices=list(q.choices),
         order=order,
         reported=reported,
+        human=q.human,
     )
     if answer is not None:
         out.choice = answer.choice
@@ -269,7 +270,16 @@ def levels_of(game: TriviaQuiz | QuizRoom) -> dict[int, int]:
     return dict(zip(game.question_ids, game.levels, strict=True))
 
 
-def _daily_ranking(session: Session, quiz: TriviaQuiz) -> RankingOut:
+def knew_daily(session: Session, day: str) -> list[int]:
+    """Comptes qui ont vu les réponses du défi en le préparant : pas dans son classement."""
+    daily = session.get(TriviaDaily, day)
+    return list(daily.seen_by) if daily is not None else []
+
+
+def _daily_ranking(session: Session, quiz: TriviaQuiz) -> RankingOut | None:
+    knew = knew_daily(session, quiz.day)
+    if quiz.user_id in knew:
+        return None
     others = list(
         session.scalars(
             select(TriviaQuiz.correct).where(
@@ -277,6 +287,7 @@ def _daily_ranking(session: Session, quiz: TriviaQuiz) -> RankingOut:
                 TriviaQuiz.day == quiz.day,
                 TriviaQuiz.finished_at.is_not(None),
                 TriviaQuiz.id != quiz.id,
+                TriviaQuiz.user_id.not_in(knew),
             )
         )
     )
@@ -357,9 +368,11 @@ def store(
     ai: str,
     subject: str,
     questions: list[VerifiedQuestion],
-) -> int:
-    """Ajoute un lot à la banque, sans les doublons ; renvoie le nombre ajouté."""
-    added = 0
+    *,
+    human: bool = False,
+) -> list[int]:
+    """Ajoute un lot à la banque, sans les doublons ; renvoie les questions ajoutées."""
+    added: list[int] = []
     for q in questions:
         print_ = rules.fingerprint(q.question)
         if not print_ or session.scalar(
@@ -384,13 +397,14 @@ def store(
             checked=True,
             created_by=user_id,
             ai=ai[:120],
+            human=human,
         )
         try:
             with session.begin_nested():
                 session.add(row)
         except IntegrityError:
             continue  # même question ajoutée en même temps par une autre requête
-        added += 1
+        added.append(row.id)
     session.commit()
     return added
 
@@ -406,6 +420,29 @@ async def fill_bank(
     """Écrit et vérifie un lot pour tous, sans tenir compte des goûts du compte ; renvoie le
     nombre ajouté. Refused et AIError remontent."""
     return await _fill(session, user_id, writer, reviewer, theme, subject, tastes=False)
+
+
+async def write_chosen(
+    session: Session,
+    user_id: int,
+    writer: Provider,
+    reviewer: Provider | None,
+    theme: str | None,
+    subject: str,
+    difficulty: int | None,
+) -> list[int]:
+    """Lot demandé par un rédacteur (CUL-25), dans la banque comme les autres ; renvoie les
+    questions ajoutées. Refused et AIError remontent."""
+    return await _write(
+        session,
+        user_id,
+        writer,
+        reviewer,
+        theme,
+        subject,
+        tastes=False,
+        difficulty=difficulty,
+    )
 
 
 def _recent_questions(session: Session, theme: str | None, subject_key: str) -> list[str]:
@@ -451,8 +488,33 @@ async def _fill(
     tastes: bool = True,
     difficulty: int | None = None,
 ) -> int:
+    """Fait écrire un lot (voir _write) ; renvoie le nombre ajouté."""
+    written = await _write(
+        session,
+        user_id,
+        writer,
+        reviewer,
+        theme,
+        subject,
+        tastes=tastes,
+        difficulty=difficulty,
+    )
+    return len(written)
+
+
+async def _write(
+    session: Session,
+    user_id: int,
+    writer: Provider | None,
+    reviewer: Provider | None,
+    theme: str | None,
+    subject: str,
+    *,
+    tastes: bool,
+    difficulty: int | None,
+) -> list[int]:
     """Fait écrire un lot de questions par l'IA du compte, toutes de `difficulty` si elle est
-    donnée ; renvoie le nombre ajouté. Lève CultureError sans IA ;
+    donnée ; renvoie celles qui sont ajoutées. Lève CultureError sans IA ;
     Refused et AIError remontent."""
     if writer is None:
         missing, choice = "", ""
@@ -648,12 +710,33 @@ def _count_levels(questions: Iterable[TriviaQuestion]) -> Counter[int]:
 # --- Création d'une partie --------------------------------------------------------------
 
 
+def reserved(session: Session) -> set[int]:
+    """Questions choisies pour un défi que personne n'a encore commencé (CUL-25)."""
+    # Le jour le plus en retard sur Terre : les défis d'avant sont passés pour tout le monde.
+    oldest = (learning.now() - timedelta(hours=12)).date().isoformat()
+    started = select(TriviaQuiz.day).where(TriviaQuiz.kind == "daily", TriviaQuiz.day >= oldest)
+    stmt = select(TriviaDaily.question_ids).where(
+        TriviaDaily.day >= oldest, TriviaDaily.day.not_in(started)
+    )
+    return {qid for ids in session.scalars(stmt) for qid in ids}
+
+
+def _reserved_last(session: Session, found: list[TriviaQuestion]) -> list[TriviaQuestion]:
+    """Mélange, puis sort celles d'un défi à venir, pour ne pas les montrer d'avance ; trop peu
+    d'autres questions : elles restent, à la fin."""
+    random.shuffle(found)
+    kept_back = reserved(session)
+    free = [q for q in found if q.id not in kept_back]
+    if len(free) >= 2 * rules.QUIZ_SIZE:
+        return free
+    return free + [q for q in found if q.id in kept_back]
+
+
 def _unseen(session: Session, user_id: int, stmt: Select[TriviaQuestion]) -> list[TriviaQuestion]:
     """Questions jamais vues ni signalées par le compte, mélangées, puis celles des thèmes et
     sujets qui lui plaisent d'abord (CUL-13)."""
     excluded = _seen(session, user_id) | _reported(session, user_id)
-    found = [q for q in session.scalars(stmt) if q.id not in excluded]
-    random.shuffle(found)
+    found = _reserved_last(session, [q for q in session.scalars(stmt) if q.id not in excluded])
     themes, topics = _tastes(session, user_id)
     if not themes and not topics:
         return found
@@ -703,23 +786,46 @@ def _open_daily(session: Session, user_id: int, day: str) -> TriviaQuiz | None:
     )
 
 
-async def _pick_daily_confirmed(session: Session, verifier: Provider | None) -> list[int]:
-    ids: list[int] = []
-    for _ in range(CONFIRM_ROUNDS):
-        ids = _pick_daily(session)
-        chosen = list(session.scalars(select(TriviaQuestion).where(TriviaQuestion.id.in_(ids))))
-        if not await confirm(session, verifier, chosen):
-            return ids
-    return _pick_daily(session)
+def daily_started(session: Session, day: str) -> bool:
+    """Un compte a déjà ouvert ce défi : il ne change plus, pour rester le même pour tous."""
+    return bool(
+        session.scalar(select(exists().where(TriviaQuiz.kind == "daily", TriviaQuiz.day == day)))
+    )
 
 
-def _pick_daily(session: Session) -> list[int]:
-    """10 questions de thèmes variés, de la plus facile à la plus difficile (CUL-23), les moins
-    servies d'abord ; au plus 2 par thème quand c'est possible."""
-    pool = list(session.scalars(_active(session)))
+def locked_daily(session: Session, day: str) -> TriviaDaily | None:
+    """Défi de ce jour, verrouillé jusqu'au prochain commit : un rédacteur ne le change pas
+    pendant qu'un joueur l'ouvre."""
+    stmt = select(TriviaDaily).where(TriviaDaily.day == day).with_for_update()
+    return session.scalar(stmt.execution_options(populate_existing=True))
+
+
+def active_only(session: Session, ids: Sequence[int]) -> list[int]:
+    """Les questions encore en banque, dans le même ordre."""
+    stmt = select(TriviaQuestion.id).where(
+        TriviaQuestion.id.in_(ids), TriviaQuestion.status == "active"
+    )
+    active = set(session.scalars(stmt))
+    return [qid for qid in ids if qid in active]
+
+
+def _daily_pool(session: Session, kept: Sequence[int]) -> list[TriviaQuestion]:
+    """De quoi compléter `kept`, sans les questions d'un autre défi préparé (sauf s'il n'en reste
+    pas assez) : elles sortiraient un jour trop tôt."""
+    found = [q for q in session.scalars(_active(session)) if q.id not in kept]
+    kept_back = reserved(session)
+    free = [q for q in found if q.id not in kept_back]
+    return free if len(free) >= rules.QUIZ_SIZE - len(kept) else found
+
+
+def _pick_daily(session: Session, kept: Sequence[int]) -> list[int]:
+    """Complète `kept` à 10 questions de thèmes variés, de la plus facile à la plus difficile
+    (CUL-23), les moins servies d'abord ; au plus 2 par thème quand c'est possible."""
+    mine = list(session.scalars(select(TriviaQuestion).where(TriviaQuestion.id.in_(kept))))
+    pool = _daily_pool(session, kept)
     random.shuffle(pool)
     pool.sort(key=lambda q: q.served)
-    per_theme: Counter[str] = Counter()
+    per_theme: Counter[str] = Counter(q.theme for q in mine)
     spread: list[TriviaQuestion] = []
     for q in pool:
         if per_theme[q.theme] < 2:
@@ -728,19 +834,33 @@ def _pick_daily(session: Session) -> list[int]:
     chosen = {q.id for q in spread}
     spread += [q for q in pool if q.id not in chosen]
     spread = spread_ranks(spread, _quiz_of)
-    difficulty = {q.id: q.difficulty for q in spread}
-    ids = rules.pick(list(difficulty.items()), rules.rising_mix())
-    return list(_rising(session, {qid: difficulty[qid] for qid in ids}))
+    difficulty = {q.id: q.difficulty for q in [*spread, *mine]}
+    picked = rules.pick(
+        [(q.id, q.difficulty) for q in spread],
+        rules.rest_of(rules.rising_mix(), _count_levels(mine)),
+        rules.QUIZ_SIZE - len(kept),
+    )
+    ids = list(kept)
+    for qid in _rising(session, {qid: difficulty[qid] for qid in picked}):
+        ids = rules.insert_rising(ids, difficulty, qid)
+    return ids
 
 
 async def _fill_daily(
-    session: Session, user_id: int, writer: Provider | None, reviewer: Provider | None
+    session: Session,
+    user_id: int,
+    kept: Sequence[int],
+    writer: Provider | None,
+    reviewer: Provider | None,
 ) -> None:
     """Fait écrire ce qui manque au défi du jour : des questions, ou une difficulté presque
     absente de la banque (sans IA, ou si elle échoue, on se contente de ce qu'il y a)."""
-    have = _count_levels(session.scalars(_active(session)))
-    enough = have.total() >= rules.QUIZ_SIZE
-    target = rules.to_write(have, rules.rising_mix(), rules.QUIZ_SIZE)
+    mine = session.scalars(select(TriviaQuestion).where(TriviaQuestion.id.in_(kept)))
+    wanted = rules.rest_of(rules.rising_mix(), _count_levels(mine))
+    have = _count_levels(_daily_pool(session, kept))
+    need = rules.QUIZ_SIZE - len(kept)
+    enough = have.total() >= need
+    target = rules.to_write(have, wanted, need)
     if target is None or (enough and writer is None):
         return
     try:
@@ -749,6 +869,62 @@ async def _fill_daily(
         if not enough:
             raise
         logger.warning("Défi du jour sans questions nouvelles : %s", exc)
+
+
+async def complete_daily(
+    session: Session,
+    user_id: int,
+    kept: Sequence[int],
+    writer: Provider | None,
+    reviewer: Provider | None,
+) -> list[int]:
+    """Les 10 questions d'un défi : `kept`, dans leur ordre, et ce qu'il manque pris dans la
+    banque et vérifié. N'enregistre pas le défi. Lève CultureError ou AIError."""
+    if len(kept) >= rules.QUIZ_SIZE:
+        return list(kept)
+    await _fill_daily(session, user_id, kept, writer, reviewer)
+    ids = _pick_daily(session, kept)
+    for _ in range(CONFIRM_ROUNDS):
+        chosen = list(session.scalars(select(TriviaQuestion).where(TriviaQuestion.id.in_(ids))))
+        if not await confirm(session, reviewer or writer, chosen):
+            break
+        kept = active_only(session, kept)
+        ids = _pick_daily(session, kept)
+    if len(ids) < rules.QUIZ_SIZE:
+        raise CultureError("Pas encore assez de questions pour le défi du jour.")
+    return ids
+
+
+async def _daily_questions(
+    session: Session, user_id: int, day: str, writer: Provider | None, reviewer: Provider | None
+) -> list[int]:
+    """Questions du défi à ouvrir : celles déjà fixées, ou préparées (CUL-25) et complétées.
+    Le défi reste verrouillé jusqu'au commit de la partie, qui le fixe pour tous."""
+    for _ in range(CONFIRM_ROUNDS):
+        daily = locked_daily(session, day)
+        prepared = list(daily.question_ids) if daily is not None else []
+        kept = active_only(session, prepared)
+        if daily is not None and (len(kept) == rules.QUIZ_SIZE or daily_started(session, day)):
+            return prepared
+        session.commit()  # l'IA peut être longue : le verrou n'attend pas avec elle
+        ids = await complete_daily(session, user_id, kept, writer, reviewer)
+        daily = locked_daily(session, day)
+        if daily is None and not prepared:
+            try:
+                with session.begin_nested():
+                    session.add(TriviaDaily(day=day, question_ids=ids, seen_by=[]))
+            except IntegrityError:
+                continue  # fixé ou préparé en même temps par un autre compte
+            return ids
+        if (
+            daily is not None
+            and list(daily.question_ids) == prepared
+            and not daily_started(session, day)
+        ):
+            daily.question_ids = ids
+            return ids
+        session.commit()
+    raise CultureError("Le défi du jour vient de changer : réessaie.")
 
 
 async def create_quiz(
@@ -801,21 +977,8 @@ async def create_quiz(
         mine = _open_daily(session, uid, day)
         if mine is not None:
             return mine
-        daily = session.get(TriviaDaily, day)
-        if daily is None:
-            await _fill_daily(session, uid, writer, reviewer)
-            ids = await _pick_daily_confirmed(session, verifier)
-            if len(ids) < rules.QUIZ_SIZE:
-                raise CultureError("Pas encore assez de questions pour le défi du jour.")
-            daily = TriviaDaily(day=day, question_ids=ids)
-            try:
-                with session.begin_nested():
-                    session.add(daily)
-            except IntegrityError:
-                # Choisi en même temps par un autre compte : on prend le sien.
-                daily = session.get(TriviaDaily, day)
-                assert daily is not None
-        return _new_quiz(session, uid, "daily", list(daily.question_ids))
+        ids = await _daily_questions(session, uid, day, writer, reviewer)
+        return _new_quiz(session, uid, "daily", ids)
 
     if kind == "theme":
         if theme not in THEME_BY_CODE:
@@ -978,8 +1141,10 @@ async def group_questions(
         return only in (None, q.difficulty)
 
     def pool() -> list[TriviaQuestion]:
-        found = [q for q in session.scalars(_active(session, theme, key)) if q.id not in reported]
-        random.shuffle(found)
+        found = _reserved_last(
+            session,
+            [q for q in session.scalars(_active(session, theme, key)) if q.id not in reported],
+        )
         return sorted(found, key=lambda q: (not fits(q), seen[q.id]))
 
     def fresh() -> list[TriviaQuestion]:

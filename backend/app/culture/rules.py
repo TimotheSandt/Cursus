@@ -97,6 +97,22 @@ def only_level(wanted: dict[int, int]) -> int | None:
     return next(iter(wanted)) if len(wanted) == 1 else None
 
 
+def rest_of(wanted: dict[int, int], have: Counter[int]) -> dict[int, int]:
+    """Ce qu'il reste à prendre par difficulté quand `have` est déjà choisi. Trop d'une
+    difficulté : c'est la plus demandée qui cède la place."""
+    left = {d: max(0, n - have[d]) for d, n in wanted.items()}
+    for _ in range(sum(left.values()) - max(0, sum(wanted.values()) - have.total())):
+        left[max(left, key=lambda d: left[d])] -= 1
+    return left
+
+
+def insert_rising(ids: Sequence[int], levels: dict[int, int], new: int) -> list[int]:
+    """Ajoute une question avant la première qui est plus difficile, sans toucher à l'ordre
+    des autres."""
+    at = next((i for i, q in enumerate(ids) if levels[q] > levels[new]), len(ids))
+    return [*ids[:at], new, *ids[at:]]
+
+
 def to_write(
     have: Counter[int], wanted: dict[int, int], need: int, *, balance: bool = True
 ) -> int | None:

@@ -67,6 +67,8 @@ def list_accounts(_: AdminDep, session: SessionDep) -> list[AccountOut]:
 def update_account(body: AccountIn, user: TargetDep, session: SessionDep) -> list[AccountOut]:
     if body.sharing_blocked is not None:
         service.set_sharing_blocked(session, user, body.sharing_blocked)
+    if body.quiz_editor is not None:
+        service.set_quiz_editor(session, user, body.quiz_editor)
     if body.suspended is not None:
         service.set_suspended(session, user, body.suspended)
     return service.accounts(session)

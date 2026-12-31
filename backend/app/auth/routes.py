@@ -50,8 +50,22 @@ def _sharer(user: UserDep) -> User:
     return user
 
 
+def is_quiz_editor(user: User) -> bool:
+    """L'administrateur, ou un compte à qui il a donné le rôle (ADM-10) et dont le partage n'est
+    pas bloqué : ces questions vont à tout le monde."""
+    return user.is_admin or (user.quiz_editor and not user.sharing_blocked)
+
+
+def _editor(user: UserDep) -> User:
+    if not is_quiz_editor(user):
+        raise HTTPException(status_code=403, detail="Réservé aux rédacteurs de quiz.")
+    return user
+
+
 # Compte qui a le droit de partager : à prendre dans toute route qui publie, partage ou invite.
 SharerDep = Annotated[User, Depends(_sharer)]
+
+EditorDep = Annotated[User, Depends(_editor)]
 
 
 class RegisterIn(BaseModel):
@@ -103,6 +117,8 @@ class UserOut(BaseModel):
     username: str | None
     is_admin: bool
     sharing_blocked: bool
+    # Peut préparer le défi du lendemain et écrire des questions (ADM-10).
+    quiz_editor: bool
     # Faux : compte créé avec un service (Google…), sans mot de passe pour l'instant.
     has_password: bool
 
@@ -160,6 +176,7 @@ def _out(user: User) -> UserOut:
         username=user.username,
         is_admin=user.is_admin,
         sharing_blocked=user.sharing_blocked,
+        quiz_editor=is_quiz_editor(user),
         has_password=user.password_hash is not None,
     )
 

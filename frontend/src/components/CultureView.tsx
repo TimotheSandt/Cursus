@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { type CultureTheme, preparationText, type QuizRequest, successRate, tasteLabel } from "@/lib/culture";
 import { useResetOnHide, useResource } from "@/lib/useResource";
 import { useQuizStart } from "@/lib/useQuizStart";
+import { useAuth } from "./AuthProvider";
 import { DifficultyDialog } from "./DifficultyDialog";
 import { ErrorBox } from "./ErrorBox";
 import { PopularSubjects } from "./PopularSubjects";
@@ -19,6 +20,7 @@ const LEVEL_TAG: Record<number, string> = { 1: "tag-moss", 2: "tag-sun", 3: "tag
 /** Espace culture générale (CUL-*) : défi du jour, thèmes, sujet précis, à revoir. */
 export function CultureView() {
   const router = useRouter();
+  const { user } = useAuth();
   const { data, error, reload } = useResource(useCallback(() => api.getCulture(), []));
   const { start, preparing, busy, error: startError } = useQuizStart(data?.preparing ?? null);
   // Partie dont on demande la difficulté.
@@ -38,6 +40,11 @@ export function CultureView() {
           <p className="eyebrow">10 questions · une explication après chaque réponse · sans chrono</p>
           <h1 className="text-4xl font-bold">Culture G</h1>
         </div>
+        {user?.quiz_editor && (
+          <Link href="/culture/redaction" className="btn btn-ghost btn-sm">
+            ✍️ Rédaction
+          </Link>
+        )}
         {data.answered > 0 && (
           <p className="text-sm text-zinc-500">
             {data.correct} bonne{data.correct > 1 ? "s" : ""} réponse{data.correct > 1 ? "s" : ""} sur{" "}

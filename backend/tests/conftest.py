@@ -21,6 +21,7 @@ from app.courses import ideas, service, sources
 from app.courses.jobs import jobs
 from app.culture import contribute, review
 from app.culture.bank import bank_jobs
+from app.culture.editor import editor_jobs
 from app.culture.jobs import preparations
 from app.db import Base, get_session, get_session_factory
 from app.main import app
@@ -246,6 +247,7 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     profile_jobs.clear()
     preparations.clear()
     bank_jobs.clear()
+    editor_jobs.clear()
     contribute.clear()
     review.current.job = None
     ideas.cache.clear()

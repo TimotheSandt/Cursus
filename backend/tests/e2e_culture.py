@@ -204,6 +204,27 @@ EXTRA: list[dict[str, Any]] = [
     ),
 ]
 
+# Questions qu'un rédacteur écrit à la main dans les tests de l'interface (CUL-26).
+HAND: list[dict[str, Any]] = [
+    _qcm(
+        "sciences",
+        2,
+        "Quel métal est liquide à 20 °C ?",
+        ["Le plomb", "Le mercure", "L'étain", "Le zinc"],
+        1,
+        "Le mercure fond à -39 °C : il est donc liquide à température ambiante. C'est pour cela "
+        "qu'il a longtemps servi dans les thermomètres.",
+        "Les états de la matière",
+    ),
+]
+
+
+def culture_help(prompt: str) -> dict[str, Any]:
+    """Question complétée : celle de la liste ci-dessus qui a cet énoncé."""
+    asked = prompt.split("<enonce>")[1].split("</enonce>")[0]
+    return {"questions": [next((q for q in HAND if q["question"] == asked), HAND[0])]}
+
+
 _starts = itertools.count()
 
 
@@ -236,7 +257,7 @@ def culture_check(prompt: str) -> dict[str, Any]:
         head, _, text = line.partition(". ")
         if not head.isdigit():
             continue
-        found = next((q for q in POOL + EXTRA if text.startswith(q["question"])), None)
+        found = next((q for q in POOL + EXTRA + HAND if text.startswith(q["question"])), None)
         right = found["correct_index"] if found else -1
         verdicts.append(
             {

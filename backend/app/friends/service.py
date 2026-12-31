@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.service import username_key
+from app.culture.service import knew_daily
 from app.friends import rules
 from app.friends.schemas import (
     FriendOut,
@@ -216,7 +217,9 @@ def _daily(session: Session, ids: Members, day: str) -> dict[int, int]:
         TriviaQuiz.day == day,
         TriviaQuiz.finished_at.is_not(None),
     )
-    return {user_id: correct for user_id, correct in session.execute(stmt)}
+    # Qui a préparé le défi en connaissait les réponses (CUL-25).
+    knew = knew_daily(session, day)
+    return {user_id: correct for user_id, correct in session.execute(stmt) if user_id not in knew}
 
 
 def join_site(session: Session, user: User, joined: bool) -> None:

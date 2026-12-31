@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { type AdminBankQuestion, type AdminSubject, type AdminSubjects, subjectRows } from "@/lib/admin";
 import { api } from "@/lib/api";
@@ -42,6 +43,9 @@ export function AdminQuestions() {
   return (
     <div className="grid gap-6">
       {actionError && <ErrorBox message={actionError} />}
+      <Link href="/culture/redaction" className="btn w-fit">
+        ✍️ Préparer le prochain défi, écrire des questions
+      </Link>
       <Review data={data} busy={busy} act={act} />
       <div className="grid items-start gap-6 md:grid-cols-[340px_minmax(0,1fr)]">
         <section className="grid min-w-0 gap-3" aria-label="Thèmes et sujets">
@@ -422,6 +426,7 @@ function Questions({ place, onChange }: { place: Place; onChange: () => void }) 
                   !subject && q.subject,
                   DIFFICULTY_LABELS[q.difficulty],
                   `servie ${q.served} fois`,
+                  q.human && "écrite par un humain",
                   q.reports > 0 && count(q.reports, "signalement"),
                   q.hidden && "retirée des parties",
                 ]
