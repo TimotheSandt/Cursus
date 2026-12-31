@@ -315,6 +315,7 @@ function Doubles({ data, busy, act }: { data: AdminSubjects; busy: boolean; act:
           {doubles.done} sur {doubles.total}. Tu peux quitter la page.
         </p>
       )}
+      {doubles?.note && <p className="text-sm text-zinc-500">{doubles.note}</p>}
       {doubles?.status === "failed" && (
         <ErrorBox
           message={`${doubles.error ?? "La recherche a échoué."} Ce qui est déjà comparé est gardé.`}
@@ -497,7 +498,7 @@ function Tagging({ data, busy, act }: { data: AdminSubjects; busy: boolean; act:
             </button>
             <span className="text-sm text-zinc-500">
               {data.has_ai
-                ? `Avec ton IA : ${bankCost({ count: 0, cost_usd: data.tags_cost_usd, included_usd: data.tags_included_usd })}`
+                ? `Avec ton IA, au plus : ${bankCost({ count: 0, cost_usd: data.tags_cost_usd, included_usd: data.tags_included_usd })}`
                 : "Il faut une IA (Réglages)."}
             </span>
           </div>
@@ -508,6 +509,7 @@ function Tagging({ data, busy, act }: { data: AdminSubjects; busy: boolean; act:
           L&apos;IA donne des tags : {tagging.done} sur {tagging.total}. Tu peux quitter la page.
         </p>
       )}
+      {tagging?.note && <p className="text-sm text-zinc-500">{tagging.note}</p>}
       {tagging?.status === "failed" && (
         <ErrorBox
           message={`${tagging.error ?? "L'ajout des tags a échoué."} Les tags déjà donnés sont gardés.`}

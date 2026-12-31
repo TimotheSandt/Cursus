@@ -7,7 +7,6 @@ lot est enregistré tout de suite : arrêté ou en panne, il reprend où il en �
 
 import asyncio
 import logging
-import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -18,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider, generate
 from app.ai.routes import log_ai_failure
+from app.culture import lots
 from app.culture.generate import TAG_RULES, clean_tags, data_line
 from app.models import TriviaQuestion
 from app.usage import meter
@@ -25,7 +25,6 @@ from app.usage import meter
 logger = logging.getLogger(__name__)
 
 BATCH = 40
-STEP_LIMIT = 5 * 60.0
 
 TAGS_SYSTEM = f"""Tu donnes des tags aux questions d'une banque de quiz de culture générale.
 Pour chaque question, number : son numéro ; tags : {TAG_RULES}"""
@@ -46,6 +45,7 @@ class TaggingJob:
     done: int = 0
     status: Literal["running", "failed"] = "running"
     error: str | None = None
+    note: str | None = None
     # Référence gardée : asyncio ne retient pas lui-même les tâches en cours.
     task: asyncio.Task[None] | None = None
 
@@ -73,10 +73,6 @@ def untagged(session: Session) -> int:
 def ids_without_tags(session: Session) -> Sequence[int]:
     stmt = select(TriviaQuestion.id).where(*without_tags()).order_by(TriviaQuestion.id)
     return session.scalars(stmt).all()
-
-
-def batches(count: int) -> int:
-    return math.ceil(count / BATCH)
 
 
 # Jetons moyens d'un lot (entrée, sortie), pour l'estimation.
@@ -115,17 +111,12 @@ async def _run(factory: Callable[[], Session], user_id: int, job: TaggingJob, ai
     try:
         with factory() as session:
             ids = ids_without_tags(session)
-            for at in range(0, len(ids), BATCH):
-                async with asyncio.timeout(STEP_LIMIT):
-                    await tag(session, ai, ids[at : at + BATCH])
-                job.done = min(at + BATCH, len(ids))
+            await lots.run(ids, BATCH, ai, lambda lot: tag(session, ai, lot), job)
         current.job = None  # fini : le nombre de questions sans tags dit le reste
         return
     except AIError as exc:
         log_ai_failure(exc, ai, user_id, "tags de la banque de questions")
         job.error = str(exc)
-    except TimeoutError:
-        job.error = "L'IA met trop de temps à répondre : réessaie plus tard."
     except Exception:
         logger.exception("Tags de la banque de questions")
         job.error = "Erreur interne pendant l'écriture des tags."

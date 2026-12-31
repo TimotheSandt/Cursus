@@ -13,7 +13,7 @@ from app.admin import service
 from app.admin.service import log
 from app.ai.routes import AccountAIDep, FactoryDep
 from app.auth.routes import AdminDep
-from app.culture import doubles, pairs, review, rules, search, subjects, tagging, twins
+from app.culture import doubles, lots, pairs, review, rules, search, subjects, tagging, twins
 from app.culture.bank import estimate
 from app.culture.generate import ThemeCode, clean_explanation
 from app.culture.themes import THEMES
@@ -77,6 +77,8 @@ class TaggingOut(BaseModel):
     status: Literal["running", "failed"]
     done: int
     total: int
+    # Relance ou IA de secours en cours de route (CUL-32).
+    note: str | None
     error: str | None
 
 
@@ -88,6 +90,7 @@ class DoublesOut(BaseModel):
     retired: int
     linked: int
     waiting: int
+    note: str | None
     error: str | None
 
 
@@ -209,7 +212,9 @@ def _tagging_out() -> TaggingOut | None:
     job = tagging.current.job
     if job is None:
         return None
-    return TaggingOut(status=job.status, done=job.done, total=job.total, error=job.error)
+    return TaggingOut(
+        status=job.status, done=job.done, total=job.total, note=job.note, error=job.error
+    )
 
 
 def _doubles_out() -> DoublesOut | None:
@@ -224,6 +229,7 @@ def _doubles_out() -> DoublesOut | None:
         retired=job.retired,
         linked=job.linked,
         waiting=job.waiting,
+        note=job.note,
         error=job.error,
     )
 
@@ -281,11 +287,11 @@ def _tree(session: Session, admin_id: int, ai: AccountAIDep) -> SubjectTreeOut:
     uncompared = doubles.waiting(session)
     doubles_cost, doubles_included = None, None
     if ai is not None:
-        lots = tagging.batches(untagged)
         writer = ai.light or ai.main
-        tags = (writer, lots, tagging.TOKENS)
+        tags = (writer, lots.calls(untagged, tagging.BATCH), tagging.TOKENS)
         tags_cost, tags_included = estimate(session, admin_id, [tags])
-        compared = (ai.review or ai.main, doubles.batches(uncompared), doubles.TOKENS)
+        calls = lots.calls(uncompared, doubles.BATCH)
+        compared = (ai.review or ai.main, calls, doubles.TOKENS)
         doubles_cost, doubles_included = estimate(session, admin_id, [tags, compared])
     return SubjectTreeOut(
         themes=[
@@ -423,8 +429,10 @@ async def start_tagging(admin: AdminDep, factory: FactoryDep, ai: AccountAIDep) 
         raise HTTPException(status_code=503, detail="Ajoute une IA dans Réglages.")
     if doubles.running():
         raise HTTPException(status_code=409, detail="La recherche des doubles donne déjà des tags.")
-    job = tagging.start(factory, admin.id, ai.light or ai.main)
-    return TaggingOut(status=job.status, done=job.done, total=job.total, error=job.error)
+    tagging.start(factory, admin.id, ai.light or ai.main)
+    out = _tagging_out()
+    assert out is not None
+    return out
 
 
 @router.post("/question-doubles", response_model=DoublesOut, status_code=202)

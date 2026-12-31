@@ -115,6 +115,7 @@ export type AdminDoubles = {
   retired: number;
   linked: number;
   waiting: number;
+  note: string | null;
   error: string | null;
 };
 
@@ -122,6 +123,8 @@ export type AdminTagging = {
   status: "running" | "failed";
   done: number;
   total: number;
+  /** Relance ou IA de secours en cours de route. */
+  note: string | null;
   error: string | null;
 };
 

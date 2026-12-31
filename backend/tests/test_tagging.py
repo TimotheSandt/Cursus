@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.ai.base import AIError
 from app.ai.roles import AISet
 from app.ai.routes import _account_ai
-from app.culture import rules, tagging
+from app.culture import lots, rules, tagging
 from app.main import app
 from app.models import TriviaQuestion
 from tests.test_culture import CultureFake
@@ -168,7 +168,8 @@ def test_failed_tagging_keeps_what_was_done_and_resumes(
 ) -> None:
     for i in range(tagging.BATCH + 1):
         _add(session_factory, f"Question {i:02} ?")
-    ai.batches = [_tagged(range(1, tagging.BATCH + 1), "vénus"), AIError("Plus de crédit.")]
+    down = [AIError("Plus de crédit.")] * (1 + lots.MAX_RETRIES)
+    ai.batches = [_tagged(range(1, tagging.BATCH + 1), "vénus"), *down]
     client.post("/api/admin/question-tags")
     state = _wait(client)
     assert state["tagging"]["status"] == "failed" and "crédit" in state["tagging"]["error"]

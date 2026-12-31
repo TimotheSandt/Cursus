@@ -202,8 +202,14 @@ panne, le bouton reprend le reste. Il ne retire rien.
 **Chercher les doubles** (CUL-31, `doubles.py`) : son IA compare entre elles les questions déjà en
 banque, avec les mêmes règles que pour une question nouvelle. Celles sans tags en reçoivent d'abord.
 Chaque question jamais comparée (`compared`) l'est à ses 10 voisines les plus proches au plus, par
-lots de 15 ; sans voisine, aucun appel : le coût affiché est un maximum. Quasi identiques, la plus
+lots de 8 ; sans voisine, aucun appel : le coût affiché est un maximum. Quasi identiques, la plus
 jouée reste. Une paire déjà jugée n'est pas redemandée, et une question remise en jeu le reste.
+
+**IA trop lente ou en panne** (CUL-32, `lots.py`, pour les tags et les doubles) : chaque IA a 3 minutes
+par appel. Trop lente, elle est relancée là où elle s'est arrêtée, avec un lot deux fois plus petit ;
+si elle l'est encore, l'IA suivante de la liste du compte prend le relais jusqu'à la fin du travail.
+Une autre panne passe tout de suite à l'IA suivante, puis est retentée après 20 s. Deux relances au
+plus par lot, et 2 + un lot sur dix pour tout le travail : elles sont comptées dans le coût affiché.
 
 L'IA donne sa **confiance** (0 à 100) pour chaque paire. Réglage « Agir sans me demander » (90 % au
 départ, de « Toujours » à « Jamais ») : à partir de ce niveau, c'est fait d'office ; en dessous,
