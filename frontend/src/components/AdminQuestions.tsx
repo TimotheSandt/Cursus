@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type AdminBankQuestion, type AdminSubject, type AdminSubjects, subjectRows } from "@/lib/admin";
 import { api } from "@/lib/api";
 import { bankCost, DIFFICULTY_LABELS, THEME_INFO } from "@/lib/culture";
@@ -19,7 +19,7 @@ export function AdminQuestions() {
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  usePolling(data?.review?.status === "running", reload);
+  usePolling(data?.review?.status === "running" || data?.tagging?.status === "running", reload);
 
   const act = async (action: () => Promise<AdminSubjects | void>) => {
     setBusy(true);
@@ -41,12 +41,13 @@ export function AdminQuestions() {
     "flex w-full items-baseline justify-between gap-2 rounded-lg py-1.5 pr-2 text-left hover:bg-[var(--soft)] aria-pressed:bg-[var(--soft)] aria-pressed:font-semibold";
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       {actionError && <ErrorBox message={actionError} />}
-      <Link href="/culture/redaction" className="btn w-fit">
+      <Link href="/culture/redaction" className="btn w-fit max-w-full !whitespace-normal">
         ✍️ Préparer le prochain défi, écrire des questions
       </Link>
       <Review data={data} busy={busy} act={act} />
+      <Tagging data={data} busy={busy} act={act} />
       <div className="grid items-start gap-6 md:grid-cols-[340px_minmax(0,1fr)]">
         <section className="grid min-w-0 gap-3" aria-label="Thèmes et sujets">
           <input
@@ -117,7 +118,12 @@ export function AdminQuestions() {
               act={act}
             />
           )}
-          <Questions key={`${place.theme}/${place.subject}`} place={place} onChange={reload} />
+          <Questions
+            key={`${place.theme}/${place.subject}`}
+            place={place}
+            untagged={data.untagged}
+            onChange={reload}
+          />
         </div>
       </div>
     </div>
@@ -254,6 +260,57 @@ function Review({ data, busy, act }: { data: AdminSubjects; busy: boolean; act: 
   );
 }
 
+/** Tags des questions d'avant les tags (CUL-30) : l'IA de l'administrateur les donne à sa demande. */
+function Tagging({ data, busy, act }: { data: AdminSubjects; busy: boolean; act: Act }) {
+  const { tagging, untagged } = data;
+  if (untagged === 0 && !tagging) return null;
+  const running = tagging?.status === "running";
+  const many = untagged > 1;
+
+  return (
+    <section className="card grid gap-3" aria-labelledby="sans-tags">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid min-w-0 flex-1 basis-72 gap-1">
+          <h2 id="sans-tags" className="text-xl font-bold">
+            {count(untagged, "question")} sans tags
+          </h2>
+          <p className="text-sm text-zinc-500">
+            Les tags servent à repérer les questions en double. Les nouvelles questions en ont d&apos;office ;
+            {many ? " celles-ci datent" : " celle-ci date"} d&apos;avant.
+          </p>
+        </div>
+        {!running && (
+          <div className="grid justify-items-end gap-1">
+            <button
+              type="button"
+              className="btn"
+              disabled={busy || !data.has_ai}
+              onClick={() => void act(async () => void (await api.adminStartTagging()))}
+            >
+              Leur donner des tags
+            </button>
+            <span className="text-sm text-zinc-500">
+              {data.has_ai
+                ? `Avec ton IA : ${bankCost({ count: 0, cost_usd: data.tags_cost_usd, included_usd: data.tags_included_usd })}`
+                : "Il faut une IA (Réglages)."}
+            </span>
+          </div>
+        )}
+      </div>
+      {running && (
+        <p className="panel-ok" role="status">
+          L&apos;IA donne des tags : {tagging.done} sur {tagging.total}. Tu peux quitter la page.
+        </p>
+      )}
+      {tagging?.status === "failed" && (
+        <ErrorBox
+          message={`${tagging.error ?? "L'ajout des tags a échoué."} Les tags déjà donnés sont gardés.`}
+        />
+      )}
+    </section>
+  );
+}
+
 function SubjectCard({
   subject: s,
   data,
@@ -358,7 +415,8 @@ function SubjectCard({
   );
 }
 
-function Questions({ place, onChange }: { place: Place; onChange: () => void }) {
+function Questions({ place, untagged, onChange }: { place: Place; untagged: number; onChange: () => void }) {
+  const [hidden, setHidden] = useState(false);
   const [typed, setTyped] = useState("");
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
@@ -373,15 +431,24 @@ function Questions({ place, onChange }: { place: Place; onChange: () => void }) 
   const { theme, subject } = place;
   const { data, error, reload } = useResource(
     useCallback(
-      () => api.adminQuestions({ theme, subject, q: query, offset }),
-      [theme, subject, query, offset],
+      () => api.adminQuestions({ theme, subject, q: query, offset, hidden }),
+      [theme, subject, query, offset, hidden],
     ),
   );
+  // Des tags viennent d'être donnés : les montrer.
+  const shownUntagged = useRef(untagged);
+  useEffect(() => {
+    if (shownUntagged.current === untagged) return;
+    shownUntagged.current = untagged;
+    reload();
+  }, [untagged, reload]);
   const settle = async (q: AdminBankQuestion) => {
     setActionError(null);
     try {
       await api.adminSettleQuestion(q.id, q.hidden);
-      reload();
+      // La dernière de la page est partie dans l'autre liste : revenir à la page d'avant.
+      if (data?.questions.length === 1 && offset > 0) setOffset(offset - 50);
+      else reload();
       onChange();
     } catch (e) {
       setActionError(e instanceof Error ? e.message : String(e));
@@ -398,7 +465,31 @@ function Questions({ place, onChange }: { place: Place; onChange: () => void }) 
         onChange={(e) => setTyped(e.target.value)}
         className="input"
       />
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Questions à montrer">
+        {[false, true].map((h) => (
+          <button
+            key={String(h)}
+            type="button"
+            className={`btn btn-sm ${hidden === h ? "" : "btn-ghost"}`}
+            aria-pressed={hidden === h}
+            onClick={() => {
+              setHidden(h);
+              setOffset(0);
+            }}
+          >
+            {h ? "Retirées des parties" : "En service"}
+            {data && ` (${h ? data.hidden : data.active})`}
+          </button>
+        ))}
+      </div>
       {(error || actionError) && <ErrorBox message={(error ?? actionError) as string} onRetry={reload} />}
+      {data && hidden && (
+        <p className="text-sm text-zinc-500">
+          {data.total === 0
+            ? "Aucune question retirée ici."
+            : "Les joueurs ne voient plus ces questions. « La remettre » les remet en jeu."}
+        </p>
+      )}
       {data && (
         <p className="text-sm text-zinc-500" role="status">
           {count(data.total, "question")}
@@ -407,7 +498,7 @@ function Questions({ place, onChange }: { place: Place; onChange: () => void }) 
       )}
       <ul className="grid gap-3">
         {data?.questions.map((q) => (
-          <li key={q.id} className={`card grid gap-2 !p-4 ${q.hidden ? "opacity-60" : ""}`}>
+          <li key={q.id} className="card grid gap-2 !p-4">
             <p className="font-semibold break-words">{q.question}</p>
             <ul className="grid gap-1 text-sm">
               {q.choices.map((c, i) => (
@@ -419,6 +510,25 @@ function Questions({ place, onChange }: { place: Place; onChange: () => void }) 
               ))}
             </ul>
             <p className="text-sm break-words">{q.explanation}</p>
+            {q.hidden && (
+              <p className="panel-ok text-sm break-words">
+                {q.twin ? `Retirée car presque identique à : « ${q.twin} »` : "Retirée des parties."}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-zinc-500">{q.tags.length > 0 ? "Tags :" : "Pas encore de tags"}</span>
+              {q.tags.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  className="tag"
+                  title={`Chercher « ${tag} »`}
+                  onClick={() => setTyped(tag)}
+                >
+                  {tag}
+                </button>
+              ))}
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-zinc-500">
               <span>
                 {[
@@ -428,7 +538,6 @@ function Questions({ place, onChange }: { place: Place; onChange: () => void }) 
                   `servie ${q.served} fois`,
                   q.human && "écrite par un humain",
                   q.reports > 0 && count(q.reports, "signalement"),
-                  q.hidden && "retirée des parties",
                 ]
                   .filter(Boolean)
                   .join(" · ")}

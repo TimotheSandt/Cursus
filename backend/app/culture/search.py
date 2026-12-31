@@ -20,7 +20,7 @@ def questions(
 ) -> tuple[int, list[TriviaQuestion]]:
     """Combien de questions trouvées, et une page (les plus récentes d'abord). Celles d'un sujet
     (`subject`), générales d'un thème (`theme`), ou de toute la banque ; `query` : cherche dans
-    la question, les choix et l'explication."""
+    la question, les choix, l'explication et les tags."""
     stmt = select(TriviaQuestion).where(*where).order_by(TriviaQuestion.id.desc())
     if subject:
         stmt = stmt.where(subjects.on_subject(session, subject))
@@ -35,11 +35,12 @@ def questions(
                 TriviaQuestion.subject,
                 TriviaQuestion.explanation,
                 TriviaQuestion.choices,
+                TriviaQuestion.tags,
             )
         )
         found = []
-        for qid, question, about, explanation, choices in texts:
-            text = rules.normalize(" ".join([question, about, explanation, *choices]))
+        for qid, question, about, explanation, choices, tags in texts:
+            text = rules.normalize(" ".join([question, about, explanation, *choices, *tags]))
             if all(w in text for w in words):
                 found.append(qid)
         total = len(found)

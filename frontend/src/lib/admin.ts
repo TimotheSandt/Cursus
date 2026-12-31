@@ -70,6 +70,18 @@ export type AdminSubjects = {
   has_ai: boolean;
   cost_usd: number | null;
   included_usd: number | null;
+  /** Questions en service sans tags, et coût pour leur en donner. */
+  untagged: number;
+  tags_cost_usd: number | null;
+  tags_included_usd: number | null;
+  tagging: AdminTagging | null;
+};
+
+export type AdminTagging = {
+  status: "running" | "failed";
+  done: number;
+  total: number;
+  error: string | null;
 };
 
 export type AdminReview = {
@@ -92,6 +104,17 @@ export type AdminBankQuestion = {
   reports: number;
   ai: string;
   human: boolean;
+  tags: string[];
+  /** Retirée comme double : la question en service qui dit la même chose. */
+  twin: string | null;
+};
+
+/** `active` et `hidden` : au même endroit, avec la même recherche. */
+export type AdminBankPage = {
+  total: number;
+  active: number;
+  hidden: number;
+  questions: AdminBankQuestion[];
 };
 
 /**
