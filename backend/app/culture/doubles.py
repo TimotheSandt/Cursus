@@ -163,6 +163,7 @@ async def _compare(
             row.tags = clean_tags(item.tags)
     auto = twins.auto_level(session)
     seen: set[frozenset[int]] = set()
+    gone: list[int] = []
     # Les moins sûres d'abord : une question retirée ensuite laisse ses autres paires à décider.
     for pair in sorted(pairs, key=lambda p: p.confidence):
         n, m = pair.number, pair.same_as
@@ -193,12 +194,14 @@ async def _compare(
             double.status, found.status = twins.SET_ASIDE, "retired"
             bank.gone.add(places[(n if double is one else m) - 1])
             job.retired += 1
-            session.flush()
-            pairs_.pass_on(session, double.id)
+            gone.append(double.id)
         else:
             found.status = "linked"
             job.linked += 1
     session.flush()
+    # Une fois toutes les paires du lot enregistrées : celles déjà jugées ne sont pas refaites.
+    for i in gone:
+        job.waiting += pairs_.pass_on(session, i)
     session.execute(
         update(q)
         .where(q.id.in_([bank.rows[i].id for i in batch]))

@@ -295,6 +295,29 @@ def test_pair_never_judged_is_shown_when_its_link_goes(
     assert ({pair["double_id"], pair["kept_id"]}, pair["confidence"]) == ({b, c}, 60)
 
 
+def test_pairs_judged_in_one_batch_are_not_doubled(
+    client: TestClient, ai: Fake, session_factory: Factory
+) -> None:
+    # A est retirée d'office ; B-C est jugée dans la même réponse, après elle.
+    for name, served in (("A", 0), ("B", 2), ("C", 1)):
+        _add(session_factory, f"Question {name} ?", served=served)
+
+    def judge(lines: list[str]) -> dict[str, Any]:
+        n = {x[x.index(" ?") - 1]: i for i, x in enumerate(lines, 1)}
+        found = [("A", "C", 60, True), ("A", "B", 91, True), ("B", "C", 95, False)]
+        return {
+            "pairs": [
+                {"number": n[a], "same_as": n[b], "confidence": sure, "identical": same}
+                for a, b, sure, same in found
+            ]
+        }
+
+    ai.judge = judge
+    done = _run(client)["doubles"]
+    assert (done["status"], done["retired"], done["linked"]) == ("done", 1, 1)
+    assert _pairs(client) == []
+
+
 def test_accepting_everything_leaves_one_of_each_group(
     client: TestClient, session_factory: Factory
 ) -> None:

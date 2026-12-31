@@ -99,9 +99,11 @@ def drop_unlikely(session: Session) -> int:
     return dropped
 
 
-def pass_on(session: Session, gone: int) -> None:
+def pass_on(session: Session, gone: int) -> int:
     """La question `gone` part : ses paires n'ont plus lieu d'être, mais celles qui lui
-    ressemblaient se ressemblent peut-être. Chaque paire jamais jugée entre elles est à décider."""
+    ressemblaient se ressemblent peut-être. Chaque paire jamais jugée entre elles est à décider.
+    Renvoie leur nombre."""
+    added = 0
     t, q = TriviaTwin, TriviaQuestion
     near: dict[int, TriviaTwin] = {}
     for pair in session.scalars(select(t).where(or_(t.question_id == gone, t.kept_id == gone))):
@@ -118,6 +120,7 @@ def pass_on(session: Session, gone: int) -> None:
             continue
         if not twins.likely(kept, double, sure):
             continue
+        added += 1
         session.add(
             TriviaTwin(
                 question_id=double.id,
@@ -128,6 +131,7 @@ def pass_on(session: Session, gone: int) -> None:
             )
         )
     session.flush()
+    return added
 
 
 def _retire(session: Session, pair: TriviaTwin, gone: int) -> None:
