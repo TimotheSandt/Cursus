@@ -234,9 +234,9 @@ def _tree(session: Session, admin_id: int, ai: AccountAIDep) -> SubjectTreeOut:
     hidden: dict[str, int] = {}
     q = TriviaQuestion
     for theme, key, status, n in session.execute(
-        select(q.theme, q.subject_key, q.status, func.count()).group_by(
-            q.theme, q.subject_key, q.status
-        )
+        select(q.theme, q.subject_key, q.status, func.count())
+        .where(q.deleted.is_(False))
+        .group_by(q.theme, q.subject_key, q.status)
     ):
         if not key:
             state = "active" if status == "active" else "hidden"

@@ -309,6 +309,8 @@ def test_deleted_question_is_gone_unless_it_was_played(
     rows = _rows(session_factory)
     assert set(rows) == {"Déjà jouée ?", "En service ?"} and rows["Déjà jouée ?"].deleted
     assert (_list(client)["active"], _list(client)["hidden"]) == (1, 0)
+    tree = client.get("/api/admin/subjects").json()
+    assert sum(t["hidden"] for t in [*tree["themes"], *tree["subjects"]]) == 0
     # Plus de retour possible.
     back = client.post(f"/api/admin/questions/{played}", json={"keep": True})
     assert back.status_code == 404
@@ -317,12 +319,18 @@ def test_deleted_question_is_gone_unless_it_was_played(
 def test_question_in_a_past_quiz_is_kept_readable(
     client: TestClient, session_factory: Factory
 ) -> None:
+    near = _add(session_factory, "Presque le même numéro ?", status="double")
     listed = _add(session_factory, "Dans un défi ?", status="double")
+    served = _add(session_factory, "Déjà servie ?", status="double")
     with session_factory() as s:
-        s.add(TriviaDaily(day="2026-12-30", question_ids=[listed], seen_by=[]))
+        ids = [listed, int(f"{near}00")]
+        s.add(TriviaDaily(day="2026-12-30", question_ids=ids, seen_by=[]))
+        s.get_one(TriviaQuestion, served).served = 1
         s.commit()
-    client.post("/api/admin/question-deletions", json={"ids": [listed]})
-    assert _rows(session_factory)["Dans un défi ?"].deleted
+    client.post("/api/admin/question-deletions", json={"ids": [near, listed, served]})
+    rows = _rows(session_factory)
+    assert set(rows) == {"Dans un défi ?", "Déjà servie ?"}
+    assert all(r.deleted for r in rows.values())
 
 
 def test_only_an_admin_decides(client: TestClient, new_client: NewClient) -> None:

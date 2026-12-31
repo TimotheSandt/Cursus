@@ -4,7 +4,7 @@ et suppression définitive des questions retirées."""
 from collections.abc import Sequence
 from typing import Literal
 
-from sqlalchemy import Select, delete, func, or_, select
+from sqlalchemy import Select, String, cast, delete, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.culture import twins
@@ -84,10 +84,13 @@ def delete_questions(session: Session, ids: Sequence[int]) -> int:
     wanted = {r.id for r in found}
     if not wanted:
         return 0
-    used: set[int] = set()
+    used = {r.id for r in found if r.served}
+    unknown = wanted - used
     for listed in (TriviaQuiz.question_ids, TriviaDaily.question_ids, QuizRoom.question_ids):
-        for played in session.scalars(select(listed)):
-            used.update(wanted.intersection(played))
+        # Premier tri en base (« 12 » trouve aussi « 112 »), puis comparaison exacte ici.
+        near = or_(*(cast(listed, String).contains(str(i)) for i in unknown))
+        for played in session.scalars(select(listed).where(near)) if unknown else ():
+            used.update(unknown.intersection(played))
     for asked in (
         TriviaAnswer.question_id,
         TriviaReview.question_id,
