@@ -27,8 +27,13 @@ export function CategoryPicker({
     return () => clearTimeout(timer);
   }, [name]);
   const chosen = !!(value.theme || value.subject);
+  // La réponse garde sa recherche : pendant la suivante, l'ancienne reste affichée.
   const { data, error } = useResource(
-    useCallback(() => (chosen ? Promise.resolve(null) : api.editorCategories(query)), [chosen, query]),
+    useCallback(
+      () =>
+        chosen ? Promise.resolve(null) : api.editorCategories(query).then((found) => ({ ...found, query })),
+      [chosen, query],
+    ),
   );
 
   const pick = (next: Category) => {
@@ -69,10 +74,9 @@ export function CategoryPicker({
   }
 
   const themes = matchingThemes(name);
-  const upToDate = query === name;
   const known = data?.categories ?? [];
   // Pas avant la réponse : on proposerait de créer ce qui existe.
-  const canCreate = name.length >= 2 && upToDate && !!data && !data.exact && !isTheme(name);
+  const canCreate = name.length >= 2 && data?.query === name && !data.exact && !isTheme(name);
   return (
     <div className="grid min-w-0 gap-2 text-sm" role="group" aria-label="Catégorie">
       <label className="grid min-w-0 gap-1">

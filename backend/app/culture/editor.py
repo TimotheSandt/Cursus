@@ -406,13 +406,14 @@ async def _save(
 ) -> None:
     draft = job.draft
     assert draft is not None
-    q = validated(draft)
     if job.edits is None and draft.subject:
         draft.subject = await service.name_subject(session, job.user_id, writer, draft.subject)
         key = subjects.key_of(draft.subject)
         bank = subjects.Bank(session)
-        draft.theme = bank.theme(bank.tree.canonical(key)) or draft.theme or q.theme
-        q = validated(draft)
+        draft.theme = bank.theme(bank.tree.canonical(key)) or draft.theme
+    if not draft.theme:  # jamais le thème provisoire de `validated`
+        raise CultureError("Cette catégorie n'est rangée sous aucun thème : choisis-en une autre.")
+    q = validated(draft)
     if day is not None:
         old = session.get(TriviaQuestion, job.edits) if job.edits is not None else None
         refuse_personal(session, draft.subject if old is None else old.subject)

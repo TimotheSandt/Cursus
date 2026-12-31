@@ -465,6 +465,11 @@ def test_same_category_said_otherwise_is_not_created_twice(
 def test_a_category_is_needed(client: TestClient, ai: CultureFake) -> None:
     response = client.post(f"{URL}/save", json={"draft": {**DRAFT, "theme": ""}})
     assert response.status_code == 422 and "catégorie" in response.json()["detail"]
+    # Modifiée sans thème : refusée, jamais rangée d'office en Histoire.
+    [q] = _run(client, "/save", draft={**DRAFT, "subject": "Les métaux"})["job"]["questions"]
+    lost = {**DRAFT, "theme": "", "subject": "Les métaux"}
+    job = _run(client, "/save", draft=lost, edits=q["id"])["job"]
+    assert job["status"] == "failed" and "thème" in job["error"]
     # L'IA qui remplit la question choisit le thème s'il manque.
     ai.responses = [{"questions": [{**DRAFT, "topic": "Les métaux"}]}]
     sketch = {**DRAFT, "theme": "", "explanation": ""}
