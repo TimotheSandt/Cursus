@@ -234,6 +234,7 @@ def test_words_decide_when_the_ai_fails(session: Session) -> None:
     qcm = _new(QCM, kind="qcm", choices=PLANETS, correct_index=2)
     assert asyncio.run(twins.only_new(session, ai, [_new(COURT), qcm])) == [qcm]
     session.refresh(old)
+    assert not qcm.compared  # à comparer plus tard (CUL-31)
     assert qcm.fact == old.fact != ""
 
 
@@ -254,7 +255,7 @@ def test_batch_written_for_a_quiz_is_compared(
     stored = session.scalars(
         select(TriviaQuestion).where(TriviaQuestion.question.contains("Soleil"))
     )
-    assert [(q.question, q.tags) for q in stored] == [(TOUR, ["vénus"])]
+    assert [(q.question, q.tags, q.compared) for q in stored] == [(TOUR, ["vénus"], True)]
 
 
 # --- Parties --------------------------------------------------------------------------------

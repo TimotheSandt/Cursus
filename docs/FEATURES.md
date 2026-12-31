@@ -319,6 +319,7 @@ Demandée par Timothe le 2026-12-19 (« un truc pour la culture G », inspiré d
 | CUL-28 | Retrouver les questions notées « Intéressant » pour relire leur réponse et leur explication : liste, recherche, filtre par thème | culture | ✅ |
 | CUL-29 | Rédaction : chercher la catégorie d'une question parmi celles qui existent (thèmes et sujets), ou en créer une ; une catégorie déjà présente sous un autre nom est reconnue | culture | ✅ |
 | CUL-30 | Espace admin : liste des questions retirées avec la raison, tags visibles sur chaque question, tags donnés aux anciennes questions par l'IA de l'administrateur | culture | ✅ |
+| CUL-31 | Espace admin : « Chercher les doubles » compare entre elles les questions déjà en banque, coût affiché avant. L'IA donne sa confiance : assez sûre, elle agit d'office (niveau réglable, de toujours à jamais) ; sinon la paire attend dans « À décider ». Une question retirée se remet en jeu ou se supprime définitivement | culture | ✅ |
 ## Salons de quiz entre amis
 Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre potes, et rajouter un username pour se retrouver facilement »). Règles : `docs/CULTURE.md`, partie « Salons ».
 

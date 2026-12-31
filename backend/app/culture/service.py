@@ -396,6 +396,7 @@ def store(
             more_topics=q.more_topics,
             tags=q.tags,
             fact=q.fact,
+            compared=q.compared,
             fingerprint=print_,
             # write_batch ne renvoie que des questions confirmées par la vérification.
             checked=True,

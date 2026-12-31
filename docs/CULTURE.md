@@ -197,8 +197,23 @@ parties », avec leur nombre, même à zéro. Une question retirée comme double
 gardée ; « La remettre » la remet en jeu. Chaque question montre ses tags ; la recherche les lit
 aussi. **Leur donner des tags** (`tagging.py`) : l'IA de l'administrateur en donne aux questions
 en service qui n'en ont pas, par lots de 40, coût affiché avant. Chaque lot est gardé : après une
-panne, le bouton reprend le reste. Il ne retire rien : les comparaisons viennent ensuite, quand une
-question nouvelle partage un de ces tags.
+panne, le bouton reprend le reste. Il ne retire rien.
+
+**Chercher les doubles** (CUL-31, `doubles.py`) : son IA compare entre elles les questions déjà en
+banque, avec les mêmes règles que pour une question nouvelle. Celles sans tags en reçoivent d'abord.
+Chaque question jamais comparée (`compared`) l'est à ses 10 voisines les plus proches au plus, par
+lots de 15 ; sans voisine, aucun appel : le coût affiché est un maximum. Quasi identiques, la plus
+jouée reste. Une paire déjà jugée n'est pas redemandée, et une question remise en jeu le reste.
+
+L'IA donne sa **confiance** (0 à 100) pour chaque paire. Réglage « Agir sans me demander » (90 % au
+départ, de « Toujours » à « Jamais ») : à partir de ce niveau, c'est fait d'office ; en dessous,
+rien ne change et la paire attend dans « À décider » (`pairs.py`, table `trivia_twins`) : retirer
+l'une ou l'autre, garder les deux mais jamais ensemble, ou garder les deux sans lien. Le réglage vaut
+pour les recherches suivantes ; « Jamais » arrête aussi la mise de côté au démarrage. Les questions
+nouvelles ne sont pas concernées : quasi identiques, elles n'entrent pas dans la banque.
+Une question retirée se remet en jeu ou se **supprime définitivement**, après confirmation. Jamais
+jouée, elle est effacée ; déjà jouée, elle n'est plus montrée ni remise en jeu, mais reste lisible
+dans les anciennes parties (`deleted`).
 
 ## Défi du jour
 Choisi à la première demande du jour (jour local du compte qui le demande) : 10 questions

@@ -22,6 +22,7 @@ from app.auth.service import create_reset
 from app.claude_app import oauth
 from app.config import Settings
 from app.courses.copies import PENDING
+from app.culture import twins
 from app.models import (
     AdminAction,
     AIConnection,
@@ -40,6 +41,7 @@ from app.models import (
     QuizRoomInvite,
     TriviaQuestion,
     TriviaReport,
+    TriviaTwin,
     User,
 )
 
@@ -321,9 +323,23 @@ def dismiss_course(session: Session, course: Course) -> None:
 
 
 def settle_question(session: Session, question: TriviaQuestion, keep: bool) -> None:
+    if keep and question.status == twins.SET_ASIDE:
+        question.compared = True  # déjà jugée : « Chercher les doubles » n'y revient pas
+        session.execute(
+            update(TriviaTwin)
+            .where(TriviaTwin.question_id == question.id, TriviaTwin.status == "retired")
+            .values(status="linked")
+        )
     question.status = "active" if keep else "hidden"
     session.execute(delete(TriviaReport).where(TriviaReport.question_id == question.id))
     log(session, f"Question « {question.question} » {'gardée' if keep else 'retirée'}")
+    session.commit()
+
+
+def set_doubles_auto(session: Session, level: int | None) -> None:
+    _site_row(session).doubles_auto = twins.NEVER_AUTO if level is None else level
+    said = {None: "jamais", 0: "toujours"}.get(level, f"à partir de {level} % de confiance")
+    log(session, f"Questions en double traitées d'office : {said}")
     session.commit()
 
 

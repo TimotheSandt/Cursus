@@ -19,7 +19,7 @@ from app.claude_app.desk import desk
 from app.config import Settings, get_settings
 from app.courses import ideas, service, sources
 from app.courses.jobs import jobs
-from app.culture import contribute, review, tagging
+from app.culture import contribute, doubles, review, tagging
 from app.culture.bank import bank_jobs
 from app.culture.editor import editor_jobs
 from app.culture.jobs import preparations
@@ -251,6 +251,7 @@ def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     contribute.clear()
     review.current.job = None
     tagging.current.job = None
+    doubles.current.job = None
     ideas.cache.clear()
     workshops.running.clear()
     yield

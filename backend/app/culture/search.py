@@ -21,7 +21,11 @@ def questions(
     """Combien de questions trouvées, et une page (les plus récentes d'abord). Celles d'un sujet
     (`subject`), générales d'un thème (`theme`), ou de toute la banque ; `query` : cherche dans
     la question, les choix, l'explication et les tags."""
-    stmt = select(TriviaQuestion).where(*where).order_by(TriviaQuestion.id.desc())
+    stmt = (
+        select(TriviaQuestion)
+        .where(TriviaQuestion.deleted.is_(False), *where)
+        .order_by(TriviaQuestion.id.desc())
+    )
     if subject:
         stmt = stmt.where(subjects.on_subject(session, subject))
     elif theme:

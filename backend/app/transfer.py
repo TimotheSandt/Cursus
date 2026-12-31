@@ -100,6 +100,7 @@ SKIPPED = {
     "ai_grants": "partages avec d'autres comptes",
     "ai_turns": "partages avec d'autres comptes",
     "trivia_question_subjects": "rangement de la banque commune, propre à l'instance",
+    "trivia_twins": "doubles de la banque commune, propres à l'instance",
     "trivia_subjects": "rangement de la banque commune, propre à l'instance",
     "trivia_subject_moves": "rangement de la banque commune, propre à l'instance",
     "trivia_daily": "le défi du jour est commun à l'instance",
@@ -274,6 +275,8 @@ JSON_IDS: dict[str, dict[str, Callable[[Maps, Any], Any]]] = {
         "received_docs": lambda _maps, _value: None,  # va avec copied_from_id
     },
     "lessons": {"sources": _sources},
+    # Comparée à la banque de là-bas, pas à celle d'ici.
+    "trivia_questions": {"compared": lambda _maps, _value: False},
     "coach_sessions": {"plan": _plan, "covered": _lessons},
     "coach_turns": {"lesson_ids": _lessons},
     "trivia_quizzes": {"question_ids": _questions},

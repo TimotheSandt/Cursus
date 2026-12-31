@@ -75,6 +75,47 @@ export type AdminSubjects = {
   tags_cost_usd: number | null;
   tags_included_usd: number | null;
   tagging: AdminTagging | null;
+  /** Questions en service jamais comparées aux autres, et coût au plus pour le faire. */
+  uncompared: number;
+  doubles_cost_usd: number | null;
+  doubles_included_usd: number | null;
+  doubles: AdminDoubles | null;
+  /** Paires à décider, et confiance à partir de laquelle l'IA agit d'office (null : jamais). */
+  pairs_waiting: number;
+  doubles_auto: number | null;
+};
+
+export type AdminPair = {
+  id: number;
+  confidence: number;
+  identical: boolean;
+  /** Celle que l'IA propose de retirer, et l'autre. */
+  double: AdminBankQuestion;
+  kept: AdminBankQuestion;
+};
+
+export type PairDecision = "accept" | "retire_double" | "retire_kept" | "link" | "apart";
+
+/** Choix du réglage « sans me demander » : confiance demandée à l'IA. */
+export const AUTO_LEVELS: { value: number | null; label: string }[] = [
+  { value: 0, label: "Toujours" },
+  { value: 50, label: "Confiance de 50 % ou plus" },
+  { value: 70, label: "Confiance de 70 % ou plus" },
+  { value: 80, label: "Confiance de 80 % ou plus" },
+  { value: 90, label: "Confiance de 90 % ou plus" },
+  { value: 95, label: "Confiance de 95 % ou plus" },
+  { value: null, label: "Jamais : je décide de tout" },
+];
+
+export type AdminDoubles = {
+  status: "running" | "done" | "failed";
+  step: "tags" | "compare";
+  done: number;
+  total: number;
+  retired: number;
+  linked: number;
+  waiting: number;
+  error: string | null;
 };
 
 export type AdminTagging = {
@@ -107,6 +148,8 @@ export type AdminBankQuestion = {
   tags: string[];
   /** Retirée comme double : la question en service qui dit la même chose. */
   twin: string | null;
+  /** Confiance de l'IA dans ce double (null : trouvé d'après les mots). */
+  confidence: number | null;
 };
 
 /** `active` et `hidden` : au même endroit, avec la même recherche. */

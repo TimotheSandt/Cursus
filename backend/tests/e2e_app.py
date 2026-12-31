@@ -950,8 +950,15 @@ class ScriptedProvider:
                     for n, line in enumerate(lines, 1)
                 ]
             }
-        if "pairs" in properties:  # questions en double (CUL-27) : aucune
-            return {}
+        if "pairs" in properties:  # questions en double (CUL-27, CUL-31) : « lent » en commun
+            slow = [int(x.split(".")[0]) for x in prompt.splitlines() if re.match(r"\d.*\blent", x)]
+            return {
+                "pairs": [
+                    # La première paire est sûre, les autres à décider.
+                    {"number": n, "same_as": slow[0], "identical": True, "confidence": c}
+                    for n, c in zip(slow[1:], [96, 72, 55, 40, 30], strict=False)
+                ]
+            }
         if "domain_ideas" in properties:  # idées d'un domaine de la carte (CRS-13)
             return {
                 "domain_ideas": [

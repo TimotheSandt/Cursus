@@ -57,13 +57,22 @@ class _Current:
 current = _Current()
 
 
-def _where() -> tuple[ColumnElement[bool], ...]:
+def without_tags() -> tuple[ColumnElement[bool], ...]:
     """En service et sans tags."""
     return TriviaQuestion.status == "active", func.json_array_length(TriviaQuestion.tags) == 0
 
 
+def running() -> bool:
+    return current.job is not None and current.job.status == "running"
+
+
 def untagged(session: Session) -> int:
-    return session.scalar(select(func.count(TriviaQuestion.id)).where(*_where())) or 0
+    return session.scalar(select(func.count(TriviaQuestion.id)).where(*without_tags())) or 0
+
+
+def ids_without_tags(session: Session) -> Sequence[int]:
+    stmt = select(TriviaQuestion.id).where(*without_tags()).order_by(TriviaQuestion.id)
+    return session.scalars(stmt).all()
 
 
 def batches(count: int) -> int:
@@ -85,7 +94,7 @@ def start(factory: Callable[[], Session], user_id: int, ai: Provider) -> Tagging
     return job
 
 
-async def _tag(session: Session, ai: Provider, ids: Sequence[int]) -> None:
+async def tag(session: Session, ai: Provider, ids: Sequence[int]) -> None:
     rows = list(session.scalars(select(TriviaQuestion).where(TriviaQuestion.id.in_(ids))))
     listed = "\n".join(
         f"{n}. {data_line(q.question, 300)} Réponse : {data_line(q.choices[q.correct_index])}."
@@ -105,12 +114,10 @@ async def _tag(session: Session, ai: Provider, ids: Sequence[int]) -> None:
 async def _run(factory: Callable[[], Session], user_id: int, job: TaggingJob, ai: Provider) -> None:
     try:
         with factory() as session:
-            ids = session.scalars(
-                select(TriviaQuestion.id).where(*_where()).order_by(TriviaQuestion.id)
-            ).all()
+            ids = ids_without_tags(session)
             for at in range(0, len(ids), BATCH):
                 async with asyncio.timeout(STEP_LIMIT):
-                    await _tag(session, ai, ids[at : at + BATCH])
+                    await tag(session, ai, ids[at : at + BATCH])
                 job.done = min(at + BATCH, len(ids))
         current.job = None  # fini : le nombre de questions sans tags dit le reste
         return
