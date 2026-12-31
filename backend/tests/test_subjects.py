@@ -65,7 +65,7 @@ def _add(
                     subject_key=rules.normalize(subject),
                     difficulty=difficulty,
                     kind="qcm",
-                    question=f"{subject or theme} {i} ?",
+                    question=f"{subject or theme} {difficulty}{i:02} ?",
                     choices=["A", "B", "C", "D"],
                     correct_index=2,
                     explanation="C.",

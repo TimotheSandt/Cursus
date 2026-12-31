@@ -942,6 +942,8 @@ class ScriptedProvider:
             return culture_batch("<sujet>" in prompt, int(level[1]) if level else None)
         if "verdicts" in properties:  # vérification des questions (CUL-10)
             return culture_check(prompt)
+        if "pairs" in properties:  # questions en double (CUL-27) : aucune
+            return {}
         if "domain_ideas" in properties:  # idées d'un domaine de la carte (CRS-13)
             return {
                 "domain_ideas": [

@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
 from app.ai.routes import log_ai_failure
-from app.culture import generate, rules, service, subjects
+from app.culture import generate, rules, service, subjects, twins
 from app.culture.generate import AIQuestion, Refused, Sketch, VerifiedQuestion
 from app.culture.service import CultureError
 from app.learning import service as learning
@@ -181,20 +181,23 @@ def arrange(session: Session, user_id: int, day: str, before: list[int], ids: li
 def _placed(
     session: Session, current: list[int], new: Sequence[int], replace: int | None
 ) -> list[int]:
-    """`new` à la place de `replace`, sinon chacune selon sa difficulté."""
+    """`new` à la place de `replace`, sinon chacune selon sa difficulté. Refuse (CultureError)
+    une question qui fait deviner la même chose qu'une autre du défi."""
+    asked = {
+        q.id: q
+        for q in session.scalars(
+            select(TriviaQuestion).where(TriviaQuestion.id.in_([*current, *new]))
+        )
+    }
+    others = [asked[qid] for qid in current if qid in asked and qid not in (replace, *new)]
+    if len(twins.apart([asked[qid] for qid in new], others)) < len(new):
+        raise CultureError("Une question du défi fait déjà deviner la même chose.")
     if replace is not None:
         if replace not in current:
             raise CultureError(MOVED)
         at = current.index(replace)
         return [*current[:at], *new, *current[at + 1 :]]
-    levels = {
-        qid: d
-        for qid, d in session.execute(
-            select(TriviaQuestion.id, TriviaQuestion.difficulty).where(
-                TriviaQuestion.id.in_([*current, *new])
-            )
-        )
-    }
+    levels = {qid: q.difficulty for qid, q in asked.items()}
     ids = list(current)
     for qid in new:
         ids = rules.insert_rising(ids, levels, qid)
@@ -327,6 +330,7 @@ def _record(
         old.question, old.choices, old.correct_index = q.question, q.choices, q.correct_index
         old.explanation, old.highlight = q.explanation, q.highlight
         old.topic, old.fingerprint, old.human = q.topic, print_, human
+        old.tags, old.fact = q.tags, q.fact
         old.checked = True
         try:
             session.commit()
@@ -364,8 +368,26 @@ async def _save(
     if not checked.good:
         raise CultureError(checked.reason or "L'IA n'a pas pu vérifier la question : réessaie.")
     verified = VerifiedQuestion.model_validate(
-        {**q.model_dump(), "explanation": checked.explanation, "highlight": checked.highlight}
+        {
+            **q.model_dump(),
+            "explanation": checked.explanation,
+            "highlight": checked.highlight,
+            "tags": checked.tags,
+        }
     )
+    before = session.get(TriviaQuestion, job.edits) if job.edits is not None else None
+    if (
+        before is not None
+        and before.fingerprint == rules.fingerprint(q.question)
+        and _same_answers(before, q)
+    ):
+        # Même question qu'avant : rien à comparer, elle garde ses liens avec les autres.
+        verified.tags, verified.fact = verified.tags or list(before.tags), before.fact
+    else:
+        for other in (
+            await twins.compare(session, verifier, [verified], ignore=job.edits)
+        ).values():
+            raise CultureError(f"La banque pose déjà cette question autrement : « {other} »")
     qid = _record(session, job.user_id, draft, verified, job.edits)
     job.question_ids = [qid]
     # Enregistrée : le formulaire ne sert plus, même si le défi n'en veut plus.

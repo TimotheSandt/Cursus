@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.ai.base import AIError
-from app.culture import generate, rules, similar
+from app.culture import generate, rules, similar, twins
 from app.culture import jobs as culture_jobs
 from app.culture.routes import CultureAI, culture_ai
 from app.learning import rules as learning_rules
@@ -38,6 +38,10 @@ class CultureFake(FakeProvider):
         self.fits: Callable[[str], bool] = lambda line: False
         self.related_prompts: list[str] = []
         self.fit_prompts: list[str] = []
+        # Tags d'une question, et réponses aux comparaisons (rien en double sans réponse prête).
+        self.tags: Callable[[str], list[str]] = lambda question: []
+        self.twins: list[Any] = []
+        self.twin_prompts: list[str] = []
 
     async def complete_json(self, system: str, prompt: str, schema: dict[str, Any]) -> Any:
         if system == similar.RELATED_SYSTEM:
@@ -49,6 +53,12 @@ class CultureFake(FakeProvider):
             self.fit_prompts.append(prompt)
             lines = [line for line in prompt.splitlines() if line[:1].isdigit()]
             return {"fitting": [n for n, line in enumerate(lines, 1) if self.fits(line)]}
+        if system == twins.TWINS_SYSTEM:
+            self.twin_prompts.append(prompt)
+            found = self.twins.pop(0) if self.twins else {}
+            if isinstance(found, Exception):
+                raise found
+            return found
         if system != generate.CHECK_SYSTEM:
             return await super().complete_json(system, prompt, schema)
         self.check_prompts.append(prompt)
@@ -71,6 +81,7 @@ class CultureFake(FakeProvider):
                         "clear": True,
                         "highlight": "",
                         "keep": True,
+                        "tags": self.tags(question),
                     }
                 )
         return {"verdicts": verdicts}

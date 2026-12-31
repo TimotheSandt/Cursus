@@ -1075,9 +1075,16 @@ class TriviaQuestion(Base):
     topic: Mapped[str] = mapped_column(String(120), default="", server_default="")
     # Autres cours proposés, à une autre échelle (plus précis ou plus large).
     more_topics: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    # De quoi elle parle, d'après la vérification : la compare à celles qui lui ressemblent
+    # (CUL-27). Vide pour une question d'avant les tags.
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    # Le même pour les questions qui font deviner la même chose sous une autre forme : jamais
+    # ensemble dans une partie. Vide : aucune autre connue.
+    fact: Mapped[str] = mapped_column(String(32), default="", server_default="", index=True)
     # Texte normalisé de la question : écarte les doublons.
     fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
-    # active ou hidden (retirée après signalements, ou écartée à la vérification).
+    # active, hidden (retirée après signalements, ou écartée à la vérification) ou double
+    # (mise de côté, une autre dit la même chose presque mot pour mot).
     status: Mapped[str] = mapped_column(String(10), default="active", server_default="active")
     # Réponse confirmée par une vérification de l'IA (CUL-10). Les questions d'avant la
     # vérification sont vérifiées au moment d'être servies.

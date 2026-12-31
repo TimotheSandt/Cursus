@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
 from app.ai.roles import label_of
-from app.culture import rules, subjects
+from app.culture import rules, subjects, twins
 from app.culture.generate import (
     BATCH_SIZE,
     ToCheck,
@@ -392,6 +392,8 @@ def store(
             highlight=q.highlight,
             topic=q.topic.strip()[:120],
             more_topics=q.more_topics,
+            tags=q.tags,
+            fact=q.fact,
             fingerprint=print_,
             # write_batch ne renvoie que des questions confirmées par la vérification.
             checked=True,
@@ -543,6 +545,7 @@ async def _write(
         dislikes=dislikes,
         difficulty=difficulty,
     )
+    written = await twins.only_new(session, reviewer or writer, written)
     return store(session, user_id, label_of(writer), subject, written)
 
 
@@ -579,6 +582,7 @@ async def confirm(
                         # Réécrite si elle semblait dire le contraire de la réponse (CUL-17).
                         pending[i].explanation = c.explanation
                         pending[i].highlight = c.highlight
+                        pending[i].tags = pending[i].tags or list(c.tags)
     removed = False
     for q, verdict in zip(pending, verdicts, strict=True):
         if verdict is True:
@@ -672,27 +676,34 @@ async def _compose(
     wanted: dict[int, int],
 ) -> dict[int, int]:
     """Questions d'une partie, avec leur difficulté : celles du niveau choisi et celles d'en
-    dessous, selon `shares`. Un niveau à court est complété par les autres."""
+    dessous, selon `shares`. Un niveau à court est complété par les autres. Deux questions qui
+    font deviner la même chose n'y vont jamais ensemble, quitte à en rendre moins."""
     size = sum(wanted.values())
 
-    async def confirmed(ids: list[int]) -> list[int]:
-        rows = list(session.scalars(select(TriviaQuestion).where(TriviaQuestion.id.in_(ids))))
-        await confirm(session, verifier, rows)
-        active = {q.id for q in rows if q.status == "active"}
-        return [qid for qid in ids if qid in active]
+    def rows(ids: list[int]) -> list[TriviaQuestion]:
+        stmt = select(TriviaQuestion).where(TriviaQuestion.id.in_(ids))
+        found = {q.id: q for q in session.scalars(stmt)}
+        return [found[qid] for qid in ids if qid in found]
+
+    async def confirmed(ids: list[int], taken: list[int]) -> list[int]:
+        found = rows(ids)
+        await confirm(session, verifier, found)
+        active = [q for q in found if q.status == "active"]
+        return [q.id for q in twins.apart(active, rows(taken))]
 
     deeper = await confirmed(
-        [qid for n, ids in zip(shares[1:], below.levels, strict=True) for qid in ids[:n]]
+        [qid for n, ids in zip(shares[1:], below.levels, strict=True) for qid in ids[:n]], []
     )
     left = dict(wanted)
     for qid in deeper:
         level = min((d for d in left if left[d]), key=lambda d: abs(d - below.difficulty[qid]))
         left[level] -= 1
-    ids = await _pick_confirmed(session, verifier, own, left, size - len(deeper))
+    different = twins.apart(own, rows(deeper))
+    ids = await _pick_confirmed(session, verifier, different, left, size - len(deeper))
     ids += deeper
     if missing := size - len(ids):
         spare = [qid for level in below.levels for qid in level if qid not in ids]
-        ids += (await confirmed(spare[: 2 * missing]))[:missing]
+        ids += (await confirmed(spare[: 2 * missing], ids))[:missing]
     difficulty = {q.id: q.difficulty for q in own} | below.difficulty
     return {qid: difficulty[qid] for qid in ids}
 
@@ -825,6 +836,7 @@ def _pick_daily(session: Session, kept: Sequence[int]) -> list[int]:
     pool = _daily_pool(session, kept)
     random.shuffle(pool)
     pool.sort(key=lambda q: q.served)
+    pool = twins.apart(pool, mine)
     per_theme: Counter[str] = Counter(q.theme for q in mine)
     spread: list[TriviaQuestion] = []
     for q in pool:
@@ -962,12 +974,16 @@ async def create_quiz(
                 TriviaReview.due,
                 TriviaReview.id,
             )
-            .limit(rules.QUIZ_SIZE)
         )
+
+        def first_due() -> list[TriviaQuestion]:
+            # Même chose à deviner qu'une autre : elle attend la prochaine révision.
+            return twins.apart(session.scalars(due_stmt))[: rules.QUIZ_SIZE]
+
         for _ in range(CONFIRM_ROUNDS):
-            if not await confirm(session, verifier, list(session.scalars(due_stmt))):
+            if not await confirm(session, verifier, first_due()):
                 break
-        due = [q.id for q in session.scalars(due_stmt)]
+        due = [q.id for q in first_due()]
         if not due:
             raise CultureError("Rien à revoir aujourd'hui.")
         return _new_quiz(session, uid, "review", due)
@@ -1048,7 +1064,7 @@ async def _quiz_questions(
     fitting = any(only in (None, q.difficulty) for q in own)
     shares = _shares(fitting or writer is not None, below, size)
     for n in range(rules.max_batches(size, BATCH_SIZE)):
-        have = _count_levels(own)
+        have = _count_levels(twins.apart(own))
         target = rules.to_write(have, wanted, shares[0], balance=n == 0)
         enough = (have.total() if only is None else have[only]) + below.count >= size
         # Sans IA, on se contente de ce qu'il y a si cela suffit.
@@ -1067,6 +1083,11 @@ async def _quiz_questions(
         if not added:
             break
     picked = await _compose(session, reviewer or writer, own, below, shares, wanted)
+    if len(picked) < size and writer is not None:
+        # Trop de questions disaient la même chose, ou ont été écartées : un lot de plus.
+        await _fill(session, user_id, writer, reviewer, theme, subject, difficulty=only)
+        own = _unseen(session, user_id, _active(session, theme, key))
+        picked = await _compose(session, reviewer or writer, own, below, shares, wanted)
     return _rising(session, picked)
 
 
@@ -1093,7 +1114,8 @@ def missing_level(
     theme, _, key = _group_target(session, kind, theme, subject)
     known = {q for uid in user_ids for q in (*_seen(session, uid), *_reported(session, uid))}
     fresh = [q for q in session.scalars(_active(session, theme, key)) if q.id not in known]
-    return rules.to_write(_count_levels(fresh), wanted, sum(wanted.values()), balance=balance)
+    have = _count_levels(twins.apart(fresh))
+    return rules.to_write(have, wanted, sum(wanted.values()), balance=balance)
 
 
 async def write_questions(
@@ -1145,7 +1167,7 @@ async def group_questions(
             session,
             [q for q in session.scalars(_active(session, theme, key)) if q.id not in reported],
         )
-        return sorted(found, key=lambda q: (not fits(q), seen[q.id]))
+        return twins.apart(sorted(found, key=lambda q: (not fits(q), seen[q.id])))
 
     def fresh() -> list[TriviaQuestion]:
         return [q for q in found if fits(q) and not seen[q.id]]
@@ -1186,10 +1208,10 @@ async def group_questions(
     picked = await _compose(session, verifier, usable, below, shares, wanted)
     if len(picked) < size:
         # Des questions écartées à la vérification : la suite de la liste les remplace.
+        there = list(session.scalars(select(TriviaQuestion).where(TriviaQuestion.id.in_(picked))))
         rest = {q.id: q for q in pool() if q.id not in picked}
-        more = await _pick_confirmed(
-            session, verifier, list(rest.values()), wanted, size - len(picked)
-        )
+        others = twins.apart(rest.values(), there)
+        more = await _pick_confirmed(session, verifier, others, wanted, size - len(picked))
         picked |= {qid: rest[qid].difficulty for qid in more}
     if len(picked) < size:
         raise CultureError("Pas assez de questions pour l'instant : réessaie.")

@@ -307,7 +307,7 @@ def reports(session: Session) -> ReportsOut:
                 explanation=found[i].explanation,
                 reasons=[r.reason for r in by_question[i] if r.reason],
                 reports=len(by_question[i]),
-                hidden=found[i].status == "hidden",
+                hidden=found[i].status != "active",
             )
             for i in waiting
         ],
