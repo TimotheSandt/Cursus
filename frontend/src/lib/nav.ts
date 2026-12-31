@@ -60,7 +60,15 @@ export function pageWidth(pathname: string): string {
   if (["/couts", "/catalogue", "/parcours", "/revisions", "/erreurs", "/cartes"].includes(pathname))
     return "max-w-5xl";
   if (
-    ["/culture", "/culture/redaction", "/settings", "/profil", "/amis", ADMIN_NAV.href].includes(pathname) ||
+    [
+      "/culture",
+      "/culture/interessantes",
+      "/culture/redaction",
+      "/settings",
+      "/profil",
+      "/amis",
+      ADMIN_NAV.href,
+    ].includes(pathname) ||
     /^\/salons(\/|$)/.test(pathname)
   )
     return "max-w-5xl";

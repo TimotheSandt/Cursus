@@ -270,6 +270,7 @@ Après chaque réponse : « 🤩 Intéressant », « 😐 Moyen », « 🥱 Pas 
 - **À revoir** : une question « pas intéressante » n'y revient plus (elle y retourne si la note change) ; les « intéressantes » passent d'abord.
 - **Prochaines parties** : parmi les questions jamais vues, celles des thèmes et sujets de cours qui plaisent d'abord, celles qui ne plaisent pas en dernier (le défi du jour, commun à tous, n'en tient pas compte).
 - **Écriture** : l'IA reçoit les sujets aimés et pas aimés du compte (comme des données) pour écrire plutôt dans ce qui plaît.
+- **Relire** (CUL-28) : `/culture/interessantes` (`InterestingQuestions`, `GET /api/culture/questions/interesting`) liste les questions « intéressantes » avec leur réponse et leur explication, les dernières notées d'abord ; recherche et filtre par thème. Une question mise de côté comme double y reste ; une question retirée de la banque aussi, avec un avertissement. Notée avant d'y répondre, elle n'apparaît qu'une fois la réponse connue.
 - **Page Culture G** : « Tu aimes » ou « Peu pour toi » sur un thème d'après ses notes.
 
 ## Salons (SAL-*)

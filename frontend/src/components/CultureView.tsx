@@ -115,33 +115,51 @@ export function CultureView() {
           )}
         </section>
 
-        <section className="card grid content-start gap-3" aria-labelledby="revoir">
-          <h2 id="revoir" className="text-2xl font-bold">
-            🔁 À revoir
-          </h2>
-          <p className="text-sm text-zinc-500">
-            Une question ratée revient le lendemain, puis 3 jours plus tard. Juste deux fois de suite :
-            acquise.
-          </p>
-          {data.reviews_due > 0 ? (
-            <button
-              type="button"
-              className="btn w-fit"
-              disabled={busy !== null}
-              onClick={() => start({ kind: "review" })}
-            >
-              {busy === "review"
-                ? "Préparation…"
-                : `Revoir ${Math.min(data.reviews_due, 10)} question${data.reviews_due > 1 ? "s" : ""}`}
-            </button>
-          ) : (
-            <p>
-              {data.reviews_open > 0
-                ? `Rien aujourd'hui · ${data.reviews_open} question${data.reviews_open > 1 ? "s" : ""} prévue${data.reviews_open > 1 ? "s" : ""} plus tard.`
-                : "Rien à revoir pour l'instant."}
+        <div className="grid content-start gap-4">
+          <section className="card grid content-start gap-3" aria-labelledby="revoir">
+            <h2 id="revoir" className="text-2xl font-bold">
+              🔁 À revoir
+            </h2>
+            <p className="text-sm text-zinc-500">
+              Une question ratée revient le lendemain, puis 3 jours plus tard. Juste deux fois de suite :
+              acquise.
             </p>
-          )}
-        </section>
+            {data.reviews_due > 0 ? (
+              <button
+                type="button"
+                className="btn w-fit"
+                disabled={busy !== null}
+                onClick={() => start({ kind: "review" })}
+              >
+                {busy === "review"
+                  ? "Préparation…"
+                  : `Revoir ${Math.min(data.reviews_due, 10)} question${data.reviews_due > 1 ? "s" : ""}`}
+              </button>
+            ) : (
+              <p>
+                {data.reviews_open > 0
+                  ? `Rien aujourd'hui · ${data.reviews_open} question${data.reviews_open > 1 ? "s" : ""} prévue${data.reviews_open > 1 ? "s" : ""} plus tard.`
+                  : "Rien à revoir pour l'instant."}
+              </p>
+            )}
+          </section>
+
+          <section className="card grid content-start gap-3" aria-labelledby="interessantes">
+            <h2 id="interessantes" className="text-2xl font-bold">
+              🤩 Questions intéressantes
+            </h2>
+            {data.interesting > 0 ? (
+              <Link href="/culture/interessantes" className="btn btn-ghost w-fit">
+                {data.interesting > 1 ? `Relire mes ${data.interesting} questions` : "Relire ma question"}
+              </Link>
+            ) : (
+              <p className="text-sm text-zinc-500">
+                Note une question « Intéressant » après ta réponse : tu la retrouveras ici, avec son
+                explication.
+              </p>
+            )}
+          </section>
+        </div>
       </div>
 
       <PopularSubjects

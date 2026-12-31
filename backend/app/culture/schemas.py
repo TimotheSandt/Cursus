@@ -1,5 +1,6 @@
 """Schémas de l'API de culture générale."""
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -140,6 +141,8 @@ class CultureOverview(BaseModel):
     correct: int
     # Le compte peut faire écrire des questions (une IA est configurée).
     has_ai: bool
+    # Questions notées « intéressant », à relire (CUL-28).
+    interesting: int = 0
     # Partie du compte en cours de préparation, ou dont il n'a pas encore vu l'échec.
     preparing: PreparationOut | None = None
 
@@ -238,6 +241,33 @@ class RatingIn(BaseModel):
 
 class RatingOut(BaseModel):
     rating: Rating | None
+
+
+class InterestingOut(BaseModel):
+    """Question notée « intéressant » (CUL-28), avec sa réponse : le compte la connaît déjà."""
+
+    id: int
+    theme: str
+    difficulty: int
+    kind: Literal["vrai_faux", "qcm"]
+    question: str
+    choices: list[str]
+    correct_index: int
+    explanation: str
+    highlight: str | None
+    topics: list[str]
+    human: bool
+    # Retirée de la banque (signalée ou jugée douteuse) : l'info est peut-être fausse.
+    withdrawn: bool
+    rated_at: datetime
+
+
+class InterestingListOut(BaseModel):
+    # Trouvées avec la recherche et le thème demandés ; `questions` n'en est que le début.
+    total: int
+    # Toutes les questions intéressantes du compte, par thème.
+    themes: dict[str, int]
+    questions: list[InterestingOut]
 
 
 class ReportIn(BaseModel):

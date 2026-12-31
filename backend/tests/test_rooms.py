@@ -588,6 +588,29 @@ def test_late_comer_waits_for_the_next_game(
     assert zoe.post(f"/api/rooms/{code}/answers", json=body).status_code == 409
 
 
+def test_interesting_question_left_unanswered_in_a_finished_room(
+    ana: TestClient, bob: TestClient, writer: CultureFake, clock: Clock
+) -> None:
+    """Temps écoulé sans répondre : la question notée se retrouve une fois la partie finie."""
+    writer.responses = [batch("sport")]
+    code = _room(ana, bob, kind="theme", theme="sport")
+    _start(ana, code)
+    url = "/api/culture/questions/interesting"
+    q = _question(clock, [ana, bob], code)
+    rated = bob.put(f"/api/culture/questions/{q['id']}/rating", json={"rating": "interessant"})
+    assert rated.status_code == 200 and bob.get(url).json()["total"] == 0
+    # Il laisse passer le temps, puis répond aux autres : la partie va jusqu'au bout.
+    clock.forward(60)
+    assert _state(bob, code)["phase"] == "reveal"
+    for _ in range(9):
+        later = _question(clock, [ana, bob], code)
+        _answer(ana, code, later, good=True)
+        _answer(bob, code, later, good=True)
+    clock.forward(REVEAL)
+    assert _state(bob, code)["status"] == "finished"
+    assert [found["id"] for found in bob.get(url).json()["questions"]] == [q["id"]]
+
+
 def test_bank_is_enough_when_the_ai_fails(
     ana: TestClient,
     bob: TestClient,
