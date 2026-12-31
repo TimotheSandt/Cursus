@@ -218,7 +218,7 @@ du rédacteur, qui paie. Refusée, une question n'est pas enregistrée : la rais
 brouillon reste. Personne ne peut passer outre. Sans IA, on peut seulement choisir dans la banque.
 Modifier une question déjà jouée en crée une nouvelle, pour garder les réponses passées justes.
 
-**Catégorie** (CUL-28). Un seul champ cherche dans les thèmes généraux et dans les sujets précis de
+**Catégorie** (CUL-29). Un seul champ cherche dans les thèmes généraux et dans les sujets précis de
 la banque (`GET /editor/categories`), sous tous leurs noms et même mal tapés ; les sujets personnels
 n'y sont jamais. Rien ne convient : « Créer ». La nouvelle catégorie est un sujet précis comme les
 autres : à l'enregistrement, l'IA corrige son nom, la reconnaît si elle existe déjà autrement dit,

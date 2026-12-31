@@ -6,7 +6,7 @@ import { THEME_INFO } from "@/lib/culture";
 import { type Category, isTheme, matchingThemes } from "@/lib/editor";
 import { useResource } from "@/lib/useResource";
 
-/** Choisir une catégorie parmi celles qui existent, ou en créer une (CUL-28). */
+/** Choisir une catégorie parmi celles qui existent, ou en créer une (CUL-29). */
 export function CategoryPicker({
   value,
   optional = false,
