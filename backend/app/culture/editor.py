@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import AIError, Provider
 from app.ai.routes import log_ai_failure
-from app.culture import generate, popular, rules, service, subjects, twins
+from app.culture import generate, lots, popular, rules, service, subjects, twins
 from app.culture.generate import AIQuestion, Refused, Sketch, VerifiedQuestion
 from app.culture.service import CultureError
 from app.culture.themes import THEME_CODES
@@ -36,7 +36,7 @@ from app.usage import meter
 logger = logging.getLogger(__name__)
 
 # Au-delà, le travail est arrêté : une IA qui ne répond plus ne bloque pas le compte.
-LIMIT = 15 * 60.0
+LIMIT = 20 * 60.0
 NEED_AI = "Ajoute une IA dans Réglages : c'est elle qui vérifie les questions."
 MOVED = "Ce défi a changé entre-temps, ou un joueur l'a commencé : regarde sa nouvelle version."
 
@@ -571,7 +571,8 @@ async def _run(
     try:
         with factory() as session:
             async with asyncio.timeout(LIMIT):
-                await work(session)
+                with lots.relayed():
+                    await work(session)
         job.status = "done"
         return
     except CultureError as exc:

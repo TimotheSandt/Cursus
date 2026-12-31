@@ -211,6 +211,12 @@ si elle l'est encore, l'IA suivante de la liste du compte prend le relais jusqu'
 Une autre panne passe tout de suite à l'IA suivante, puis est retentée après 20 s. Deux relances au
 plus par lot, et 2 + un lot sur dix pour tout le travail : elles sont comptées dans le coût affiché.
 
+Ajout de questions, préparation d'une partie, rédaction, salons et contribution (CUL-33) ne se coupent
+pas en lots plus petits : chaque IA a 5 minutes par appel, puis la suivante prend le relais. Si
+aucune ne répond à temps, l'appel est refait une fois ; pas pour la contribution, ni pour une partie
+de salon à plusieurs IA (le contributeur suivant prend la suite). Vérifier l'organisation : 9 minutes
+par IA. Tout s'arrête après 20 minutes.
+
 L'IA donne sa **confiance** (0 à 100) pour chaque paire. Réglage « Agir sans me demander » (90 % au
 départ, de « Toujours » à « Jamais ») : à partir de ce niveau, c'est fait d'office ; en dessous,
 rien ne change et la paire attend dans « À décider » (`pairs.py`, table `trivia_twins`) : retirer

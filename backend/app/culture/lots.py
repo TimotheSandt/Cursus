@@ -5,27 +5,39 @@ plus petit ; si elle l'est encore, les IA de secours du compte prennent la suite
 autre panne passe tout de suite aux IA de secours, puis est retentée après une pause. Un lot fini
 est enregistré par l'appelant : rien n'est refait. Le nombre de relances est limité, et compté dans
 le coût annoncé (`calls`).
+
+Les travaux qui ne se coupent pas en lots plus petits (écrire des questions, préparer une partie)
+n'utilisent que `relayed` : une IA trop lente cède la place à la suivante.
 """
 
 import asyncio
 import logging
 import math
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AbstractContextManager
 from typing import Protocol
 
-from app.ai.base import AIError, AITooSlow, Provider, patience
+from app.ai.base import AIError, AITooSlow, AIUnavailable, Provider, patience
 from app.ai.roles import label_of
 
 logger = logging.getLogger(__name__)
 
 # Secondes laissées à chaque IA pour un appel.
 CALL_LIMIT = 3 * 60.0
+# Pareil pour écrire un lot de questions, plus long.
+WRITE_LIMIT = 5 * 60.0
 # Secondes avant de retenter après une panne (limite de débit, coupure).
 PAUSE = 20.0
 # Relances d'un même lot.
 MAX_RETRIES = 2
 RETRYING = "L'IA n'a pas répondu : nouvel essai."
 SMALLER = "L'IA était trop lente : les lots sont plus petits."
+
+
+def relayed(*, again: bool = True) -> AbstractContextManager[None]:
+    """Chaque IA a `WRITE_LIMIT` par appel, puis la suivante prend la suite. Aucune à temps :
+    l'appel est refait une fois (`again`), sans reprendre ce qui est déjà écrit."""
+    return patience(WRITE_LIMIT, again=again)
 
 
 class Progress(Protocol):
@@ -62,7 +74,8 @@ async def run(
             with patience(CALL_LIMIT, backups=tries > 0):
                 await work(lot)
         except AIError as exc:
-            if tries == MAX_RETRIES or not left:
+            # Une IA prêtée qui ne l'est plus ne le redevient pas en quelques secondes.
+            if tries == MAX_RETRIES or not left or isinstance(exc, AIUnavailable):
                 raise
             tries, left = tries + 1, left - 1
             logger.warning("Lot de %d à refaire (relance %d) : %s", len(lot), tries, exc)
