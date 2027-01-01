@@ -323,6 +323,7 @@ Demandée par Timothe le 2026-12-19 (« un truc pour la culture G », inspiré d
 | CUL-32 | Tags et recherche des doubles : une IA trop lente est relancée d'office avec un lot plus petit, puis l'IA suivante de la liste prend le relais ; relances limitées et comptées dans le coût affiché | culture | ✅ |
 | CUL-33 | Ajout de questions, parties, rédaction, salons, vérification de l'organisation : une IA trop lente cède la place à la suivante de la liste au lieu d'arrêter le travail | culture | ✅ |
 | CUL-34 | Recherche des doubles : seulement des questions sur le même fait, pas sur le même domaine ; paires à décider réunies par groupes, une question retirée emporte ses paires | culture | ✅ |
+| CUL-35 | Recherche des doubles : avancement affiché sur toute la banque, pas seulement sur les questions qui restent | culture | ✅ |
 ## Salons de quiz entre amis
 Demandés par Timothe le 2026-12-29 (« salon de quizz pour se challenger entre potes, et rajouter un username pour se retrouver facilement »). Règles : `docs/CULTURE.md`, partie « Salons ».
 

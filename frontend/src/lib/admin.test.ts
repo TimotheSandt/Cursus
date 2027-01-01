@@ -3,6 +3,7 @@ import {
   accountName,
   type AdminAccount,
   type AdminSubject,
+  comparedText,
   filterAccounts,
   passwordLink,
   seenText,
@@ -12,6 +13,11 @@ import {
 const account = (username: string | null, email: string) => ({ username, email }) as AdminAccount;
 
 describe("espace admin", () => {
+  it("donne l'avancement des doubles sur toute la banque", () => {
+    expect(comparedText({ in_service: 522, uncompared: 125 })).toBe("397 questions sur 522 déjà comparées");
+    expect(comparedText({ in_service: 5, uncompared: 4 })).toBe("1 question sur 5 déjà comparée");
+  });
+
   it("nomme un compte par son pseudo, sinon son e-mail", () => {
     expect(accountName(account("Léa", "lea@exemple.fr"))).toBe("Léa");
     expect(accountName(account(null, "lea@exemple.fr"))).toBe("lea@exemple.fr");
