@@ -9,6 +9,7 @@ import {
   type AdminPairGroup,
   type AdminSubject,
   type AdminSubjects,
+  comparedText,
   subjectRows,
 } from "@/lib/admin";
 import { api } from "@/lib/api";
@@ -292,9 +293,7 @@ function Doubles({ data, busy, act }: { data: AdminSubjects; busy: boolean; act:
             Questions en double
           </h2>
           <p className="text-sm text-zinc-500">
-            {uncompared > 0
-              ? `${count(uncompared, "question")} pas encore comparée${uncompared > 1 ? "s" : ""} aux autres.`
-              : "Toutes les questions ont été comparées."}{" "}
+            {uncompared > 0 ? `${comparedText(data)} aux autres.` : "Toutes les questions ont été comparées."}{" "}
             L&apos;IA donne sa confiance pour chaque paire. Presque identiques : la plus jouée reste,
             l&apos;autre va dans « Retirées des parties ». Même réponse à deviner sous une autre forme : les
             deux restent, jamais dans la même partie.
@@ -318,8 +317,10 @@ function Doubles({ data, busy, act }: { data: AdminSubjects; busy: boolean; act:
       </div>
       {running && (
         <p className="panel-ok" role="status">
-          {doubles.step === "tags" ? "L'IA donne d'abord des tags" : "L'IA compare les questions"} :{" "}
-          {doubles.done} sur {doubles.total}. Tu peux quitter la page.
+          {doubles.step === "tags"
+            ? `L'IA donne d'abord des tags aux questions qui n'en ont pas : ${doubles.done} sur ${doubles.total}.`
+            : "L'IA compare celles qui restent."}{" "}
+          Tu peux quitter la page.
         </p>
       )}
       {doubles?.note && <p className="text-sm text-zinc-500">{doubles.note}</p>}

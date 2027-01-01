@@ -156,7 +156,8 @@ def test_failure_keeps_what_was_done_and_resumes(
     ai.fail_at = 2
     state = _run(client)
     assert state["doubles"]["status"] == "failed" and "crédit" in state["doubles"]["error"]
-    assert state["uncompared"] == 5
+    # L'avancement se lit sur toute la banque, pas sur le reste à faire.
+    assert (state["in_service"], state["uncompared"]) == (doubles.BATCH + 5, 5)
     ai.fail_at = None
     state = _run(client)
     assert (state["doubles"]["status"], state["doubles"]["total"]) == ("done", 5)

@@ -72,6 +72,12 @@ def waiting(session: Session) -> int:
     return session.scalar(stmt) or 0
 
 
+def in_service(session: Session) -> int:
+    """Questions en service, comparées ou non : l'avancement se lit sur toute la banque."""
+    q = TriviaQuestion
+    return session.scalar(select(func.count(q.id)).where(q.status == "active")) or 0
+
+
 def start(
     factory: Callable[[], Session], user_id: int, tagger: Provider, judge: Provider
 ) -> DoublesJob:

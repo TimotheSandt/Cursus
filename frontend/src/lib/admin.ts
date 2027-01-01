@@ -75,7 +75,8 @@ export type AdminSubjects = {
   tags_cost_usd: number | null;
   tags_included_usd: number | null;
   tagging: AdminTagging | null;
-  /** Questions en service jamais comparées aux autres, et coût au plus pour le faire. */
+  /** Questions en service, celles jamais comparées aux autres, et coût au plus pour le faire. */
+  in_service: number;
   uncompared: number;
   doubles_cost_usd: number | null;
   doubles_included_usd: number | null;
@@ -109,6 +110,13 @@ export const AUTO_LEVELS: { value: number | null; label: string }[] = [
   { value: 95, label: "Confiance de 95 % ou plus" },
   { value: null, label: "Jamais : je décide de tout" },
 ];
+
+/** Avancement des doubles sur toute la banque : « 397 questions sur 522 déjà comparées ». */
+export function comparedText({ in_service, uncompared }: Pick<AdminSubjects, "in_service" | "uncompared">) {
+  const done = Math.max(0, in_service - uncompared);
+  const s = done > 1 ? "s" : "";
+  return `${done} question${s} sur ${in_service} déjà comparée${s}`;
+}
 
 export type AdminDoubles = {
   status: "running" | "done" | "failed";

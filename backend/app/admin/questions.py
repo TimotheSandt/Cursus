@@ -109,7 +109,8 @@ class SubjectTreeOut(BaseModel):
     tags_cost_usd: float | None
     tags_included_usd: float | None
     tagging: TaggingOut | None
-    # Questions en service jamais comparées aux autres (CUL-31), coût au plus, et travail.
+    # Questions en service, celles jamais comparées aux autres (CUL-31), coût au plus, et travail.
+    in_service: int
     uncompared: int
     doubles_cost_usd: float | None
     doubles_included_usd: float | None
@@ -336,6 +337,7 @@ def _tree(session: Session, admin_id: int, ai: AccountAIDep) -> SubjectTreeOut:
         tags_cost_usd=tags_cost,
         tags_included_usd=tags_included,
         tagging=_tagging_out(),
+        in_service=doubles.in_service(session),
         uncompared=uncompared,
         doubles_cost_usd=doubles_cost,
         doubles_included_usd=doubles_included,

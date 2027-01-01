@@ -207,6 +207,8 @@ jouée reste. Deux questions ne vont ensemble que si elles demandent le **même 
 même métier ou la même tournure ne suffit pas (Gaudí et Pei, Mozart et Vivaldi). L'IA doit nommer ce
 fait ; et deux QCM dont les réponses n'ont rien en commun sont écartés sous 80 % de confiance
 (`twins.likely`, aussi pour les questions nouvelles). Une paire déjà jugée n'est pas redemandée, et une question remise en jeu le reste.
+L'avancement affiché porte sur toute la banque (« 397 questions sur 522 déjà comparées », CUL-35) : une
+recherche ne reprend que celles jamais comparées, chacune face à ses voisines de toute la banque.
 
 **IA trop lente ou en panne** (CUL-32, `lots.py`, pour les tags et les doubles) : chaque IA a 3 minutes
 par appel. Trop lente, elle est relancée là où elle s'est arrêtée, avec un lot deux fois plus petit ;
